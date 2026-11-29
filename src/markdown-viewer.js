@@ -15,6 +15,7 @@ const { isFindShortcut } = require('./search-shortcut');
 const { classifyMarkdownLink } = require('./md-link-target');
 const { findSentenceRange } = require('./sentence-selection');
 const { snapStart, snapEnd, snapRangeToWords, startsNewWord, HOLD_WORD_MS } = require('./word-snap');
+const { createWheelTurns, wheelDeltaPx } = require('./wheel-turns');
 const { copyImageToClipboard } = require('./image-clipboard');
 const { createFullscreenViewer } = require('./fullscreen-viewer');
 const { openImageInspector } = require('./image-inspector');
@@ -1661,41 +1662,16 @@ function createMarkdownViewer({
     setSpreadScroll(Math.max(0, from - 2 * advance));
   }
 
-  // Wheel → flips. The hard problem is macOS momentum: after a swipe, decaying
-  // inertia events stream for 1–2s, and a fixed swallow-window either eats the
-  // user's next swipe or double-fires on the tail. The physical distinction:
-  // momentum deltas only DECAY; a finger push makes them RISE. Only deltas at
-  // or above the recent-window maximum count toward a flip, so pushes register
-  // even mid-tail while inertia never does. A short absolute cooldown catches
-  // the rising edge of one push firing twice.
-  const wheelRecent = []; // |delta| of the last few events
-  let wheelAccum = 0;
-  let wheelLastAt = 0;
-  let wheelCooldownUntil = 0;
+  // Wheel → flips (wheel-turns.js): a trackpad push turns once its travel adds
+  // up, with macOS momentum filtered out, and a mouse-wheel notch turns one
+  // spread, however slowly the wheel rolls.
+  const wheelTurns = createWheelTurns({ turn: (direction) => flipSpread(direction) });
   function handleSpreadWheel(event) {
     handlePaneWheelIntent(event);
     event.preventDefault();
-    const now = Date.now();
-    const delta = event.deltaMode === 1 ? event.deltaY * getRenderedLineHeight() : event.deltaY;
-    const abs = Math.abs(delta);
-    if (now - wheelLastAt > 250) {
-      // A real gap in events — new gesture, stale history gone.
-      wheelRecent.length = 0;
-      wheelAccum = 0;
-    }
-    wheelLastAt = now;
-    const recentMax = wheelRecent.length ? Math.max(...wheelRecent) : 0;
-    wheelRecent.push(abs);
-    if (wheelRecent.length > 3) wheelRecent.shift();
-    if (abs < recentMax) return; // decaying = momentum, never accumulates
-    if (now < wheelCooldownUntil) return;
-    if (wheelAccum !== 0 && Math.sign(delta) !== Math.sign(wheelAccum)) wheelAccum = 0;
-    wheelAccum += delta;
-    if (Math.abs(wheelAccum) < 40) return;
-    const direction = wheelAccum > 0 ? 1 : -1;
-    wheelAccum = 0;
-    wheelCooldownUntil = now + 350;
-    flipSpread(direction);
+    const pageHeight = state.primaryPane ? state.primaryPane.clientHeight : 0;
+    const delta = wheelDeltaPx(event, getRenderedLineHeight(), pageHeight);
+    wheelTurns.onWheel(delta, event.timeStamp || performance.now());
   }
 
   let spreadLayoutRaf = 0;

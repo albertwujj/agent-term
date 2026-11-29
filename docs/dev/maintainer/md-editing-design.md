@@ -1113,6 +1113,15 @@ than full, and the reading position survives the switch, so both numbers
 change. A percentage would stay put across sizes but stop saying how many
 turns are left. Hidden when the document fits one spread.
 
+**A wheel notch turns one spread.** Wheel travel used to add up to 40px for a
+turn, reset by any pause over 250ms (for macOS momentum). A slow notch on macOS
+is 4px, so a slowly rolled wheel never turned at all. A notch is now told from
+a trackpad stream by quiet: an event alone by 50ms on both sides turns one
+spread (Windows notches, 100px or a page, turn at once by travel). Trackpad
+pushes and their momentum keep the travel rule. The rules and their device
+numbers are in `wheel-turns.js`; `test/wheel-turns.test.js` replays each
+device's pattern.
+
 ## Open questions
 
 - Default wording of the instruction template (tune against real agent behavior).
