@@ -458,12 +458,33 @@ function ensureStyles() {
        chrome. The viewport (not the pane) is the scroller. */
     .md-spread-pane {
       --md-pane-pad-top: 18px;
+      --md-sheet-inset: 7px;
       position: relative;
       min-width: 0;
       height: 100%;
       overflow: hidden;
       box-sizing: border-box;
       padding: var(--md-pane-pad-top) 0 20px;
+      /* The sheet and the recap shade sit at negative z-index: beneath the
+         text, above nothing outside this page. */
+      isolation: isolate;
+    }
+    /* Each page is a sheet: a lighter surface with a hairline edge, the band
+       showing between the two. In the split view the full-width terminal below
+       made the spread read as one wide panel with a hole in it; sheets make it
+       two pages, read left then right like any two-page view. Translucent so it
+       follows the split/full palettes. A border, not a shadow ring: the pane
+       clips, and the sheet runs to its sides. */
+    .md-spread-pane::before {
+      content: '';
+      position: absolute;
+      inset: var(--md-sheet-inset) 0;
+      z-index: -2;
+      box-sizing: border-box;
+      background: rgba(255, 255, 255, 0.62);
+      border: 1px solid rgba(15, 23, 42, 0.07);
+      border-radius: 4px;
+      pointer-events: none;
     }
     /* Spread reading advances by whole page-flips only (flipSpread): the
        viewport refuses native scrolling so no intermediate motion exists.
@@ -475,48 +496,29 @@ function ensureStyles() {
          the browser's native scroll anchoring would double-correct under it. */
       overflow-anchor: none;
     }
-    /* The seam markers. Adjacent pages overlap by a line or two so a line is never
-       split at a page edge and the reader keeps their place across the seam. Rather
-       than greying the repeated lines (which hurts readability), a thin rule marks
-       where the repeat ends and fresh text begins — drawn at the bottom of the
-       recap, so everything above the rule already appeared on the page before.
-       Two kinds, styled apart so the reader can tell which seam they're at:
-         • a "flip" rule on each left page — content carried across a page turn
-           from the previous spread (the bigger jump: a solid rule);
-         • a "gutter" rule on each right page — content carried from the facing
-           left page within the same spread (a lighter dashed stitch).
-       The first spread's left page has no flip rule; its top is the document's
-       real start. One rule rides each (non-scrolling) outer pane; its vertical
-       position is the live overlap and its column width are set per layout pass in
-       JS. pointer-events:none so a comment click still lands on the text under it. */
+    /* The recap shade. Adjacent pages overlap by a line or two so a line is never
+       split at a page edge and the reader keeps their place across the seam. A
+       page that opens with repeated lines is shaded from its sheet's top edge
+       down to where fresh text begins: the shade means "already read" and
+       nothing else, so unread text is never shaded. Both seams get the same
+       shade, the right page's (carried from the facing left page) and the left
+       page's (carried across a page turn); with each shade on its own sheet, the
+       two reading as a row across the spread is a true reading. Full sheet width
+       and attached to the sheet's edge, so it is part of the page rather than a
+       box among the text (a text-width grey box reads as a code block). The
+       first spread's left page has none; its top is the document's real start.
+       One shade rides each (non-scrolling) outer pane, its height set per layout
+       pass in JS; beneath the text, so it never dulls a glyph or a highlight. */
     .md-recap-veil {
       position: absolute;
-      top: var(--md-pane-pad-top, 18px);
-      /* A bracket: the bottom border is the underline, the left/right borders are
-         short end-caps rising toward the repeated lines. The caps mark the column
-         width so it reads as a deliberate marker (not a stray underline or <hr>),
-         which lets the underline stay faint. JS sets top so the underline lands on
-         the seam; the box height is the cap height. */
-      height: 5px;
-      pointer-events: none;
-      z-index: 4;
+      top: calc(var(--md-sheet-inset) + 1px); /* inside the sheet's hairline edge */
+      left: 1px;
+      right: 1px;
+      z-index: -1;
       display: none; /* JS reveals it (display:block) once there's a recap to mark */
-      border: 0 solid transparent;
-      border-bottom-width: 1px;
-      border-left-width: 1px;
-      border-right-width: 1px;
-    }
-    .md-recap-veil.md-recap-flip {
-      /* Page turn: solid, the stronger of the two; underline lighter than the caps. */
-      border-color: rgba(71, 85, 105, 0.5);
-      border-bottom-color: rgba(71, 85, 105, 0.32);
-    }
-    .md-recap-veil.md-recap-gutter {
-      /* Facing-page continuation inside the spread: solid like the flip rule (a
-         dashed hairline reads as choppy at 1px) but a lighter stone tone, so it
-         stays the gentler-looking of the two seams. */
-      border-color: rgba(120, 113, 108, 0.42);
-      border-bottom-color: rgba(120, 113, 108, 0.34);
+      background: rgba(120, 113, 108, 0.1);
+      border-radius: 3px 3px 0 0;
+      pointer-events: none;
     }
     .md-spread-pane.secondary .md-viewer-body {
       will-change: transform;
@@ -1467,7 +1469,7 @@ function createMarkdownViewer({
     secondaryViewport.append(secondaryArticle, secondarySpacer);
     primaryPane.appendChild(primaryViewport);
     secondaryPane.appendChild(secondaryViewport);
-    // Seam rules ride the (non-scrolling) outer panes, over the viewport's top.
+    // Recap shades ride the (non-scrolling) outer panes, under the viewport's top.
     // Left page = flip seam (across the page turn); right page = gutter seam
     // (from the facing left page).
     const primaryVeil = document.createElement('div');
@@ -1667,7 +1669,7 @@ function createMarkdownViewer({
   }
 
   // The straddling line's rect plus its text node, for callers that need to
-  // know which box the line belongs to (the seam rule, the bottom trim).
+  // know which box the line belongs to (the recap shade, the bottom trim).
   function probeLineAtEdge(rect, y) {
     if (typeof document.caretRangeFromPoint !== 'function') return null;
     const maxLine = getRenderedLineHeight() * 2;
@@ -1783,8 +1785,8 @@ function createMarkdownViewer({
     trimPageBottom(state.primaryPane);
     trimPageBottom(state.secondaryPane);
 
-    // Seam rules: draw each at the bottom of the lines its page repeats from the
-    // page before it, spanning the text column. The right page's gutter seam
+    // Recap shades: each covers the lines its page repeats from the page before
+    // it, down to where fresh text begins. The right page's gutter seam
     // repeats the left page's *visible* bottom — measure it exactly (left visible
     // bottom minus right top) so trims and the whole-line nudge above are folded in.
     // The left page's flip seam repeats what the previous spread's right page ended
@@ -1794,19 +1796,14 @@ function createMarkdownViewer({
     // the grid top (gridTop - scrollTop) — that revealed tail was on the previous
     // spread too. That term also folds in the final spread's pull-back, so no
     // separate pull-back term is needed. The very first page is the document's real
-    // start, not a repeat, so it carries no flip rule.
+    // start, not a repeat, so it carries no flip shade.
     const seamTop = state.primaryPane.scrollTop;
     const gutterOverlap = Math.max(0, (seamTop + state.primaryPane.clientHeight) - nextTop);
     const nudgeUp = Math.max(0, state.spreadGridTop - seamTop);
     const flipOverlap = state.spreadGridTop > 1 ? (paneHFull - advance) + nudgeUp : 0;
     const lineH = getRenderedLineHeight();
-    // Align the rules to the centered text column, not the full pane width.
-    const colRect = state.article.getBoundingClientRect();
-    const paneRect = state.primaryPane.getBoundingClientRect(); // spans the pane horizontally
-    const insetLeft = Math.max(0, Math.round(colRect.left - paneRect.left));
-    const insetRight = Math.max(0, Math.round(paneRect.right - colRect.right));
-    placeSeamRule(state.secondaryVeil, state.secondaryPane, gutterOverlap, lineH, insetLeft, insetRight);
-    placeSeamRule(state.primaryVeil, state.primaryPane, flipOverlap, lineH, insetLeft, insetRight);
+    placeRecapShade(state.secondaryVeil, state.secondaryPane, gutterOverlap, lineH);
+    placeRecapShade(state.primaryVeil, state.primaryPane, flipOverlap, lineH);
     checkUnseenSoon();
   }
 
@@ -1973,14 +1970,13 @@ function createMarkdownViewer({
   }
 
   const MD_PANE_PAD_TOP = 18; // keep in sync with --md-pane-pad-top
-  const MD_SEAM_CAP_H = 5;    // keep in sync with .md-recap-veil height (cap height)
-  // Draw a seam bracket with its underline near the bottom of the recap, snapped
-  // into the gap between lines so it can never slice through text, and lifted a
-  // touch toward the repeated lines so it sits with the text you've read, not
-  // crowding the fresh text below (its end-caps rise into that repeated region).
-  // Hidden when nothing meaningful is repeated (overlap under ~a quarter line —
-  // e.g. the very first page, or a seam that landed flush).
-  function placeSeamRule(veil, viewport, overlapPx, lineH, insetLeft, insetRight) {
+  const MD_SHADE_TOP = 8;     // keep in sync with .md-recap-veil top (sheet inset + its edge)
+  // Shade the recap from the sheet's top edge down to the boundary between the
+  // last repeated line and the first fresh one: the line boxes meet there, so the
+  // shade's edge falls in the middle of the gap between the two lines and never
+  // slices through text. Hidden when nothing meaningful is repeated (overlap
+  // under ~a quarter line — e.g. the very first page, or a seam that landed flush).
+  function placeRecapShade(veil, viewport, overlapPx, lineH) {
     if (!veil) return;
     if ((overlapPx || 0) <= Math.max(4, lineH * 0.25)) { veil.style.display = 'none'; return; }
     const rect = viewport.getBoundingClientRect();
@@ -2038,10 +2034,7 @@ function createMarkdownViewer({
     // Nothing repeated above the boundary (only a paragraph margin, or the page
     // starts fresh here) — nothing to mark, so hide.
     if (boundaryTop == null || boundaryTop < lineH * 0.85) { veil.style.display = 'none'; return; }
-    const underlineY = MD_PANE_PAD_TOP + boundaryTop - Math.round(lineH * 0.15); // hug the repeated line
-    veil.style.left = `${insetLeft}px`;
-    veil.style.right = `${insetRight}px`;
-    veil.style.top = `${Math.max(2, underlineY - MD_SEAM_CAP_H)}px`; // caps rise above the underline
+    veil.style.height = `${Math.max(0, Math.round(MD_PANE_PAD_TOP + boundaryTop - MD_SHADE_TOP))}px`;
     veil.style.display = 'block';
   }
 

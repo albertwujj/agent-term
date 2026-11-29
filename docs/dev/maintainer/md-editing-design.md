@@ -1071,6 +1071,36 @@ actions"), and the mark-click strip, and renames "Edit instead".
 - The review's commit message follows the same rules
   (`review-comments-design.md`, 2026-11-25).
 
+## Pages are sheets; repeated lines are shaded (2026-11-29)
+
+In the split view the spread did not read as two pages. The terminal below it
+runs the full width undivided, so the band above read as one wide panel with a
+hole in the middle; at full size the spread is the whole window and the gutter
+reads as a gutter. Each page is now a sheet (a lighter surface with a hairline
+edge, the band showing between the two), the convention every two-page viewer
+uses, so left-then-right needs no mark of its own. Same look at both sizes.
+
+The repeat brackets became a shade: a page that opens with repeated lines is
+shaded from its sheet's top edge down to where fresh text begins, on both seams
+(facing page and page turn). The shade means "already read" and nothing else:
+
+- Never on unread text. A matched pair (the left page's last lines shaded too,
+  as the original of the right page's repeat) linked the pages explicitly, but
+  it shaded lines the reader had not reached, which reads as skippable just as
+  they arrive. Recognising the words read a second ago does the linking.
+- Full sheet width, attached to the sheet's edge. A text-width grey box reads
+  as a code block; a floating band varies in the paper around it; feathered
+  ends add a third shape. Edge-attached zones have only sheet edges and line
+  boundaries. Its bottom edge sits where the two line boxes meet, mid-gap.
+- Both tops shaded at once read as a row across the spread, and that reading
+  is now true (both are "already read", each on its own sheet). It was
+  confusing only while a band also meant "this continues there".
+
+Declined on the way: a centre divider (a hairline in the gutter, then one with
+end caps tracking the seams: a single line cannot agree with two pages'
+different repeat depths), and a connector from the left page's last line up
+the gutter into the right page's fresh start (clear, but line-work to trace).
+
 ## Open questions
 
 - Default wording of the instruction template (tune against real agent behavior).
