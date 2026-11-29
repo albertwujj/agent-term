@@ -1697,7 +1697,10 @@ function createMarkdownViewer({
 
   // The straddling line's rect plus its text node, for callers that need to
   // know which box the line belongs to (the recap shade, the bottom trim).
-  function probeLineAtEdge(rect, y) {
+  // With lineBox, the line counts as straddling y anywhere in its line box
+  // (its glyphs plus the leading above and below them), and the result
+  // carries that box's top.
+  function probeLineAtEdge(rect, y, { lineBox = false } = {}) {
     if (typeof document.caretRangeFromPoint !== 'function') return null;
     const maxLine = getRenderedLineHeight() * 2;
     for (const x of [rect.left + 40, rect.left + rect.width / 2, rect.right - 40]) {
@@ -1722,8 +1725,9 @@ function createMarkdownViewer({
       // probe sits in end-of-document emptiness). Only a line that actually
       // contains the probe y is a straddle; anything else means no line is
       // cut at this edge.
-      if (line.top > y + 2 || line.bottom < y - 2) continue;
-      return { line, node, range: probe };
+      const lead = lineBox ? Math.max(0, (lineBoxHeight(node, line.height) - line.height) / 2) : 0;
+      if (line.top - lead > y + 2 || line.bottom + lead < y - 2) continue;
+      return { line, node, range: probe, boxTop: line.top - lead };
     }
     return null;
   }
@@ -1732,12 +1736,55 @@ function createMarkdownViewer({
   // any. Hit-tested rather than text-probed: the edge may fall in the box's
   // border or padding, where no text line exists.
   function keepBoxAtEdge(rect, y) {
-    if (typeof document.elementFromPoint !== 'function') return null;
+    for (const el of elementsAtEdge(rect, y)) {
+      const box = el.closest ? el.closest(KEEP_SELECTOR) : null;
+      if (box) return box;
+    }
+    return null;
+  }
+
+  // The elements under a page edge at the probe columns.
+  function elementsAtEdge(rect, y) {
+    if (typeof document.elementFromPoint !== 'function') return [];
+    const found = [];
     for (const x of [rect.left + 40, rect.left + rect.width / 2, rect.right - 40]) {
       let el = null;
       try { el = document.elementFromPoint(x, y); } catch { continue; }
-      const box = el && el.closest ? el.closest(KEEP_SELECTOR) : null;
-      if (box) return box;
+      if (el) found.push(el);
+    }
+    return found;
+  }
+
+  // The top of the outermost block that begins above y but shows none of its
+  // text above it: a code block, table row or quote whose first line leaves
+  // the page. Ending the page at that line would leave the block's own top
+  // (its border, padding and background) behind as an empty box. Null when
+  // there is none.
+  function emptyBlockTopAbove(article, starts, y) {
+    let top = null;
+    for (const start of starts) {
+      if (!article || start === article || !article.contains(start)) continue;
+      for (let el = start; el && el !== article; el = el.parentElement) {
+        const elTop = el.getBoundingClientRect().top;
+        if (elTop >= y - 0.5) continue; // begins at or below y: nothing of it stays
+        const textTop = firstTextTop(el);
+        if (textTop == null || textTop < y - 0.5) break; // its text shows: split like text
+        if (top == null || elTop < top) top = elTop;
+      }
+    }
+    return top;
+  }
+
+  function firstTextTop(el) {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const at = node.textContent.search(/\S/);
+      if (at < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + 1);
+      const r = range.getClientRects()[0];
+      if (r && r.height > 0) return r.top;
     }
     return null;
   }
@@ -1749,8 +1796,14 @@ function createMarkdownViewer({
 
   // A page ends on a whole line: if the viewport's bottom edge cuts a line,
   // shrink the viewport so that line falls outside it — the leftover slack
-  // reads as bottom margin, which is how books absorb it. Reset to full
-  // height before every measurement pass (syncSecondaryPane, flipSpread).
+  // reads as bottom margin, which is how books absorb it. The cut goes at the
+  // top of the line's box, not of its letters: an inline code chip's
+  // background rises above the letters into the leading, and cut at the
+  // letters it left a sliver of the next page's chips under the last line.
+  // A block with a box of its own (a code block, a table row, a quote) whose
+  // first line leaves the page leaves with it, so its empty top is not left
+  // behind. Reset to full height before every measurement pass
+  // (syncSecondaryPane, flipSpread).
   // A thread card or row is a unit the same way a line is: one cut by the
   // bottom edge ends the page above the box (its margin edge), so no card
   // sliver or headless tail survives at a page bottom. A box too tall for the
@@ -1758,8 +1811,13 @@ function createMarkdownViewer({
   function trimPageBottom(viewport) {
     const rect = viewport.getBoundingClientRect();
     let cutTop = null;
-    const line = getLineRectAtEdge(rect, rect.bottom - 1);
-    if (line && line.bottom > rect.bottom + 0.5) cutTop = line.top;
+    const cut = probeLineAtEdge(rect, rect.bottom - 1, { lineBox: true });
+    if (cut && cut.line.bottom > rect.bottom + 0.5) cutTop = cut.boxTop;
+    const article = viewport.querySelector('.md-viewer-body');
+    const blockTop = cutTop != null
+      ? emptyBlockTopAbove(article, [cut.node.parentElement], cutTop)
+      : emptyBlockTopAbove(article, elementsAtEdge(rect, rect.bottom - 1), rect.bottom);
+    if (blockTop != null && blockTop - rect.top > 80) cutTop = cutTop == null ? blockTop : Math.min(cutTop, blockTop);
     const box = keepBoxAtEdge(rect, rect.bottom - 1);
     if (box) {
       const boxRect = box.getBoundingClientRect();
@@ -1769,7 +1827,10 @@ function createMarkdownViewer({
       }
     }
     if (cutTop == null) return;
-    const height = cutTop - rect.top;
+    // Down to a whole device pixel: a cut between pixels rounds onto the first
+    // pixel row of what it excludes (a moved code block's top border).
+    const dpr = window.devicePixelRatio || 1;
+    const height = Math.floor(cutTop * dpr) / dpr - rect.top;
     if (height > 80) viewport.style.height = `${height}px`;
   }
 
