@@ -1101,6 +1101,18 @@ end caps tracking the seams: a single line cannot agree with two pages'
 different repeat depths), and a connector from the left page's last line up
 the gutter into the right page's fresh start (clear, but line-work to trace).
 
+**The bar counts spreads.** "4 / 33" sits in the bar beside the copy button:
+the current spread and the spreads the document takes. The spread is the unit
+because a turn moves one; numbering pages would step by two for a unit nobody
+moves by alone, and a folio on one sheet reads as that page's number. It is
+bar chrome, not page ink, so one count serves both pages and the sheets stay
+quiet. It is computed by the turn's own arithmetic (turns back to the start,
+plus one; plus the turns ahead), so it always says what turning does. The
+total is per page size, as in any reflowing reader: golden holds less per page
+than full, and the reading position survives the switch, so both numbers
+change. A percentage would stay put across sizes but stop saying how many
+turns are left. Hidden when the document fits one spread.
+
 ## Open questions
 
 - Default wording of the instruction template (tune against real agent behavior).

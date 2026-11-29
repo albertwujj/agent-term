@@ -624,6 +624,19 @@ function ensureStyles() {
     }
     .vb-shell:has(.md-bar-hint.on) .vb-bar { animation: md-bar-arm-settle 900ms ease-out 1; }
     .vb-shell:has(.md-bar-hint.on) .vb-title { color: #9aa1a9; }
+    /* Current spread / spreads in the document (updateSpreadCount). Secondary
+       to the title, so the title's dimmed tone; fixed-width digits so it never
+       shifts the buttons as it counts. Clicks fall through to the bar. */
+    .md-spread-count {
+      color: #9aa1a9;
+      font-size: 11px;
+      line-height: 14px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      padding: 0 6px;
+      pointer-events: none;
+      user-select: none;
+    }
     @keyframes md-bar-hint-settle {
       0% { color: #ffffff; }
       100% { color: #dadee3; }
@@ -1414,6 +1427,16 @@ function createMarkdownViewer({
     }
     state.barHint = band.barRight ? band.barRight.querySelector('.md-bar-hint') : null;
 
+    // Where you are, in spreads (updateSpreadCount): bar chrome like the guide,
+    // so the pages stay quiet and one count serves both.
+    if (band.barRight && !band.barRight.querySelector('.md-spread-count')) {
+      const countEl = document.createElement('span');
+      countEl.className = 'md-spread-count';
+      countEl.hidden = true;
+      band.barRight.insertBefore(countEl, state.barHint ? state.barHint.nextSibling : band.barRight.firstChild);
+    }
+    state.spreadCount = band.barRight ? band.barRight.querySelector('.md-spread-count') : null;
+
     // The right-side button copies the armed image or the text in copyScope().
     // A modifier-click copies the Markdown source of the armed block or section.
     if (band.barRight && !band.barRight.querySelector('.md-copy-body')) {
@@ -1569,6 +1592,34 @@ function createMarkdownViewer({
     if (!state.primaryPane) return;
     if (Math.abs(state.primaryPane.scrollTop - top) < 0.5) syncSecondaryPane();
     else state.primaryPane.scrollTop = top; // fires handlePrimaryPaneScroll → syncSecondaryPane
+  }
+
+  // The bar's count: the current spread and the spreads the document takes at
+  // this page size. A spread is the unit because a turn moves one. Counted by
+  // flipSpread's own arithmetic, so it always says what turning does: current is
+  // the turns back to the start plus one, total is current plus the turns ahead.
+  // Both change with the band size and window (a taller page holds more, and the
+  // reading position survives the resize), and a jump that re-bases the grid can
+  // move the total by one. Hidden when the document fits one spread.
+  function updateSpreadCount(advance, pageHeight) {
+    const el = state.spreadCount;
+    if (!el) return;
+    const step = 2 * advance;
+    if (!(step > 0) || !pageHeight) { el.hidden = true; return; }
+    const contentHeight = state.article ? state.article.offsetHeight : 0;
+    const from = state.spreadGridTop || 0;
+    // Backward flips clamp at 0, so a sub-pixel remainder is not a turn.
+    const back = from > 0.5 ? Math.ceil((from - 0.5) / step) : 0;
+    // Forward flips stop once a spread's right page reaches the end (reachesEnd).
+    const ahead = Math.max(0, Math.ceil((contentHeight - 1 - advance - pageHeight - from) / step - 1e-6));
+    const current = back + 1;
+    const total = current + ahead;
+    el.hidden = total <= 1;
+    const text = `${current} / ${total}`;
+    if (el.textContent !== text) {
+      el.textContent = text;
+      el.setAttribute('aria-label', `Spread ${current} of ${total}`);
+    }
   }
 
   // A spread advances only by whole page-flips: 2× the page advance, so the
@@ -1804,6 +1855,7 @@ function createMarkdownViewer({
     const lineH = getRenderedLineHeight();
     placeRecapShade(state.secondaryVeil, state.secondaryPane, gutterOverlap, lineH);
     placeRecapShade(state.primaryVeil, state.primaryPane, flipOverlap, lineH);
+    updateSpreadCount(advance, paneHFull);
     checkUnseenSoon();
   }
 
