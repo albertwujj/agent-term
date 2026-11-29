@@ -116,9 +116,10 @@ async function run() {
   const dflt = await landing({ line: 3, matchText: 'Alpha paragraph, the added one.' });
   check('kindless jump defaults to a neutral flash', dflt.variant === 'md-landing-pulse--neutral', dflt);
 
-  // Plain open (no line, no text): a target is marked but nothing flashes.
+  // Plain open (no line, no text): nothing was requested, so nothing is marked
+  // or flashed (the first block would otherwise wear the landing tint).
   const plain = await landing({});
-  check('plain open marks a target but does not flash', plain.pulseCount === 0 && plain.targetCount >= 1, plain);
+  check('plain open marks and flashes nothing', plain.pulseCount === 0 && plain.targetCount === 0, plain);
 
   // matchText quoted from a terminal diff row is RAW markdown source. The
   // rendered text sheds the syntax (## on headings, ** around bold, backticks),
@@ -160,7 +161,7 @@ async function run() {
 
   // A matchText that exists nowhere: no flash, viewer falls back to the top.
   const miss = await landing({ matchText: 'text that is in no version of this doc' });
-  check('missing matchText does not flash', miss.pulseCount === 0, miss);
+  check('missing matchText marks and flashes nothing', miss.pulseCount === 0 && miss.targetCount === 0, miss);
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);

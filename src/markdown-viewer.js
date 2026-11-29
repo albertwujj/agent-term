@@ -7507,18 +7507,18 @@ function createMarkdownViewer({
 
     const anchorId = target.getAttribute('data-md-anchor-id');
     const landedEls = anchorId ? Array.from(getAnchorElementsById(anchorId)) : [target];
-    for (const el of landedEls) el.classList.add('md-landing-target');
+    // Mark and flash the landed block only when we hit a requested target. A
+    // plain file open (resolution 'first') has nothing to point at, and a miss
+    // falls back to the same first block, where a marker would claim a landing.
+    const hit = resolution === 'exact' || resolution === 'nearest' || resolution === 'text';
+    if (hit) for (const el of landedEls) el.classList.add('md-landing-target');
 
     const targetTop = target.offsetTop;
     const desiredTop = Math.max(0, targetTop - state.primaryPane.clientHeight * 0.35);
     state.primaryPane.scrollTop = desiredTop;
     state.spreadGridTop = desiredTop; // landing jump re-bases the grid
     syncSecondaryPane();
-    // Flash the landed block only when we actually hit a requested target — never
-    // on a plain file open (resolution 'first') where there's nothing to point at.
-    if (resolution === 'exact' || resolution === 'nearest' || resolution === 'text') {
-      applyLandingPulse(landedEls, landingKind);
-    }
+    if (hit) applyLandingPulse(landedEls, landingKind);
     reportLandingResult(resolution, requestedLine);
     if (!hasLine && hasMatchText && resolution !== 'text') {
       showMarkdownTextLandingMiss(requestedText);
