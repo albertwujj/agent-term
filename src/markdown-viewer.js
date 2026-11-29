@@ -1773,6 +1773,19 @@ function createMarkdownViewer({
     if (height > 80) viewport.style.height = `${height}px`;
   }
 
+  // Show the page whose top is at content y `top` on the right-page copy,
+  // nudged up to a whole line the way every page top is. Returns the aligned top.
+  function showPageOnSecondary(top, left) {
+    state.secondaryArticle.style.transform = `translate(${-left}px, ${-top}px)`;
+    const rect = state.secondaryPane.getBoundingClientRect();
+    const topLine = getLineRectAtEdge(rect, rect.top + 1);
+    if (topLine && rect.top - topLine.top > 0.5) {
+      top -= rect.top - topLine.top;
+      state.secondaryArticle.style.transform = `translate(${-left}px, ${-top}px)`;
+    }
+    return top;
+  }
+
   // Book-page alignment on every scroll change: pages start on a whole line
   // (top edges nudge ≤1 line, revealing the straddled line — extra overlap
   // never loses content) and end on a whole line (bottom trim). Idempotent:
@@ -1796,38 +1809,37 @@ function createMarkdownViewer({
       state.primaryPane.scrollTop -= primaryRect.top - primaryTopLine.top;
     }
 
-    let nextTop = state.primaryPane.scrollTop + advance;
     const nextLeft = state.primaryPane.scrollLeft || 0;
     state.secondaryPane.scrollTop = 0;
     state.secondaryPane.scrollLeft = 0;
-    state.secondaryArticle.style.transform = `translate(${-nextLeft}px, ${-nextTop}px)`;
 
-    const secondaryRect = state.secondaryPane.getBoundingClientRect();
-    const secondaryTopLine = getLineRectAtEdge(secondaryRect, secondaryRect.top + 1);
-    if (secondaryTopLine && secondaryRect.top - secondaryTopLine.top > 0.5) {
-      nextTop -= secondaryRect.top - secondaryTopLine.top;
-      state.secondaryArticle.style.transform = `translate(${-nextLeft}px, ${-nextTop}px)`;
+    // The left page's flip seam repeats what the previous spread's right page
+    // ended on. That page's own top nudge and bottom trim set where it ended,
+    // so lay the previous spread out on the right-page copy and read it there,
+    // before the copy takes this spread's right page. The very first page is
+    // the document's real start, not a repeat, so it carries no flip shade.
+    let previousBottom = null;
+    if (state.spreadGridTop > 1) {
+      const previousLeftTop = showPageOnSecondary(state.spreadGridTop - 2 * advance, nextLeft);
+      const previousRightTop = showPageOnSecondary(previousLeftTop + advance, nextLeft);
+      trimPageBottom(state.secondaryPane);
+      previousBottom = previousRightTop + state.secondaryPane.clientHeight;
+      state.secondaryPane.style.height = '';
     }
+
+    const nextTop = showPageOnSecondary(state.primaryPane.scrollTop + advance, nextLeft);
 
     trimPageBottom(state.primaryPane);
     trimPageBottom(state.secondaryPane);
 
     // Recap shades: each covers the lines its page repeats from the page before
-    // it, down to where fresh text begins. The right page's gutter seam
-    // repeats the left page's *visible* bottom — measure it exactly (left visible
-    // bottom minus right top) so trims and the whole-line nudge above are folded in.
-    // The left page's flip seam repeats what the previous spread's right page ended
-    // on: a whole page below that spread's top, i.e. content (gridTop + one page's
-    // overlap). The same content renders here, so the repeat measured on THIS page
-    // is the designed overlap plus however far the display was nudged/pulled up from
-    // the grid top (gridTop - scrollTop) — that revealed tail was on the previous
-    // spread too. That term also folds in the final spread's pull-back, so no
-    // separate pull-back term is needed. The very first page is the document's real
-    // start, not a repeat, so it carries no flip shade.
+    // it, down to where fresh text begins. Both repeats are measured, in content
+    // coordinates, from where the page before visibly ended to where this page
+    // begins: the right page's from the left page's visible bottom, the left
+    // page's from the previous spread's right page (above).
     const seamTop = state.primaryPane.scrollTop;
     const gutterOverlap = Math.max(0, (seamTop + state.primaryPane.clientHeight) - nextTop);
-    const nudgeUp = Math.max(0, state.spreadGridTop - seamTop);
-    const flipOverlap = state.spreadGridTop > 1 ? (paneHFull - advance) + nudgeUp : 0;
+    const flipOverlap = previousBottom == null ? 0 : Math.max(0, previousBottom - seamTop);
     const lineH = getRenderedLineHeight();
     placeRecapShade(state.secondaryVeil, state.secondaryPane, gutterOverlap, lineH);
     placeRecapShade(state.primaryVeil, state.primaryPane, flipOverlap, lineH);
@@ -2004,13 +2016,17 @@ function createMarkdownViewer({
   // shade's edge falls in the middle of the gap between the two lines and never
   // slices through text. Hidden when nothing meaningful is repeated (overlap
   // under ~a quarter line — e.g. the very first page, or a seam that landed flush).
+  // Lines are measured by their own block's line height, not the body's: a
+  // table's lines are smaller, and one repeated table line is shorter than a
+  // body line.
   function placeRecapShade(veil, viewport, overlapPx, lineH) {
     if (!veil) return;
     if ((overlapPx || 0) <= Math.max(4, lineH * 0.25)) { veil.style.display = 'none'; return; }
     const rect = viewport.getBoundingClientRect();
-    // (getLineRectAtEdge returns a single-glyph rect, so use its top as the line's
-    // top edge; a line box bottom is ~one line below its top.)
+    // (A probed line is a single-glyph rect, so use its top as the line's top
+    // edge; a line box bottom is one of its block's line heights below its top.)
     let boundaryTop = null; // fresh line's top == last repeated line's bottom, rel. to viewport
+    let lastH = lineH;      // line height of the last repeated line, once known
     const probe = probeLineAtEdge(rect, rect.top + overlapPx);
     let straddled = probe ? probe.line : null;
     // A keep-together box never straddles a page top, and the page before it
@@ -2030,18 +2046,21 @@ function createMarkdownViewer({
       // Always flooring to the top dropped a last line that a whole-line nudge left
       // mostly repeated — the "repeat separator missed the last line" bug, worst on
       // the flip seam where the nudge pushes the overlap past a full line.
+      const h = lineBoxHeight(probe.node, lineH);
       const lineTop = straddled.top - rect.top;
-      if (overlapPx - lineTop > lineH * 0.5) {
-        boundaryTop = lineTop + lineH; // this straddled line is itself a repeat
+      if (overlapPx - lineTop > h * 0.5) {
+        boundaryTop = lineTop + h; // this straddled line is itself a repeat
+        lastH = h;
       } else {
         boundaryTop = lineTop;
         // Unless a paragraph margin sits just above it: then this line is a fresh
         // paragraph, and the last repeated line is above the margin — hug that instead
         // of floating over the margin. (Skip for the page's own first line.)
-        if (boundaryTop > lineH) {
-          const prev = getLineRectAtEdge(rect, rect.top + boundaryTop - Math.round(lineH * 0.9));
-          if (prev && boundaryTop - (prev.top - rect.top) > lineH * 1.25) {
-            boundaryTop = (prev.top - rect.top) + lineH; // the repeated line's own bottom
+        if (boundaryTop > h) {
+          const prev = probeLineAtEdge(rect, rect.top + boundaryTop - Math.round(h * 0.9));
+          const prevH = prev ? lineBoxHeight(prev.node, lineH) : 0;
+          if (prev && boundaryTop - (prev.line.top - rect.top) > prevH * 1.25) {
+            boundaryTop = (prev.line.top - rect.top) + prevH; // the repeated line's own bottom
           }
         }
       }
@@ -2049,21 +2068,46 @@ function createMarkdownViewer({
       // Boundary fell in a gap/margin with no line straddling it — scan up to the
       // last text line and take its bottom.
       for (let y = overlapPx - 4; y >= Math.max(1, overlapPx - lineH * 1.8); y -= 4) {
-        const line = getLineRectAtEdge(rect, rect.top + y);
-        if (line) { boundaryTop = (line.top - rect.top) + lineH; break; }
+        const above = probeLineAtEdge(rect, rect.top + y);
+        if (above) {
+          lastH = lineBoxHeight(above.node, lineH);
+          boundaryTop = (above.line.top - rect.top) + lastH;
+          break;
+        }
       }
     }
     // The boundary must not sit more than ~half a line below where the overlap
     // actually ends — that would mark a mostly-fresh line as a repeat (the else
     // fallback can snap to a whole line when barely half a line repeats). Round it
     // back up to the nearer line; under a truly-repeated line that lands it above
-    // the first line, and the hide check below drops it.
-    if (boundaryTop != null && boundaryTop - overlapPx > lineH * 0.5) boundaryTop -= lineH;
+    // the first line, and the check below drops it.
+    if (boundaryTop != null && boundaryTop - overlapPx > lastH * 0.5) boundaryTop -= lastH;
     // Nothing repeated above the boundary (only a paragraph margin, or the page
     // starts fresh here) — nothing to mark, so hide.
-    if (boundaryTop == null || boundaryTop < lineH * 0.85) { veil.style.display = 'none'; return; }
+    if (boundaryTop == null || !hasLineAbove(rect, boundaryTop)) { veil.style.display = 'none'; return; }
     veil.style.height = `${Math.max(0, Math.round(MD_PANE_PAD_TOP + boundaryTop - MD_SHADE_TOP))}px`;
     veil.style.display = 'block';
+  }
+
+  // The line height of the block a text node's line belongs to. An inline
+  // element (a code span, a link) sits in its block's line box, so its own
+  // line height says nothing about the line's.
+  function lineBoxHeight(node, fallback) {
+    let el = node && node.parentElement;
+    while (el && el.parentElement && window.getComputedStyle(el).display === 'inline') el = el.parentElement;
+    const h = el ? parseFloat(window.getComputedStyle(el).lineHeight) : NaN;
+    return h > 0 ? h : fallback;
+  }
+
+  // Whether a whole text line sits between the page top and boundaryTop (both
+  // relative to the viewport), i.e. the page repeats something. Probed rather
+  // than compared with a line height, since lines differ in height.
+  function hasLineAbove(rect, boundaryTop) {
+    for (let y = boundaryTop - 2; y >= 1; y -= 3) {
+      const probe = probeLineAtEdge(rect, rect.top + y);
+      if (probe && probe.line.bottom - rect.top <= boundaryTop + 1) return true;
+    }
+    return false;
   }
 
   function handlePrimaryPaneScroll() {
