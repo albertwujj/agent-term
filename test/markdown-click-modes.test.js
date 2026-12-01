@@ -24,6 +24,14 @@ const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', 
 global.window = dom.window;
 global.document = dom.window.document;
 global.Node = dom.window.Node;
+// The shared composer and its undo read navigator.platform (Node's own here),
+// independently of the viewer's platform option below. Match the ⌘E and ⌘Z
+// gestures on every test host; set before the modules load, since the undo
+// reads it once.
+Object.defineProperty(globalThis, 'navigator', {
+  configurable: true,
+  value: { platform: 'MacIntel' },
+});
 global.requestAnimationFrame = dom.window.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 0);
 global.cancelAnimationFrame = dom.window.cancelAnimationFrame = (id) => clearTimeout(id);
 dom.window.matchMedia = dom.window.matchMedia || (() => ({

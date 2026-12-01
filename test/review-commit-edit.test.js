@@ -22,6 +22,14 @@ const dom = new JSDOM('<!doctype html><html><head></head><body data-review="slug
 });
 global.window = dom.window;
 global.document = dom.window.document;
+// The shared composer and its undo read navigator.platform (Node's own here),
+// independently of the controller's platform option below. Match the ⌘E and
+// ⌘Z gestures on every test host; set before the modules load, since the
+// undo reads it once.
+Object.defineProperty(globalThis, 'navigator', {
+  configurable: true,
+  value: { platform: 'MacIntel' },
+});
 
 const { createCommitEditController } = require('../src/review-commit-edit');
 const { mergeStoreWithJournal } = require('../src/agent-journal');
