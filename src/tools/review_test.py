@@ -356,6 +356,103 @@ def main_html(page):
     return page[page.index("<main>"):page.index("</main>")]
 
 
+FINDER = ("class Finder:\n"                                                   # 1
+          "    def neighbor_uids(self, cell):\n"                              # 2
+          '        """uids of the coverage and relational neighbors."""\n'    # 3
+          "        uid = cell.uid\n"                                          # 4
+          "        return ({n.uid for n in self.hetnet.get(uid, [])},\n"      # 5
+          "                {n.uid for n in self.relational.get(uid, [])})\n"  # 6
+          "\n"                                                                # 7
+          "    def count(self, cell):\n"                                      # 8
+          "        if cell.enabled:\n"                                        # 9
+          "            return len(self.hetnet)\n"                             # 10
+          "        return 0\n")                                               # 11
+
+
+def cut_error(rng, edge, line):
+    return (f"a.py: {rng} {edge} partway through a statement: L{line} is part of it, is changed too, "
+            f"and no :::diff shows it; {edge[:-1]} the range where a statement {edge}.")
+
+
+class StatementCuts(PackageRepoCase):
+    """A :::diff range that stops inside a statement is an error; one that
+    leaves changed code out at a statement's edge is the agent's choice."""
+
+    def finder(self, body):
+        base = self.commit({"a.py": "class Finder:\n    pass\n"})
+        tip = self.commit({"a.py": FINDER})
+        page, errors = self.render(base, tip, body)
+        return main_html(page), errors
+
+    def test_range_ending_inside_a_parenthesis_is_an_error(self):
+        page, errors = self.finder(":::diff a.py L2-5\n")
+
+        self.assertEqual(errors, [cut_error("L2-5", "ends", 6)])
+        self.assertIn('<span class="cv-tag warn">ends mid-statement</span>', page)
+        self.assertIn('data-side="new" data-line="5"', page)
+
+    def test_range_through_the_end_of_the_statement_is_clean(self):
+        page, errors = self.finder(":::diff a.py L2-6\n")
+
+        self.assertEqual(errors, [])
+        self.assertNotIn("mid-statement", page)
+
+    def test_range_starting_inside_a_parenthesis_is_an_error(self):
+        page, errors = self.finder(":::diff a.py L6-6\n")
+
+        self.assertEqual(errors, [cut_error("L6-6", "starts", 5)])
+        self.assertIn('<span class="cv-tag warn">starts mid-statement</span>', page)
+
+    def test_header_without_its_body_is_an_error(self):
+        _, errors = self.finder(":::diff a.py L8-9\n")
+
+        self.assertEqual(errors, [cut_error("L8-9", "ends", 10)])
+
+    def test_whole_statements_of_a_longer_change_are_a_choice(self):
+        # After a statement with more of the body below, under a header left
+        # out, and before a dedent: changed lines lie past every edge.
+        for rng in ("L2-4", "L4-6", "L9-10"):
+            _, errors = self.finder(f":::diff a.py {rng}\n")
+            self.assertEqual(errors, [], rng)
+
+    def test_rest_shown_by_another_block_is_clean(self):
+        page, errors = self.finder(":::diff a.py L2-5\n\nthe second set\n\n:::diff a.py L6-6\n")
+
+        self.assertEqual(errors, [])
+        self.assertNotIn("mid-statement", page)
+
+    def test_unchanged_rest_of_a_statement_is_not_a_cut(self):
+        base = self.commit({"a.py": FINDER.replace("self.hetnet.get", "self.old.get")})
+        tip = self.commit({"a.py": FINDER})
+        _, errors = self.render(base, tip, ":::diff a.py L5-5\n")
+
+        self.assertEqual(errors, [])
+
+    def test_docstring_cut_before_its_end_is_an_error(self):
+        base = self.commit({"a.py": "x = 1\n"})
+        tip = self.commit({"a.py": ("def f():\n"
+                                    '    """Summary.\n'
+                                    "\n"
+                                    "    Detail.\n"
+                                    '    """\n'
+                                    "    return 1\n")})
+        _, errors = self.render(base, tip, ":::diff a.py L1-4\n")
+        self.assertEqual(errors, [cut_error("L1-4", "ends", 5)])
+
+        _, errors = self.render(base, tip, ":::diff a.py L1-5\n")
+        self.assertEqual(errors, [])
+
+    def test_brace_block_cut_between_statements_is_a_choice(self):
+        base = self.commit({"a.js": "const a = 1;\n"})
+        tip = self.commit({"a.js": ("function total(items) {\n"
+                                    "  const sum = items.reduce(add, 0);\n"
+                                    "  return sum;\n"
+                                    "}\n")})
+        for rng in ("L1-2", "L2-3"):
+            _, errors = self.render(base, tip, f":::diff a.js {rng}\n")
+            self.assertEqual(errors, [], rng)
+
+
 # Lines:     1            3                 5                 7
 DOC = ("# Title\n\nAlpha paragraph.\n\nBravo paragraph.\n\nCharlie paragraph.\n\n"
        # 9          11               13                 15

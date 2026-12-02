@@ -380,3 +380,41 @@ The standalone legacy generator still shows all changed blocks.
   The band names the section, since the unchanged heading no longer shows, and
   past the first run marks the skipped text. Separate roots keep `nearestHeading`
   from naming a heading from an earlier run in a comment's anchor.
+
+## A `:::diff` range that cuts a statement (2026-12-01)
+
+A package showed a new method with `L584-593`, one line short: the range ended
+on the first line of a two-line `return (…,` and the second line was nowhere in
+the review. The page gave no sign of it, and the user found it by reading the
+fragment. Such a block now carries a pill, `ends mid-statement` or `starts
+mid-statement`, and raises a directive error that names the line left out.
+
+- **It is not the coverage check.** That one flagged every changed line no
+  directive showed, and was dropped because a review shows highlights. This one
+  flags a block that shows part of a statement, when the rest is a changed line
+  no `:::diff` of the file shows. Changed code past a whole statement stays the
+  agent's to leave out, and a statement split across two blocks is whole.
+- **The rule reads brackets and indentation, so it needs no grammar.** The end
+  of a range cuts when a parenthesis, bracket, string or block comment opened
+  inside the range is still open, or when the next line is indented under the
+  last one: a continuation line, or the body of an `if` or `def` shown without
+  it. The start cuts when the changed lines hidden right above leave one of
+  those open.
+- **Measured on the packages on disk.** Of 291 source blocks in 45 packages,
+  about 150 range edges fall inside a run of changed lines. Some 120 of those
+  sit on a blank line, between two functions of new code, and most of the rest
+  follow a whole statement. The rule flags 7 blocks, each of them a fragment: a
+  call without its arguments, an `if` without its body, a docstring without its
+  closing quotes.
+
+Weighed and left out:
+
+- **Any edge inside a run of changed lines.** It is the coverage check again:
+  nearly every block of a new file would raise it.
+- **A start under a header that is left out.** A few statements from the middle
+  of a body, without the `if` or `def` above them, are a common highlight; 19
+  blocks in the same packages start right under a changed line they leave out,
+  a header or the statement before.
+- **Braces.** A block or a literal cut between two of its entries shows whole
+  statements, and the indentation rule already catches a header shown alone. A
+  closing brace left out goes unflagged; no surveyed package had one.

@@ -769,14 +769,78 @@ def _recs_in_range(all_recs, lo, hi):
     return all_recs[idxs[-1]:idxs[0] + 1] if idxs else []
 
 
-def render_diff_embed(git, diff_args, repo, path, lo, hi, index, errors):
+def _indent(line):
+    text = line.expandtabs()
+    return len(text) - len(text.lstrip())
+
+
+def _open_at_end(lines, states, lang, first, last):
+    """True when a parenthesis, bracket, string or block comment opened within
+    lines [first, last] is still open after `last`. `states` is `prefix_states`
+    of the same text. Braces are left out: a block or a literal cut between two
+    of its entries still shows whole statements."""
+    if state_at(states, last + 1) is not None:
+        opened = last
+        while opened > first and state_at(states, opened) is not None:
+            opened -= 1
+        if state_at(states, opened) is None:
+            return True
+    depth = low = 0
+    for n in range(first, last + 1):
+        toks, _ = highlight_line(lines[n - 1], state_at(states, n), lang)
+        for cls, txt in toks:
+            if cls != "op":
+                continue
+            if txt in "([":
+                depth += 1
+            elif txt in ")]":
+                depth -= 1
+                low = min(low, depth)
+    return depth > low
+
+
+# Either way round: the fragment may be the range running short, or one line of
+# the next statement taken in.
+_CUT_FIX = {"starts": "start the range where a statement starts",
+            "ends": "end the range where a statement ends"}
+
+
+def _cut_statements(lines, states, lang, first, last, hidden):
+    """Where the slice [first, last] of new-side `lines` cuts a statement in two
+    and the other part is a changed line no block shows (`hidden(n)`), as
+    [(edge, line)]: the edge that cuts, and the hidden line across it.
+
+    The end cuts when something the slice opened is still open, or when the next
+    line is indented under the last one: a continuation line, or the body of a
+    header. The start cuts only when the hidden lines right above leave something
+    open; a slice that opens under a hidden `if` is a few statements of its body,
+    which is a choice. So is any edge on a blank line or after a whole statement,
+    however much changed code lies beyond it: this is not a coverage check."""
+    cuts = []
+    if first > 1 and hidden(first - 1):
+        top = first - 1
+        while top > 1 and hidden(top - 1):
+            top -= 1
+        if _open_at_end(lines, states, lang, top, first - 1):
+            cuts.append(("starts", first - 1))
+    if last < len(lines) and hidden(last + 1):
+        here, after = lines[last - 1], lines[last]
+        under = here.strip() and after.strip() and _indent(after) > _indent(here)
+        if under or _open_at_end(lines, states, lang, first, last):
+            cuts.append(("ends", last + 1))
+    return cuts
+
+
+def render_diff_embed(git, diff_args, repo, path, lo, hi, index, errors, shown=()):
     """Render one `:::diff` embed as a file section, pulling the diff from git.
-    Records structural problems into `errors` (the page's errors banner + sidecar)."""
+    Records structural problems into `errors` (the page's errors banner + sidecar).
+    `shown` is every `:::diff` range the package gives this path, as (lo, hi)."""
     out = [f'<section id="{block_anchor(path, lo, hi)}" class="card file" data-path="{html.escape(path)}">']
     rng = f' <span class="stat">L{lo}-{hi}</span>' if lo and hi else ''
     dirty = (' <span class="dirty" title="working tree differs from this snapshot — '
              'uncommitted changes are not shown here">● uncommitted</span>'
              if _is_dirty(git, diff_args, path) else '')
+    head = len(out)
     out.append(f'<h2><code>{html.escape(path)}</code>{rng}{dirty}</h2>')
 
     if not (lo and hi):
@@ -800,7 +864,8 @@ def render_diff_embed(git, diff_args, repo, path, lo, hi, index, errors):
         return "\n".join(out)
 
     lang = lang_for(path)
-    seeds = hunk_seeds(git, diff_args, repo, path, lang)
+    old_text, new_text = file_versions(git, diff_args, repo, path)
+    seeds = prefix_states(old_text, lang), prefix_states(new_text, lang)
     parsed = [parse_hunk(h, lang, seeds) for h in hunks]
     picked = _recs_in_range(
         [(n, rec) for n, (_, recs) in enumerate(parsed) for rec in recs], lo, hi)
@@ -808,6 +873,20 @@ def render_diff_embed(git, diff_args, repo, path, lo, hi, index, errors):
         errors.append(f"{path}: no changed lines in range L{lo}-{hi}.")
         out.append(f'<div class="why muted">(no changed lines in L{lo}-{hi})</div></section>')
         return "\n".join(out)
+    # A range that stops inside a statement shows a fragment and nothing says the
+    # rest exists, so the pill and the error do.
+    lines_shown = [rec[2] for _, rec in picked if rec[2] is not None]
+    if lines_shown:
+        added = {rec[2] for _, recs in parsed for rec in recs if rec[0] == "add"}
+        cuts = _cut_statements(
+            new_text.splitlines(), seeds[1], lang, lines_shown[0], lines_shown[-1],
+            lambda n: n in added and not any(a <= n <= b for a, b in shown))
+        for edge, line in cuts:
+            errors.append(f"{path}: L{lo}-{hi} {edge} partway through a statement: L{line} is part of it, "
+                          f"is changed too, and no :::diff shows it; {_CUT_FIX[edge]}.")
+        if cuts:
+            pill = " and ".join(edge for edge, _ in cuts) + " mid-statement"
+            out[head] = out[head].replace("</h2>", f' <span class="cv-tag warn">{pill}</span></h2>')
     # The card heading already identifies this exact path and range, so the
     # first part carries no header: repeating that label adds no information
     # and consumes a row. A range that spans hunks gives each later part its
@@ -1118,9 +1197,11 @@ def _mismatch_banner(dirty, drift, head_label="", tip=""):
 
 def _errors_banner(errors):
     """Amber banner listing the directives that failed as written (malformed, a bad
-    range, an embed with nothing to show) with a 'Notify agent' button. Returns ''
-    when there are none. This is not a coverage check — the one that flagged
-    changed lines no directive showed was dropped (highlights, not completeness). main() writes the same list beside the page as
+    range, a range that cuts a statement, an embed with nothing to show) with a
+    'Notify agent' button. Returns '' when there are none. This is not a coverage
+    check — the one that flagged changed lines no directive showed was dropped
+    (highlights, not completeness); a cut statement is flagged for the fragment
+    its block shows. main() writes the same list beside the page as
     <stem>-errors.json; the button's fixed prompt points the agent at that file."""
     if not errors:
         return ""
@@ -1214,6 +1295,12 @@ def render_package(git, repo, meta, body, slug):
 
     # Only `:::code` reads the move marks; one diff serves every block.
     moved = moved_lines(git, diff_args) if ":::code" in body else {}
+    # A statement one block cuts is whole when another block of the file shows
+    # the rest, so each block is checked against all of them.
+    diff_ranges = collections.defaultdict(list)
+    for kind, path, lo, hi in filter(None, map(parse_directive, body.splitlines())):
+        if kind == "diff" and lo and hi:
+            diff_ranges[path].append((int(lo), int(hi)))
     prose = []
     note_n = [0]
     sec_n = [0]
@@ -1276,7 +1363,7 @@ def render_package(git, repo, meta, body, slug):
         if kind == "diff":
             flush_prose()
             nav_links.append(f'<a class="toc-link toc-sub" href="#{block_anchor(path, lo, hi)}">{label}</a>')
-            main.append(render_diff_embed(git, diff_args, repo, path, lo, hi, index, errors))
+            main.append(render_diff_embed(git, diff_args, repo, path, lo, hi, index, errors, diff_ranges[path]))
         else:
             text_html, tnote = flush_prose(keep_tail=True)
             nav_links.append(
@@ -1288,7 +1375,8 @@ def render_package(git, repo, meta, body, slug):
     # Top banners (sticky): out of date (dirty / behind / diverged) and directives
     # that failed as written. Both are the agent's to fix; neither auto-prompts. There
     # is no coverage check — self-review is about highlights, not completeness, so a
-    # changed line no directive shows is never flagged.
+    # changed line no directive shows is flagged only as the rest of a statement a
+    # range cut (`_cut_statements`).
     banners = [b for b in (mismatch_banner, _errors_banner(errors)) if b]
     main[main.index('__BANNERS__')] = (
         f'<div class="rv-banners">{"".join(banners)}</div>' if banners else '')
@@ -1965,7 +2053,7 @@ def main(argv=None):
     print(f"wrote {out}")
     print(f"open: {url}")
 
-    # Directive errors (malformed, bad ranges, empty embeds) never fail the render:
+    # Directive errors (malformed, bad ranges, cut statements, empty embeds) never fail the render:
     # each renders an inline note, the page lists them in a banner, and the same
     # list lands beside the page as <stem>-errors.json — the file the
     # host's Notify prompt points the agent at (the agent never runs this tool).

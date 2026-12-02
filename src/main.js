@@ -6339,13 +6339,13 @@ const REVIEW_REGEN_PROMPTS = {
 // itself never rides in the prompt (it changes with every re-render, and the agent
 // never runs the renderer, so the file is the only place it can read it). This is
 // not the coverage nudge that was dropped — a changed line no directive shows is
-// never an error.
+// an error only as the rest of a statement a range cut.
 function reviewRegenPrompt(kind) {
   if (kind !== 'errors') return REVIEW_REGEN_PROMPTS[kind] || REVIEW_REGEN_PROMPTS.refresh;
   const pkg = reviewSync && reviewSync.pkg;
   const subject = pkg ? `Review package ${pkg}` : "This review's package";
   const list = pkg ? pkg.replace(/\.md$/i, '-errors.json') : 'its -errors.json sibling';
-  return `${subject} has directive errors (a :::diff/:::code line that fails to parse, a bad line range, or an embed with nothing to show). `
+  return `${subject} has directive errors (a :::diff/:::code line that fails to parse, a bad line range, a range that stops partway through a statement, or an embed with nothing to show). `
     + `Read the list in ${list}, fix each one in the package, and save; the open review re-renders on its own.`;
 }
 ipcMain.handle('rv-regenerate', async (event, { kind } = {}) => {

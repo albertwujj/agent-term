@@ -52,7 +52,9 @@ attributes; they are load-bearing.
 explicit `L<start>-<end>` range, for every file type. A missing range is a
 directive error and embeds no file content. Source diffs show records within
 the new-side range, including deletions at its deletion point; a deleted file
-uses `L1-1`. Markdown embeds show complete changed blocks touching that range,
+uses `L1-1`. A source range that stops partway through a statement is a
+directive error when the rest of the statement is a changed line no `:::diff`
+shows. Markdown embeds show complete changed blocks touching that range,
 omitting unchanged blocks. Such a section still has its
 `data-path`, but anchors at **block granularity**: each prose block carries
 `data-side` + `data-line` (the source line of that block), rather than per-line
@@ -178,8 +180,9 @@ pointer. A conforming agent recognizes such a pointer and reads the store.
 data-rv-regen="<kind>">` in a banner; a click makes the host type the fixed
 prompt for that kind — `refresh` (uncommitted changes), `diverged` (HEAD off the
 range's branch), `scope` (unusable scope), `errors` (directives that failed as
-written: a line that fails to parse, a bad range, an embed with nothing to
-show; never a changed line the package leaves out). The page sends only the
+written: a line that fails to parse, a bad range, a range that cuts a statement,
+an embed with nothing to show; never changed code the package leaves out past a
+whole statement). The page sends only the
 kind, never text. For `errors` the generator MUST write the list beside the
 page as `<page-stem>-errors.json` (a JSON array of strings) and remove it once
 the package is clean; the prompt points the agent at that file.
