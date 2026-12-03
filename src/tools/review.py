@@ -242,7 +242,42 @@ def toks_to_html(toks):
             plain.append(txt)
     if plain:
         buf.append(html.escape("".join(plain)))
-    return "".join(buf) or "&nbsp;"
+    code = Code("".join(buf) or "&nbsp;")
+    code.hang = wrap_hang(toks)
+    return code
+
+
+class Code(str):
+    """One line's highlighted HTML. `hang` is the column the rows it wraps onto
+    start at; it rides on the string so a diff record keeps its shape."""
+    hang = 0
+
+
+TAB_COLS = 8  # the page's tab-size
+# What a comment line opens with before its text: the marker, then a list bullet.
+_COMMENT_LEAD = re.compile(r"(?:#+!?|//+!?|/\*+|\*+(?!/))?[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?")
+
+
+def wrap_hang(toks):
+    """Column a line's wrapped rows start at. A code column is half the page, so
+    long lines wrap, and a row restarting at the cell's edge breaks the block's
+    indentation. Code hangs under its first character. A comment hangs under its
+    text, past the marker and a list bullet, so the marker column keeps one
+    marker per source line and a hand-aligned list stays aligned."""
+    line = "".join(txt for _, txt in toks)
+    body = line.lstrip(" \t")
+    if not body:
+        return 0
+    lead = line[:len(line) - len(body)]
+    first = next(kind for kind, txt in toks if txt.strip())
+    if first == "com":
+        lead += _COMMENT_LEAD.match(body).group()
+    return len(lead.expandtabs(TAB_COLS))
+
+
+def _hang_attr(code):
+    hang = getattr(code, "hang", 0)
+    return f' style="--hang:{hang}"' if hang else ''
 
 
 # ------------------------------- diff parsing ---------------------------------
@@ -304,7 +339,8 @@ def _side(rec, side):
     # textContent is the snippet used for re-anchoring. Don't drop/rename them;
     # `review.py --check <page>` verifies they survive.
     attr = f' data-side="{side}" data-line="{num}"' if num else ''
-    return f'<td class="ln {cls}"{attr}>{num or ""}</td><td class="code {cls}"{attr}>{code}</td>'
+    return (f'<td class="ln {cls}"{attr}>{num or ""}</td>'
+            f'<td class="code {cls}"{attr}{_hang_attr(code)}>{code}</td>')
 
 
 def render_split(header, recs):
@@ -1084,7 +1120,8 @@ def render_code_embed(git, diff_args, repo, tip, path, lo, hi, text_html, note_n
         recs.append(("ctx", None, ln, code))  # new side only: that is the side it shows
         cls = " add" if ln in added else " mv" if ln in moved_here else ""
         attr = f' data-side="new" data-line="{ln}"'
-        rows.append(f'<tr><td class="ln{cls}"{attr}>{ln}</td><td class="code{cls}"{attr}>{code}</td></tr>')
+        rows.append(f'<tr><td class="ln{cls}"{attr}>{ln}</td>'
+                    f'<td class="code{cls}"{attr}{_hang_attr(code)}>{code}</td></tr>')
     _index_recs(index, path, recs)
     if clipped:
         rows.append(f'<tr class="meta"><td class="ln empty"></td><td class="code">(file ends at line {n})</td></tr>')
@@ -1886,7 +1923,11 @@ font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
 .diff td,.cv-code td{vertical-align:top}
 .diff .ln,.cv-code .ln{width:48px;min-width:48px;text-align:right;padding:0 8px;color:var(--muted);
 user-select:none;background:var(--canvas);border-right:1px solid var(--border)}
-.diff .code,.cv-code .code{padding:0 10px;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
+/* A wrapped line's later rows start at --hang columns (wrap_hang), not at the cell's
+   edge, and never past the middle of the column, so a deep line keeps room to wrap in.
+   `hanging` leaves the first row at the edge, where its tabs measure from. */
+.diff .code,.cv-code .code{padding:0 10px;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;
+tab-size:8;text-indent:min(calc(var(--hang,0)*1ch),50%) hanging}
 .diff tr.hh td{background:var(--hh-bg);color:var(--hh-fg)}
 .diff tr.hh .ln{background:var(--hh-bg);color:var(--hh-fg);border-right-color:#b6e3ff}
 .diff tr.meta td,.cv-code tr.meta td{background:var(--canvas);color:var(--muted)}

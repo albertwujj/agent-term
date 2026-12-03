@@ -418,3 +418,39 @@ Weighed and left out:
 - **Braces.** A block or a literal cut between two of its entries shows whole
   statements, and the indentation rule already catches a header shown alone. A
   closing brace left out goes unflagged; no surveyed package had one.
+
+## Wrapped code rows hang under the line's text (2026-12-03)
+
+A code column is half the page, about 110 characters in a 2000px window, and a
+repository that allows 120-character lines fills it. A ten-line comment written
+to that limit wrapped on eight of its lines, and each left a few words that
+restarted at the cell's left edge, twelve columns left of the `#` above them.
+Code cells are `pre-wrap`, so every later row of a wrapped line started there.
+
+Each code cell now carries `--hang`, the column its line's text starts at
+(`wrap_hang`), and the cell's `text-indent: … hanging` starts the later rows
+there.
+
+- **Code hangs under its first character, a comment under its text.** That is
+  past the marker (`#`, `//`, the `*` of a block comment) and a list bullet. The
+  marker column then holds one marker per source line, and the wrapped rest of
+  `# 1. …` lands where the hand-wrapped `#    …` lines below it already sit.
+- **Never past the middle of the column.** The indent is the smaller of
+  `--hang` and 50%, so a line indented 48 columns in a 50-column cell keeps half
+  the cell to wrap in.
+- **Only a style attribute changes.** A cell's text and markup are as before, so
+  the anchor snippet, selection and copy are too. A browser without `hanging`
+  drops the declaration and wraps as before; Electron 43 (Chromium 150) has it.
+
+Weighed and left out:
+
+- **A negative `text-indent` with matching left padding**, the older way to
+  hang. Tab stops count from the cell's content edge, which the padding moves,
+  so a line indented with tabs drew its first row in the wrong place whenever
+  the hang was not a multiple of the tab size: `\t\t// …` with a hang of 19
+  started 36px to the left.
+- **No wrapping, with a scrollbar per side.** A long line would be read by
+  scrolling, and the two sides of a row would scroll apart.
+- **Asking for narrower comments.** The width that fits depends on the window,
+  and the lines are within their repository's limit. Gerrit wraps the same
+  lines at its own 100 columns and restarts them at the edge.

@@ -88,6 +88,56 @@ class SplitDiffLayout(unittest.TestCase):
         self.assertIn('data-side="new" data-line="1"', rendered)
 
 
+class WrappedLineHang(unittest.TestCase):
+    """Where the rows a long line wraps onto start (`wrap_hang`)."""
+
+    def hang(self, line, lang=review.PY, state=None):
+        return review.toks_to_html(review.highlight_line(line, state, lang)[0]).hang
+
+    def test_code_hangs_under_its_first_character(self):
+        self.assertEqual(self.hang("        call(a, b)"), 8)
+        self.assertEqual(self.hang("    x = 1  # trailing"), 4)
+        self.assertEqual(self.hang("top_level()"), 0)
+
+    def test_comment_hangs_under_its_text(self):
+        self.assertEqual(self.hang("    # text"), 6)
+        self.assertEqual(self.hang("    // text", review.CLIKE), 7)
+        self.assertEqual(self.hang("     * text", review.CLIKE, ("com", "*/")), 7)
+
+    def test_comment_list_item_hangs_under_the_item_text(self):
+        self.assertEqual(self.hang("    # 1. first"), 9)
+        self.assertEqual(self.hang("    # - first"), 8)
+        # The hand-wrapped rest of an item already sits there.
+        self.assertEqual(self.hang("    #    rest"), 9)
+
+    def test_tab_counts_to_its_stop(self):
+        self.assertEqual(self.hang("\t\tcall()", review.CLIKE), 16)
+        self.assertEqual(self.hang("\t\t// text", review.CLIKE), 19)
+
+    def test_closing_a_block_comment_is_not_a_marker(self):
+        self.assertEqual(self.hang("     */", review.CLIKE, ("com", "*/")), 5)
+
+    def test_blank_line_has_no_hang(self):
+        self.assertEqual(self.hang(""), 0)
+        self.assertEqual(self.hang("        "), 0)
+
+    def test_cell_carries_the_hang_and_keeps_the_line_text(self):
+        line = "        # note"
+        code = review.toks_to_html(review.highlight_line(line, None, review.PY)[0])
+        rendered = review.render_split(None, [("add", None, 7, code)])
+
+        self.assertIn(
+            '<td class="code add" data-side="new" data-line="7" style="--hang:10">'
+            '        <span class="c-com"># note</span></td>', rendered)
+        self.assertIn("text-indent:min(calc(var(--hang,0)*1ch),50%) hanging", review.TEMPLATE)
+
+    def test_unindented_cell_has_no_style(self):
+        code = review.toks_to_html(review.highlight_line("x = 1", None, review.PY)[0])
+        rendered = review.render_split(None, [("ctx", 3, 3, code)])
+
+        self.assertNotIn("style=", rendered)
+
+
 class DecisionHeadings(unittest.TestCase):
     def render(self, text):
         nav = []
