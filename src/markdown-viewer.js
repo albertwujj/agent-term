@@ -729,9 +729,11 @@ function ensureStyles() {
     }
     /* Amber says one thing only: this needs you. A thread still awaiting the
        agent asks nothing of the user, so it stays as quiet as a resolved one. */
-    .md-thread-card.needs-user { border-left-color: #d97706; }
-    /* A waiting card only exists expanded-for-reading (the rest state is the
-       one-line row below); clicking it folds back, so the whole card affords. */
+    .md-thread-card.needs-user { border-left-color: #d97706; cursor: pointer; }
+    /* Every open card folds to its one-line row on click (a waiting card only
+       exists expanded-for-reading; one that needs you is folded by hand, which
+       is what puts away a thread longer than the page), so the whole card
+       affords. */
     .md-thread-card.waiting { border-left-color: #94a3b8; cursor: pointer; }
     /* Resolved = finished, no turn. Grey, so the one card blocked on you keeps
        the only colored border on the block. */
@@ -754,7 +756,7 @@ function ensureStyles() {
       50%      { border-left-color: #1e293b; box-shadow: -1.5px 0 0 rgba(30, 41, 59, 0.5); }
     }
     body.agent-working .md-thread-card.waiting,
-    body.agent-working .md-thread-waiting-line {
+    body.agent-working .md-thread-waiting-line:not(.needs-user) {
       animation: md-thread-working 1.6s ease-in-out infinite;
     }
     /* Sent edits awaiting the agent pulse the same way, so edit and comment read
@@ -884,6 +886,10 @@ function ensureStyles() {
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    /* A thread that needs you, folded by hand: the row keeps the card's amber,
+       so the one thing that wants action stays marked at a line's height. The
+       agent is not working on it, so it never takes the working pulse. */
+    .md-thread-waiting-line.needs-user { border-left-color: #d97706; }
     .md-thread-resolved-line:hover,
     .md-thread-waiting-line:hover,
     .md-pending-note-mark:hover,
@@ -1263,6 +1269,7 @@ function createMarkdownViewer({
     replyDrafts: new Map(), // thread id → reply text typed and clicked away (rests as a row in the card)
     resolvedExpanded: new Set(), // block anchorIds whose resolved history is unfolded to lines
     expandedThreads: new Set(), // thread ids opened from a resolved/waiting line into a full card
+    foldedThreads: new Map(), // thread id → the agent's word (threadAgentWord) its card was folded under by hand
     remindingThreads: new Set(), // open-token + thread id; shared by both article copies
     editing: null, // open block-editor session
     // A user edit is a comment: strike-in-place marks (<del>/<ins>) over the
@@ -1789,6 +1796,12 @@ function createMarkdownViewer({
     return null;
   }
 
+  // The tallest box kept whole on a page, by the full page height. A taller
+  // one splits on its lines like text.
+  function maxKeepBoxHeight(paneH) {
+    return paneH - 2 * getRenderedLineHeight();
+  }
+
   function keepBoxOuterTop(box) {
     const mt = parseFloat(window.getComputedStyle(box).marginTop) || 0;
     return box.getBoundingClientRect().top - mt;
@@ -1806,8 +1819,11 @@ function createMarkdownViewer({
   // (syncSecondaryPane, flipSpread).
   // A thread card or row is a unit the same way a line is: one cut by the
   // bottom edge ends the page above the box (its margin edge), so no card
-  // sliver or headless tail survives at a page bottom. A box too tall for the
-  // trim floor splits on its lines like text.
+  // sliver or headless tail survives at a page bottom. That holds for a box
+  // the seating pass moves whole onto the next page. One taller than a page is
+  // seated nowhere, so it splits on its lines like text from where it begins:
+  // a page ended above it would leave everything of the card down to the next
+  // page's top on no page at all.
   function trimPageBottom(viewport) {
     const rect = viewport.getBoundingClientRect();
     let cutTop = null;
@@ -1819,7 +1835,7 @@ function createMarkdownViewer({
       : emptyBlockTopAbove(article, elementsAtEdge(rect, rect.bottom - 1), rect.bottom);
     if (blockTop != null && blockTop - rect.top > 80) cutTop = cutTop == null ? blockTop : Math.min(cutTop, blockTop);
     const box = keepBoxAtEdge(rect, rect.bottom - 1);
-    if (box) {
+    if (box && box.getBoundingClientRect().height <= maxKeepBoxHeight(viewport.clientHeight)) {
       const boxRect = box.getBoundingClientRect();
       const outerTop = keepBoxOuterTop(box);
       if (boxRect.bottom > rect.bottom + 0.5 && outerTop < rect.bottom - 0.5 && outerTop - rect.top > 80) {
@@ -2003,8 +2019,7 @@ function createMarkdownViewer({
     const paneH = state.primaryPane.clientHeight || 0;
     const advance = getSpreadPageAdvance();
     if (!paneH || !advance) return;
-    const lineH = getRenderedLineHeight();
-    const maxKeep = paneH - 2 * lineH; // taller boxes split on their lines
+    const maxKeep = maxKeepBoxHeight(paneH); // taller boxes split on their lines
     const gridTop = state.spreadGridTop || 0;
     const replyCard = state.threadReply && state.threadReply.root && state.threadReply.root.closest
       ? state.threadReply.root.closest(KEEP_SELECTOR) : null;
@@ -6568,6 +6583,7 @@ function createMarkdownViewer({
       for (const { threadId } of followUps) {
         state.replyDrafts.delete(threadId);
         state.expandedThreads.delete(threadId);
+        state.foldedThreads.delete(threadId);
       }
       state.blockOverlays = new Map();
       closeActiveCard();
@@ -6758,11 +6774,38 @@ function createMarkdownViewer({
     return msgs.length > 0 && msgs[msgs.length - 1].author === 'agent';
   }
 
-  // An open thread shows its full card while it needs the user, while the
-  // agent's explanation waits on its status, or once opened by hand; awaiting
-  // the agent otherwise, it rests as a line.
+  // The agent has something for the user to read: the thread is blocked on
+  // them, or its explanation waits on its status. Such a thread shows its card
+  // without being asked.
+  function threadCardStands(thread) {
+    return threadNeedsUser(thread) || threadAgentExplaining(thread);
+  }
+
+  // What the agent has said on a thread, and the status it set. A standing
+  // card folded by hand rests only while this is unchanged: a new reply, a
+  // corrected one or a new status is something to read, and the card is back.
+  function threadAgentWord(thread) {
+    const replies = (Array.isArray(thread.messages) ? thread.messages : [])
+      .filter((m) => m && m.author === 'agent').map((m) => m.body || '');
+    return JSON.stringify([thread.status || '', replies]);
+  }
+
+  // An open thread shows its full card once opened by hand, and while its card
+  // stands unless folded by hand; awaiting the agent otherwise, it rests as a
+  // line.
   function openThreadShowsCard(thread) {
-    return threadNeedsUser(thread) || threadAgentExplaining(thread) || state.expandedThreads.has(thread.id);
+    if (state.expandedThreads.has(thread.id)) return true;
+    return threadCardStands(thread) && state.foldedThreads.get(thread.id) !== threadAgentWord(thread);
+  }
+
+  // Open or fold one thread by hand. A row opens into its card; a standing
+  // card folds under what the agent has said so far.
+  function setThreadCardOpen(thread, open) {
+    state.expandedThreads.delete(thread.id);
+    state.foldedThreads.delete(thread.id);
+    if (open === threadCardStands(thread)) return;
+    if (open) state.expandedThreads.add(thread.id);
+    else state.foldedThreads.set(thread.id, threadAgentWord(thread));
   }
 
   // A Send recedes the band (viewer-band.js). A doc refresh still held when it
@@ -6847,6 +6890,16 @@ function createMarkdownViewer({
     mutate();
     if (state.activeCard || state.editing) state.threadRenderPending = true;
     else relayoutThroughQueuedComments();
+  }
+
+  // A card longer than the page is folded from whichever page of it is being
+  // read, and the row it folds to sits where the card began, which can be a
+  // page back. Folding turns the spread to the row; one already on show stays
+  // where it is.
+  function bringThreadRowIntoSpread(thread) {
+    if (!state.article) return;
+    const row = state.article.querySelector(`[data-md-keep-key="${escapeSelectorValue(`thread:${thread.id}`)}"]`);
+    if (row && !row.classList.contains('md-thread-card')) bringIntoSpread(row);
   }
 
   // The fold control, on the newest thread's row (line or card) in both
@@ -6959,7 +7012,7 @@ function createMarkdownViewer({
     line.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
-      applyThreadFold(() => state.expandedThreads.add(thread.id));
+      applyThreadFold(() => setThreadCardOpen(thread, true));
     });
     return line;
   }
@@ -6967,25 +7020,27 @@ function createMarkdownViewer({
   // A sent thread awaiting the agent rests as the same one-line row a
   // queued draft collapses to, rather than restating words you just wrote.
   // Click reads it back (opens the full card; the card folds again on click).
-  // The working pulse rides this row while the agent runs.
+  // The working pulse rides this row while the agent runs. A thread that needs
+  // the user rests as this row only when folded by hand, and stays amber.
   function buildWaitingThreadLine(thread) {
+    const needsUser = threadNeedsUser(thread);
     const line = document.createElement('div');
-    line.className = 'md-thread-waiting-line';
+    line.className = `md-thread-waiting-line${needsUser ? ' needs-user' : ''}`;
     fillThreadHook(line, thread);
-    line.title = 'Waiting for the agent — click to open';
+    line.title = needsUser ? 'Needs your reply — click to open' : 'Waiting for the agent — click to open';
     line.addEventListener('mousedown', (event) => event.stopPropagation());
     line.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
-      applyThreadFold(() => state.expandedThreads.add(thread.id));
+      applyThreadFold(() => setThreadCardOpen(thread, true));
     });
     return line;
   }
 
   // An open thread's flow element: blocked-on-you renders the full card (it is
-  // the worklist — folding it would hide the one thing that needs the user),
-  // and so does the agent's explanation ahead of its edit; awaiting the agent
-  // otherwise rests as a one-line row until clicked open.
+  // the worklist, so it never folds on its own, only by hand), and so does the
+  // agent's explanation ahead of its edit; awaiting the agent otherwise rests
+  // as a one-line row until clicked open.
   function buildOpenThreadElement(thread, lost, opts) {
     if (openThreadShowsCard(thread)) return buildThreadCard(thread, lost, opts);
     return buildWaitingThreadLine(thread);
@@ -7003,28 +7058,28 @@ function createMarkdownViewer({
       : (waiting ? 'waiting' : 'needs-user')}`;
     card.addEventListener('mousedown', (event) => event.stopPropagation());
     card.addEventListener('dblclick', (event) => event.stopPropagation());
-    // A waiting or resolved card is the read-back state of its resting row, so
-    // its whole surface folds back on click; the agent's explanation waiting on
-    // its status has no row to fold to. Guarded: buttons and the reply
-    // composer keep their clicks, and a text-selection drag is reading, not
-    // folding.
-    if ((waiting && !threadAgentExplaining(thread)) || thread.status === 'resolved') {
-      card.addEventListener('click', (event) => {
-        if (event.target.closest && event.target.closest('button, .md-thread-reply')) return;
-        const sel = window.getSelection && window.getSelection();
-        if (sel && sel.rangeCount && !sel.isCollapsed) return;
-        if (state.threadReply && state.threadReply.threadId === thread.id) return;
-        event.preventDefault();
-        event.stopPropagation();
-        applyThreadFold(() => state.expandedThreads.delete(thread.id));
-      });
-    }
+    // Every card folds to its resting row on a click anywhere on it: a waiting
+    // or resolved card is the read-back state of that row, and a card that
+    // stands on its own (it needs the user, or the agent's explanation waits on
+    // its status) is put away by hand, which is the only way past one longer
+    // than the page. Guarded: buttons and the reply composer keep their
+    // clicks, and a text-selection drag is reading, not folding.
+    card.addEventListener('click', (event) => {
+      if (event.target.closest && event.target.closest('button, .md-thread-reply')) return;
+      const sel = window.getSelection && window.getSelection();
+      if (sel && sel.rangeCount && !sel.isCollapsed) return;
+      if (state.threadReply && state.threadReply.threadId === thread.id) return;
+      event.preventDefault();
+      event.stopPropagation();
+      applyThreadFold(() => setThreadCardOpen(thread, false));
+      bringThreadRowIntoSpread(thread);
+    });
 
     // No title (the first message IS the title), no `read` pill (that state is
-    // gone — only blocked-or-done can be acted on), and no fold control on a
-    // needs-user card: it is blocking the agent, so folding it would hide the
-    // one thing that needs the user. Waiting and resolved cards fold on click
-    // (above).
+    // gone — only blocked-or-done can be acted on), and no fold control: the
+    // card's own surface folds it (above). A needs-user card never folds on
+    // its own, since that would hide the one thing that needs the user; folded
+    // by hand, its row stays amber and the agent's next word opens it again.
     // The head exists only to carry a lost-anchor warning.
     if (lost) {
       const head = document.createElement('div');
@@ -7466,6 +7521,7 @@ function createMarkdownViewer({
       // back to the agent — the same just-sent state as a fresh comment, so it
       // rests as the waiting line rather than staying expanded.
       state.expandedThreads.delete(thread.id);
+      state.foldedThreads.delete(thread.id);
       adoptThreadStore(result.data);
       if (!toPrompt) sentFromViewer();
       if (state.pendingRefreshResult) state.pendingRefreshBeforeSend = true;

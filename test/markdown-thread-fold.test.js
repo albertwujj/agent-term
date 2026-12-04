@@ -214,6 +214,38 @@ async function run() {
   await sleep(1400); // the next tick flushes what was held
   check('and lands once the block is disarmed', !!find('.md-thread-card.needs-user'));
 
+  // --- a card that stands on its own folds by hand, until the agent speaks ---
+  // It used to have no fold at all, so a thread longer than the page could not
+  // be put away.
+  const needsCard = () => find('.md-thread-card.needs-user');
+  const needsRow = () => find('.md-thread-waiting-line.needs-user');
+  clickSel('.md-thread-card.needs-user');
+  await sleep(20);
+  check('a card that needs the user folds to its row on click', !needsCard() && !!needsRow());
+  check('the row is the thread\'s own hook', /Take a look at the second one/.test(needsRow()?.textContent || ''));
+  clickSel('.md-thread-resolved-line');
+  await sleep(20);
+  clickSel('.md-thread-card.resolved');
+  await sleep(20);
+  check('the fold holds across a re-render', !needsCard() && !!needsRow());
+  clickSel('.md-thread-waiting-line.needs-user');
+  await sleep(20);
+  check('clicking the row opens the card again', !!needsCard() && !needsRow());
+  clickSel('.md-thread-card.needs-user');
+  await sleep(20);
+  store.threads[1].messages.push({ author: 'agent', body: 'The first half, or the second?', ts: 5, turn: 3 });
+  await sleep(1400);
+  check('the agent\'s next word opens a card folded by hand', !!needsCard() && !needsRow());
+  delete store.threads[1].status; // the agent's explanation, its status still to come
+  await sleep(1400);
+  clickSel('.md-thread-card.waiting');
+  await sleep(20);
+  check('an explanation waiting on its status folds to the waiting row',
+    !find('.md-thread-card.waiting') && !!find('.md-thread-waiting-line:not(.needs-user)'));
+  store.threads[1].status = 'open';
+  await sleep(1400);
+  check('and the status it waited on opens the card', !!needsCard());
+
   // --- a block's resolved history: newest first, folded to the newest ---
   document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { bubbles: true, key: 'Escape' }));
   await sleep(20);

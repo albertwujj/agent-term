@@ -1122,6 +1122,27 @@ pushes and their momentum keep the travel rule. The rules and their device
 numbers are in `wheel-turns.js`; `test/wheel-turns.test.js` replays each
 device's pattern.
 
+## A long thread folds, and reads whole (2026-12-03)
+
+**Every card folds on click.** A card that stands on its own, because the
+thread needs the user or the agent's explanation waits on its status, had no
+fold: folding would hide the one thing that needs the user. An agent reply
+longer than the page made that card something the reader could not put aside.
+It now folds as a waiting or resolved card does, on a click anywhere on it,
+and only by hand. Its row keeps the amber edge and takes no working pulse (an
+explanation folds to the plain waiting row), and the agent's next reply or
+status opens the card again (`threadAgentWord`). Folded from a later page of
+the card, the spread turns to the row. The cost is the one the other cards
+already pay: the first click of a double-click folds the card, so text in it
+is selected by drag.
+
+**A card taller than a page starts under its block.** The bottom trim ended a
+page above any card its edge cut, which is right for a card the seating pass
+moves whole onto the next page. A card taller than a page is seated nowhere,
+so everything of it from that cut down to the next page's top was on no page.
+The trim now leaves such a card to split on its lines (`maxKeepBoxHeight`,
+shared with the seating). `test/e2e/md-fold-tall-card.mjs` covers both.
+
 ## Open questions
 
 - Default wording of the instruction template (tune against real agent behavior).
