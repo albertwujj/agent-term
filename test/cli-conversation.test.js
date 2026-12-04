@@ -239,8 +239,10 @@ db.commit()`, aged]);
       const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-term-claude-'));
       const sessions = path.join(root, 'claude', 'sessions');
       fs.mkdirSync(sessions, { recursive: true });
-      const shell = spawn('sh', ['-c', 'sleep 30 & sleep 30 & wait'], { stdio: 'ignore', detached: true });
+      // The children and the probe share one config directory, as they do
+      // when it is set for the whole login.
       const env = { ...process.env, CLAUDE_CONFIG_DIR: path.join(root, 'claude') };
+      const shell = spawn('sh', ['-c', 'sleep 30 & sleep 30 & wait'], { stdio: 'ignore', detached: true, env });
       const run = (pidExpr) => execFileSync('bash', ['-c', claudeRecordScript(pidExpr)], { env, stdio: ['ignore', 'pipe', 'pipe'] }).toString();
       try {
         let children = [];
@@ -255,6 +257,60 @@ db.commit()`, aged]);
           JSON.stringify({ pid: Number(children[0]), sessionId: CHAT, cwd: root, kind: 'interactive' }) + '\n');
         assert.deepStrictEqual(readClaudeRecord(run(String(shell.pid))), { id: CHAT, dir: root });
         assert.throws(() => run('$(cat -- /nonexistent/agent-term-pid)'), (err) => err.status === 1);
+      } finally {
+        try { process.kill(-shell.pid, 'SIGKILL'); } catch {}
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+    });
+  }
+
+  if (fs.existsSync('/proc/self/environ')) {
+    await check('Claude probe script: looks under the config directory each process was started with, not the probe\'s', async () => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-term-claude-'));
+      const home = path.join(root, 'home');
+      const own = path.join(root, 'own');
+      const probes = path.join(root, 'probes');
+      const sessionsOf = (configDir) => path.join(configDir, 'sessions');
+      for (const dir of [path.join(home, '.claude'), own, probes]) fs.mkdirSync(sessionsOf(dir), { recursive: true });
+      const plain = { ...process.env, HOME: home };
+      delete plain.CLAUDE_CONFIG_DIR;
+      // One child started with a config directory of its own (an account
+      // kept for one folder), one with none; the probe's shell has a third.
+      const shell = spawn('sh', ['-c', 'CLAUDE_CONFIG_DIR="$1" sleep 30 & sleep 30 & wait', '_', own],
+        { stdio: 'ignore', detached: true, env: plain });
+      const run = () => readClaudeRecord(execFileSync('bash', ['-c', claudeRecordScript(String(shell.pid))],
+        { env: { ...plain, CLAUDE_CONFIG_DIR: probes }, stdio: ['ignore', 'pipe', 'pipe'] }).toString());
+      const record = (configDir, pid, sessionId) => fs.writeFileSync(path.join(sessionsOf(configDir), `${pid}.json`),
+        JSON.stringify({ pid: Number(pid), sessionId, cwd: root, kind: 'interactive' }) + '\n');
+      const OTHER = '0b6f3c52-7a1e-4d0c-9a55-3f6a8f1d2c47';
+      try {
+        // Each child's environment is its own once the shell's fork has
+        // become the sleep.
+        const ownsConfig = (pid) => {
+          try { return fs.readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').includes(`CLAUDE_CONFIG_DIR=${own}`); } catch { return false; }
+        };
+        const isSleep = (pid) => {
+          try { return fs.readFileSync(`/proc/${pid}/comm`, 'utf8').trim() === 'sleep'; } catch { return false; }
+        };
+        let children = [];
+        for (let i = 0; i < 50; i++) {
+          try { children = execFileSync('pgrep', ['-P', String(shell.pid)]).toString().trim().split(/\s+/).filter(Boolean); } catch {}
+          if (children.length === 2 && children.every(isSleep) && children.filter(ownsConfig).length === 1) break;
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        const withOwn = children.find(ownsConfig);
+        const withNone = children.find((pid) => !ownsConfig(pid));
+        assert.ok(withOwn && withNone && children.length === 2, 'the shell runs one child of each kind');
+        // Records under the probe's own config directory are neither child's.
+        record(probes, withOwn, OTHER);
+        record(probes, withNone, OTHER);
+        assert.strictEqual(run(), null);
+        record(own, withOwn, CHAT);
+        assert.deepStrictEqual(run(), { id: CHAT, dir: root });
+        fs.rmSync(path.join(sessionsOf(own), `${withOwn}.json`));
+        // A process started with no config directory keeps its record under ~/.claude.
+        record(path.join(home, '.claude'), withNone, OTHER);
+        assert.deepStrictEqual(run(), { id: OTHER, dir: root });
       } finally {
         try { process.kill(-shell.pid, 'SIGKILL'); } catch {}
         fs.rmSync(root, { recursive: true, force: true });

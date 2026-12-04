@@ -104,15 +104,25 @@ const cpuFor = (cores, ms) => Math.round(cores * ms * 1e4);
     await check('session script finds the record of the shell\'s child', async () => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spin-watch-'));
       fs.mkdirSync(path.join(dir, 'sessions'));
-      const shell = spawn('bash', ['-c', 'sleep 30 & echo $!; wait'], { stdio: ['ignore', 'pipe', 'ignore'] });
+      // The config directory is the child's own: the probe's shell is given
+      // another, which holds no record.
+      const shell = spawn('bash', ['-c', 'sleep 30 & echo $!; wait'],
+        { stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, CLAUDE_CONFIG_DIR: dir } });
       try {
         const child = await new Promise((resolve) => shell.stdout.once('data', (d) => resolve(String(d).trim())));
+        // The child's environment is its own once bash's fork has become the sleep.
+        for (let i = 0; i < 50; i++) {
+          let comm = '';
+          try { comm = fs.readFileSync(`/proc/${child}/comm`, 'utf8').trim(); } catch {}
+          if (comm === 'sleep') break;
+          await new Promise((r) => setTimeout(r, 100));
+        }
         const pidFile = path.join(dir, 'pid');
         fs.writeFileSync(pidFile, `${shell.pid}\n`);
         const run = () => {
           try {
             return execFileSync('bash', ['-c', claudeSessionScript(pidFile, shellEscape)],
-              { env: { ...process.env, CLAUDE_CONFIG_DIR: dir } }).toString();
+              { env: { ...process.env, CLAUDE_CONFIG_DIR: path.join(dir, 'elsewhere') } }).toString();
           } catch (err) {
             return { code: err.status };
           }

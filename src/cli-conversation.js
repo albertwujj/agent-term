@@ -26,7 +26,9 @@
 // Where Claude's id comes from. Every interactive Claude Code writes
 // <config dir>/sessions/<its pid>.json from startup on: `sessionId` is the
 // conversation on screen, and an in-CLI /resume rewrites it at once
-// (Claude Code 2.1.319). `cwd` is the directory it runs in, which the
+// (Claude Code 2.1.319). The config directory is the one that Claude was
+// started with, which two Claudes on one machine need not share
+// (CLAUDE_SESSIONS_DIR_SH). `cwd` is the directory it runs in, which the
 // resume starts from; `claude --resume <id>` also found a conversation from
 // another directory, so that choice is a safe one rather than a required
 // one. The same record already serves the WSL spin heal (wsl-spin-watch.js),
@@ -149,12 +151,23 @@ function readCursorChat(stdout, md5) {
   return dir ? { id: chat.id, dir } : { id: null };
 }
 
+// POSIX: sets $dir to the sessions directory of the Claude Code running as
+// pid $c, which is under the config directory that process was started with:
+// its own CLAUDE_CONFIG_DIR, else ~/.claude. The probe's shell cannot stand
+// in for it where the variable is set per launch (an account per folder), so
+// Linux and WSL read the process's environment. Where that cannot be read
+// (macOS has no /proc), the probe's own CLAUDE_CONFIG_DIR is used.
+const CLAUDE_SESSIONS_DIR_SH = 'if [ -r "/proc/$c/environ" ]; then '
+  + "dir=$({ tr '\\0' '\\n' < \"/proc/$c/environ\"; } 2>/dev/null | sed -n 's/^CLAUDE_CONFIG_DIR=//p' | head -n 1); "
+  + 'else dir=$CLAUDE_CONFIG_DIR; fi; '
+  + 'dir="${dir:-$HOME/.claude}/sessions"; ';
+
 // POSIX: "claude<TAB><the record on one line>" for each descendant of the
 // shell that has a Claude Code session record.
 function claudeRecordScript(pidExpr) {
-  return 'dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/sessions"; '
-    + forEachDescendant(pidExpr,
-      'if [ -f "$dir/$c.json" ]; then printf \'claude\\t\'; tr -d \'\\n\\t\' < "$dir/$c.json"; echo; fi;');
+  return forEachDescendant(pidExpr,
+    CLAUDE_SESSIONS_DIR_SH
+    + 'if [ -f "$dir/$c.json" ]; then printf \'claude\\t\'; tr -d \'\\n\\t\' < "$dir/$c.json"; echo; fi;');
 }
 
 // The interactive sessions among the records. A `claude -p` the agent runs
@@ -281,6 +294,7 @@ function sameConversation(a, b) {
 module.exports = {
   cursorChatScript,
   readCursorChat,
+  CLAUDE_SESSIONS_DIR_SH,
   claudeRecordScript,
   readClaudeRecord,
   codexThreadScript,

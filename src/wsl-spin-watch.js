@@ -18,6 +18,8 @@
 
 'use strict';
 
+const { CLAUDE_SESSIONS_DIR_SH } = require('./cli-conversation');
+
 const SPIN_PROBE_MS = 5 * 60_000;
 const SPIN_CORES = 0.5;
 const SPIN_SAMPLES = 2;
@@ -77,11 +79,12 @@ function createSpinWatch({ cores = SPIN_CORES, samples = SPIN_SAMPLES } = {}) {
 }
 
 // POSIX: Claude's own record of the shell's child process
-// (<config dir>/sessions/<pid>.json), printed as is; exit 1 when the shell's
-// children include no Claude process.
+// (<that child's config dir>/sessions/<pid>.json), printed as is; exit 1 when
+// the shell's children include no Claude process.
 function claudeSessionScript(pidFile, shellEscape) {
-  return `pid=$(cat -- ${shellEscape(pidFile)}) && dir="\${CLAUDE_CONFIG_DIR:-$HOME/.claude}/sessions" && `
+  return `pid=$(cat -- ${shellEscape(pidFile)}) && `
     + 'for c in $(cat "/proc/$pid/task/$pid/children" 2>/dev/null); do '
+    + CLAUDE_SESSIONS_DIR_SH
     + '[ -f "$dir/$c.json" ] && { cat -- "$dir/$c.json"; exit 0; }; done; exit 1';
 }
 
