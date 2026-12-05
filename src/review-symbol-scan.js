@@ -6,8 +6,10 @@
 //
 // What is searched: the word under the pointer (letters, digits, `_`), whole
 // words only and case-sensitive, so `id` never lands inside `width`. A
-// right-click inside a selection searches exactly the selection instead, for
-// `foo.bar` or part of a name.
+// right-click inside a selection searches exactly the selection instead,
+// wherever that text occurs: `foo.bar`, or `id` inside `width` too. Part of a
+// name cannot be searched: a selection on the page covers whole words
+// (word-snap.js).
 //
 // Where they are: a rail along the right edge marks each occurrence at its
 // place in the page, and a click on a mark scrolls there. A pill names the

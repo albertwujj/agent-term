@@ -165,17 +165,22 @@ try {
   assert.equal(cleared.pill, '', 'Esc removes the pill');
   console.log('PASS Esc clears the scan');
 
-  // A selection of part of a name: `Id` inside fetchById, exact and case-sensitive.
+  // The same word as a selection: `id` selected on new line 2 is searched as
+  // exactly that text, so it is also found inside `width` (twice), and still
+  // case-sensitively: not the `Id` of fetchById. A whole word is selected
+  // because that is all a drag on a code line selects: releasing the button,
+  // the right one included, grows a selection to whole words, so one of part
+  // of a name would not stay.
   await inReview(`(() => {
-    const cell = document.querySelector('td.code[data-side="new"][data-line="3"]');
+    const cell = document.querySelector('td.code[data-side="new"][data-line="2"]');
     const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
     let node;
     while ((node = walker.nextNode())) {
-      const at = node.data.indexOf('fetchById');
+      const at = node.data.indexOf(' id ');
       if (at === -1) continue;
       const r = document.createRange();
-      r.setStart(node, at + 7);
-      r.setEnd(node, at + 9);
+      r.setStart(node, at + 1);
+      r.setEnd(node, at + 3);
       getSelection().removeAllRanges();
       getSelection().addRange(r);
       return true;
@@ -191,9 +196,9 @@ try {
     const s = await state();
     return s.hits ? s : false;
   }, 'a right-click inside a selection did not search it');
-  assert.equal(bySelection.pill, 'Id');
-  assert.equal(bySelection.hits, 2, 'the selection matches inside words, case-sensitively');
-  assert.equal(bySelection.selection, 'Id', 'the selection stays');
+  assert.equal(bySelection.pill, 'id');
+  assert.equal(bySelection.hits, 7, 'the selection matches inside words too, case-sensitively');
+  assert.equal(bySelection.selection, 'id', 'the selection stays');
   console.log('PASS a right-click inside a selection searches exactly the selection');
 
   // A right-click on a prose word scans it and leaves no comment armed.
