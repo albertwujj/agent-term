@@ -91,8 +91,10 @@ const strip = () => document.querySelector('.rv-edit-compose');
 const armedWash = (el) => el.classList.contains('rv-edit-armed');
 
 // jsdom has no layout: `aim` names the text spot the hit-test returns, and
-// every range box holds the click point.
+// every range box holds the click point (x = 5). A click at PAST is beside
+// that box instead: on the spot just after a character, not on it.
 const BOX = { width: 10, height: 10, left: 0, right: 10, top: 0, bottom: 10 };
+const PAST = 12;
 dom.window.Range.prototype.getClientRects = () => [BOX];
 let aimed = null;
 document.caretRangeFromPoint = () => {
@@ -120,7 +122,7 @@ function aimEnd(el) {
   const last = nodes.reverse().find((t) => /\S/.test(t.data));
   aimed = { node: last, offset: last.data.search(/\S\s*$/) + 1 };
 }
-const clickAt = (el) => el.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, clientX: 5, clientY: 5, detail: 1 }));
+const clickAt = (el, x = 5) => el.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, clientX: x, clientY: 5, detail: 1 }));
 // A beforeinput delete of the char before the caret, as Chromium hands it
 // over: across text nodes, since each typed key is a node of its own.
 function erase(el) {
@@ -304,7 +306,7 @@ async function run() {
   check('a click on a revisitable block\'s words arms it', armedWash(p1));
   click(document.body);
   aimEnd(p1);
-  clickAt(p1); // after the last word: the edit reopens there
+  clickAt(p1, PAST); // after the last word: the edit reopens there
   erase(p1); // strikes the last unit, the full stop
   check('a click after the last word reopens the edit with the marks kept',
     ctl.isEditing() && p1.getAttribute('contenteditable') === 'true'
@@ -371,7 +373,7 @@ async function run() {
   // — Send on a mark-less session still keeps its "Send all" promise: nothing
   //   is written for THIS edit, but the host is asked to flush what's pending —
   aimEnd(p2);
-  clickAt(p2); // the editor opens after the last word, nothing typed
+  clickAt(p2, PAST); // the editor opens after the last word, nothing typed
   check('a click after the last word opens a mark-less session with the gap caret',
     ctl.isEditing() && p2.classList.contains('md-gap-caret') && !p2.querySelector('del.md-pending-del, ins.md-pending-ins'));
   const moved = document.createRange();
@@ -471,11 +473,20 @@ async function run() {
     click(document.body);
 
     aimEnd(p1);
-    clickAt(p1);
+    clickAt(p1, PAST);
     check('a click after the last word opens the editor there with the gap caret',
       ctl.isEditing() && p1.classList.contains('md-gap-caret'));
     for (const ch of 'Daily') typeChar(p1, ch);
     check('a word typed at the end gets its own space', p1.textContent === `${P1} Daily`, p1.textContent);
+    key(p1, { key: 'Escape' });
+
+    aimEnd(p1);
+    clickAt(p1); // on the final full stop itself
+    check('a click on the full stop opens the editor before it',
+      ctl.isEditing() && p1.classList.contains('md-gap-caret') && !p1.classList.contains('md-gap-caret-end'));
+    for (const ch of 'daily') typeChar(p1, ch);
+    check('a word typed there gets a space before it and none after',
+      p1.textContent === P1.replace(/\.$/, ' daily.'), p1.textContent);
     key(p1, { key: 'Escape' });
 
     aim(p1, 'utilizes', 0); // the near half of the word after the space

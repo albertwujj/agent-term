@@ -14,7 +14,9 @@
 //    edit and a comment; To comment shows only while nothing would be dropped
 //  - the strip's Revert drops a reopened edit whole
 // jsdom has no layout, so the hit-test is stubbed: `aim` names the text spot
-// caretRangeFromPoint returns, and every range box contains the click point.
+// caretRangeFromPoint returns, and every range box contains the click point
+// (x = 5). A click at PAST is beside that box instead: on the spot just after
+// a character, not on it.
 
 const { JSDOM } = require('jsdom');
 
@@ -41,6 +43,7 @@ if (!dom.window.CSS) dom.window.CSS = { escape: (s) => s };
 if (!dom.window.CSS.highlights) dom.window.CSS.highlights = new Map();
 if (!dom.window.Highlight) dom.window.Highlight = class { constructor() {} };
 const BOX = { width: 10, height: 10, left: 0, right: 10, top: 0, bottom: 10 };
+const PAST = 12;
 dom.window.Range.prototype.getClientRects = () => [BOX];
 dom.window.Range.prototype.getBoundingClientRect = () => BOX;
 
@@ -118,8 +121,8 @@ function aim(text, needle, delta = 0) {
   }
   throw new Error(`no "${needle}" in "${text}"`);
 }
-async function clickAimed(el, target = el) {
-  target.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, clientX: 5, clientY: 5, detail: 1 }));
+async function clickAimed(el, target = el, x = 5) {
+  target.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, clientX: x, clientY: 5, detail: 1 }));
   await sleep(10);
 }
 function type(el, data) {
@@ -760,11 +763,51 @@ async function run() {
   // --- the end of a block is a gap too: a word typed there gets its space ---
   {
     const el = aim('Fifth paragraph', 'check.', 6); // just after the final "."
-    await clickAimed(el);
-    check('a click after a block\'s last word opens the editor there', editing() === el && el.classList.contains('md-gap-caret'));
+    await clickAimed(el, el, PAST);
+    check('a click just after a block\'s last character opens the editor at its end',
+      editing() === el && el.classList.contains('md-gap-caret-end'));
     type(editing(), 'Done');
     check('a word typed at the end gets its own space',
       editing().textContent === 'Fifth paragraph for the revert check. Done', editing().textContent);
+    await reset();
+  }
+
+  // --- punctuation after a word is a gap: the caret goes before it ---
+  {
+    const el = aim('Fifth paragraph', 'check.', 6); // on the final ".", its right half
+    await clickAimed(el);
+    check('a click on a full stop opens the editor before it',
+      editing() === el && el.classList.contains('md-gap-caret') && !el.classList.contains('md-gap-caret-end'));
+    type(editing(), 'now');
+    check('a word typed there gets a space before it and none after',
+      editing().textContent === 'Fifth paragraph for the revert check now.', editing().textContent);
+    type(editing(), ' ');
+    editing().dispatchEvent(new dom.window.Event('blur'));
+    await sleep(10);
+    check('a space typed before the full stop is dropped when the edit rests',
+      block('Fifth paragraph').textContent === 'Fifth paragraph for the revert check now.', block('Fifth paragraph').textContent);
+    const row = primary().querySelector('.md-pending-note-mark');
+    row.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+    await sleep(10);
+    stripButton('Revert').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+    await sleep(10);
+  }
+  {
+    const el = aim('Fifth paragraph', 'check.', 5); // the near half of the word's last letter
+    await clickAimed(el);
+    check('the near half of the word\'s last letter opens the same caret', editing() === el && el.classList.contains('md-gap-caret'));
+    erase(editing());
+    check('⌫ there strikes the word before', marks(editing()) === 'Fifth paragraph for the revert [check].', marks(editing()));
+    await reset();
+    await clickAimed(aim('Fifth paragraph', 'check.', 5)); // the reset redrew the block
+    erase(editing(), false);
+    check('Delete there strikes the full stop', marks(editing()) === 'Fifth paragraph for the revert check[.]', marks(editing()));
+    await reset();
+  }
+  {
+    const el = aim('total = add', 'first,', 6); // a comma in a code block
+    await clickAimed(el);
+    check('punctuation in code is not a gap: the click arms the block', !editing() && el.classList.contains('md-comment-target-active'));
     await reset();
   }
 

@@ -1143,6 +1143,43 @@ so everything of it from that cut down to the next page's top was on no page.
 The trim now leaves such a card to split on its lines (`maxKeepBoxHeight`,
 shared with the seating). `test/e2e/md-fold-tall-card.mjs` covers both.
 
+## A click on punctuation, and just after the end (2026-12-05)
+
+Discussion record: `.git/discussion/md-table-cells-and-punctuation.md`.
+Extends "What's under the pointer picks the state" above; the hit-tests are
+`gapCharAtPoint` and `blockEndAtPoint` in `edit-marks.js`, shared with the
+review's commit message.
+
+**Punctuation after a word is a gap.** Inside an open edit the caret could
+already rest between a word and its full stop, and a word typed there came
+out as `waits forever.`, but nothing on the page opened the edit there: the
+stop's left half armed the block and its right half was the near half of the
+space after it. A click on a punctuation run that follows a word, or on the
+near half of that word's last letter, now opens the editor between the two,
+the block caret on the punctuation. The whole run means "before it". A full
+stop is about 4px wide, so its halves cannot mean two places, and the rule a
+reader can hold is: click the mark to write before it, the space to write
+after it. The cost is that a stop's right half no longer reaches the spot
+after it; the space and the near half of the next word still do. Left alone:
+punctuation with a word joined on after it (`book/books`, `well-known`, a
+URL), where the click is on one run; an opening bracket or quote, which
+belongs with what follows; and code, inline or block, where punctuation is
+syntax (a stop after a code span is prose and counts). A typed trailing space
+is dropped before punctuation when the edit rests (`waits forever .`), as it
+already was against a gap's own space.
+
+**The spot just after a block's last character is its end.** The end was
+reached only by the near half of the last character, which for a final full
+stop is 2px, and with the whole stop now meaning "before it" there would have
+been no click for adding a sentence at the end. The spot where the end caret
+is drawn counts: from the last character's right edge for half its box's
+height (about a letter, the font setting both), and the caret may land past
+white space that trails the text. The rest of a blank line still arms the
+block for a comment.
+
+`test/click-gap.test.js` lays a block out on a mocked line and clicks each
+half of each character; `test/e2e/md-click-insert.mjs` clicks real boxes.
+
 ## Open questions
 
 - Default wording of the instruction template (tune against real agent behavior).

@@ -48,7 +48,7 @@ function isMutatingEntryKey(event) {
   return [...k].length === 1;
 }
 
-const { pageUnits, newWordSpacing, wordEraseSpan, HOLD_WORD_MS } = require('./word-snap');
+const { pageUnits, isOpener, wordStartsAt, newWordSpacing, wordEraseSpan, HOLD_WORD_MS } = require('./word-snap');
 
 function markWrapping(node, sel) {
   const el = node && node.nodeType === 3 ? node.parentElement : node;
@@ -662,28 +662,27 @@ function cellPositionFor(node) {
   return at;
 }
 
-// The on-screen character beside (node, index), walking across text nodes:
-// step -1 is the one before, +1 the one after. '' past the block's edge.
-function screenCharBeside(nodes, node, index, step) {
-  let i = nodes.indexOf(node);
-  let at = index + step;
-  while (i >= 0 && i < nodes.length) {
-    const data = nodes[i].data;
-    if (at >= 0 && at < data.length) return data[at];
-    i += step;
-    if (i < 0 || i >= nodes.length) break;
-    at = step < 0 ? nodes[i].data.length - 1 : 0;
-  }
-  return '';
-}
-
-// The gap under a click: one whitespace character between two non-space
-// characters on screen (struck text counts: it is still on the page), in
-// prose (never in a code block), outside the user's own marks. A click is at
-// the gap when the caret would land beside that space, the nearest letter
-// boundary as any editor places it: on the space itself, or on the near half
-// of the letter either side. A click past a line's end is never at a gap.
-// Returns { node, index } of the space, or null.
+// The gap under a click, the spot where a click on the page inserts a new
+// word. Two kinds, in prose (never in a code block) and outside the user's
+// own marks; struck text counts as on screen, since it is still on the page.
+//
+// A space: one whitespace character between two non-space characters. A
+// click is at it when the caret would land beside that space, the nearest
+// letter boundary as any editor places it: on the space itself, or on the
+// near half of the letter either side. A click past a line's end is never at
+// a gap.
+//
+// The seam between a word and the punctuation after it (`waits|.`), the way
+// to put a word before a full stop: a click on the punctuation, anywhere on
+// it, or on the near half of the word's last letter. A mark is too narrow
+// for its two halves to mean two places, so all of it means "before it" and
+// the space after it means "after it". Not where another word is joined on
+// after the punctuation (`book/books`, a URL), where a click is on one run;
+// not before an opening bracket or quote, which belongs with what follows;
+// and not inside code, where punctuation is syntax.
+//
+// Returns { node, index } of the character the caret goes before (the space,
+// or the punctuation's first character), or null.
 const GAP_MARKS = 'del.md-pending-del, ins.md-pending-ins, del.md-sent-del, ins.md-sent-ins';
 function gapCharAtPoint(block, x, y) {
   if (!block || typeof document.caretRangeFromPoint !== 'function') return null;
@@ -701,29 +700,54 @@ function gapCharAtPoint(block, x, y) {
     for (let i = nodes.length - 1; i >= 0; i--) if (k >= starts[i]) return { node: nodes[i], offset: k - starts[i] };
     return null;
   };
+  // Whether the point is on the characters from..to themselves: past a
+  // line's end the nearest boundary can sit beside a gap too.
+  const onChars = (from, to) => {
+    const a = at(from);
+    const b = at(to);
+    const run = document.createRange();
+    run.setStart(a.node, a.offset);
+    run.setEnd(b.node, b.offset + 1);
+    return Array.from(run.getClientRects()).some((r) => r.width > 0
+      && x >= r.left && x < r.right && y >= r.top && y <= r.bottom);
+  };
+  const inProse = (k, code) => {
+    const parent = at(k).node.parentElement;
+    return !!parent && !parent.closest(code ? 'pre, code' : 'pre') && !parent.closest(GAP_MARKS);
+  };
   const caret = starts[hitIndex] + hit.startOffset;
+  const units = pageUnits(text);
+  for (let i = 1; i < units.length; i++) {
+    const word = units[i - 1];
+    const mark = units[i];
+    if (mark.start > caret) break;
+    if (caret > mark.end || mark.word || !word.word || word.end !== mark.start) continue;
+    if (units[i + 1] && units[i + 1].start === mark.end) continue;
+    if (isOpener(text[mark.start]) || !inProse(mark.start, true)) continue;
+    // The boundary after the punctuation is also the one before the space
+    // that follows: there the point has to be on the punctuation, not on
+    // that space.
+    if (caret === mark.end && mark.end < text.length && onChars(mark.end, mark.end)) continue;
+    if (!onChars(mark.start - 1, mark.end - 1)) continue;
+    const first = at(mark.start);
+    return { node: first.node, index: first.offset };
+  }
   for (const g of [caret, caret - 1]) {
     if (!/\s/.test(text[g] || '') || !/\S/.test(text[g - 1] || '') || !/\S/.test(text[g + 1] || '')) continue;
+    if (!inProse(g, false) || !onChars(g - 1, g + 1)) continue;
     const space = at(g);
-    const parent = space.node.parentElement;
-    if (!parent || parent.closest('pre') || parent.closest(GAP_MARKS)) continue;
-    // The point must be on the letter, space, letter run itself: past a
-    // line's end the nearest boundary can sit beside a space too.
-    const from = at(g - 1);
-    const to = at(g + 1);
-    const run = document.createRange();
-    run.setStart(from.node, from.offset);
-    run.setEnd(to.node, to.offset + 1);
-    const onRun = Array.from(run.getClientRects()).some((r) => r.width > 0
-      && x >= r.left && x < r.right && y >= r.top && y <= r.bottom);
-    if (onRun) return { node: space.node, index: space.offset };
+    return { node: space.node, index: space.offset };
   }
   return null;
 }
 
 // The end of a block is a gap too, the place to add a word after the last
-// one: a click on the near (right) half of its last character puts the caret
-// after it. Returns { node, offset } of that spot, or null.
+// one: a click on the near (right) half of its last character, or on the
+// spot just after it, where the end caret is drawn. The spot is about a
+// letter wide (half the height of the last character's box, which follows
+// the font): the rest of a blank line still belongs to the block as a whole.
+// Returns { node, offset } of the end, or null.
+const END_SPOT_MIN = 6;
 function blockEndAtPoint(block, x, y) {
   if (!block || typeof document.caretRangeFromPoint !== 'function') return null;
   let hit = null;
@@ -734,14 +758,17 @@ function blockEndAtPoint(block, x, y) {
     const node = nodes[i];
     const last = node.data.search(/\S\s*$/);
     if (last < 0) continue; // whitespace only: look further back
-    if (hit.startContainer !== node || hit.startOffset !== last + 1) return null;
+    // The caret would land after the last character: right behind it, or
+    // past the white space that trails it.
+    const after = hit.startContainer === node ? hit.startOffset > last : nodes.indexOf(hit.startContainer) > i;
+    if (!after) return null;
     const parent = node.parentElement;
     if (!parent || parent.closest('pre') || parent.closest(GAP_MARKS)) return null;
     const box = document.createRange();
     box.setStart(node, last);
     box.setEnd(node, last + 1);
     const onIt = Array.from(box.getClientRects()).some((r) => r.width > 0
-      && x >= r.left && x < r.right && y >= r.top && y <= r.bottom);
+      && x >= r.left && x < r.right + Math.max(END_SPOT_MIN, r.height / 2) && y >= r.top && y <= r.bottom);
     return onIt ? { node, offset: last + 1 } : null;
   }
   return null;
@@ -786,16 +813,18 @@ function unmarkGapCaret(block) {
 
 // Commit-time tidy for words typed into gaps: a gap insertion left holding only
 // whitespace goes, and one ending in typed spaces keeps none of them where the
-// gap's own space follows (`foo baz  bar` reads `foo baz bar`) or the block
-// ends, and one before a word (`baz  bar`, a space typed before the added
-// one).
+// gap's own space follows (`foo baz  bar` reads `foo baz bar`), the block
+// ends, or punctuation follows (`waits forever .` reads `waits forever.`),
+// and one before a word (`baz  bar`, a space typed before the added one).
 function settleGapInsertions(block) {
   for (const ins of Array.from(block.querySelectorAll('ins.md-pending-ins[data-md-gap]'))) {
     if (!ins.textContent.trim()) { ins.remove(); continue; }
     if (!/\s$/.test(ins.textContent)) continue;
     const tail = textNodesOf(ins).pop();
-    const next = screenCharBeside(textNodesOf(block), tail, tail.data.length - 1, 1);
-    if (next && !/\s/.test(next)) {
+    const all = textNodesOf(block);
+    let end = tail.data.length; // where the insertion ends in the block's text
+    for (const n of all) { if (n === tail) break; end += n.data.length; }
+    if (wordStartsAt(all.map((n) => n.data).join(''), end)) {
       // Before a word: one space between, however many were typed.
       while (/\s\s$/.test(ins.textContent)) {
         const last = textNodesOf(ins).filter((n) => n.data.length).pop();

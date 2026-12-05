@@ -187,7 +187,7 @@ try {
 
   await commit();
   const text11 = text.replace('Paragraph 2', 'Paragraph 11');
-  await clickAt(11, text11.length - 1, { side: 'right' }); // after the full stop
+  await clickAt(11, text11.length); // just after the full stop: the stop itself would put the caret before it
   await backspaces(1);
   assert.match(await marks(11), /lines\[\.\]$/, `⌫ after a full stop strikes the stop alone: ${await marks(11)}`);
   await backspaces(1);

@@ -157,9 +157,10 @@ function editing() {
   return primary().querySelector('.md-rendered-editing');
 }
 
-// Opens the editor after the block's last word, the way a click on the near
-// half of its last character does. jsdom has no layout, so the hit-test and the
-// character boxes are stubbed for this one click.
+// Opens the editor after the block's last word, the way a click on the spot
+// just after its last character does. jsdom has no layout, so the hit-test and
+// the character boxes are stubbed for this one click: the caret would land
+// after the last character, whose box ends left of the click.
 const BOX = { width: 10, height: 10, left: 0, right: 10, top: 0, bottom: 10 };
 function openAtEnd(matchText) {
   const el = Array.from(primary().querySelectorAll('[data-md-anchor-id]'))
@@ -175,7 +176,7 @@ function openAtEnd(matchText) {
   document.caretRangeFromPoint = () => { const r = document.createRange(); r.setStart(last, offset); r.collapse(true); return r; };
   dom.window.Range.prototype.getClientRects = () => [BOX];
   try {
-    el.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, clientX: 5, clientY: 5, detail: 1 }));
+    el.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, clientX: 12, clientY: 5, detail: 1 }));
   } finally {
     document.caretRangeFromPoint = savedHit;
     dom.window.Range.prototype.getClientRects = savedRects;

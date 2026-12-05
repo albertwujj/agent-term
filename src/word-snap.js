@@ -115,7 +115,8 @@ function wordSpans(text) {
 // The page's units, as an edit strikes and restores them: each word
 // (Unicode word boundaries, so `don't`, `3.14` and `node.js` stay whole) and
 // each run of punctuation between them (`(`, `maybe`, `)`; `waits`, `.`;
-// `book`, `/`, `books`). Returns [{ start, end }] in order.
+// `book`, `/`, `books`). Returns [{ start, end, word }] in order, `word`
+// false for a punctuation run.
 function pageUnits(text) {
   const units = [];
   segmenter ||= new Intl.Segmenter(undefined, { granularity: 'word' });
@@ -126,11 +127,11 @@ function pageUnits(text) {
       const e = s + part.segment.length;
       if (part.isWordLike) {
         if (punct) { units.push(punct); punct = null; }
-        units.push({ start: s, end: e });
+        units.push({ start: s, end: e, word: true });
       } else if (punct) {
         punct.end = e;
       } else {
-        punct = { start: s, end: e };
+        punct = { start: s, end: e, word: false };
       }
     }
     if (punct) units.push(punct);
@@ -150,6 +151,21 @@ function pageUnits(text) {
 const OPENERS = /[(\[{“‘«]/;
 const QUOTES = /["']/;
 const CLOSERS = /^[,.;:!?)\]]/;
+
+// Whether `ch` opens a bracket or a quotation: what follows it belongs with
+// it, so no word goes between it and the word before.
+function isOpener(ch) {
+  return OPENERS.test(ch || '');
+}
+
+// Whether a word starts at `k`: on a letter or digit, or on an opening
+// bracket or quote leading into one.
+function wordStartsAt(value, k) {
+  const at = (i) => value[i] || '';
+  return /[\p{L}\p{N}]/u.test(at(k))
+    || ((OPENERS.test(at(k)) || QUOTES.test(at(k))) && /[\p{L}\p{N}]/u.test(at(k + 1)));
+}
+
 function newWordSpacing(text, caret, value) {
   if (!text || /^\s/.test(text)) return null;
   const at = (k) => value[k] || '';
@@ -162,9 +178,7 @@ function newWordSpacing(text, caret, value) {
     const words = wordSpans(value);
     if (words.some((w) => w.end === caret) && words.some((w) => w.start === caret)) return null;
   }
-  const wordNext = /[\p{L}\p{N}]/u.test(after)
-    || ((OPENERS.test(after) || QUOTES.test(after)) && /[\p{L}\p{N}]/u.test(at(caret + 1)));
-  return { lead: afterWord ? ' ' : '', trail: wordNext ? ' ' : '' };
+  return { lead: afterWord ? ' ' : '', trail: wordStartsAt(value, caret) ? ' ' : '' };
 }
 
 // The span ⌫ (backward) or Delete takes for a page `unit` (pageUnits) from a
@@ -196,4 +210,4 @@ function startsNewWord(run, text, before = false) {
 // to stop.
 const HOLD_WORD_MS = 150;
 
-module.exports = { snapStart, snapEnd, snapRangeToWords, wordSpans, pageUnits, newWordSpacing, wordEraseSpan, startsNewWord, HOLD_WORD_MS };
+module.exports = { snapStart, snapEnd, snapRangeToWords, wordSpans, pageUnits, isOpener, wordStartsAt, newWordSpacing, wordEraseSpan, startsNewWord, HOLD_WORD_MS };
