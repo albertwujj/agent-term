@@ -1018,6 +1018,60 @@ function buildEnvelopeDiffNode(parsed) {
   return body;
 }
 
+// The words an edit changed, for a one-line row: each change's marks with a
+// few words of its own line around them. The row then reads as the change
+// where it sits, not as the start of the passage, which for a table is its
+// first cells whichever cell was edited. A table's text is a cell to a line,
+// so there a cell's change shows alone, and changes on different lines are
+// set apart by a dot. Returns a fragment of text, <del> and <ins>, empty for
+// a body without marks.
+const CHANGE_CONTEXT_WORDS = 3;
+function buildEnvelopeChangeNode(parsed) {
+  const out = document.createDocumentFragment();
+  if (!parsed || parsed.kind !== 'merged') return out;
+  const n = CHANGE_CONTEXT_WORDS;
+  const wordsOf = (text) => text.split(/\s+/).filter(Boolean);
+  // The last words of the line a change starts on...
+  const before = (text) => {
+    const line = text.slice(text.lastIndexOf('\n') + 1);
+    const words = wordsOf(line);
+    if (!words.length) return '';
+    return `${words.length > n ? '…' : ''}${words.slice(-n).join(' ')}${/\s$/.test(line) ? ' ' : ''}`;
+  };
+  // ...and the first words of the line it ends on.
+  const after = (text) => {
+    const line = text.split('\n')[0];
+    const words = wordsOf(line);
+    if (!words.length) return '';
+    return `${/^\s/.test(line) ? ' ' : ''}${words.slice(0, n).join(' ')}${words.length > n ? '…' : ''}`;
+  };
+  // The text between two changes: whole when short, else the words beside each.
+  const between = (text) => {
+    if (text.includes('\n')) return `${after(text)} · ${before(text)}`;
+    const words = wordsOf(text);
+    if (words.length <= 2 * n) return text.replace(/\s+/g, ' ');
+    return `${/^\s/.test(text) ? ' ' : ''}${words.slice(0, n).join(' ')} … ${words.slice(-n).join(' ')}${/\s$/.test(text) ? ' ' : ''}`;
+  };
+  const segments = parsed.segments;
+  const isMark = (seg) => !!seg && seg.kind !== 'text';
+  segments.forEach((seg, i) => {
+    if (isMark(seg)) {
+      const el = document.createElement(seg.kind);
+      el.textContent = seg.text.replace(/\s+/g, ' ');
+      out.append(el);
+      return;
+    }
+    const prev = isMark(segments[i - 1]);
+    const next = isMark(segments[i + 1]);
+    const text = prev && next ? between(seg.text) : next ? before(seg.text) : prev ? after(seg.text) : '';
+    if (text) out.append(document.createTextNode(text));
+  });
+  // A change that opens its line with the space it was typed with shows flush.
+  const first = out.firstChild;
+  if (first && /^\s/.test(first.textContent)) first.textContent = first.textContent.replace(/^\s+/, '');
+  return out;
+}
+
 module.exports = {
   isPlainCommentKey,
   isCommentEntryKey,
@@ -1038,4 +1092,5 @@ module.exports = {
   wrapEditEnvelope,
   parseEditEnvelope,
   buildEnvelopeDiffNode,
+  buildEnvelopeChangeNode,
 };

@@ -227,6 +227,9 @@ try {
   const edit = (await app.evaluate(() => globalThis.__sent)).pop();
   assert.match(edit.body, /\nOwns the palette and the typography\n<ins>Maybe<\/ins>\n/, 'the edit carries the first word in its cell\'s place');
   assert.match(edit.body, /\nCarol\n<ins>Manager<\/ins>\nKeeps the schedule/, 'and the second in its own');
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.primary .md-thread-waiting-line .md-anno-text')].map((el) => el.innerHTML)),
+    ['should be No', '<ins>Maybe</ins> · <ins>Manager</ins>'],
+    'the comment waits as its words, and the edit as the words it changed, not as its raw message');
   console.log('PASS an empty cell is filled by a click, and stays filled once sent');
 
   assert.deepEqual(errors, [], 'no renderer errors');

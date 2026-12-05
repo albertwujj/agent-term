@@ -1254,6 +1254,19 @@ one cell's text is a selection away.
 drives the viewer, `test/markdown-table-edit.test.js` covers the sent marks
 and the readback, and `test/e2e/md-table-cells.mjs` runs it in the app.
 
+## A sent edit's row shows what changed (2026-12-05)
+
+Amends "Resting annotation row" above. An edit with no note has no prose of
+the user's to lead its row, so the agent's reply carries the line; until that
+reply came, the row fell back to the thread's first message as text: `[Edit]`
+and the passage from its first word, tags and all. For a table that is its
+first cells whichever cell was edited, so the row never reached the change.
+It now shows the words the edit changed, struck and added, with up to three
+words of their own line on each side (`buildEnvelopeChangeNode` in
+`edit-marks.js`). A table's text is a cell to a line, so a changed cell
+shows alone, and changes on different lines are set apart by a dot. A body
+with no marks, or one with a conflict lead, still shows as text.
+
 ## Open questions
 
 - Default wording of the instruction template (tune against real agent behavior).

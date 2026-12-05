@@ -340,5 +340,34 @@ function caretIn(cell, offset) {
     engine.eraseAtCaret(el, { backward: true }) === false && cells(el).join('|') === 'Bob|[Designer]|Owns the palette', el.innerHTML);
 }
 
+// The words an edit changed, for the one-line row a sent edit waits as: the
+// marks with a few words of their own line around them.
+{
+  const { parseEditEnvelope, buildEnvelopeChangeNode } = require('../src/edit-marks');
+  const changed = (inner) => {
+    const host = document.createElement('div');
+    host.append(buildEnvelopeChangeNode(parseEditEnvelope(`[Edit]\n${inner}\n[/Edit]`)));
+    return host.innerHTML;
+  };
+  check('a change reads with a few words of its line around it',
+    changed('Every morning the polling loop <del>utilizes</del><ins> uses</ins> a timer to refill the tokens.')
+      === '…the polling loop <del>utilizes</del><ins> uses</ins> a timer to…',
+    changed('Every morning the polling loop <del>utilizes</del><ins> uses</ins> a timer to refill the tokens.'));
+  check('a line shorter than that shows whole', changed('It <del>waits</del><ins> runs</ins> now.') === 'It <del>waits</del><ins> runs</ins> now.',
+    changed('It <del>waits</del><ins> runs</ins> now.'));
+  check('two changes close together keep the words between them',
+    changed('The <del>quick</del> brown fox <ins>jumps </ins>high') === 'The <del>quick</del> brown fox <ins>jumps </ins>high',
+    changed('The <del>quick</del> brown fox <ins>jumps </ins>high'));
+  check('and far apart on a line, the words beside each',
+    changed('<del>One</del> two three four five six seven eight nine <ins>ten </ins>eleven')
+      === '<del>One</del> two three four … seven eight nine <ins>ten </ins>eleven',
+    changed('<del>One</del> two three four five six seven eight nine <ins>ten </ins>eleven'));
+  // A table's text is a cell to a line, so a cell's change shows alone.
+  const tableInner = '\n\n\nName\nRole\n\n\n\n\nBob\n<del>Designer</del><ins> Artist</ins>\n\n\nCarol\n<ins>Manager</ins>\n\n\n';
+  check('in a table a changed cell shows alone, and two cells apart',
+    changed(tableInner) === '<del>Designer</del><ins> Artist</ins> · <ins>Manager</ins>', changed(tableInner));
+  check('a body with no marks gives nothing', changed('- old line\n+ new line') === '');
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

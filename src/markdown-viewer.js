@@ -45,6 +45,7 @@ const {
   wrapEditEnvelope,
   parseEditEnvelope,
   buildEnvelopeDiffNode,
+  buildEnvelopeChangeNode,
 } = require('./edit-marks');
 
 const BROAD_SELECTION_CHAR_LIMIT = 240;
@@ -943,7 +944,8 @@ function ensureStyles() {
       opacity: 0.9;
     }
     .md-thread-resolved-line:hover { opacity: 1; }
-    .md-thread-resolved-line del { opacity: 0.7; }
+    .md-thread-resolved-line del,
+    .md-thread-waiting-line del { opacity: 0.7; }
     .md-anno-edit { flex: none; opacity: 0.6; }
     /* The agent label rides INSIDE the truncating text, so it spaces itself
        rather than leaning on the row's flex gap. */
@@ -7024,7 +7026,8 @@ function createMarkdownViewer({
     text.className = 'md-anno-text';
     // Your own words lead — they are the hook you scan for. A comment's prompt,
     // or an edit's note; an edit without a note has no prose of yours (its first
-    // message is a diff), so the agent's reply carries the line alone.
+    // message is a diff), so the agent's reply carries the line alone. Until
+    // that reply comes, the line shows the words the edit changed.
     const mine = isEdit ? (note ? note.body : '') : first;
     if (mine) text.append(document.createTextNode(clean(mine)));
     // The row is full width either way, so spend its tail on the agent's reply
@@ -7042,7 +7045,14 @@ function createMarkdownViewer({
       text.append(document.createTextNode(clean(reply.body)));
       text.setAttribute('data-md-message-index', msgs.indexOf(reply));
     }
-    if (!text.textContent) text.textContent = clean(first);
+    if (!text.textContent) {
+      // Never the raw message: `[Edit]` and the passage from its first word,
+      // which for a table is its first cells whichever cell was edited.
+      const parsed = isEdit ? parseEditEnvelope(first) : null;
+      const change = parsed && !parsed.lead ? buildEnvelopeChangeNode(parsed) : null;
+      if (change && change.textContent.trim()) text.append(change);
+      else text.textContent = clean(first);
+    }
     line.append(text);
   }
 

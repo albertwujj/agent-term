@@ -170,6 +170,20 @@ async function run() {
   check('and in the right one of two empty cells side by side',
     bodyRow('Task').join('|') === 'Review||<ins>half</ins>|done', bodyRow('Task'));
 
+  // A sent edit with no note waits as a row showing the words it changed,
+  // not its raw message: `[Edit]` and the table from its first cell.
+  const waitingRow = (el) => {
+    const next = el && el.nextElementSibling;
+    return next && next.classList.contains('md-thread-waiting-line') ? next.querySelector('.md-anno-text').innerHTML : null;
+  };
+  const tableWith = (text) => tables.find((el) => el.textContent.includes(text));
+  check('a sent edit\'s row shows the changed cell\'s words', waitingRow(tableWith('France')) === '<del>France</del><ins> Gaul</ins>', waitingRow(tableWith('France')));
+  check('a word typed into an empty cell shows alone', waitingRow(tableWith('Ship')) === '<ins>Ann</ins>', waitingRow(tableWith('Ship')));
+  check('a word typed at a cell\'s end shows after the cell\'s text', waitingRow(tableWith('first letter')) === 'first letter<ins> of all</ins>', waitingRow(tableWith('first letter')));
+  const boldPara = Array.from(primary().querySelectorAll('p')).find((p) => p.textContent.includes('A line with'));
+  check('in a paragraph the change reads with the words around it',
+    waitingRow(boldPara) === 'A line with <del>bold</del> text here.', waitingRow(boldPara));
+
   // The comment on a cell: its waiting row opens to the card, which marks the
   // quoted cell.
   const same = tables.find((el) => el.textContent.includes('Feature'));
