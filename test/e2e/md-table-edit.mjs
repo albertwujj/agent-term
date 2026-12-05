@@ -1,0 +1,140 @@
+// End-to-end: an edit in a table leaves it a table, while it is being made
+// and once it is sent.
+//
+// A table's text includes the line breaks between its cells, which sit in the
+// row, outside any cell. The caret after a cell's last word rested on one, so
+// the word typed there became a child of the row, which the browser draws as
+// one more cell: the table grew a column as you typed. Sent, a strike ending
+// at a cell's end could not be put back on the page at all, and the table
+// gave way to a box of its text, a cell to a line. The rules themselves are
+// unit-tested in test/edit-marks.test.js and test/markdown-table-edit.test.js.
+import assert from 'node:assert/strict';
+import { launchElectron } from './electron.mjs';
+import * as path from 'node:path';
+import * as url from 'node:url';
+
+const APP_DIR = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..', '..');
+const ELECTRON_BIN = process.platform === 'darwin'
+  ? path.join(APP_DIR, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron')
+  : path.join(APP_DIR, 'node_modules/electron/dist/electron');
+const DOC = path.join(APP_DIR, 'test/fixtures/md-viewer-test.md');
+const SOURCE = [
+  '# Table edit',
+  '',
+  'A paragraph before the table.',
+  '',
+  '| Name | Role | Notes |',
+  '| --- | --- | --- |',
+  '| Alice | Engineer | Works on the renderer and the layout code |',
+  '| Bob | Designer | Owns the palette and the typography |',
+  '',
+  'A paragraph after the table.',
+].join('\n');
+const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
+
+const app = await launchElectron({ executablePath: ELECTRON_BIN, args: ['--no-sandbox', APP_DIR], timeout: 45_000 });
+try {
+  const page = await app.firstWindow();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.waitForSelector('.xterm-helper-textarea');
+  await page.waitForTimeout(1200);
+  if (await page.locator('.at-picker-overlay').count()) await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await app.evaluate(({ ipcMain }, [doc, source]) => {
+    globalThis.__store = { version: 1, turn: 0, threads: [] };
+    for (const [channel, handler] of [
+      ['read-markdown-file', () => ({ success: true, path: doc, content: source, mtimeMs: 1, size: source.length })],
+      ['stat-markdown-file', () => ({ success: true, path: doc, mtimeMs: 1, size: source.length })],
+      ['md-read-threads', () => ({ success: true, data: globalThis.__store })],
+      ['md-runbook-preflight', () => ({ runbook: '/stub/agent-threads/md/user-intent.md' })],
+      ['md-add-threads', (_event, payload) => {
+        const s = globalThis.__store;
+        globalThis.__store = { ...s, turn: s.turn + 1, threads: s.threads.concat(payload.threads.map((t, i) => ({
+          id: `t-${s.turn + 1}-${i}`, anchor: t.anchor, anchor_status: 'ok',
+          messages: [{ author: 'user', body: t.body, ts: Date.now(), turn: s.turn + 1 }],
+        }))) };
+        return { success: true, data: globalThis.__store };
+      }],
+    ]) {
+      ipcMain.removeHandler(channel);
+      ipcMain.handle(channel, handler);
+    }
+  }, [DOC, SOURCE]);
+  await page.locator('.xterm-helper-textarea').focus();
+  await page.keyboard.type(`echo ${DOC}`);
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(700);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('open-recent-viewer-url'));
+  await page.waitForSelector('.vb-shell.vb-md.open .md-viewer-body table');
+  await page.waitForTimeout(600);
+
+  // The left page's table: where it sits, its columns, anything in a row that
+  // is not a cell, and the marks in the cell that held "Designer".
+  const table = () => page.evaluate(() => {
+    const el = document.querySelector('.primary .md-viewer-body table');
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    const rows = [...el.querySelectorAll('tr')];
+    const cell = rows[2].children[1];
+    return {
+      left: Math.round(rect.left),
+      width: Math.round(rect.width),
+      columns: [...rows[0].children].map((c) => Math.round(c.getBoundingClientRect().width)),
+      strays: rows.flatMap((tr) => [...tr.children]).filter((c) => !/^T[DH]$/.test(c.tagName)).map((c) => c.outerHTML),
+      cell: cell.innerHTML.replace(/ class="md-(pending|sent)-(del|ins)"| data-md-gap=""/g, ''),
+      sealed: el.classList.contains('md-sealed'),
+    };
+  });
+  // The box of a word in the left page's table, in page coordinates.
+  const wordBox = (word) => page.evaluate((word) => {
+    const walker = document.createTreeWalker(document.querySelector('.primary .md-viewer-body table'), NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      const at = node.data.indexOf(word);
+      if (at < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + word.length);
+      const r = range.getBoundingClientRect();
+      return { left: r.left, right: r.right, y: r.top + r.height / 2 };
+    }
+    return null;
+  }, word);
+
+  const before = await table();
+  assert.deepEqual(before.strays, []);
+
+  // Select a cell's only word and type over it.
+  const word = await wordBox('Designer');
+  await page.mouse.move(word.left + 2, word.y);
+  await page.mouse.down();
+  await page.mouse.move((word.left + word.right) / 2, word.y, { steps: 5 });
+  await page.mouse.move(word.right - 2, word.y, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('Artist');
+  await page.waitForTimeout(300);
+  const editing = await table();
+  assert.deepEqual(editing.strays, [], 'the row holds only its cells while the word is typed');
+  assert.equal(editing.cell, '<del>Designer</del><ins> Artist</ins>', 'the typed word is in the cell, after the one it replaces');
+  assert.equal(editing.columns.length, 3);
+  console.log('PASS a word typed over a cell\'s word stays in the cell');
+
+  await page.keyboard.press(`${MOD}+Enter`);
+  await page.waitForSelector('.md-thread-waiting-line');
+  await page.waitForTimeout(300);
+  const sent = await table();
+  assert.ok(sent, 'the table is still on the page');
+  assert.equal(await page.locator('.md-pending-diff.sent').count(), 0, 'no box of the table\'s text stands in for it');
+  assert.equal(sent.sealed, true, 'the table wears the sent edit\'s seal');
+  assert.deepEqual(sent.strays, [], 'the row holds only its cells');
+  assert.equal(sent.cell, '<del>Designer</del><ins> Artist</ins>', 'the marks are back in their cell');
+  assert.deepEqual([sent.left, sent.width], [before.left, before.width], 'the sealed table keeps its place and width');
+  console.log('PASS the sent edit shows in the table, which keeps its shape');
+
+  assert.deepEqual(errors, [], 'no renderer errors');
+} finally {
+  await app.close();
+}

@@ -107,7 +107,7 @@ function createMarkEngine({ beforeMutate } = {}) {
     const SHOW_TEXT = (window.NodeFilter && window.NodeFilter.SHOW_TEXT) || 4;
     const walker = document.createTreeWalker(block, SHOW_TEXT, null);
     const touched = []; let n;
-    while ((n = walker.nextNode())) { if (range.intersectsNode(n)) touched.push(n); }
+    while ((n = walker.nextNode())) { if (range.intersectsNode(n) && !isBetweenCells(n)) touched.push(n); }
     // The caret settles at the edge of what this erase struck: the struck
     // text itself, or for text struck earlier, its whole strike (so a ⌫
     // against an old strike hops past it instead of dead-stopping).
@@ -180,7 +180,7 @@ function createMarkEngine({ beforeMutate } = {}) {
     const walker = document.createTreeWalker(block, SHOW_TEXT, null);
     const parts = []; let n;
     while ((n = walker.nextNode())) {
-      if (!range.intersectsNode(n)) continue;
+      if (!range.intersectsNode(n) || isBetweenCells(n)) continue;
       const s = (n === range.startContainer) ? range.startOffset : 0;
       const e = (n === range.endContainer) ? range.endOffset : n.data.length;
       if (e > s) parts.push({ node: n, s, e, mark: markWrapping(n, 'del.md-pending-del, ins.md-pending-ins') });
@@ -209,13 +209,17 @@ function createMarkEngine({ beforeMutate } = {}) {
   function caretAtScreenOffset(block, offset) {
     const SHOW_TEXT = (window.NodeFilter && window.NodeFilter.SHOW_TEXT) || 4;
     const walker = document.createTreeWalker(block, SHOW_TEXT, null);
+    const land = (node, at) => {
+      const cell = cellPositionFor(node);
+      collapseCaret(cell ? cell.node : node, cell ? cell.offset : at);
+    };
     let left = offset; let last = null; let n;
     while ((n = walker.nextNode())) {
-      if (left < n.data.length) { collapseCaret(n, left); return; }
+      if (left < n.data.length) { land(n, left); return; }
       left -= n.data.length;
       last = n;
     }
-    if (last) collapseCaret(last, last.data.length);
+    if (last) land(last, last.data.length);
   }
 
   // Lift one text node out of its strike: the del splits around it, and
@@ -633,6 +637,31 @@ function textNodesOf(block) {
   return nodes;
 }
 
+// A rendered table has text of its own between its cells: markdown-it ends
+// every row and cell tag with a line break, and the DOM keeps each as a text
+// node in the <tr> or <tbody>. That text counts in the block's text, where
+// it keeps one cell's words apart from the next's, but it is no place for a
+// caret or a mark: nothing is laid out there, and an <ins> or <del> put there
+// is a child of the row, which the browser draws as one more cell.
+function isBetweenCells(node) {
+  const parent = node && node.nodeType === 3 ? node.parentElement : null;
+  return !!parent && /^(TABLE|THEAD|TBODY|TFOOT|TR)$/.test(parent.tagName);
+}
+
+// Where a caret or a mark aimed at that text goes instead: the end of the
+// cell before it, or the start of the first cell when none is before it.
+// Null for any other node.
+function cellPositionFor(node) {
+  if (!isBetweenCells(node)) return null;
+  const table = node.parentElement.closest('table');
+  let at = null;
+  for (const cell of table ? table.querySelectorAll('td, th') : []) {
+    if (node.compareDocumentPosition(cell) & node.DOCUMENT_POSITION_FOLLOWING) return at || { node: cell, offset: 0 };
+    at = { node: cell, offset: cell.childNodes.length };
+  }
+  return at;
+}
+
 // The on-screen character beside (node, index), walking across text nodes:
 // step -1 is the one before, +1 the one after. '' past the block's edge.
 function screenCharBeside(nodes, node, index, step) {
@@ -889,6 +918,7 @@ module.exports = {
   settleGapInsertions,
   markGapCaret,
   unmarkGapCaret,
+  cellPositionFor,
   serializeMarkedBlock,
   overlayToEnvelope,
   wrapEditEnvelope,

@@ -262,5 +262,48 @@ const marks = (el) => el.innerHTML
   check('text typed between words with no space goes in as typed', el.textContent === 'book/pages/books', el.textContent);
 }
 
+// A table is one block, and its text includes the line breaks between its
+// rows and cells, which sit in the row outside any cell. A caret or a mark
+// there would be a child of the row: one more cell, to the browser.
+function row(...cells) {
+  document.body.innerHTML = '';
+  const el = document.createElement('table');
+  el.innerHTML = `\n<tbody>\n<tr>\n${cells.map((c) => `<td>${c}</td>\n`).join('')}</tr>\n</tbody>\n`;
+  document.body.appendChild(el);
+  return el;
+}
+const cells = (el) => Array.from(el.querySelectorAll('td')).map((td) => td.innerHTML
+  .replace(/<del class="md-pending-del">/g, '[').replace(/<\/del>/g, ']')
+  .replace(/<ins class="md-pending-ins">/g, '{').replace(/<\/ins>/g, '}'));
+const rowHoldsOnlyCells = (el) => Array.from(el.querySelector('tr').children).every((c) => c.tagName === 'TD');
+{
+  const el = row('Bob', 'Designer', 'Owns the palette');
+  const from = el.textContent.indexOf('Designer');
+  const to = el.textContent.indexOf('palette') + 'palette'.length;
+  eraseSelection(el, from, to);
+  check('a strike across two cells strikes the words in each, and nothing between them',
+    rowHoldsOnlyCells(el) && cells(el).join('|') === 'Bob|[Designer]|[Owns the palette]', el.innerHTML);
+  eraseSelection(el, from, to);
+  check('erasing that selection again brings both back', cells(el).join('|') === 'Bob|Designer|Owns the palette', el.innerHTML);
+}
+{
+  const el = row('Bob', 'Designer', 'Owns the palette');
+  caretTo(el, el.textContent.indexOf('Designer') + 2);
+  engine.moveByWord(el, false); // to the end of the cell's last word
+  engine.insertMarkedInBlock(' lead');
+  check('text typed after a cell\'s last word stays in the cell',
+    rowHoldsOnlyCells(el) && cells(el).join('|') === 'Bob|Designer{ lead}|Owns the palette', el.innerHTML);
+}
+{
+  const el = row('Bob', 'Designer', 'Owns the palette');
+  const from = el.textContent.indexOf('Designer');
+  eraseSelection(el, from, from + 'Designer'.length);
+  caretTo(el, from);
+  engine.moveByWord(el, false); // past the strike, which is all the cell holds
+  engine.insertMarkedInBlock('Artist');
+  check('text typed after a cell\'s struck word stays in the cell',
+    rowHoldsOnlyCells(el) && cells(el).join('|') === 'Bob|[Designer]{Artist}|Owns the palette', el.innerHTML);
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

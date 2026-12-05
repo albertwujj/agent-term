@@ -37,6 +37,7 @@ const {
   settleGapInsertions,
   markGapCaret,
   unmarkGapCaret,
+  cellPositionFor,
   serializeMarkedBlock,
   overlayToEnvelope,
   wrapEditEnvelope,
@@ -956,6 +957,13 @@ function ensureStyles() {
       padding: 3px 9px;
       margin-left: -10px;
       margin-right: -10px;
+    }
+    /* A table's cells carry its padding and it is as wide as the page, so the
+       seal's outdent would only slide it left: it keeps its place, and the
+       border and tint are the seal. */
+    .md-viewer-body table.md-sealed {
+      margin-left: 0;
+      margin-right: 0;
     }
     /* Editing core: amber pending-edit bars (same gutter idiom as change bars,
        declared after them so pending wins on a block carrying both), and the
@@ -3245,21 +3253,15 @@ function createMarkdownViewer({
     if (!root || !Number.isFinite(offset)) return null;
     const { nodes } = getSearchableTextNodes(root, textOptions);
     const targetOffset = Math.max(0, offset);
-    for (const segment of nodes) {
-      if (targetOffset < segment.end) {
-        return {
-          node: segment.node,
-          offset: Math.max(0, targetOffset - segment.start),
-        };
-      }
-    }
-
+    const segment = nodes.find((part) => targetOffset < part.end);
     const last = nodes[nodes.length - 1];
-    if (!last) return null;
-    return {
-      node: last.node,
-      offset: String(last.node.nodeValue || '').length,
-    };
+    if (!segment && !last) return null;
+    const at = segment
+      ? { node: segment.node, offset: Math.max(0, targetOffset - segment.start) }
+      : { node: last.node, offset: String(last.node.nodeValue || '').length };
+    // An offset at a table cell's end falls in the text between the cells,
+    // where a caret or a mark has no place: it rests in the cell instead.
+    return cellPositionFor(at.node) || at;
   }
 
   function createTextRangeWithin(root, start, end, textOptions) {
@@ -6266,6 +6268,14 @@ function createMarkdownViewer({
       const c = Math.min(S.toCollapsed[Math.min(off, oldText.length)], S.text.length);
       return R.toOrig[Math.min(found + c, R.text.length)];
     };
+    // Where a span ending at an OLD offset ends: one past its last character.
+    // The position that offset maps to is where the next character starts,
+    // which is past any whitespace between the two, and for a block's last
+    // word past the line breaks that close a table.
+    const mapEndToDom = (off) => {
+      const c = Math.min(S.toCollapsed[Math.min(off, oldText.length)], S.text.length);
+      return c > 0 ? R.toOrig[found + c - 1] + 1 : R.toOrig[found];
+    };
     // Transactional: a midway failure must not leave partial marks behind (the
     // box fallback renders next to whatever survived otherwise).
     const inserted = [];
@@ -6293,9 +6303,18 @@ function createMarkdownViewer({
         } else if (seg.kind === 'del') {
           if (seg.text) {
             const domS = mapToDom(offset);
-            const domE = mapToDom(offset + seg.text.length);
-            const range = createTextRangeWithin(el, domS + shift, domE + shift);
-            if (!range) throw new Error('unmappable');
+            const domE = mapEndToDom(offset + seg.text.length);
+            // The range ends in the text node of the strike's last character.
+            // An end taken as a position rests at the start of the node
+            // after, and for a word that closes a table cell, or a bold or
+            // linked run, that is outside the element holding the word: the
+            // range takes in half an element, which no <del> can wrap.
+            const from = getTextPositionWithin(el, domS + shift);
+            const last = domE > domS ? getTextPositionWithin(el, domE + shift - 1) : null;
+            if (!from || !last) throw new Error('unmappable');
+            const range = document.createRange();
+            range.setStart(from.node, from.offset);
+            range.setEnd(last.node, last.offset + 1);
             const delEl = document.createElement('del');
             delEl.className = kind === 'sent' ? 'md-sent-del' : 'md-pending-del';
             range.surroundContents(delEl);
