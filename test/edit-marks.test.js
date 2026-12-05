@@ -305,5 +305,40 @@ const rowHoldsOnlyCells = (el) => Array.from(el.querySelector('tr').children).ev
     rowHoldsOnlyCells(el) && cells(el).join('|') === 'Bob|[Designer]{Artist}|Owns the palette', el.innerHTML);
 }
 
+// Erasing stops at the edge of the caret's cell: the words beside it are
+// another cell's.
+function caretIn(cell, offset) {
+  const r = document.createRange();
+  r.setStart(cell, offset);
+  r.collapse(true);
+  sel().removeAllRanges();
+  sel().addRange(r);
+}
+{
+  const el = row('Bob', '', 'Owns the palette');
+  const empty = el.querySelectorAll('td')[1];
+  caretIn(empty, 0);
+  check('⌫ in an empty cell strikes nothing in the cell before it',
+    engine.eraseAtCaret(el, { backward: true }) === false && cells(el).join('|') === 'Bob||Owns the palette', el.innerHTML);
+  check('and Delete nothing in the cell after it',
+    engine.eraseAtCaret(el, { backward: false }) === false && cells(el).join('|') === 'Bob||Owns the palette', el.innerHTML);
+  engine.insertAtGap('Lead', el);
+  check('a word typed into an empty cell goes in as typed, in that cell',
+    rowHoldsOnlyCells(el) && empty.innerHTML === '<ins class="md-pending-ins" data-md-gap="">Lead</ins>'
+      && el.textContent.replace(/\s+/g, ' ').trim() === 'Bob Lead Owns the palette', el.innerHTML);
+}
+{
+  const el = row('Bob', 'Designer', 'Owns the palette');
+  const cell = el.querySelectorAll('td')[1];
+  caretIn(cell, cell.childNodes.length); // the end of "Designer"
+  check('Delete at a cell\'s end strikes nothing in the next cell',
+    engine.eraseAtCaret(el, { backward: false }) === false && cells(el).join('|') === 'Bob|Designer|Owns the palette', el.innerHTML);
+  check('⌫ there strikes the cell\'s own last word',
+    engine.eraseAtCaret(el, { backward: true }) === true && cells(el).join('|') === 'Bob|[Designer]|Owns the palette', el.innerHTML);
+  caretIn(cell, 0); // before the struck word, at the cell's start
+  check('and ⌫ at a cell\'s start strikes nothing in the cell before it',
+    engine.eraseAtCaret(el, { backward: true }) === false && cells(el).join('|') === 'Bob|[Designer]|Owns the palette', el.innerHTML);
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

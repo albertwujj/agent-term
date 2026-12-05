@@ -6730,6 +6730,9 @@ ipcMain.handle('md-add-threads', async (event, { docPath, threads, followUps, ba
             // Image comments anchor by the image's authored src (snippet holds
             // its alt); present only for those, absent for text anchors.
             ...(item.anchor.src ? { src: String(item.anchor.src) } : {}),
+            // A quote from inside one table cell names its column by the
+            // header, since a row can hold the same text twice.
+            ...(item.anchor.column ? { column: String(item.anchor.column) } : {}),
           },
           // No `status` field — same rule as the review store: main only ever
           // wrote 'open', readers default absent to open, the merge derives

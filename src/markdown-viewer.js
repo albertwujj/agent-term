@@ -34,9 +34,11 @@ const {
   createMarkEngine,
   gapCharAtPoint,
   blockEndAtPoint,
+  emptyCellAtPoint,
   settleGapInsertions,
   markGapCaret,
   unmarkGapCaret,
+  cellOf,
   cellPositionFor,
   serializeMarkedBlock,
   overlayToEnvelope,
@@ -429,7 +431,8 @@ function ensureStyles() {
     }
     /* The block a comment is about wears the comment yellow, paler than a
        selection's: yellow marks what a comment quotes, a few words or a whole
-       block. Left bars stay the change and landing markers' own. */
+       block. In a table it is the one cell clicked. Left bars stay the change
+       and landing markers' own. */
     .md-viewer-body .md-comment-target-active {
       background-color: rgba(250, 204, 21, 0.2);
     }
@@ -994,6 +997,14 @@ function ensureStyles() {
       background: #b45309; animation: md-gap-end-blink 1s steps(1, end) infinite;
     }
     @keyframes md-gap-end-blink { 0% { opacity: 1; } 50% { opacity: 0; } }
+    /* In a table the end caret is placed over the end of its cell: as content
+       of the table it would be laid out as a row of its own, under the table. */
+    .md-viewer-body table.md-rendered-editing { position: relative; }
+    .md-viewer-body table.md-rendered-editing.md-gap-caret-end:focus::after { content: none; }
+    .md-viewer-body table.md-rendered-editing.md-gap-caret-cell:focus::after {
+      content: ''; display: block; position: absolute; margin: 0; pointer-events: none;
+      left: var(--md-caret-x, 0); top: var(--md-caret-y, 0);
+    }
     /* Over a gap the pointer turns amber: a click there inserts. */
     .md-spread-layout.md-gap-hover .md-viewer-body,
     .md-spread-layout.md-gap-hover .md-viewer-body * {
@@ -2196,7 +2207,8 @@ function createMarkdownViewer({
 
   function handlePrimaryPaneScroll() {
     syncSecondaryPane();
-    if (state.activeSelection && !state.activeCard) {
+    // An armed cell is a block's kind of target: it stays armed across a turn.
+    if (state.activeSelection && !state.activeSelection.cell && !state.activeCard) {
       clearActiveTarget();
     }
   }
@@ -3855,9 +3867,11 @@ function createMarkdownViewer({
     if (state.vdrag && state.vdrag.active && state.vdrag.record) {
       records.push(state.vdrag.record);
     }
+    // An armed cell, and one whose card is open, wears the block's wash on
+    // its box (washTarget), not a selection's yellow on its words.
     if (state.activeCard && isMarkdownSelectionKind(state.activeCard.targetKind)) {
-      records.push(state.activeCard);
-    } else if (state.activeSelection && state.activeSelection.selectedText) {
+      if (!state.activeCard.cell) records.push(state.activeCard);
+    } else if (state.activeSelection && state.activeSelection.selectedText && !state.activeSelection.cell) {
       records.push(state.activeSelection);
     }
     for (const comment of state.queuedComments) {
@@ -4313,6 +4327,7 @@ function createMarkdownViewer({
     }
     const link = event.target.closest('a[href]');
     const article = isInSecondaryPane(pressed) ? state.secondaryArticle : state.article;
+    const cellIndex = cellIndexOf(pressed, cellOf(event.target, pressed));
     commitBlockEditor();
     if (link && isFollowModifier(event)) {
       followLink(link);
@@ -4328,7 +4343,7 @@ function createMarkdownViewer({
     // A mark or a gap edits on; anything else arms the block for a comment.
     if ((mark || gap != null) && openEditorAt(target, gap != null ? gap : caret, { gap: gap != null })) return false;
     const image = imageIndex >= 0 ? target.querySelectorAll('img')[imageIndex] : null;
-    armBlock(target, { link, image });
+    armBlock(target, { link, image, cell: cellAt(target, cellIndex) });
     return !!point;
   }
 
@@ -4691,9 +4706,7 @@ function createMarkdownViewer({
   }
 
   function clearActiveTarget() {
-    if (state.activeTarget) {
-      state.activeTarget.classList.remove('md-comment-target-active');
-    }
+    unwashTarget(state.activeTarget);
     state.activeTarget = null;
     state.activeTargetPane = null;
     state.activeSelection = null;
@@ -4721,7 +4734,7 @@ function createMarkdownViewer({
     const active = state.activeCard;
     state.activeCard = null;
     if (restoreQueuedDraft) restoreQueuedMarkdownCommentDraft(active);
-    if (target) target.classList.remove('md-comment-target-active');
+    unwashTarget(target);
     // The bubble may sit above the page top (flipped away while composing);
     // removing it then shifts everything below — hold the page to content.
     preserveSpreadTopAcross(() => {
@@ -4861,24 +4874,28 @@ function createMarkdownViewer({
       : (selection && isMarkdownSelectionKind(selection.kind) ? selection.kind : null);
     const isSelection = !!(selection && (selection.selectedText || selectionKind));
     const targetKind = isSelection ? (selectionKind || 'selection') : 'block';
+    const anchorId = selection && selection.anchorId ? selection.anchorId : getAnchorIdForTarget(target);
+    const endAnchorId = selection && selection.endAnchorId ? selection.endAnchorId : anchorId;
+    const selectionStart = selection && Number.isFinite(selection.selectionStart) ? selection.selectionStart : 0;
+    const selectionEnd = selection && Number.isFinite(selection.selectionEnd)
+      ? selection.selectionEnd
+      : (selection && selection.selectedText ? selectionStart + String(selection.selectedText).length : 0);
     return {
       id: existing && Number.isFinite(existing.id) ? existing.id : ++state.nextCommentId,
       // Authoring order — the id sequence already is it, no clock needed.
       createdAt: existing && Number.isFinite(existing.createdAt) ? existing.createdAt : state.nextCommentId,
-      anchorId: selection && selection.anchorId ? selection.anchorId : getAnchorIdForTarget(target),
-      endAnchorId: selection && selection.endAnchorId ? selection.endAnchorId : (selection && selection.anchorId ? selection.anchorId : getAnchorIdForTarget(target)),
+      anchorId,
+      endAnchorId,
       target,
       pane: selection && selection.pane ? selection.pane : (isInSecondaryPane(target) ? 'right' : 'left'),
       filePath: state.resolvedPath || state.filePath,
       sourceStartLine: getTargetSourceStartLine(target),
-      selectionStart: selection && Number.isFinite(selection.selectionStart) ? selection.selectionStart : 0,
-      selectionEnd: selection && Number.isFinite(selection.selectionEnd)
-        ? selection.selectionEnd
-        : (
-          selection && selection.selectedText
-            ? (Number.isFinite(selection.selectionStart) ? selection.selectionStart : 0) + String(selection.selectedText).length
-            : 0
-        ),
+      selectionStart,
+      selectionEnd,
+      // A table's clicked cell (its row and column), and for any quote from
+      // a table what tells the agent where it sits (tableContextFor).
+      cell: isSelection && selection.cell ? selection.cell : null,
+      tableContext: isSelection && endAnchorId === anchorId ? tableContextFor(target, selectionStart, selectionEnd) : null,
       sectionHierarchy: getSectionHierarchyForTarget(target),
       targetText: getRenderedText(target),
       imageAnchor: imageAnchorForTarget(target),
@@ -4908,6 +4925,10 @@ function createMarkdownViewer({
   // block or a long snippet stands alone. heading = the nearest heading, in
   // the author's own words, for locating a lost anchor. An image-only block has
   // no such text, so it anchors by the image itself (contract.md image anchor).
+  // A quote from a table, a clicked cell or words selected in one row, takes
+  // its row as context whatever its length, since a cell's text ("Yes", "0")
+  // repeats down a table, and inside one cell its column's header too
+  // (`column`), since it can repeat along a row.
   function getMarkdownThreadPayload(comment) {
     const selected = String(comment.selectedText || '');
     // Trimmed: an image run keeps whitespace between its images (an HTML-authored
@@ -4916,6 +4937,7 @@ function createMarkdownViewer({
     const hierarchy = Array.isArray(comment.sectionHierarchy) ? comment.sectionHierarchy : [];
     const heading = hierarchy.length ? String(hierarchy[hierarchy.length - 1]) : '';
     const image = !selected && !blockText ? comment.imageAnchor : null;
+    const table = selected ? comment.tableContext : null;
     if (image) {
       return {
         body: comment.comment,
@@ -4926,9 +4948,10 @@ function createMarkdownViewer({
       body: comment.comment,
       anchor: {
         snippet: selected || blockText,
-        context: selected && selected !== blockText && selected.length < 64 ? blockText : '',
+        context: table ? table.row : (selected && selected !== blockText && selected.length < 64 ? blockText : ''),
         wholeBlock: !selected,
         heading,
+        ...(table && table.column ? { column: table.column } : {}),
       },
     };
   }
@@ -5324,8 +5347,9 @@ function createMarkdownViewer({
   // the source slice both the plain and the markdown variants read; `label`
   // is the noun the bar button shows.
   function copyScope() {
+    // An armed cell still copies its table: the table is what goes elsewhere.
     const sel = state.activeSelection;
-    if (sel && sel.selectedText) return { label: 'selection', src: sel.selectedText, raw: true };
+    if (sel && sel.selectedText && !sel.cell) return { label: 'selection', src: sel.selectedText, raw: true };
     const target = state.activeTarget;
     if (!target) return { label: 'text', src: state.sourceText || '' };
     const lines = String(state.sourceText || '').split('\n');
@@ -6040,6 +6064,8 @@ function createMarkdownViewer({
     const record = struck ? session.entrySelection.record : null;
     const pane = isInSecondaryPane(session.el) ? 'right' : 'left';
     const { anchorId } = session;
+    // Words typed into a table go to a comment on the cell they were typed in.
+    const cellIndex = inss.length ? cellIndexOf(session.el, cellOf(inss[0], session.el)) : null;
     revertBlockEditor();
     const article = pane === 'right' ? state.secondaryArticle : state.article;
     const target = article && getArticleAnchorById(article, anchorId);
@@ -6049,7 +6075,7 @@ function createMarkdownViewer({
       const recordTarget = (recordArticle && getArticleAnchorById(recordArticle, record.anchorId)) || target;
       if (!activateSelectionFromRecord({ ...record, target: recordTarget })) return false;
     } else {
-      armBlock(target);
+      armBlock(target, { cell: cellAt(target, cellIndex) });
     }
     return openCommentCard(text);
   }
@@ -6263,8 +6289,16 @@ function createMarkdownViewer({
     const endOrig = endC < R.toOrig.length ? R.toOrig[endC] : domText.length;
     if (startOrig > 0 && domText[startOrig - 1] !== '\n') return false;
     if (endOrig < domText.length && !/^\s*(\n|$)/.test(domText.slice(endOrig))) return false;
+    // Where the block still reads exactly as it was sent, an OLD offset is a
+    // place in its text as it stands, white space and all. Place is all that
+    // tells an empty table cell from the cells beside it (each is a line
+    // break in the text): elastic, words typed into one would be put back in
+    // the next cell that has text.
+    const exactAt = domText.indexOf(oldText);
+    const exact = exactAt !== -1 && domText.indexOf(oldText, exactAt + 1) === -1;
     // Map an OLD collapsed offset to an index into the ORIGINAL visible text.
     const mapToDom = (off) => {
+      if (exact) return exactAt + Math.min(off, oldText.length);
       const c = Math.min(S.toCollapsed[Math.min(off, oldText.length)], S.text.length);
       return R.toOrig[Math.min(found + c, R.text.length)];
     };
@@ -6273,6 +6307,7 @@ function createMarkdownViewer({
     // which is past any whitespace between the two, and for a block's last
     // word past the line breaks that close a table.
     const mapEndToDom = (off) => {
+      if (exact) return exactAt + Math.min(off, oldText.length);
       const c = Math.min(S.toCollapsed[Math.min(off, oldText.length)], S.text.length);
       return c > 0 ? R.toOrig[found + c - 1] + 1 : R.toOrig[found];
     };
@@ -6710,10 +6745,15 @@ function createMarkdownViewer({
     if (!snip) return [];
     if (parseEditEnvelope(first) && normalizeChangeMatchText(getRenderedText(target)) === snip) return [];
     const { text } = getSearchableTextNodes(target);
+    // In a table the quote is looked for in its row, and in its cell when
+    // the anchor names the column: the same words can sit in other cells.
+    const scope = tableAnchorScope(target, anchor);
+    const from = scope ? getTextOffsetWithin(target, scope, 0) : 0;
+    const to = scope ? from + getSearchableTextNodes(scope).text.length : text.length;
     let norm = '';
     const offsets = []; // offsets[i] = searchable-space offset of norm[i]
     let prevSpace = true; // collapse runs + left-trim, matching normalizeChangeMatchText
-    for (let i = 0; i < text.length; i++) {
+    for (let i = from; i < to; i++) {
       if (/\s/.test(text[i])) {
         if (prevSpace) continue;
         norm += ' ';
@@ -7903,7 +7943,7 @@ function createMarkdownViewer({
       : null;
     settleActiveCardForClick();
     if ((ownMark || gap != null) && openEditorAt(target, gap != null ? gap : caret, { gap: gap != null })) return;
-    armBlock(target, { link, image });
+    armBlock(target, { link, image, cell: cellOf(event.target, target) });
   }
 
   // A click elsewhere settles an open comment card: text queues, empty
@@ -7919,15 +7959,19 @@ function createMarkdownViewer({
     }
   }
 
-  // On-screen offset of the gap under (x, y) — the caret spot just before the
-  // space between two words, or after a block's last word — or null. A sealed
-  // block takes no edits, so a click there stays a block click.
+  // On-screen offset of the gap under (x, y), or null: the caret spot just
+  // before the space between two words or before the punctuation after one,
+  // after a block's last word, or in a table at the end of the clicked cell,
+  // which for an empty cell is anywhere in it. A sealed block takes no
+  // edits, so a click there stays a block click.
   function gapOffsetAt(target, x, y) {
     if (!target || (target.closest && target.closest('.md-sealed'))) return null;
     const gap = gapCharAtPoint(target, x, y);
     if (gap) return getTextOffsetWithin(target, gap.node, gap.index, ON_SCREEN);
     const end = blockEndAtPoint(target, x, y);
-    return end ? getTextOffsetWithin(target, end.node, end.offset, ON_SCREEN) : null;
+    if (end) return getTextOffsetWithin(target, end.node, end.offset, ON_SCREEN);
+    const empty = emptyCellAtPoint(target, x, y);
+    return empty ? getTextOffsetWithin(target, empty, 0, ON_SCREEN) : null;
   }
 
   // A click that edits goes straight to the editor: at a gap the block caret
@@ -7959,7 +8003,18 @@ function createMarkdownViewer({
     const el = session && session.el;
     if (!el || !isBetweenWords(el, offset)) return;
     setCaretWithin(el, offset, ON_SCREEN);
-    markGapCaret(el, !/\S/.test(getSearchableTextNodes(el, ON_SCREEN).text.slice(offset)));
+    // The caret is at an end when nothing follows it: in the block, or in a
+    // table in its cell, where the end caret is then drawn.
+    const sel = window.getSelection && window.getSelection();
+    const cell = sel && sel.rangeCount ? cellOf(sel.focusNode, el) : null;
+    let rest = getSearchableTextNodes(el, ON_SCREEN).text.slice(offset);
+    if (cell) {
+      const tail = document.createRange();
+      tail.selectNodeContents(cell);
+      tail.setStart(sel.focusNode, sel.focusOffset);
+      rest = tail.toString();
+    }
+    markGapCaret(el, !/\S/.test(rest), cell);
     session.gapCaret = { offset };
   }
 
@@ -8024,8 +8079,117 @@ function createMarkdownViewer({
   // A click on a block's words arms it for a comment: it takes the comment
   // yellow, and anything typed opens the comment (an image click outlines the
   // image). No caret: an edit starts at a gap, a mark, or a selection.
-  function armBlock(target, { link = null, image = null } = {}) {
-    setActiveTarget(target, { link, image });
+  function armBlock(target, { link = null, image = null, cell = null } = {}) {
+    setActiveTarget(target, { link, image, selection: image ? null : cellSelectionRecord(target, cell) });
+  }
+
+  // The wash marks what a letter comments on: the block, or in a table the
+  // one cell that was clicked. A selection target wears its own yellow. The
+  // cell is found by the record's span of text, which a refresh keeps on the
+  // quoted words when the table around them changes shape.
+  function washTarget(target, selection) {
+    if (!target) return;
+    if (!selection) { target.classList.add('md-comment-target-active'); return; }
+    if (!selection.cell) return;
+    const range = createTextRangeWithin(target, selection.selectionStart, selection.selectionEnd);
+    const cell = range ? cellOf(range.startContainer, target) : null;
+    if (cell) cell.classList.add('md-comment-target-active');
+  }
+
+  function unwashTarget(target) {
+    if (!target) return;
+    target.classList.remove('md-comment-target-active');
+    if (target.tagName !== 'TABLE') return;
+    for (const cell of target.querySelectorAll('.md-comment-target-active')) cell.classList.remove('md-comment-target-active');
+  }
+
+  // A table is one block, but a click points at one of its cells: the cell is
+  // what a comment quotes. It is named by its place, row and column, which
+  // both copies of the table and a fresh layout of it share.
+  function cellIndexOf(table, cell) {
+    if (!table || !cell || !cell.parentElement) return null;
+    const row = Array.from(table.querySelectorAll('tr')).indexOf(cell.parentElement);
+    const col = Array.from(cell.parentElement.children).indexOf(cell);
+    return row < 0 || col < 0 ? null : { row, col };
+  }
+
+  function cellAt(table, index) {
+    if (!table || !index || table.tagName !== 'TABLE') return null;
+    const row = table.querySelectorAll('tr')[index.row];
+    return (row && row.children[index.col]) || null;
+  }
+
+  // The clicked cell as a comment's target: its text as a span of the table's
+  // text, the record a selection of exactly those words would make, marked as
+  // a cell. Everything a selection's comment does then holds for it (the
+  // quote, its place across a refresh, To edit), while the keys and the wash
+  // stay a block's. Null when the cell has nothing to quote: the table is the
+  // target then.
+  function cellSelectionRecord(target, cell) {
+    const index = cell && target && target.tagName === 'TABLE' ? cellIndexOf(target, cell) : null;
+    if (!index) return null;
+    const text = getSearchableTextNodes(cell).text;
+    const lead = text.search(/\S/);
+    if (lead < 0) return null;
+    const base = getTextOffsetWithin(target, cell, 0);
+    const anchorId = getAnchorIdForTarget(target);
+    return {
+      target,
+      anchorId,
+      endAnchorId: anchorId,
+      selectedText: text.trim(),
+      selectionStart: base + lead,
+      selectionEnd: base + text.replace(/\s+$/, '').length,
+      targetKind: 'selection',
+      sourceStartLine: getTargetSourceStartLine(target),
+      pane: isInSecondaryPane(target) ? 'right' : 'left',
+      rect: null,
+      cell: index,
+    };
+  }
+
+  // What tells the agent which cell a quote from a table is in: the text of
+  // its row, and the header of its column when the quote is inside one cell.
+  // Null for a span outside a table or across rows.
+  function tableContextFor(target, start, end) {
+    if (!target || target.tagName !== 'TABLE') return null;
+    const range = createTextRangeWithin(target, start, end);
+    const from = range ? cellOf(range.startContainer, target) : null;
+    const to = range ? cellOf(range.endContainer, target) : null;
+    if (!from || !to || from.parentElement !== to.parentElement) return null;
+    const head = target.tHead && target.tHead.rows[0];
+    const column = from === to && head && head !== from.parentElement
+      ? head.children[Array.from(from.parentElement.children).indexOf(from)]
+      : null;
+    return { row: tableRowText(from.parentElement), column: column ? tableCellText(column) : '' };
+  }
+
+  function tableCellText(cell) {
+    return normalizeChangeMatchText(getSearchableTextNodes(cell).text);
+  }
+
+  // A row as an anchor's context: its cells' text, a space between.
+  function tableRowText(row) {
+    return Array.from(row.children).map(tableCellText).filter(Boolean).join(' ');
+  }
+
+  // The row, or the one cell, a thread's quote from a table sits in: the row
+  // whose text is the anchor's context and, in it, the column under the
+  // anchor's header. When no row reads as the context any more (the agent
+  // changed another cell of it), the first row holding the quote in that
+  // column stands in. Null when the anchor names neither or nothing matches.
+  function tableAnchorScope(target, anchor) {
+    if (!target || target.tagName !== 'TABLE' || !anchor) return null;
+    const rows = Array.from(target.querySelectorAll('tr'));
+    const head = target.tHead && target.tHead.rows[0];
+    const column = normalizeChangeMatchText(anchor.column);
+    const col = column && head ? Array.from(head.children).findIndex((th) => tableCellText(th) === column) : -1;
+    const context = normalizeChangeMatchText(anchor.context);
+    const snippet = snippetMatchText(anchor.snippet);
+    const row = (context && rows.find((tr) => tableRowText(tr) === context))
+      || (col >= 0 && snippet && rows.find((tr) => tr !== head && tr.children[col] && tableCellText(tr.children[col]).includes(snippet)));
+    if (!row) return null;
+    return (col >= 0 && row.children[col]) || row;
   }
 
   function handlePaneWheelIntent(event) {
@@ -8043,9 +8207,7 @@ function createMarkdownViewer({
     if (!target) return;
     clearActiveTarget();
     clearLandingTarget();
-    // The wash marks what a letter comments on: the block, unless a selection
-    // is the target, which wears its own yellow.
-    if (!selection) target.classList.add('md-comment-target-active');
+    washTarget(target, selection);
     state.activeTarget = target;
     state.activeSelection = selection;
     state.activeImage = image;
@@ -8074,7 +8236,7 @@ function createMarkdownViewer({
   function showHint(target, { selection = null, link = null } = {}) {
     hideHint();
     if (!state.barHint) return;
-    state.barHint.textContent = (selection ? 'letters and digits comment · other keys edit' : 'type to comment')
+    state.barHint.textContent = (selection && !selection.cell ? 'letters and digits comment · other keys edit' : 'type to comment')
       + (state.activeImage ? ' · double-click to expand' : '') + (link ? FOLLOW_HINT : '');
     state.barHint.classList.add('on');
     state.hint = state.barHint;
@@ -8153,12 +8315,16 @@ function createMarkdownViewer({
         toPromptAction(() => submitComment({ toPrompt: true })),
         // Fresh cards on a selection only: selecting and typing is the reflex
         // that means "replace this". A block comment has no spot to edit at,
-        // and a revisited queued comment is a comment.
+        // and a revisited queued comment is a comment. A table's clicked cell
+        // has one: a cell holds a value, and typing a new one over it is the
+        // habit a table teaches, so the text replaces the cell's.
         ...(queueMode || !state.activeSelection ? [] : [{
           label: 'To edit',
           key: 'e',
           shortcut: modKeyLabel('e'),
-          title: 'Put what you typed into the page as an edit, in place of the selection',
+          title: state.activeSelection.cell
+            ? 'Put what you typed into the page as an edit, in place of the cell\'s text'
+            : 'Put what you typed into the page as an edit, in place of the selection',
           onClick: () => toEdit(),
         }]),
       ],
@@ -8204,6 +8370,7 @@ function createMarkdownViewer({
           ? activeSelection.anchorId
           : getAnchorIdForTarget(target)),
       selectedText: isMarkdownSelectionKind(targetKind) ? String(activeSelection.selectedText || '') : '',
+      cell: isMarkdownSelectionKind(targetKind) && activeSelection.cell ? activeSelection.cell : null,
       selectionStart: isMarkdownSelectionKind(targetKind) && Number.isFinite(activeSelection.selectionStart)
         ? activeSelection.selectionStart
         : 0,
@@ -8259,7 +8426,7 @@ function createMarkdownViewer({
     clearActiveTarget();
     clearLandingTarget();
     const onSelection = isMarkdownSelectionKind(comment.targetKind);
-    if (!onSelection) comment.target.classList.add('md-comment-target-active');
+    washTarget(comment.target, onSelection ? comment : null);
     state.activeTarget = comment.target;
     state.activeTargetPane = pane;
     state.activeSelection = onSelection ? comment : null;
@@ -8480,7 +8647,8 @@ function createMarkdownViewer({
     const pageOnlyKey = event.key === 'PageDown' || event.key === 'PageUp';
     // A block armed for a comment holds no caret, so Space and the arrows turn
     // pages there as they do with nothing armed; over a selection they edit.
-    const blockArmed = !!state.activeTarget && !state.activeSelection;
+    // A table's armed cell is a block in this: a click there costs nothing.
+    const blockArmed = !!state.activeTarget && (!state.activeSelection || !!state.activeSelection.cell);
     if ((!state.activeTarget || pageOnlyKey || blockArmed) && state.shell.contains(flipTarget) && !inBandField) {
       const forward = event.key === 'PageDown' || event.key === 'ArrowDown'
         || (event.key === ' ' && !event.shiftKey);

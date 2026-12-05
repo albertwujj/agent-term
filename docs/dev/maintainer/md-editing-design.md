@@ -1180,6 +1180,80 @@ block for a comment.
 `test/click-gap.test.js` lays a block out on a mocked line and clicks each
 half of each character; `test/e2e/md-click-insert.mjs` clicks real boxes.
 
+## A table's cell is what a click points at (2026-12-05)
+
+Discussion record: `.git/discussion/md-table-cells-and-punctuation.md`.
+
+A table is one block (`table_open` takes the anchor; rows and cells take
+none), so every click in it took the whole table. A word clicked anywhere
+armed all of it and the comment quoted all of it. Only the table's last cell
+had an end to add a word at, and its caret, the block's `::after`, was laid
+out as a row under the table. An empty cell could not be entered. And a
+click on the start of a cell's first word opened an edit in the cell before:
+the table's text holds the line break markdown-it writes after each cell,
+which the gap test read as one space between two words.
+
+**The cell is the unit a click takes; the table stays the unit of an edit.**
+
+- **A comment is about the clicked cell.** A click on a cell's word, or on
+  the blank part of a cell that has text, arms that cell: its box wears the
+  block's wash and the comment's card sits under the table. The armed cell
+  is recorded as a selection of exactly its text, marked as a cell
+  (`cellSelectionRecord`), so everything a selection's comment does holds
+  for it: the quote, its seat across a refresh, the highlight while it waits
+  in the queue, To edit. Its keys are a block's (every character comments,
+  Space and the arrows turn pages, ⌫ does nothing) and a page turn leaves it
+  armed, so a stray click in a table costs what one in a paragraph does. To
+  edit is offered because a cell holds a value, and typing a new one over it
+  is the habit a table teaches: the text replaces the cell's.
+- **The quote says where it is.** A cell's text ("Yes", "0") repeats down a
+  table and along a row, so the anchor of any quote from inside one row
+  carries the row's text as `context`, whatever the quote's length, and a
+  quote inside one cell carries its column's header as `column`
+  (`tableContextFor`; `contract.md` allows a surface its own anchor fields,
+  and `md/open-threads.py` prints this one). An open card's readback looks
+  for the quote in that row and column (`tableAnchorScope`). Words selected
+  in a cell get the same context, where they had the whole table's text.
+- **Every cell has an end, and an empty cell is all end.** The gap tests
+  read the clicked cell's text alone (`cellOf` in `edit-marks.js`), so a gap
+  never runs from one cell into the next and the end spot is each cell's. An
+  empty cell has no last character to click after, so a click anywhere in it
+  opens the caret there (`emptyCellAtPoint`); a cell holding only words you
+  typed counts as empty, since nothing of the page's is there to comment on.
+- **The end caret is drawn in the cell.** A table lays any content of its
+  own out as a row, so there the `::after` is placed over the cell's end at
+  a spot `markGapCaret` measures (`.md-gap-caret-cell`; the offsets live on
+  the table element, outside the content the marks serialize).
+- **Erasing stops at the cell's edge.** ⌫ in an empty cell would otherwise
+  strike the last word of the cell before it (`eraseTarget`). The arrows
+  still cross from cell to cell, as in any document editor, and Tab still
+  goes to the edit's note.
+- **Sent marks keep their place.** A sent edit's marks were put back by
+  offsets counted with white space collapsed, and an empty cell is nothing
+  but its place among the table's line breaks: words typed into one came
+  back in the next cell that had text. Where the block still reads exactly
+  as it was sent, an offset is now taken as it stands
+  (`decorateMergedIntoBlock`); the elastic match remains for a block whose
+  white space has changed.
+
+**Why the edit stays the table's.** Two deeper designs were weighed. With
+each cell its own edit, every pending edit rests with its own row and every
+sent one waits with its own, and nothing can sit under a cell: five changed
+cells would stack five rows under the table with nothing tying each to its
+cell, and fixing three values would be three edits, each with its own undo.
+With cards and strips inside the table, under their row, the table is pulled
+apart for as long as anything is pending or waiting, and a table is read down
+its columns. What the choice costs: the whole table is sealed while one sent
+edit waits, the agent is sent the whole table's text to find one changed
+cell, and while an edit is open a click on another cell's word moves the
+caret there (to comment on that cell, the edit is left first). Copy still
+takes the table when a cell is armed: the table is what goes elsewhere, and
+one cell's text is a selection away.
+
+`test/click-gap.test.js` clicks a mocked row, `test/markdown-table-cells.test.js`
+drives the viewer, `test/markdown-table-edit.test.js` covers the sent marks
+and the readback, and `test/e2e/md-table-cells.mjs` runs it in the app.
+
 ## Open questions
 
 - Default wording of the instruction template (tune against real agent behavior).

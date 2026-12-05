@@ -12,7 +12,7 @@ const dom = new JSDOM('<!doctype html><html><body></body></html>');
 global.window = dom.window;
 global.document = dom.window.document;
 
-const { gapCharAtPoint, blockEndAtPoint, settleGapInsertions, createMarkEngine } = require('../src/edit-marks');
+const { gapCharAtPoint, blockEndAtPoint, emptyCellAtPoint, settleGapInsertions, createMarkEngine } = require('../src/edit-marks');
 
 const W = 10;
 const H = 20;
@@ -41,13 +41,19 @@ document.caretRangeFromPoint = (x, y) => {
   const char = Math.max(0, Math.min(total - 1, Math.floor(x / W))); // the character under, or nearest, the point
   const boundary = x < char * W + W / 2 ? char : char + 1;
   let start = 0;
+  let laidOut = null; // the last text before this that is on the page
   for (const n of nodes) {
+    // The line breaks between a table's cells are in its text but not on the
+    // page: a point there is nearest the end of the cell before.
+    const between = /^(TABLE|THEAD|TBODY|TR)$/.test(n.parentElement.tagName);
     if (char < start + n.data.length) {
       const r = document.createRange();
-      r.setStart(n, boundary - start);
+      if (between && laidOut) r.setStart(laidOut, laidOut.data.length);
+      else r.setStart(n, boundary - start);
       r.collapse(true);
       return r;
     }
+    if (!between) laidOut = n;
     start += n.data.length;
   }
   return null;
@@ -155,6 +161,42 @@ check('further along is the block', click(STOP * W + 40), 'word');
 
 block('<li>An item\n</li>', 'ul');
 check('the end is after the last character, whatever white space trails it', click('An item'.length * W + 4), `end@${'An item'.length}`);
+
+// --- a table: each cell is clicked on its own ---
+// The row is laid out on the same line, the line break between two cells a
+// character wide like any other, so the clicks below land on real text.
+const under = { el: null }; // what the pointer is over, for an empty cell
+document.elementFromPoint = () => under.el;
+function table(...cells) {
+  block(`\n<tbody>\n<tr>\n${cells.map((c) => `<td>${c}</td>\n`).join('')}</tr>\n</tbody>\n`, 'table');
+  return Array.from(el.querySelectorAll('td'));
+}
+const endOf = (needle) => `end@${el.textContent.indexOf(needle) + needle.length}`;
+{
+  table('Bob', 'Designer lead', '', 'Yes.');
+  check('the start of a cell\'s first word is the word, not the end of the cell before it',
+    click(on('Designer', 0, 'left')), 'word');
+  check('the near half of a cell\'s last letter is that cell\'s end', click(on('Bob', -1, 'right')), endOf('Bob'));
+  check('a cell before an empty one has its end too', click(on('lead', -1, 'right')), endOf('lead'));
+  check('and so has the row\'s last cell, after its full stop',
+    click((el.textContent.indexOf('Yes.') + 'Yes.'.length) * W + 4), endOf('Yes.'));
+  check('its full stop takes a word before it', click(on('Yes.', -1, 'right')), before('.'));
+  check('a space inside a cell is a gap', click(on(' lead', 0, 'left')), before(' lead'));
+  check('the middle of a cell\'s word is the word', click(on('Designer', 3, 'left')), 'word');
+}
+{
+  const cells = table('Bob', '', 'Yes');
+  under.el = cells[1];
+  check('an empty cell is an end all over', emptyCellAtPoint(el, 0, H / 2), cells[1]);
+  under.el = cells[0];
+  check('a cell with text is not', emptyCellAtPoint(el, 0, H / 2), null);
+  cells[1].innerHTML = '<ins class="md-pending-ins">Lead</ins>';
+  under.el = cells[1];
+  check('a cell holding only words you typed still is', emptyCellAtPoint(el, 0, H / 2), cells[1]);
+  cells[1].innerHTML = '<img alt="">';
+  check('a cell holding an image is not', emptyCellAtPoint(el, 0, H / 2), null);
+  under.el = null;
+}
 
 // --- a word typed at the seam, and the tidy when the edit rests ---
 const engine = createMarkEngine();

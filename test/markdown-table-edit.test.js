@@ -8,6 +8,16 @@
 // the box of its flattened text, and an insertion there became a child of the
 // row, which the browser draws as one more cell. The same end-of-element
 // offset boxed a paragraph whose strike closed a bold or linked run.
+//
+// An empty cell has no text at all: in the table's text it is only its place
+// among those line breaks. Marks are put back by exact place where the table
+// still reads as it was sent, so words typed into an empty cell come back in
+// that cell, where an offset counted with white space collapsed put them in
+// the next cell that had text.
+//
+// A comment on a cell quotes the cell's text with its row as context and its
+// column's header, and the open card marks that cell, though the same text
+// sits in the cell beside it.
 
 const { JSDOM } = require('jsdom');
 
@@ -39,8 +49,15 @@ const BLOCKS = {
   replaced: table(['City', 'Country'], ['Lyon', 'France']),
   typedFirst: table(['Tool', 'Use'], ['saw', 'cuts wood']),
   rowEnd: table(['Fruit', 'Colour'], ['plum', 'purple']),
+  empty: table(['Step', 'Owner', 'Status'], ['Ship', '', 'Late']),
+  twoEmpty: table(['Task', 'Mon', 'Tue', 'Wed'], ['Review', '', '', 'done']),
+  same: table(['Feature', 'Alpha', 'Beta'], ['Search', 'Yes', 'Yes']),
+  moved: table(['Item', 'Spring', 'Autumn'], ['Launch', 'Soon', 'Soon']),
   bold: 'A line with **bold** text here.',
 };
+// The tables above that carry a sent edit: all but `same` and `moved`, which carry a comment.
+const EDITED_TABLES = 7;
+const COMMENTED_TABLES = 2;
 const SOURCE = ['# Tables', ...Object.values(BLOCKS)].join('\n\n');
 
 // A block's text as the page holds it, which is what an edit's envelope and
@@ -65,7 +82,23 @@ const store = {
     thread('replaced', BLOCKS.replaced, 'France', '<del>France</del><ins> Gaul</ins>'),
     thread('typedFirst', BLOCKS.typedFirst, 'saw', '<ins>hand </ins><del>saw</del>'),
     thread('rowEnd', BLOCKS.rowEnd, 'Colour', 'Colour<ins> seen</ins>'),
+    thread('empty', BLOCKS.empty, 'Ship\n\nLate', 'Ship\n<ins>Ann</ins>\nLate'),
+    thread('twoEmpty', BLOCKS.twoEmpty, 'Review\n\n\ndone', 'Review\n\n<ins>half</ins>\ndone'),
     thread('bold', BLOCKS.bold, 'bold', '<del>bold</del>'),
+    {
+      id: 'same',
+      anchor: { snippet: 'Yes', context: 'Search Yes Yes', wholeBlock: false, heading: 'Tables', column: 'Beta' },
+      anchor_status: 'ok',
+      messages: [{ author: 'user', body: 'should be No', ts: 10, turn: 1 }],
+    },
+    {
+      // Its row read "Launch Later Soon" when the comment was made; another
+      // cell of the row has changed since.
+      id: 'moved',
+      anchor: { snippet: 'Soon', context: 'Launch Later Soon', wholeBlock: false, heading: 'Tables', column: 'Autumn' },
+      anchor_status: 'ok',
+      messages: [{ author: 'user', body: 'which month', ts: 10, turn: 1 }],
+    },
   ],
 };
 
@@ -109,8 +142,8 @@ async function run() {
   await sleep(40);
 
   const tables = Array.from(primary().querySelectorAll('table'));
-  check('every table with a sent edit is still a table', tables.length === 5, tables.length);
-  check('and wears the seal', tables.every((t) => t.classList.contains('md-sealed')),
+  check('every table with a sent edit is still a table', tables.length === EDITED_TABLES + COMMENTED_TABLES, tables.length);
+  check('and wears the seal', tables.filter((t) => t.classList.contains('md-sealed')).length === EDITED_TABLES,
     tables.map((t) => t.className));
   check('no block gave way to the box of its text', !primary().querySelector('.md-pending-diff.sent'));
   const strays = Array.from(primary().querySelectorAll('table, thead, tbody, tr'))
@@ -126,6 +159,45 @@ async function run() {
     html('France') === '<del>France</del><ins> Gaul</ins>', html('France'));
   check('and so is one typed before it', html('saw') === '<ins>hand </ins><del>saw</del>', html('saw'));
   check('words typed after a row\'s last cell are in that cell', html('Colour') === 'Colour<ins> seen</ins>', html('Colour'));
+
+  // The body row of the table whose header starts with `first`, a cell to an entry.
+  const bodyRow = (first) => {
+    const t = tables.find((el) => el.textContent.includes(first));
+    return Array.from(t.querySelectorAll('tbody td')).map((td) => td.innerHTML.replace(/ class="md-sent-(del|ins)"/g, ''));
+  };
+  check('words typed into an empty cell are in that cell',
+    bodyRow('Step').join('|') === 'Ship|<ins>Ann</ins>|Late', bodyRow('Step'));
+  check('and in the right one of two empty cells side by side',
+    bodyRow('Task').join('|') === 'Review||<ins>half</ins>|done', bodyRow('Task'));
+
+  // The comment on a cell: its waiting row opens to the card, which marks the
+  // quoted cell.
+  const same = tables.find((el) => el.textContent.includes('Feature'));
+  check('a comment on a cell leaves its table unsealed', !!same && !same.classList.contains('md-sealed'));
+  const row = same && same.nextElementSibling;
+  check('the comment waits as a row under its table', !!row && row.classList.contains('md-thread-waiting-line'), row && row.className);
+  if (row) row.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+  await sleep(20);
+  const marked = dom.window.CSS.highlights.get('md-thread-anchor');
+  const markedCells = marked ? marked.ranges.map((r) => {
+    const td = r.startContainer.parentElement.closest('td, th');
+    return `${Array.from(td.parentElement.children).indexOf(td)}:${r.toString()}`;
+  }) : [];
+  check('the open card marks the quoted cell, not the same text in the cell before it',
+    markedCells.length > 0 && markedCells.every((c) => c === '2:Yes'), markedCells);
+
+  // A row that has changed since the comment no longer reads as its context:
+  // the column still names the cell.
+  const moved = Array.from(primary().querySelectorAll('table')).find((el) => el.textContent.includes('Launch'));
+  const movedRow = moved && moved.nextElementSibling;
+  if (movedRow) movedRow.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+  await sleep(20);
+  const markedNow = dom.window.CSS.highlights.get('md-thread-anchor');
+  const soon = markedNow ? markedNow.ranges.filter((r) => r.toString() === 'Soon').map((r) => {
+    const td = r.startContainer.parentElement.closest('td, th');
+    return Array.from(td.parentElement.children).indexOf(td);
+  }) : [];
+  check('a quote whose row has changed is still found under its column', soon.length > 0 && soon.every((c) => c === 2), soon);
 
   const para = Array.from(primary().querySelectorAll('p')).find((p) => p.textContent.includes('A line with'));
   check('a strike closing a bold run is in place too',

@@ -11,11 +11,11 @@ Select the passage, then write your note: precise feedback, with the exact text 
 
 ## Choose what to comment on
 
-The best way to get familiar is to try it. In the terminal, a double-click selects a word and a triple-click a line; in a document, a click on a word sets the comment on its block. Drag-select when you need exactly the words you mean; a drag takes whole words, so a loose one is enough. Then type your note. For a passage farther back, [search earlier output](terminal.md).
+The best way to get familiar is to try it. In the terminal, a double-click selects a word and a triple-click a line; in a document, a click on a word sets the comment on its block, or in a table on its cell. Drag-select when you need exactly the words you mean; a drag takes whole words, so a loose one is enough. Then type your note. For a passage farther back, [search earlier output](terminal.md).
 
 ## Edit the text
 
-You can edit a [rendered plan](plan.md) or a [review's commit message](review.md) directly. The page's own text changes a word or punctuation mark at a time: erasing strikes it whole, and erasing struck-through text brings it back. A click between two words inserts a new word there, a click on the punctuation after a word inserts one before it, and a click just after a paragraph's last character adds one at its end. A click on your own unsent change picks it up again. The agent takes the edit as your intent; a note, if you attach one, makes the intent clearer.
+You can edit a [rendered plan](plan.md) or a [review's commit message](review.md) directly. The page's own text changes a word or punctuation mark at a time: erasing strikes it whole, and erasing struck-through text brings it back. A click between two words inserts a new word there, a click on the punctuation after a word inserts one before it, and a click just after the last character of a paragraph or a table cell adds one at its end; a click on an empty cell fills it in. A click on your own unsent change picks it up again. The agent takes the edit as your intent; a note, if you attach one, makes the intent clearer.
 
 ## Send now, or collect and send
 

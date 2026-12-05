@@ -389,6 +389,18 @@ function createMarkEngine({ beforeMutate } = {}) {
     return screenOffset(block, s.focusNode, s.focusOffset);
   }
 
+  // The table cell the caret is in, as a span of the block's on-screen
+  // text, or null outside a table.
+  function caretCellSpan(block) {
+    const s = editSel();
+    if (!s || !s.rangeCount) return null;
+    const between = cellPositionFor(s.focusNode); // a caret left in the row itself rests in a cell
+    const cell = cellOf(between ? between.node : s.focusNode, block);
+    if (!cell) return null;
+    const from = screenOffset(block, cell, 0);
+    return { from, to: from + cell.textContent.length };
+  }
+
   // Whether the character the caret meets going back (or forward) is your
   // own text: there the keys act a letter at a time, as in any text box.
   function yoursBeside(block, backward) {
@@ -414,6 +426,10 @@ function createMarkEngine({ beforeMutate } = {}) {
     let k = backward ? caret - 1 : caret; // the first of your text, or of the page's non-space, the press reaches
     while (k >= 0 && k < text.length && !typed[k] && /\s/.test(text[k])) k += step;
     if (k < 0 || k >= text.length) return null;
+    // In a table, erasing stops at the edge of the caret's cell: ⌫ in an
+    // empty cell must not strike the last word of the cell before it.
+    const cell = caretCellSpan(block);
+    if (cell && (k < cell.from || k >= cell.to)) return null;
     if (typed[k]) {
       let from = k;
       let to = k + 1;
@@ -662,6 +678,16 @@ function cellPositionFor(node) {
   return at;
 }
 
+// The table cell holding `node` inside the block, or null. A table is one
+// block, the unit an edit belongs to, but a cell is what a click points at:
+// a gap never runs from one cell into the next, each cell has an end of its
+// own, and erasing stops at a cell's edge.
+function cellOf(node, block) {
+  const el = node && node.nodeType === 3 ? node.parentElement : node;
+  const cell = el && el.closest ? el.closest('td, th') : null;
+  return cell && block && cell !== block && block.contains(cell) ? cell : null;
+}
+
 // The gap under a click, the spot where a click on the page inserts a new
 // word. Two kinds, in prose (never in a code block) and outside the user's
 // own marks; struck text counts as on screen, since it is still on the page.
@@ -681,6 +707,9 @@ function cellPositionFor(node) {
 // not before an opening bracket or quote, which belongs with what follows;
 // and not inside code, where punctuation is syntax.
 //
+// In a table the text is the clicked cell's alone: the line break between
+// two cells is no space between two words.
+//
 // Returns { node, index } of the character the caret goes before (the space,
 // or the punctuation's first character), or null.
 const GAP_MARKS = 'del.md-pending-del, ins.md-pending-ins, del.md-sent-del, ins.md-sent-ins';
@@ -689,7 +718,8 @@ function gapCharAtPoint(block, x, y) {
   let hit = null;
   try { hit = document.caretRangeFromPoint(x, y); } catch { return null; }
   if (!hit || !block.contains(hit.startContainer) || hit.startContainer.nodeType !== 3) return null;
-  const nodes = textNodesOf(block).filter((n) => n.data.length);
+  if (isBetweenCells(hit.startContainer)) return null;
+  const nodes = textNodesOf(cellOf(hit.startContainer, block) || block).filter((n) => n.data.length);
   const hitIndex = nodes.indexOf(hit.startContainer);
   if (hitIndex < 0) return null;
   const starts = [];
@@ -746,6 +776,7 @@ function gapCharAtPoint(block, x, y) {
 // spot just after it, where the end caret is drawn. The spot is about a
 // letter wide (half the height of the last character's box, which follows
 // the font): the rest of a blank line still belongs to the block as a whole.
+// In a table every cell has its end, the clicked cell's.
 // Returns { node, offset } of the end, or null.
 const END_SPOT_MIN = 6;
 function blockEndAtPoint(block, x, y) {
@@ -753,7 +784,8 @@ function blockEndAtPoint(block, x, y) {
   let hit = null;
   try { hit = document.caretRangeFromPoint(x, y); } catch { return null; }
   if (!hit || !block.contains(hit.startContainer) || hit.startContainer.nodeType !== 3) return null;
-  const nodes = textNodesOf(block).filter((n) => n.data.length);
+  if (isBetweenCells(hit.startContainer)) return null;
+  const nodes = textNodesOf(cellOf(hit.startContainer, block) || block).filter((n) => n.data.length);
   for (let i = nodes.length - 1; i >= 0; i--) {
     const node = nodes[i];
     const last = node.data.search(/\S\s*$/);
@@ -774,6 +806,21 @@ function blockEndAtPoint(block, x, y) {
   return null;
 }
 
+// A table cell with no text of the page's has no last character to click
+// after, so all of it is its end: a click anywhere in it is the way to fill
+// it in. A cell holding only an image is not empty; one holding only words
+// you typed is, since there is nothing of the page's there to comment on.
+// Returns the cell, or null.
+function emptyCellAtPoint(block, x, y) {
+  if (!block || typeof document.elementFromPoint !== 'function') return null;
+  let under = null;
+  try { under = document.elementFromPoint(x, y); } catch { return null; }
+  const cell = cellOf(under, block);
+  if (!cell || cell.querySelector('img')) return null;
+  const pageText = textNodesOf(cell).filter((n) => !markWrapping(n, 'ins.md-pending-ins, ins.md-sent-ins'));
+  return pageText.some((n) => /\S/.test(n.data)) ? null : cell;
+}
+
 // The block caret on a block: `caret-shape: block` (CSS .md-gap-caret)
 // covers the character after the caret, a space at a gap. At the block's end
 // there is none, and Chromium draws the block a digit wide, twice a space.
@@ -781,33 +828,69 @@ function blockEndAtPoint(block, x, y) {
 // wide (a space in this block's own font) and as tall as the text, blinking
 // in the caret's place (CSS .md-gap-caret-end). The custom properties live
 // on the block element itself, outside the content the marks serialize.
-function markGapCaret(block, atEnd) {
+//
+// In a table the caret ends a cell (`cell`), and the ::after cannot hang off
+// the block as content: a table lays it out as a row of its own, under the
+// table. It is placed over the cell's end instead, at a spot measured here
+// (CSS .md-gap-caret-cell): after the cell's last character, or where an
+// empty cell's first would go.
+function markGapCaret(block, atEnd, cell = null) {
   block.classList.add('md-gap-caret');
   block.classList.toggle('md-gap-caret-end', !!atEnd);
+  block.classList.toggle('md-gap-caret-cell', !!(atEnd && cell));
   if (!atEnd) return;
-  const nodes = textNodesOf(block).filter((n) => n.data.length);
   const glyph = (node, k) => {
     const r = document.createRange();
     r.setStart(node, k);
     r.setEnd(node, k + 1);
     return typeof r.getBoundingClientRect === 'function' ? r.getBoundingClientRect() : { width: 0, height: 0 }; // no layout: the CSS fallbacks
   };
-  let spaceW = 0;
-  for (let i = nodes.length - 1; i >= 0 && !spaceW; i--) {
-    const k = nodes[i].data.lastIndexOf(' ');
-    if (k >= 0) spaceW = glyph(nodes[i], k).width;
-  }
-  const last = nodes.filter((n) => /\S/.test(n.data)).pop();
-  const caretH = last ? glyph(last, last.data.search(/\S\s*$/)).height : 0;
+  const textOf = (root) => textNodesOf(root).filter((n) => n.data.length);
+  const spaceIn = (nodes) => {
+    for (let i = nodes.length - 1; i >= 0; i--) {
+      const k = nodes[i].data.lastIndexOf(' ');
+      const w = k >= 0 ? glyph(nodes[i], k).width : 0;
+      if (w) return w;
+    }
+    return 0;
+  };
+  const lastGlyph = (nodes) => {
+    const last = nodes.filter((n) => /\S/.test(n.data)).pop();
+    return last ? glyph(last, last.data.search(/\S\s*$/)) : null;
+  };
+  const own = textOf(cell || block); // the text the caret ends
+  const all = cell ? textOf(block) : own; // a cell short of a space, or empty, takes the table's measures
+  const spaceW = spaceIn(own) || spaceIn(all);
+  const end = lastGlyph(own);
+  const caretH = (end && end.height) || (cell && (lastGlyph(all) || {}).height) || 0;
   block.style.setProperty('--md-space-w', spaceW > 0 ? `${spaceW}px` : '0.28em');
   if (caretH > 0) block.style.setProperty('--md-caret-h', `${caretH}px`);
   else block.style.removeProperty('--md-caret-h');
+  if (!cell || typeof block.getBoundingClientRect !== 'function') return;
+  const host = block.getBoundingClientRect();
+  let x;
+  let y;
+  if (end && end.height) {
+    x = end.right;
+    y = end.top;
+  } else {
+    const box = cell.getBoundingClientRect();
+    const cs = window.getComputedStyle(cell);
+    const px = (v) => parseFloat(v) || 0;
+    const left = box.left + px(cs.borderLeftWidth) + px(cs.paddingLeft);
+    const right = box.right - px(cs.borderRightWidth) - px(cs.paddingRight);
+    const align = String(cs.textAlign || '');
+    x = align.includes('center') ? (left + right) / 2 : (align === 'right' || align === 'end' ? right : left);
+    // The text of a line sits in the middle of its line box.
+    y = box.top + px(cs.borderTopWidth) + px(cs.paddingTop) + Math.max(0, (px(cs.lineHeight) - caretH) / 2);
+  }
+  block.style.setProperty('--md-caret-x', `${x - host.left - (block.clientLeft || 0)}px`);
+  block.style.setProperty('--md-caret-y', `${y - host.top - (block.clientTop || 0)}px`);
 }
 
 function unmarkGapCaret(block) {
-  block.classList.remove('md-gap-caret', 'md-gap-caret-end');
-  block.style.removeProperty('--md-space-w');
-  block.style.removeProperty('--md-caret-h');
+  block.classList.remove('md-gap-caret', 'md-gap-caret-end', 'md-gap-caret-cell');
+  for (const name of ['--md-space-w', '--md-caret-h', '--md-caret-x', '--md-caret-y']) block.style.removeProperty(name);
   if (!block.getAttribute('style')) block.removeAttribute('style');
 }
 
@@ -944,9 +1027,11 @@ module.exports = {
   createMarkEngine,
   gapCharAtPoint,
   blockEndAtPoint,
+  emptyCellAtPoint,
   settleGapInsertions,
   markGapCaret,
   unmarkGapCaret,
+  cellOf,
   cellPositionFor,
   serializeMarkedBlock,
   overlayToEnvelope,

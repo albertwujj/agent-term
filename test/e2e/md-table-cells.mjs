@@ -1,0 +1,235 @@
+// End-to-end: in a table, a click points at one cell.
+//
+// A table is one block, and every click in it used to take the whole table:
+// a word armed all of it for a comment that quoted all of it, the start of a
+// cell's first word opened an edit in the cell before, only the table's last
+// cell had an end to add a word at (drawn as a strip under the table), and an
+// empty cell could not be entered. Now a comment is about the clicked cell, a
+// caret opens at the end of any cell and in an empty one, and words typed
+// into an empty cell are still in it once the edit is sent. The edit itself
+// stays the table's. The rules are unit-tested in test/click-gap.test.js,
+// test/markdown-table-cells.test.js and test/markdown-table-edit.test.js.
+import assert from 'node:assert/strict';
+import { launchElectron } from './electron.mjs';
+import * as path from 'node:path';
+import * as url from 'node:url';
+
+const APP_DIR = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..', '..');
+const ELECTRON_BIN = process.platform === 'darwin'
+  ? path.join(APP_DIR, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron')
+  : path.join(APP_DIR, 'node_modules/electron/dist/electron');
+const DOC = path.join(APP_DIR, 'test/fixtures/md-viewer-test.md');
+const SOURCE = [
+  '# Table cells',
+  '',
+  'A paragraph before the table.',
+  '',
+  '| Name | Role | Notes | Decision |',
+  '| --- | --- | --- | --- |',
+  '| Alice | Engineer | Works on the renderer and the layout code | Yes |',
+  '| Bob | Designer | Owns the palette and the typography |  |',
+  '| Carol |  | Keeps the schedule and the budget | Yes |',
+  '',
+  'A paragraph after the table.',
+].join('\n');
+const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
+
+const app = await launchElectron({ executablePath: ELECTRON_BIN, args: ['--no-sandbox', APP_DIR], timeout: 45_000 });
+try {
+  const page = await app.firstWindow();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.waitForSelector('.xterm-helper-textarea');
+  await page.waitForTimeout(1200);
+  if (await page.locator('.at-picker-overlay').count()) await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await app.evaluate(({ ipcMain }, [doc, source]) => {
+    globalThis.__store = { version: 1, turn: 0, threads: [] };
+    globalThis.__sent = [];
+    for (const [channel, handler] of [
+      ['read-markdown-file', () => ({ success: true, path: doc, content: source, mtimeMs: 1, size: source.length })],
+      ['stat-markdown-file', () => ({ success: true, path: doc, mtimeMs: 1, size: source.length })],
+      ['md-read-threads', () => ({ success: true, data: globalThis.__store })],
+      ['md-runbook-preflight', () => ({ runbook: '/stub/agent-threads/md/user-intent.md' })],
+      ['md-add-threads', (_event, payload) => {
+        globalThis.__sent.push(...payload.threads);
+        const s = globalThis.__store;
+        globalThis.__store = { ...s, turn: s.turn + 1, threads: s.threads.concat(payload.threads.map((t, i) => ({
+          id: `t-${s.turn + 1}-${i}`, anchor: t.anchor, anchor_status: 'ok',
+          messages: [{ author: 'user', body: t.body, ts: Date.now(), turn: s.turn + 1 }],
+        }))) };
+        return { success: true, data: globalThis.__store };
+      }],
+    ]) {
+      ipcMain.removeHandler(channel);
+      ipcMain.handle(channel, handler);
+    }
+  }, [DOC, SOURCE]);
+  await page.locator('.xterm-helper-textarea').focus();
+  await page.keyboard.type(`echo ${DOC}`);
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(700);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('open-recent-viewer-url'));
+  await page.waitForSelector('.vb-shell.vb-md.open .md-viewer-body table');
+  await page.waitForTimeout(600);
+
+  // A point in cell (row, col) of the left page's table: on the near or far
+  // half of its first or last letter, just after its text, or at its middle
+  // (an empty cell has only a middle).
+  const point = (row, col, where) => page.evaluate(([row, col, where]) => {
+    const cell = document.querySelector('.primary .md-viewer-body table').querySelectorAll('tr')[row].children[col];
+    const box = cell.getBoundingClientRect();
+    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    let n;
+    while ((n = walker.nextNode())) if (n.data.trim()) nodes.push(n);
+    if (where === 'middle' || !nodes.length) return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    const letter = (node, k) => {
+      const range = document.createRange();
+      range.setStart(node, k);
+      range.setEnd(node, k + 1);
+      return range.getBoundingClientRect();
+    };
+    const first = letter(nodes[0], nodes[0].data.search(/\S/));
+    const lastNode = nodes[nodes.length - 1];
+    const last = letter(lastNode, lastNode.data.search(/\S\s*$/));
+    const y = last.top + last.height / 2;
+    if (where === 'start') return { x: first.left + first.width * 0.25, y: first.top + first.height / 2 };
+    if (where === 'end') return { x: last.left + last.width * 0.75, y };
+    if (where === 'after') return { x: last.right + 4, y };
+    if (where === 'blank') return { x: box.right - 5, y };
+    throw new Error(where);
+  }, [row, col, where]);
+  const hover = async (row, col, where) => {
+    const p = await point(row, col, where);
+    await page.mouse.move(p.x, p.y);
+    await page.waitForTimeout(150);
+    return page.evaluate(() => !!document.querySelector('.md-spread-layout.md-gap-hover'));
+  };
+  const click = async (row, col, where) => {
+    const p = await point(row, col, where);
+    await page.mouse.click(p.x, p.y);
+    await page.waitForTimeout(300);
+  };
+  // The left page's table: where the caret is, what wears the comment wash,
+  // each cell's marks, and anything in a row that is not a cell.
+  const table = () => page.evaluate(() => {
+    const el = document.querySelector('.primary .md-viewer-body table');
+    const rows = [...el.querySelectorAll('tr')];
+    const place = (cell) => (cell ? `${rows.indexOf(cell.parentElement)},${[...cell.parentElement.children].indexOf(cell)}` : null);
+    const sel = getSelection();
+    const node = sel.rangeCount ? sel.getRangeAt(0).startContainer : null;
+    const caretEl = node && (node.nodeType === 3 ? node.parentElement : node);
+    const rect = el.getBoundingClientRect();
+    const after = getComputedStyle(el, '::after');
+    const caretBox = after.content !== 'none' && after.position === 'absolute'
+      ? { x: rect.left + el.clientLeft + parseFloat(after.left), y: rect.top + el.clientTop + parseFloat(after.top), w: parseFloat(after.width), h: parseFloat(after.height) }
+      : null;
+    const cellAtCaretBox = caretBox && rows.flatMap((tr) => [...tr.children]).find((c) => {
+      const b = c.getBoundingClientRect();
+      return caretBox.x >= b.left && caretBox.x + caretBox.w <= b.right + 1 && caretBox.y >= b.top && caretBox.y + caretBox.h <= b.bottom + 1;
+    });
+    return {
+      editing: el.classList.contains('md-rendered-editing'),
+      sealed: el.classList.contains('md-sealed'),
+      height: Math.round(rect.height),
+      caret: el.classList.contains('md-rendered-editing') && caretEl ? place(caretEl.closest('td, th')) : null,
+      drawnCaret: place(cellAtCaretBox),
+      washed: [...document.querySelectorAll('.primary .md-viewer-body .md-comment-target-active')].map((w) => (w.tagName === 'TABLE' ? 'table' : place(w))),
+      cells: rows.map((tr) => [...tr.children].map((c) => c.innerHTML.replace(/ class="md-(pending|sent)-(del|ins)"| data-md-gap=""/g, ''))),
+      strays: rows.flatMap((tr) => [...tr.children]).filter((c) => !/^T[DH]$/.test(c.tagName)).map((c) => c.outerHTML),
+    };
+  });
+
+  const before = await table();
+
+  // --- a word, a cell's blank part, a header: each arms its own cell ---
+  assert.equal(await hover(2, 1, 'start'), false, 'no edit caret shows over the start of a cell\'s first word');
+  await click(2, 1, 'start');
+  let now = await table();
+  assert.deepEqual([now.editing, now.washed], [false, ['2,1']], 'a click on the start of a cell\'s first word arms that cell');
+  await click(1, 1, 'blank');
+  assert.deepEqual((await table()).washed, ['1,1'], 'the blank part of a cell arms it');
+  await click(0, 3, 'start');
+  assert.deepEqual((await table()).washed, ['0,3'], 'a header cell is armed the same way');
+  console.log('PASS a click arms the one cell it is in');
+
+  // --- the comment is about that cell ---
+  await click(3, 3, 'start'); // the second "Yes" of the Decision column
+  await page.keyboard.type('should be No');
+  await page.waitForTimeout(300);
+  now = await table();
+  assert.deepEqual(now.washed, ['3,3'], 'the cell keeps its wash while its comment is written');
+  assert.equal(await page.evaluate(() => {
+    const card = document.querySelector('.primary .md-comment-card');
+    return !!card && card.previousElementSibling === document.querySelector('.primary .md-viewer-body table');
+  }), true, 'the comment card sits under the table');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.md-thread-waiting-line');
+  await page.waitForTimeout(300);
+  const comment = (await app.evaluate(() => globalThis.__sent)).pop();
+  assert.deepEqual(comment.anchor, {
+    snippet: 'Yes',
+    context: 'Carol Keeps the schedule and the budget Yes',
+    wholeBlock: false,
+    heading: 'Table cells',
+    column: 'Decision',
+  }, 'the comment quotes the cell, with its row and its column');
+  assert.equal((await table()).sealed, false, 'a comment seals nothing');
+  console.log('PASS a comment quotes the clicked cell, with its row and column');
+
+  // --- every cell has an end, and its caret is drawn in the cell ---
+  for (const [row, col, where] of [[2, 1, 'end'], [2, 1, 'after'], [1, 3, 'after'], [2, 2, 'end']]) {
+    assert.equal(await hover(row, col, where), true, `the edit caret shows at the end of cell ${row},${col} (${where})`);
+    await click(row, col, where);
+    now = await table();
+    assert.deepEqual([now.editing, now.caret, now.drawnCaret], [true, `${row},${col}`, `${row},${col}`],
+      `a click at the end of cell ${row},${col} (${where}) opens the caret there, drawn inside the cell`);
+    assert.equal(now.height, before.height, 'the table keeps its height: the caret takes no row of its own');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(250);
+  }
+  await click(2, 1, 'end');
+  await page.keyboard.type('lead');
+  now = await table();
+  assert.equal(now.cells[2][1], 'Designer<ins> lead</ins>', 'a word typed at a cell\'s end stays in the cell');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(250);
+  console.log('PASS a caret opens at the end of any cell and is drawn inside it');
+
+  // --- an empty cell is entered, filled, and still filled once sent ---
+  assert.equal(await hover(2, 3, 'middle'), true, 'the edit caret shows over an empty cell');
+  await click(2, 3, 'middle');
+  now = await table();
+  assert.deepEqual([now.editing, now.caret, now.drawnCaret], [true, '2,3', '2,3'], 'a click on an empty cell opens the caret in it');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Delete');
+  await page.waitForTimeout(150);
+  assert.deepEqual((await table()).cells, before.cells, '⌫ and Delete in an empty cell strike nothing in the cells beside it');
+  await page.keyboard.type('Maybe');
+  await click(3, 1, 'middle'); // the other empty cell: the same edit goes on there
+  now = await table();
+  assert.deepEqual([now.editing, now.caret], [true, '3,1'], 'a click in another empty cell moves the caret there');
+  await page.keyboard.type('Manager');
+  await page.waitForTimeout(200);
+  now = await table();
+  assert.deepEqual([now.cells[2][3], now.cells[3][1], now.strays], ['<ins>Maybe</ins>', '<ins>Manager</ins>', []], 'each word is in the cell it was typed in');
+  assert.equal(await page.locator('.md-editing-strip').count(), 1, 'one strip serves the whole table');
+
+  await page.keyboard.press(`${MOD}+Shift+Enter`);
+  await page.waitForFunction(() => document.querySelectorAll('.primary .md-thread-waiting-line').length === 2);
+  await page.waitForTimeout(300);
+  now = await table();
+  assert.equal(now.sealed, true, 'the sent edit seals the table');
+  assert.equal(await page.locator('.md-pending-diff.sent').count(), 0, 'no box of the table\'s text stands in for it');
+  assert.deepEqual([now.cells[2][3], now.cells[3][1], now.strays], ['<ins>Maybe</ins>', '<ins>Manager</ins>', []],
+    'sent, the words are still in the empty cells they were typed in');
+  const edit = (await app.evaluate(() => globalThis.__sent)).pop();
+  assert.match(edit.body, /\nOwns the palette and the typography\n<ins>Maybe<\/ins>\n/, 'the edit carries the first word in its cell\'s place');
+  assert.match(edit.body, /\nCarol\n<ins>Manager<\/ins>\nKeeps the schedule/, 'and the second in its own');
+  console.log('PASS an empty cell is filled by a click, and stays filled once sent');
+
+  assert.deepEqual(errors, [], 'no renderer errors');
+} finally {
+  await app.close();
+}
