@@ -322,12 +322,32 @@ try {
   const panX = frame.x + frame.width / 2;
   const panY = frame.y + frame.height / 2;
   const imageLeft = () => stage.locator('img').evaluate((el) => el.getBoundingClientRect().left);
-  const beforePan = await imageLeft();
-  await page.mouse.move(panX, panY);
-  await page.mouse.down();
-  await page.mouse.move(panX + 100, panY, { steps: 24 });
-  await page.mouse.up();
-  assert.ok(Math.abs(await imageLeft() - beforePan - 100) < 1, 'panning follows the entire drag');
+  // A window that has just taken the screen can still take the pointer's
+  // capture from a drag begun in it: the drag follows its first steps and
+  // then stops, where the same drag a moment later follows whole. A drag
+  // whose capture went before its release is made again.
+  const pan = async () => {
+    const from = await imageLeft();
+    await stage.evaluate((el) => {
+      window.__captureLost = false;
+      el.addEventListener('lostpointercapture', () => { window.__captureLost = true; }, { once: true });
+    });
+    await page.mouse.move(panX, panY);
+    await page.mouse.down();
+    await page.mouse.move(panX + 100, panY, { steps: 24 });
+    const taken = await page.evaluate(() => window.__captureLost);
+    await page.mouse.up();
+    return taken ? null : (await imageLeft()) - from;
+  };
+  let panned = null;
+  for (let tries = 0; panned === null && tries < 5; tries++) {
+    panned = await pan();
+    if (panned === null) {
+      console.log('note: the pointer\'s capture was taken mid-drag; panning again');
+      await page.waitForTimeout(300);
+    }
+  }
+  assert.ok(panned !== null && Math.abs(panned - 100) < 1, `panning follows the entire drag (${panned})`);
   await page.keyboard.press('Escape');
   await expanded.waitFor({ state: 'detached' });
   assert.equal(await page.locator('img.md-copy-image').getAttribute('alt'), 'Wide diagram');
