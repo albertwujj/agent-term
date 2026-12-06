@@ -1674,6 +1674,21 @@ turn to the block in the middle of the screen (`exitColumnFocus`), so a
 reader who scrolled on comes back to where they read to, not where they
 left.
 
+**A click on a line in the terminal opens it.** A diff row or a
+`path:line` is a reader going to one passage, which is what the column is
+for, so the renderer asks for it (`open({ view: 'column' })`) and a jump
+that finds its target opens the column on the landed block, or on the
+landed row of a table (`landAt`, `enterColumnFocus`). The pages are landed
+on first all the same, so they are on the line when the column is left.
+The landing's flash and its toasts follow the entry, and so are shown in
+the column. A click on a path alone, or a jump whose target is not found,
+opens the pages as before: there is no passage to put in the middle. The
+keyboard was the terminal's when the click was made and is again when the
+column is left, as it stays the terminal's when a jump lands on the pages.
+The screen is asked for behind the file's read, not in the click's own
+handler. Electron grants it all the same: a request the page made itself,
+six seconds after the last input, was granted too.
+
 Costs. The search bar is the window's and lies under a full-screen
 element, so there is no search in the column, as in a table full screen.
 An image or a table does not expand from inside it: one element has the
@@ -1682,9 +1697,11 @@ change pulses where it is. The right page's copy of every block is still
 in the document, laid out and unseen.
 
 `test/markdown-column-view.test.js` drives entering, the keys, the
-comment, the refresh and leaving in jsdom, on stand-in boxes;
+comment, the refresh, leaving and the jump in jsdom, on stand-in boxes;
 `test/e2e/md-column-view.mjs` runs it in the app: where the block lands,
-the wheel, an edit, the count, Send, and the pages it comes back to.
+the wheel, an edit, the count, Send, and the pages it comes back to;
+`test/e2e/diff-row-click.mjs` clicks each row of a diff in the terminal
+and finds the column up on its line, and the terminal's keyboard after.
 
 ## Open questions
 

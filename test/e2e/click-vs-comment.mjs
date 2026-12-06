@@ -264,6 +264,17 @@ async function main() {
     check('a doc is a target on a plain click', await cursorOver(doc, 'e2e-md-links.md', false) === 'pointer');
     check('and so is its line', await cursorOver(doc, ':4', false) === 'pointer');
 
+    // A click on a line opens the doc in its single column, full screen, which
+    // the pages and the band's bar are under.
+    const inColumn = () => page.waitForFunction(() => {
+      const scroll = document.querySelector('.md-viewer-scroll');
+      return !!scroll && scroll.classList.contains('md-column-focus') && document.fullscreenElement === scroll;
+    }, null, { timeout: 5_000 }).then(() => true).catch(() => false);
+    const leaveColumn = async () => {
+      await page.locator('.md-full-view-close').click();
+      await page.waitForFunction(() => !document.fullscreenElement && !document.querySelector('.md-full-view'), null, { timeout: 8_000 });
+    };
+
     const mdLine = await wordTarget(doc, ':4');
     const beforeLine = await timingReads();
     await page.mouse.click(mdLine.x, mdLine.y);
@@ -271,6 +282,8 @@ async function main() {
     check('a click on the line opens the md viewer without a delay', await timingReads() === beforeLine);
     const landed = await page.evaluate(() => document.querySelector('.vb-shell.vb-md .md-landing-target')?.textContent || '');
     check('and lands on the block holding that line', landed.includes('in one paragraph'), landed);
+    check('in the single column', await inColumn());
+    await leaveColumn();
     await page.locator('.vb-shell.vb-md .vb-close').click();
     await sleep(500);
 
@@ -285,6 +298,8 @@ async function main() {
     check('one range of a doc reference opens the md viewer without a delay', await timingReads() === beforeRange);
     const rangeLanded = await page.evaluate(() => document.querySelector('.vb-shell.vb-md .md-landing-target')?.textContent || '');
     check('and lands on the block holding its first line', rangeLanded.includes('in one paragraph'), rangeLanded);
+    check('in the single column', await inColumn());
+    await leaveColumn();
     await page.locator('.vb-shell.vb-md .vb-close').click();
     await sleep(500);
 
@@ -302,6 +317,22 @@ async function main() {
     await page.mouse.click(mdTarget.x, mdTarget.y);
     await page.waitForSelector('.vb-shell.vb-md.open', { timeout: 10_000 });
     check('markdown still opens without requesting a delay', await timingReads() === beforeMarkdown);
+    // The path of a reference that names a line is that reference.
+    check('in the single column, as its line does', await inColumn());
+    await leaveColumn();
+    await page.locator('.vb-shell.vb-md .vb-close').click();
+    await sleep(500);
+
+    // A path printed without a line names no passage: the pages.
+    const bare = `read ${path.join(FIXTURES, 'e2e-md-links.md')} whole`;
+    await runCmd(`printf '%s\\n' '${bare}'`);
+    await sleep(1200);
+    const bareTarget = await wordTarget(bare, 'e2e-md-links.md');
+    await page.mouse.click(bareTarget.x, bareTarget.y);
+    await page.waitForSelector('.vb-shell.vb-md.open .md-viewer-body h1', { timeout: 10_000 });
+    await sleep(600);
+    check('a path with no line opens the pages', await page.evaluate(() => !document.querySelector('.md-full-view') && !document.fullscreenElement
+      && document.querySelector('.md-spread-pane.secondary').getClientRects().length > 0));
     await page.locator('.vb-shell.vb-md .vb-close').click();
     await sleep(500);
 

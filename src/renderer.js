@@ -4908,11 +4908,15 @@ async function navigateToFileLine(filePath, line, column, { copyResponse = false
       openUrlFromTerminal(`review://${navigablePath}`, 'review-path', false);
       return;
     }
+    // A click on a line of the file (a diff row, a path with its line) is a
+    // reader going to that passage: it opens in the single column, on it. A
+    // click on the path alone opens the pages.
     const opened = await getMarkdownViewer().open({
       filePath: navigablePath,
       line,
       matchText,
       landingKind,
+      view: 'column',
     });
     if (opened) { closeWebViewer(); recordViewer('md', navigablePath); }
     // An .md path always means the viewer, never the IDE. A failed open has

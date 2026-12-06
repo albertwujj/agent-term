@@ -6,7 +6,8 @@
 // blank beside a block opens it with that block in the middle, the keys and
 // the wheel scroll it, a comment queued in it is queued on the page, the
 // agent's write keeps the reader's place by its block, and Esc leaves it
-// once nothing is armed. jsdom has no layout and no full screen: the boxes
+// once nothing is armed. A jump from the terminal to a line opens it on
+// that line's block. jsdom has no layout and no full screen: the boxes
 // below stand in for one (every block 80px tall, 100px apart), and what the
 // screen really shows is test/e2e/md-column-view.mjs.
 
@@ -251,6 +252,34 @@ async function run() {
   viewer.close();
   await sleep(20);
   check('closing the viewer leaves the column', !inColumn() && !host().classList.contains('md-full-view'));
+
+  // --- a jump from the terminal ---
+  // Line 15 of the file is paragraph 6: a heading, the agent's paragraph,
+  // then a paragraph on every other line.
+  await viewer.open({ filePath: '/fake/column.md', line: 15, view: 'column' });
+  await sleep(60);
+  check('a jump to a line opens the column', inColumn());
+  check('on the block of that line', paragraph(6).classList.contains('md-landing-target'),
+    Array.from(copy(0).querySelectorAll('.md-landing-target')).map((el) => el.textContent.slice(0, 14)));
+  check('in the middle of the screen', offMiddle(paragraph(6)) === 0, offMiddle(paragraph(6)));
+  key(host(), { key: 'Escape' });
+  await sleep(20);
+  check('Esc leaves it for the pages', !inColumn());
+  check('which are on the line too', paragraph(6).classList.contains('md-landing-target') && paragraph(6, 1).classList.contains('md-landing-target'));
+  await viewer.open({ filePath: '/fake/column.md', matchText: 'Paragraph 12 has', view: 'column' });
+  await sleep(60);
+  check('a jump by quoted text opens it on the block quoted', inColumn() && offMiddle(paragraph(12)) === 0, offMiddle(paragraph(12)));
+  viewer.close();
+  await sleep(20);
+  await viewer.open({ filePath: '/fake/column.md', view: 'column' });
+  await sleep(60);
+  check('a jump that names no line opens the pages', !inColumn());
+  await viewer.open({ filePath: '/fake/column.md', matchText: 'words the file does not hold', view: 'column' });
+  await sleep(60);
+  check('and so does one whose text is not found', !inColumn());
+  await viewer.open({ filePath: '/fake/column.md', line: 15 });
+  await sleep(60);
+  check('a line asked for on the pages lands on the pages', !inColumn() && paragraph(6).classList.contains('md-landing-target'));
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

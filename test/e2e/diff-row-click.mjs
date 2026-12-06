@@ -8,6 +8,8 @@
 // deletion's rows and opened that doc instead. The rows a long line wraps onto
 // have no number and were no target at all. The fixture is the shape Claude
 // Code prints, the doc's rows wrapped at 60 columns.
+//
+// A doc's row opens the doc in its single column, on the line.
 
 import { launchElectron } from './electron.mjs';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -21,6 +23,9 @@ const ELECTRON_BIN = process.platform === 'darwin'
   : path.join(APP_DIR, 'node_modules/electron/dist/electron');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// AT_SHOTS=<dir>: a screenshot of each landing, to look at.
+const SHOTS = process.env.AT_SHOTS || '';
+let shots = 0;
 
 let passed = 0;
 const failures = [];
@@ -166,6 +171,50 @@ async function main() {
       if (kind) check(`and highlights it as ${kind}`, landed?.kind === kind, landed?.kind);
       check('without a text-miss warning', !!landed && !landed.miss);
       check('without a trip to the IDE', (await actions()).length === 0, await actions());
+      // A click on a line is a reader going to that passage: the doc is up
+      // as one column, full screen, with the line in the middle of it.
+      const column = await page.waitForFunction(() => {
+        const scroll = document.querySelector('.md-viewer-scroll');
+        return !!scroll && scroll.classList.contains('md-column-focus') && document.fullscreenElement === scroll;
+      }, null, { timeout: 5_000 }).then(() => true).catch(() => false);
+      check('in the single column, full screen', column);
+      await sleep(1500); // the window on its way to full screen, where it animates there
+      const place = await page.evaluate(() => {
+        const pane = document.querySelector('.md-spread-pane.primary .md-page-viewport');
+        const mark = pane.querySelector('.md-landing-target');
+        const landed = mark && (mark.closest('tr') || mark);
+        if (!landed) return null;
+        const vp = pane.getBoundingClientRect();
+        const rect = landed.getBoundingClientRect();
+        const article = pane.querySelector('.md-viewer-body').getBoundingClientRect();
+        return {
+          off: Math.round((rect.top + rect.bottom) / 2 - (vp.top + vp.bottom) / 2),
+          top: pane.scrollTop,
+          centred: Math.round((article.left + article.right) / 2 - (vp.left + vp.right) / 2),
+          rightShown: document.querySelector('.md-spread-pane.secondary').getClientRects().length > 0,
+        };
+      });
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${String(++shots).padStart(2, '0')}-column.png`) });
+      // A line near the top of the doc is as near the middle as the top lets it be.
+      check('with its line in the middle of the screen', !!place && (Math.abs(place.off) <= 3 || (place.top === 0 && place.off < 0)), place);
+      check('in one column in the middle', !!place && Math.abs(place.centred) <= 3 && !place.rightShown, place);
+      await page.keyboard.press('Escape');
+      const back = await page.waitForFunction(() => {
+        const scroll = document.querySelector('.md-viewer-scroll');
+        return !!scroll && !scroll.classList.contains('md-full-view') && !document.fullscreenElement;
+      }, null, { timeout: 8_000 }).then(() => true).catch(() => false);
+      check('Esc leaves it for the pages', back);
+      await sleep(300);
+      const pages = await page.evaluate(() => {
+        const shown = [...document.querySelectorAll('.vb-shell.vb-md .md-landing-target')].some((el) => {
+          const vp = el.closest('.md-page-viewport')?.getBoundingClientRect();
+          const rect = el.getBoundingClientRect();
+          return !!vp && rect.height > 0 && rect.bottom > vp.top && rect.top < vp.bottom;
+        });
+        return { shown, keyboard: document.activeElement?.className || document.activeElement?.tagName };
+      });
+      check('which are on its line', pages.shown, pages);
+      check('and the keyboard is the terminal\'s again', String(pages.keyboard).includes('xterm-helper-textarea'), pages);
       if (await page.locator('.vb-shell.vb-md.open').count()) {
         await page.locator('.vb-shell.vb-md .vb-close').click();
         await page.waitForSelector('.vb-shell.vb-md.open', { state: 'detached', timeout: 5_000 }).catch(() => {});

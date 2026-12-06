@@ -8724,7 +8724,10 @@ function createMarkdownViewer({
     return prefix !== text ? findAnchorElementBySourceText(prefix, { prefix: true }) : null;
   }
 
-  function landAt({ line, matchText, landingKind } = {}) {
+  // view 'column': a jump that finds its target opens the document in one
+  // column on it (enterColumnFocus). The pages are landed on first all the
+  // same, so they are there, on the target, when the column is left.
+  function landAt({ line, matchText, landingKind, view } = {}) {
     clearLandingTarget();
     if (!state.doc || !state.article || !state.primaryPane) return;
 
@@ -8786,6 +8789,8 @@ function createMarkdownViewer({
     state.primaryPane.scrollTop = desiredTop;
     state.spreadGridTop = desiredTop; // landing jump re-bases the grid
     syncSecondaryPane();
+    // Before the flash and the toasts, which are then the column's to show.
+    if (hit && view === 'column') enterColumnFocus(target, { row, jumped: true });
     if (hit) applyLandingPulse(landedEls, landingKind, landing);
     reportLandingResult(resolution, requestedLine);
     if (!hasLine && hasMatchText && resolution !== 'text') {
@@ -8819,7 +8824,7 @@ function createMarkdownViewer({
   // next one has loaded, so a link to a file that is not there costs a toast,
   // never the doc being read. A cold open has nothing to keep: the band shows
   // the load and, on a miss, the error.
-  async function open({ filePath, line, matchText, landingKind } = {}) {
+  async function open({ filePath, line, matchText, landingKind, view } = {}) {
     if (!filePath || typeof readMarkdownFile !== 'function') return false;
     const request = ++state.openRequest;
     const replacing = isOpen() && !!state.doc;
@@ -8859,7 +8864,7 @@ function createMarkdownViewer({
     band.open();
     requestAnimationFrame(() => {
       layoutSpread();
-      landAt({ line, matchText, landingKind });
+      landAt({ line, matchText, landingKind, view });
       startMarkdownAutoRefresh(token);
       readPolledThreadStore(token).then((update) => { if (update) adoptPolledThreadStore(update); });
     });
@@ -9174,14 +9179,16 @@ function createMarkdownViewer({
     return best ? best.block : null;
   }
 
-  // target: the block to open on, in the middle of the screen. Without one
-  // the column opens where the left page is.
-  function enterColumnFocus(target) {
+  // target: the block to open on, in the middle of the screen (row: the row
+  // of it, where it is a table a jump landed in). Without one the column
+  // opens where the left page is. jumped: opened by a click in the terminal,
+  // which had the keyboard and has it back after.
+  function enterColumnFocus(target, { row = null, jumped = false } = {}) {
     if (!band.isOpen() || fullViewState() || !fullView || fullscreenViewer.isOpen()) return false;
     if (!state.doc || !state.article || !state.primaryPane) return false;
     const anchorId = target && target.isConnected ? getAnchorIdForTarget(target) : '';
     const place = anchorId
-      ? { id: anchorId, at: 'middle' }
+      ? { id: anchorId, row, at: 'middle' }
       : (state.primaryPane.scrollTop > 0 ? blockAtTop(state.primaryPane) : null);
     const focusBefore = document.activeElement;
     settleForViewChange();
@@ -9192,6 +9199,7 @@ function createMarkdownViewer({
     state.columnFocus = {
       hold: place ? { ...place, until: Date.now() + COLUMN_HOLD_MS } : null,
       focusBefore,
+      jumped,
       stepped: null,
       page: { top: state.primaryPane.scrollTop, gridTop: state.spreadGridTop, token: state.openToken },
     };
@@ -9221,15 +9229,16 @@ function createMarkdownViewer({
     return cut;
   }
 
-  // Scroll the column until the block of `place` is where the place says:
-  // in the middle of the screen (a block taller than the screen, by its
-  // top), or so far down it. False when the block is not there.
+  // Scroll the column until the block of `place` (or the row of it the place
+  // names) is where the place says: in the middle of the screen (a block
+  // taller than the screen, by its top), or so far down it. False when the
+  // block is not there.
   function putColumnPlace(place, { smooth = false } = {}) {
     const pane = state.primaryPane;
     const block = place ? getAnchorElement({ id: place.id }) : null;
     const vp = viewportRectOf(pane);
     if (!block || !vp) return false;
-    const rect = block.getBoundingClientRect();
+    const rect = ((place.row != null && block.querySelectorAll('tr')[place.row]) || block).getBoundingClientRect();
     if (!rect.height) return false;
     const at = place.at === 'middle' ? Math.max(COLUMN_HEAD, (pane.clientHeight - rect.height) / 2) : place.at;
     const top = pane.scrollTop + rect.top - vp.top - at;
@@ -9338,8 +9347,8 @@ function createMarkdownViewer({
     // has read on to.
     if (at) bringIntoSpread(getAnchorElement({ id: at }));
     if (rearm) {
-      const back = focus.focusBefore && focus.focusBefore.isConnected && state.shell.contains(focus.focusBefore)
-        ? focus.focusBefore : state.shell;
+      const before = focus.focusBefore && focus.focusBefore.isConnected ? focus.focusBefore : null;
+      const back = before && (focus.jumped || state.shell.contains(before)) ? before : state.shell;
       try { back.focus({ preventScroll: true }); } catch {}
       if (document.activeElement !== back) focusViewer();
     }
