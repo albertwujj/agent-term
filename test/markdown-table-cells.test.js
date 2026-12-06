@@ -6,8 +6,9 @@
 // it, only the table's very last cell had an end to add a word at, an empty
 // cell could not be entered, and a click on the start of a cell's first word
 // opened an edit in the cell before (the line break between two cells read as
-// a space between two words). Now the cell is the unit a click takes, while
-// an edit still belongs to the table: one strip, one thread, one seal.
+// a space between two words). Now the cell is the unit a click takes, and
+// the unit of an edit too, as a paragraph is outside a table: each edited
+// cell has its own note, its own Revert and, sent, its own thread.
 //
 // jsdom has no layout, so the hit-test is stubbed: `aim` names the text spot
 // caretRangeFromPoint returns, `over` the element under the pointer, and
@@ -115,6 +116,22 @@ async function clickCell(r, c, offset) {
   await sleep(10);
   return el;
 }
+// A press, release and click on cell (r, c): what ends an open edit, where a
+// bare click only moves its caret.
+async function pressAt(find, offset) {
+  let el = find();
+  over = el;
+  const text = el.firstChild && el.firstChild.nodeType === 3 ? el.firstChild : null;
+  aimed = offset == null || !text ? { node: el, offset: 0 } : { node: text, offset };
+  const init = { bubbles: true, cancelable: true, button: 0, clientX: 5, clientY: 5, detail: 1 };
+  el.dispatchEvent(new dom.window.MouseEvent('mousedown', init));
+  await sleep(10);
+  el = find();
+  el.dispatchEvent(new dom.window.MouseEvent('mouseup', init));
+  el.dispatchEvent(new dom.window.MouseEvent('click', init));
+  await sleep(10);
+}
+const pressCell = (r, c, offset) => pressAt(() => cell(r, c), offset);
 function type(el, data) {
   for (const ch of data) {
     el.dispatchEvent(new dom.window.InputEvent('beforeinput', {
@@ -279,6 +296,81 @@ async function run() {
     await reset();
   }
 
+  // --- an edit is one cell's ---
+  {
+    const strip = () => document.querySelector('.md-editing-strip');
+    const note = () => strip() && strip().querySelector('textarea');
+    const where = () => (strip() && strip().querySelector('.md-editing-cell') ? strip().querySelector('.md-editing-cell').textContent : null);
+    const writeNote = (text) => { note().value = text; note().dispatchEvent(new dom.window.Event('input', { bubbles: true })); };
+    const rows = () => Array.from(primary().querySelectorAll('.md-pending-note-mark'))
+      .map((el) => `${el.querySelector('.md-anno-cell') ? el.querySelector('.md-anno-cell').textContent : ''}: ${el.querySelector('.md-anno-text').textContent}`);
+    const after = () => Array.from(primary().querySelectorAll('p')).find((p) => p.textContent.includes('after the table'));
+
+    await clickCell(1, 1, 3);
+    type(editing(), 'ok');
+    check('the edit\'s strip says which cell it is about', where() === 'Alpha · Search', where());
+    writeNote('why alpha');
+
+    await pressCell(1, 3, 'Works on every page'.length);
+    check('a press on another cell ends this cell\'s edit and opens that cell\'s',
+      editing() === table() && caretCell() === cell(1, 3) && cells()[1] === 'Search | Yes{ ok} | Yes | Works on every page', [cells()[1], caretCell() && caretCell().textContent]);
+    check('with a note of its own, empty', !!note() && note().value === '' && where() === 'Notes · Search', [note() && note().value, where()]);
+    check('the first cell\'s edit rests with its note, as a row of its own', rows().join(' / ') === 'Alpha · Search: why alpha', rows());
+    type(editing(), 'now');
+    writeNote('why notes');
+    await pressAt(after, 3);
+    await reset();
+    check('two cells edited are two edits, each with its note',
+      rows().join(' / ') === 'Alpha · Search: why alpha / Notes · Search: why notes'
+      && cells()[1] === 'Search | Yes{ ok} | Yes | Works on every page{ now}', [rows(), cells()[1]]);
+
+    // A cell's row opens that cell's edit again, its note in hand.
+    primary().querySelector('.md-pending-note-mark').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+    await sleep(10);
+    check('a cell\'s row opens its edit again, the keyboard in its note',
+      editing() === table() && document.activeElement === note() && note().value === 'why alpha' && where() === 'Alpha · Search',
+      [note() && note().value, where()]);
+    check('a Send from it would take both', /^Send all \(2\)/.test(button(strip(), 'Send').textContent), button(strip(), 'Send').textContent);
+    button(strip(), 'Revert').click();
+    await sleep(10);
+    check('Revert drops that cell\'s edit and leaves the other cell\'s',
+      !editing() && cells()[1] === 'Search | Yes | Yes | Works on every page{ now}' && rows().join() === 'Notes · Search: why notes', [cells()[1], rows()]);
+
+    // The caret stays in the cell being edited.
+    await clickCell(1, 1, 3);
+    const sel = dom.window.getSelection();
+    const away = document.createRange();
+    away.setStart(cell(1, 2).firstChild, 1);
+    away.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(away);
+    document.dispatchEvent(new dom.window.Event('selectionchange'));
+    await sleep(10);
+    check('a caret carried into the next cell is put back at this cell\'s end', caretCell() === cell(1, 1)
+      && sel.getRangeAt(0).startOffset === 3, [caretCell() && caretCell().textContent, sel.rangeCount && sel.getRangeAt(0).startOffset]);
+    const before = document.createRange();
+    before.setStart(cell(1, 0).firstChild, 2);
+    before.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(before);
+    document.dispatchEvent(new dom.window.Event('selectionchange'));
+    await sleep(10);
+    check('and one carried into the cell before, at its start', caretCell() === cell(1, 1) && sel.getRangeAt(0).startOffset === 0,
+      [caretCell() && caretCell().textContent, sel.rangeCount && sel.getRangeAt(0).startOffset]);
+    await reset();
+
+    // To comment is the cell's too: another cell's edit does not stand in its way.
+    await clickCell(1, 1, 3);
+    type(editing(), 'x');
+    const toComment = button(strip(), 'To comment');
+    check('a fresh cell offers To comment though another cell of the table is edited', !!toComment && !toComment.hidden);
+    toComment.click();
+    await sleep(10);
+    check('and it takes only that cell\'s words', !editing() && !!card() && card().value === 'x' && washed().join() === 'TD:Yes'
+      && cells()[1] === 'Search | Yes | Yes | Works on every page{ now}', [card() && card().value, washed(), cells()[1]]);
+    await reset();
+  }
+
   // --- an empty cell is entered by a click, and filled ---
   {
     await clickCell(2, 2, null);
@@ -294,9 +386,19 @@ async function run() {
     const before = sentBatches.length;
     key(editing(), { key: 'Enter' });
     await sleep(30);
-    const sent = sentBatches.length > before ? sentBatches[sentBatches.length - 1][0] : null;
-    check('the edit is the table\'s, the word in its cell\'s place',
-      !!sent && /\nNo\n<ins>Soon<\/ins>\nPlanned for later\n/.test(sent.body), sent && sent.body);
+    const batch = sentBatches.length > before ? sentBatches[sentBatches.length - 1] : [];
+    check('each edited cell is sent as an edit of its own, in the table\'s order', batch.length === 2
+      && batch[0].body === '[Edit]\nWorks on every page<ins> now</ins>\n[/Edit]'
+      && batch[1].body === '[Edit]\n<ins>Soon</ins>\n[/Edit]', batch.map((t) => t.body));
+    check('with its own note', batch.length === 2 && batch[0].note === 'why notes' && batch[1].note === '', batch.map((t) => t.note));
+    check('anchored as a quote from its cell is: its text, its row, its column',
+      batch.length === 2 && JSON.stringify(batch[0].anchor) === JSON.stringify({
+        snippet: 'Works on every page', context: 'Search Yes Yes Works on every page', wholeBlock: false, heading: 'Cells', column: 'Notes',
+      }), batch[0] && batch[0].anchor);
+    check('an empty cell by its row, the column telling which cell of it',
+      batch.length === 2 && JSON.stringify(batch[1].anchor) === JSON.stringify({
+        snippet: 'Export No Planned for later', context: 'Export No Planned for later', wholeBlock: false, heading: 'Cells', column: 'Beta',
+      }), batch[1] && batch[1].anchor);
   }
 
   viewer.close();

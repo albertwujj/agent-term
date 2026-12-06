@@ -6,9 +6,11 @@
 // cell had an end to add a word at (drawn as a strip under the table), and an
 // empty cell could not be entered. Now a comment is about the clicked cell, a
 // caret opens at the end of any cell and in an empty one, and words typed
-// into an empty cell are still in it once the edit is sent. The edit itself
-// stays the table's. The rules are unit-tested in test/click-gap.test.js,
-// test/markdown-table-cells.test.js and test/markdown-table-edit.test.js.
+// into an empty cell are still in it once the edit is sent. The edit is the
+// cell's too: each edited cell has its own note and is sent as its own
+// thread, sealing only that cell. The rules are unit-tested in
+// test/click-gap.test.js, test/markdown-table-cells.test.js and
+// test/markdown-table-edit.test.js.
 import assert from 'node:assert/strict';
 import { launchElectron } from './electron.mjs';
 import * as path from 'node:path';
@@ -132,6 +134,13 @@ try {
     return {
       editing: el.classList.contains('md-rendered-editing'),
       sealed: el.classList.contains('md-sealed'),
+      sealedCells: [...el.querySelectorAll('td.md-sealed, th.md-sealed')].map(place),
+      notes: [...document.querySelectorAll('.primary .md-pending-note-mark')]
+        .map((row) => [(row.querySelector('.md-anno-cell') || {}).textContent || '', row.querySelector('.md-anno-text').textContent]),
+      strip: (() => {
+        const strip = document.querySelector('.md-editing-strip');
+        return strip ? [strip.querySelector('.md-editing-cell') ? strip.querySelector('.md-editing-cell').textContent : '', strip.querySelector('textarea').value] : null;
+      })(),
       height: Math.round(rect.height),
       caret: el.classList.contains('md-rendered-editing') && caretEl ? place(caretEl.closest('td, th')) : null,
       drawnCaret: place(cellAtCaretBox),
@@ -207,30 +216,52 @@ try {
   await page.waitForTimeout(150);
   assert.deepEqual((await table()).cells, before.cells, '⌫ and Delete in an empty cell strike nothing in the cells beside it');
   await page.keyboard.type('Maybe');
-  await click(3, 1, 'middle'); // the other empty cell: the same edit goes on there
   now = await table();
-  assert.deepEqual([now.editing, now.caret], [true, '3,1'], 'a click in another empty cell moves the caret there');
+  assert.deepEqual(now.strip, ['Decision · Bob', ''], 'the strip under the table says which cell its note is about');
+  await page.locator('.md-editing-strip textarea').click();
+  await page.keyboard.type('not sure yet');
+  // The other empty cell is another edit: the press ends this one, which
+  // rests with its note, and opens that cell's with a note of its own.
+  await click(3, 1, 'middle');
+  now = await table();
+  assert.deepEqual([now.editing, now.caret], [true, '3,1'], 'a click in another empty cell opens that cell\'s edit');
+  assert.deepEqual(now.strip, ['Role · Carol', ''], 'with its own, empty note');
+  assert.deepEqual(now.notes, [['Decision · Bob', 'not sure yet']], 'the first cell\'s edit rests as a row with its note');
   await page.keyboard.type('Manager');
+  for (const arrow of ['ArrowRight', 'ArrowRight', 'ArrowDown']) await page.keyboard.press(arrow);
   await page.waitForTimeout(200);
   now = await table();
+  assert.equal(now.caret, '3,1', 'the arrows stop at the cell\'s edge');
   assert.deepEqual([now.cells[2][3], now.cells[3][1], now.strays], ['<ins>Maybe</ins>', '<ins>Manager</ins>', []], 'each word is in the cell it was typed in');
-  assert.equal(await page.locator('.md-editing-strip').count(), 1, 'one strip serves the whole table');
+  assert.equal(await page.locator('.md-editing-strip').count(), 1, 'one strip is up: the open cell\'s');
 
   await page.keyboard.press(`${MOD}+Shift+Enter`);
-  await page.waitForFunction(() => document.querySelectorAll('.primary .md-thread-waiting-line').length === 2);
+  await page.waitForFunction(() => document.querySelectorAll('.primary .md-thread-waiting-line').length === 3);
   await page.waitForTimeout(300);
   now = await table();
-  assert.equal(now.sealed, true, 'the sent edit seals the table');
+  assert.equal(now.sealed, false, 'a sent edit seals its cell, not the table');
+  assert.deepEqual(now.sealedCells, ['2,3', '3,1']);
   assert.equal(await page.locator('.md-pending-diff.sent').count(), 0, 'no box of the table\'s text stands in for it');
   assert.deepEqual([now.cells[2][3], now.cells[3][1], now.strays], ['<ins>Maybe</ins>', '<ins>Manager</ins>', []],
     'sent, the words are still in the empty cells they were typed in');
-  const edit = (await app.evaluate(() => globalThis.__sent)).pop();
-  assert.match(edit.body, /\nOwns the palette and the typography\n<ins>Maybe<\/ins>\n/, 'the edit carries the first word in its cell\'s place');
-  assert.match(edit.body, /\nCarol\n<ins>Manager<\/ins>\nKeeps the schedule/, 'and the second in its own');
+  const edits = (await app.evaluate(() => globalThis.__sent)).slice(-2);
+  assert.deepEqual(edits.map((edit) => [edit.body, edit.note || '', edit.anchor.column]), [
+    ['[Edit]\n<ins>Maybe</ins>\n[/Edit]', 'not sure yet', 'Decision'],
+    ['[Edit]\n<ins>Manager</ins>\n[/Edit]', '', 'Role'],
+  ], 'each cell is sent as an edit of its own, with its own note and its column');
+  assert.ok(edits.every((edit) => edit.anchor.snippet === edit.anchor.context && edit.anchor.context.length > 0),
+    'an empty cell is anchored by its row');
   assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.primary .md-thread-waiting-line .md-anno-text')].map((el) => el.innerHTML)),
-    ['should be No', '<ins>Maybe</ins> · <ins>Manager</ins>'],
-    'the comment waits as its words, and the edit as the words it changed, not as its raw message');
-  console.log('PASS an empty cell is filled by a click, and stays filled once sent');
+    ['should be No', '<ins>Maybe</ins>', '<ins>Manager</ins>'],
+    'the comment waits as its words, and each edit as the words it changed, not as its raw message');
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.primary .md-thread-waiting-line .md-anno-cell')].map((el) => el.textContent)),
+    ['Decision · Bob', 'Role · Carol'], 'a sent cell edit\'s row still names its cell');
+  // A cell beside the sealed ones still takes an edit.
+  await click(1, 1, 'after');
+  assert.equal((await table()).editing, true, 'the table\'s other cells stay open to edits');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(250);
+  console.log('PASS an empty cell is filled by a click, as an edit of its own, and stays filled once sent');
 
   assert.deepEqual(errors, [], 'no renderer errors');
 } finally {

@@ -18,6 +18,12 @@
 // A comment on a cell quotes the cell's text with its row as context and its
 // column's header, and the open card marks that cell, though the same text
 // sits in the cell beside it.
+//
+// An edit of a table is now one cell's, sent as a thread of its own: the
+// cell with its marks, anchored as a quote from that cell is. Its marks come
+// back in that cell and the seal is the cell's, so the table's other cells
+// stay open. The threads above, the whole table in one envelope, are how
+// edits were sent before, and still read.
 
 const { JSDOM } = require('jsdom');
 
@@ -54,10 +60,17 @@ const BLOCKS = {
   same: table(['Feature', 'Alpha', 'Beta'], ['Search', 'Yes', 'Yes']),
   moved: table(['Item', 'Spring', 'Autumn'], ['Launch', 'Soon', 'Soon']),
   bold: 'A line with **bold** text here.',
+  // One cell's edit to a thread: two cells of one row and a header cell,
+  cellEdit: table(['Part', 'Maker', 'State'], ['Wheel', 'Acme', 'Hold']),
+  // two empty cells of one row,
+  cellEmpty: table(['Dish', 'Cook', 'Day', 'Heat'], ['Soup', '', '', 'hot']),
+  // and a cell whose text is also the cell's above it.
+  cellRepeat: ['| Lot | Grade |', '| --- | --- |', '| A1 | Fine |', '| B2 | Fine |'].join('\n'),
 };
 // The tables above that carry a sent edit: all but `same` and `moved`, which carry a comment.
 const EDITED_TABLES = 7;
 const COMMENTED_TABLES = 2;
+const CELL_EDITED_TABLES = 3;
 const SOURCE = ['# Tables', ...Object.values(BLOCKS)].join('\n\n');
 
 // A block's text as the page holds it, which is what an edit's envelope and
@@ -73,10 +86,22 @@ const thread = (id, blockSource, from, to) => ({
   anchor_status: 'ok',
   messages: [{ author: 'user', body: `[Edit]\n${flat(blockSource).replace(from, to)}\n[/Edit]`, ts: 10, turn: 1 }],
 });
+const cellThread = (id, anchor, body) => ({
+  id,
+  anchor: { context: '', wholeBlock: false, heading: 'Tables', ...anchor },
+  anchor_status: 'ok',
+  messages: [{ author: 'user', body: `[Edit]\n${body}\n[/Edit]`, ts: 10, turn: 1 }],
+});
 const store = {
   version: 1,
   turn: 1,
   threads: [
+    cellThread('cellMaker', { snippet: 'Acme', context: 'Wheel Acme Hold', column: 'Maker' }, '<del>Acme</del><ins> Apex</ins>'),
+    cellThread('cellState', { snippet: 'Hold', context: 'Wheel Acme Hold', column: 'State' }, 'Hold<ins> for now</ins>'),
+    cellThread('cellHead', { snippet: 'Part', context: 'Part Maker State' }, 'Part<ins> no.</ins>'),
+    cellThread('cellCook', { snippet: 'Soup hot', context: 'Soup hot', column: 'Cook' }, '<ins>Ann</ins>'),
+    cellThread('cellDay', { snippet: 'Soup hot', context: 'Soup hot', column: 'Day' }, '<ins>Friday</ins>'),
+    cellThread('cellGrade', { snippet: 'Fine', context: 'B2 Fine', column: 'Grade' }, '<del>Fine</del><ins> Poor</ins>'),
     thread('strike', BLOCKS.strike, 'Designer', '<del>Designer</del>'),
     thread('typed', BLOCKS.typed, 'first letter', 'first letter<ins> of all</ins>'),
     thread('replaced', BLOCKS.replaced, 'France', '<del>France</del><ins> Gaul</ins>'),
@@ -142,7 +167,7 @@ async function run() {
   await sleep(40);
 
   const tables = Array.from(primary().querySelectorAll('table'));
-  check('every table with a sent edit is still a table', tables.length === EDITED_TABLES + COMMENTED_TABLES, tables.length);
+  check('every table with a sent edit is still a table', tables.length === EDITED_TABLES + COMMENTED_TABLES + CELL_EDITED_TABLES, tables.length);
   check('and wears the seal', tables.filter((t) => t.classList.contains('md-sealed')).length === EDITED_TABLES,
     tables.map((t) => t.className));
   check('no block gave way to the box of its text', !primary().querySelector('.md-pending-diff.sent'));
@@ -212,6 +237,38 @@ async function run() {
     return Array.from(td.parentElement.children).indexOf(td);
   }) : [];
   check('a quote whose row has changed is still found under its column', soon.length > 0 && soon.every((c) => c === 2), soon);
+
+  // --- one cell's edit to a thread ---
+  {
+    // The page as it stands: the cards opened above drew it again.
+    const tableWith = (text) => Array.from(primary().querySelectorAll('table')).find((el) => el.textContent.includes(text));
+    const bodyRow = (first) => Array.from(tableWith(first).querySelectorAll('tbody td'))
+      .map((td) => td.innerHTML.replace(/ class="md-sent-(del|ins)"/g, ''));
+    const sealedIn = (first) => Array.from(tableWith(first).querySelectorAll('.md-sealed'))
+      .map((c) => `${c.tagName}:${c.innerHTML.replace(/ class="md-sent-(del|ins)"/g, '')}`);
+    const rowsUnder = (first) => {
+      const out = [];
+      for (let el = tableWith(first).nextElementSibling; el && el.classList.contains('md-thread-waiting-line'); el = el.nextElementSibling) {
+        out.push(`${(el.querySelector('.md-anno-cell') || { textContent: '' }).textContent}: ${el.querySelector('.md-anno-text').innerHTML}`);
+      }
+      return out;
+    };
+    check('a cell\'s sent edit seals the cell, not its table',
+      !tableWith('Wheel').classList.contains('md-sealed') && !tableWith('Soup').classList.contains('md-sealed')
+      && !tableWith('Lot').classList.contains('md-sealed'));
+    check('two cells of one row and a header cell each wear their own marks',
+      sealedIn('Wheel').join(' / ') === 'TH:Part<ins> no.</ins> / TD:<del>Acme</del><ins> Apex</ins> / TD:Hold<ins> for now</ins>',
+      sealedIn('Wheel'));
+    check('the cells beside them are as they were', bodyRow('Part')[0] === 'Wheel', bodyRow('Part'));
+    check('words for two empty cells of one row are each in their own',
+      bodyRow('Dish').join('|') === 'Soup|<ins>Ann</ins>|<ins>Friday</ins>|hot' && sealedIn('Soup').length === 2, bodyRow('Dish'));
+    check('the row tells a cell from the same text in the cell above it',
+      Array.from(tableWith('Lot').querySelectorAll('tbody td')).map((td) => td.textContent).join('|') === 'A1|Fine|B2|Fine Poor'
+      && sealedIn('Lot').join() === 'TD:<del>Fine</del><ins> Poor</ins>', sealedIn('Lot'));
+    check('each waits as a row of its own under the table, naming its cell and showing its change',
+      rowsUnder('Wheel').slice().sort().join(' / ') === 'Maker · Wheel: <del>Acme</del><ins> Apex</ins> / Part · header: Part<ins> no.</ins> / State · Wheel: Hold<ins> for now</ins>'
+      && rowsUnder('Soup').slice().sort().join(' / ') === 'Cook · Soup: <ins>Ann</ins> / Day · Soup: <ins>Friday</ins>', [rowsUnder('Wheel'), rowsUnder('Soup')]);
+  }
 
   const para = Array.from(primary().querySelectorAll('p')).find((p) => p.textContent.includes('A line with'));
   check('a strike closing a bold run is in place too',

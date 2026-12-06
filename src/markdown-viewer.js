@@ -771,7 +771,7 @@ function ensureStyles() {
       0%, 100% { border-color: #94a3b8; box-shadow: 0 0 0 1px rgba(30, 41, 59, 0); }
       50%      { border-color: #1e293b; box-shadow: 0 0 0 1px rgba(30, 41, 59, 0.5); }
     }
-    body.agent-working .md-viewer-body .md-sealed.md-await-agent,
+    body.agent-working .md-viewer-body .md-sealed.md-await-agent:not(td, th),
     body.agent-working .md-pending-diff.sent.md-await-agent {
       animation: md-edit-working 1.6s ease-in-out infinite;
     }
@@ -955,7 +955,7 @@ function ensureStyles() {
     /* A sent, un-answered edit seals its block: the amber border is the whole lock
        signal (no "awaiting" chip — the color is the turn). In-place editing is
        disabled there; notes and comments stay open. */
-    .md-viewer-body .md-sealed {
+    .md-viewer-body .md-sealed:not(td, th) {
       border: 1.5px solid rgba(100, 116, 139, 0.55);
       background: rgba(100, 116, 139, 0.05);
       border-radius: 6px;
@@ -969,6 +969,20 @@ function ensureStyles() {
     .md-viewer-body table.md-sealed {
       margin-left: 0;
       margin-right: 0;
+    }
+    /* One cell's sent edit seals the cell. The cell keeps the table's own
+       border and padding, so nothing in the table moves: its seal is a ring
+       drawn inside it. */
+    .md-viewer-body :is(td, th).md-sealed {
+      background-color: rgba(100, 116, 139, 0.07);
+      box-shadow: inset 0 0 0 1.5px rgba(100, 116, 139, 0.55);
+    }
+    @keyframes md-cell-edit-working {
+      0%, 100% { box-shadow: inset 0 0 0 1.5px rgba(148, 163, 184, 0.9); }
+      50%      { box-shadow: inset 0 0 0 1.5px rgba(30, 41, 59, 0.85); }
+    }
+    body.agent-working .md-viewer-body :is(td, th).md-sealed.md-await-agent {
+      animation: md-cell-edit-working 1.6s ease-in-out infinite;
     }
     /* Editing core: amber pending-edit bars (same gutter idiom as change bars,
        declared after them so pending wins on a block carrying both), and the
@@ -1196,6 +1210,17 @@ function ensureStyles() {
     /* A bare edit still rests with a line (full consistency); its empty-note
        prompt reads muted so it doesn't compete with real notes and comments. */
     .md-pending-note-mark.empty .md-anno-text { opacity: 0.55; font-style: italic; }
+    /* Which cell of a table an edit's row, or its open strip, is about. */
+    .md-anno-cell { flex: none; font-weight: 600; }
+    .md-anno-cell::after { content: ' ·'; font-weight: 400; opacity: 0.6; }
+    .md-editing-cell {
+      margin: 0 0 6px;
+      font: 600 12px/1.3 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      color: #475569;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
     .md-queued-comment-mark { border-left-color: rgba(217, 119, 6, 0.85); color: #92610a; }
     .md-queued-comment-mark .md-sent-chip { flex: none; }
     /* A reply typed and clicked away rests inside its card as a draft row, in
@@ -1298,7 +1323,7 @@ function createMarkdownViewer({
     // marked overlay is the single source of truth for both the on-screen
     // decoration and the [Edit] envelope, keyed by the block's stable anchorId
     // (stable because the source is frozen). Value: { html, note }.
-    blockOverlays: new Map(), // anchorId → { html, note }
+    blockOverlays: new Map(), // editKey → { anchorId, cell, html, note }: one per edited block, in a table one per edited cell
     hint: null,
     doc: null,
     spreadLayout: null,
@@ -4402,8 +4427,12 @@ function createMarkdownViewer({
     const gap = !mark && imageIndex < 0 && event.detail <= 1
       ? gapOffsetAt(pressed, event.clientX, event.clientY)
       : null;
-    // The edited block's other copy: the edit goes on there.
-    if (anchorId === session.anchorId) {
+    const cellIndex = cellIndexOf(pressed, cellOf(event.target, pressed));
+    // The edited block's other copy: the edit goes on there. In a table the
+    // edit is one cell's, so only that cell's other copy carries it on; a
+    // press on another cell, in either copy, ends it as a press on another
+    // block does.
+    if (anchorId === session.anchorId && pressed !== session.el && (!session.cell || sameCell(cellIndex, session.cell))) {
       handoverEditingSession(pressed, gap != null ? gap : (offset != null ? offset : getSearchableTextLength(pressed)));
       if (gap != null) showGapCaret(session, gap);
       updateEditingStripSeat();
@@ -4411,7 +4440,6 @@ function createMarkdownViewer({
     }
     const link = event.target.closest('a[href]');
     const article = isInSecondaryPane(pressed) ? state.secondaryArticle : state.article;
-    const cellIndex = cellIndexOf(pressed, cellOf(event.target, pressed));
     commitBlockEditor();
     if (link && isFollowModifier(event)) {
       followLink(link);
@@ -5275,9 +5303,9 @@ function createMarkdownViewer({
   // --- Editing core (docs/dev/maintainer/md-editing-design.md): a user edit is a comment. Marks
   // strike in place over the FROZEN rendered block; the file on disk is truth
   // and is never rewritten. The marked overlay (state.blockOverlays, keyed by
-  // the block's stable anchorId) is the single source of truth for both the
-  // on-screen decoration and the [Edit] envelope. The agent interprets at
-  // handoff. ---
+  // the block's stable anchorId, and in a table by the cell as well: editKey)
+  // is the single source of truth for both the on-screen decoration and the
+  // [Edit] envelope. The agent interprets at handoff. ---
 
   function getBlockSourceRange(target) {
     const start = Number(target && target.getAttribute('data-source-start-line'));
@@ -5863,7 +5891,14 @@ function createMarkdownViewer({
         event.preventDefault();
       }
     };
-    const onMousedown = (event) => event.stopPropagation();
+    // A press in the live block is the editor's own. In a table the edit is
+    // one cell's: a press on another cell goes on to end it (carryPressPastEdit).
+    const onMousedown = (event) => {
+      const session = state.editing;
+      if (session && session.el === el && session.cell
+        && !sameCell(cellIndexOf(el, cellOf(event.target, el)), session.cell)) return;
+      event.stopPropagation();
+    };
     // Inside the live block too, a single click on a gap puts the gap caret
     // there; a click on a word rests the caret after it.
     const onClick = (event) => {
@@ -5990,7 +6025,13 @@ function createMarkdownViewer({
       .map(({ node }) => node.nodeValue)
       .join('');
     const anchorId = target.getAttribute('data-md-anchor-id') || '';
-    const existing = state.blockOverlays.get(anchorId);
+    // In a table the edit is the cell's, as a paragraph's is the paragraph's:
+    // its own note, its own Revert, a thread of its own when sent. The table
+    // stays the live surface (its two copies mirror each other whole), and
+    // the caret is kept to that cell (keepCaretInCell).
+    const cell = entryCellOf(target, entryEvent, clickCaret, entrySelection, entryText);
+    const key = editKey(anchorId, cell);
+    const existing = state.blockOverlays.get(key);
     const session = {
       mode: 'rendered',
       el: target,
@@ -6000,6 +6041,8 @@ function createMarkdownViewer({
       blockSource,
       origRendered,
       anchorId,
+      cell,
+      key,
       note: existing ? (existing.note || '') : '',
       // What To comment needs: a block with no earlier edit converts back, and
       // a selection struck at entry converts back to a comment on it.
@@ -6010,13 +6053,14 @@ function createMarkdownViewer({
     state.editing = session;
     // The block's resting note row steps aside: the strip below carries the
     // note while the editor is open (both copies, so the pages stay aligned).
-    for (const row of document.querySelectorAll(`.md-pending-note-mark[data-md-hunk-key="${escapeSelectorValue(anchorId)}"]`)) row.remove();
+    for (const row of document.querySelectorAll(`.md-pending-note-mark[data-md-edit-key="${escapeSelectorValue(key)}"]`)) row.remove();
     session.unwire = wireEditingSurface(target);
     attachEditingStrip(session, target);
     try { target.focus({ preventScroll: true }); } catch {}
     wireEditingMirror(session, target, getCounterpartAnchorElement(target));
     let followRaf = 0;
     session.caretFollow = () => {
+      keepCaretInCell(session);
       syncGapCaretToSelection();
       if (followRaf) return;
       followRaf = requestAnimationFrame(() => { followRaf = 0; followEditingCaret(); });
@@ -6024,7 +6068,69 @@ function createMarkdownViewer({
     document.addEventListener('selectionchange', session.caretFollow);
     showEditingHint();
     enterRenderedEditor(session, target, entryEvent, clickCaret, entrySelection, entryText);
+    keepCaretInCell(session); // an entry with no place of its own rests at the block's end
     syncToCommentButton(session);
+  }
+
+  // The cell an edit of a table opens in: where its entry acts. The selection
+  // it opens over, live or armed, or else the click's caret, which with none
+  // given is the block's end.
+  function entryCellOf(target, entryEvent, clickCaret, entrySelection, entryText) {
+    if (!target || target.tagName !== 'TABLE') return null;
+    const cells = target.querySelectorAll('td, th');
+    if (!cells.length) return null;
+    const typed = typeof entryText === 'string';
+    const mutating = typed ? entryText.length > 0 : !!(entryEvent && isMutatingEntryKey(entryEvent));
+    let node = null;
+    if (mutating || typed || (clickCaret == null && entrySelection)) {
+      const over = resolveEntrySelectionRange(target, entrySelection);
+      if (over && over.startContainer !== target) node = over.startContainer;
+    }
+    if (!node) {
+      const length = getSearchableTextNodes(target, ON_SCREEN).text.length;
+      const caret = Math.max(0, Math.min(clickCaret != null ? clickCaret : length, length));
+      const at = getTextPositionWithin(target, caret, ON_SCREEN);
+      node = at ? at.node : null;
+    }
+    return cellIndexOf(target, cellOf(node, target) || (node && node.nodeType === 1 && node.closest ? node.closest('td, th') : null))
+      || cellIndexOf(target, cells[cells.length - 1]);
+  }
+
+  // An edit of a cell stays in the cell, as an edit of a paragraph stays in
+  // the paragraph: the whole table takes the keyboard, so a caret an arrow
+  // carried into the next cell is put back at the edge it crossed. Another
+  // cell is edited by clicking it, which ends this edit first.
+  function keepCaretInCell(session) {
+    if (!session || !session.cell || state.editing !== session) return;
+    const sel = window.getSelection && window.getSelection();
+    const table = session.el;
+    const cell = cellAt(table, session.cell);
+    const node = sel && sel.rangeCount ? sel.focusNode : null;
+    if (!cell || !node || !table.contains(node) || cell.contains(node)) return;
+    const FOLLOWING = (window.Node && window.Node.DOCUMENT_POSITION_FOLLOWING) || 4;
+    const after = !!(cell.compareDocumentPosition(node) & FOLLOWING);
+    const texts = getSearchableTextNodes(cell, ON_SCREEN).nodes;
+    const edge = !texts.length
+      ? { node: cell, offset: after ? cell.childNodes.length : 0 }
+      : (after
+        ? { node: texts[texts.length - 1].node, offset: texts[texts.length - 1].node.nodeValue.length }
+        : { node: texts[0].node, offset: 0 });
+    try {
+      if (!sel.isCollapsed && cell.contains(sel.anchorNode) && typeof sel.extend === 'function') {
+        sel.extend(edge.node, edge.offset);
+        return;
+      }
+      const range = document.createRange();
+      range.setStart(edge.node, edge.offset);
+      range.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(range);
+    } catch {}
+  }
+
+  // What a session's edit is in: the block, or the one cell of a table.
+  function sessionScope(session) {
+    return (session && session.cell && cellAt(session.el, session.cell)) || (session && session.el) || null;
   }
 
   // The entry: the key (or a comment card's text) that opened the editor acts
@@ -6115,7 +6221,7 @@ function createMarkdownViewer({
     // label counts when that is more than one (the comment composer's grammar).
     // A revisited block is already in blockOverlays; a fresh edit is not yet.
     const batchCount = pendingBatchCount()
-      + (state.blockOverlays.has(session.anchorId) ? 0 : 1);
+      + (state.blockOverlays.has(session.key) ? 0 : 1);
     const composer = createComposer({
       placeholder: 'Note for the agent about this edit...',
       seed: session.note || '',
@@ -6128,9 +6234,10 @@ function createMarkdownViewer({
         syncSecondaryPane();
       },
       actions: [
-        // Revert drops the block's whole edit, an earlier one reopened here
-        // included; Esc backs out of this session only.
-        { label: 'Revert', onClick: () => { const id = session.anchorId; revertBlockEditor(); undoOverlay(id); } },
+        // Revert drops the whole edit (the block's, or in a table the
+        // cell's), an earlier one reopened here included; Esc backs out of
+        // this session only.
+        { label: 'Revert', onClick: () => { const { key } = session; revertBlockEditor(); undoOverlay(key); } },
         { label: batchCount > 1 ? `Send all (${batchCount})` : 'Send', shortcut: shiftModEnterLabel(), primary: true, title: 'Enter', onClick: () => { commitBlockEditor(); sendEditBatch({ host: composer.root }); } },
         toPromptAction(() => { commitBlockEditor(); sendEditBatch({ toPrompt: true, host: composer.root }); }),
         // The mirror of the comment card's To edit, present only while the
@@ -6161,6 +6268,14 @@ function createMarkdownViewer({
       if (to && (surface === to || (surface && surface.contains && surface.contains(to)) || holder.contains(to))) return;
       if (state.editing) commitBlockEditor();
     });
+    if (session.cell) {
+      // The strip is under the table or at the screen's edge, not at the
+      // cell: it says which cell its note is about.
+      const where = document.createElement('div');
+      where.className = 'md-editing-cell';
+      where.textContent = cellLabel(editorEl, session.cell);
+      holder.appendChild(where);
+    }
     holder.appendChild(composer.root);
     session.strip = holder;
     session.composer = composer;
@@ -6195,7 +6310,7 @@ function createMarkdownViewer({
   function editConvertsToComment(session) {
     if (!session || !session.el || !session.fresh) return false;
     if (session.note && session.note.trim()) return false;
-    const el = session.el;
+    const el = sessionScope(session);
     const inss = sessionInsertions(el);
     if (inss.length > 1) return false;
     const dels = Array.from(el.querySelectorAll('del.md-pending-del'));
@@ -6231,14 +6346,15 @@ function createMarkdownViewer({
   function convertEditToComment() {
     const session = state.editing;
     if (!editConvertsToComment(session)) return false;
-    const inss = sessionInsertions(session.el);
+    const scope = sessionScope(session);
+    const inss = sessionInsertions(scope);
     const text = inss.length ? inss[0].textContent.trim() : '';
-    const struck = !!session.el.querySelector('del.md-pending-del');
+    const struck = !!scope.querySelector('del.md-pending-del');
     const record = struck ? session.entrySelection.record : null;
     const pane = isInSecondaryPane(session.el) ? 'right' : 'left';
     const { anchorId } = session;
     // Words typed into a table go to a comment on the cell they were typed in.
-    const cellIndex = inss.length ? cellIndexOf(session.el, cellOf(inss[0], session.el)) : null;
+    const cellIndex = session.cell;
     revertBlockEditor();
     const article = pane === 'right' ? state.secondaryArticle : state.article;
     const target = article && getArticleAnchorById(article, anchorId);
@@ -6259,8 +6375,10 @@ function createMarkdownViewer({
   // route through their own paths, so only the in-place editor is blocked. The
   // typeset text is the editing surface; an image-only block has none to
   // strike or hang an insertion on, so it takes comments, not in-place edits.
-  function blockEditBlockedReason(target) {
+  function blockEditBlockedReason(target, cell = null) {
     if (target.closest && target.closest('.md-sealed')) return 'This edit is sent — awaiting the agent';
+    // In a table the seal is a cell's: its other cells still edit.
+    if (cell && cell.classList.contains('md-sealed')) return 'This edit is sent — awaiting the agent';
     if (!getRenderedText(target).trim()) return 'An image block takes comments, not edits';
     return '';
   }
@@ -6270,16 +6388,17 @@ function createMarkdownViewer({
   // first one been an editing key (see openRenderedEditor).
   function openBlockEditor(target, entryEvent, { entryText = null, caret = null } = {}) {
     if (state.editing || !target) return;
-    const blocked = blockEditBlockedReason(target);
+    // A virtual-drag selection has no live DOM range — it exists only in the
+    // armed record, which the target clear below wipes. Carry it in by hand.
+    const entrySelection = state.activeSelection;
+    const blocked = blockEditBlockedReason(target,
+      cellAt(target, entryCellOf(target, entryEvent, caret, entrySelection, entryText)));
     if (blocked) {
       if (typeof showToast === 'function') showToast(blocked);
       return;
     }
     const range = getBlockSourceRange(target);
     if (!range) return;
-    // A virtual-drag selection has no live DOM range — it exists only in the
-    // armed record, which the target clear below wipes. Carry it in by hand.
-    const entrySelection = state.activeSelection;
     hideHint();
     clearActiveTarget();
     // Every block edits in place on its frozen rendered surface — markup blocks
@@ -6306,20 +6425,48 @@ function createMarkdownViewer({
     // A whole-text replacement with no marks (e.g. a programmatic edit) derives
     // its overlay by diffing the original rendered text against the edit.
     let html = null;
-    if (session.el.querySelector('del.md-pending-del, ins.md-pending-ins')) {
-      const serialized = serializeMarkedBlock(session.el);
-      if (/<del|<ins/.test(serialized)) html = serialized;
+    if (session.cell) {
+      commitTableCells(session, note);
     } else {
-      html = buildDerivedOverlayHtml(session);
+      if (session.el.querySelector('del.md-pending-del, ins.md-pending-ins')) {
+        const serialized = serializeMarkedBlock(session.el);
+        if (/<del|<ins/.test(serialized)) html = serialized;
+      } else {
+        html = buildDerivedOverlayHtml(session);
+      }
+      if (anchorId && html) state.blockOverlays.set(anchorId, { anchorId, cell: null, html, note });
+      else if (anchorId) state.blockOverlays.delete(anchorId);
     }
-    if (anchorId && html) state.blockOverlays.set(anchorId, { html, note });
-    else if (anchorId) state.blockOverlays.delete(anchorId);
     reapplyEditDecorations();
     applyPendingMarkdownRefreshIfReady();
     // The edit is done; typing means the prompt again. Without this, focus
     // dies on <body> and the keyboard reaches nothing (a commit-adjacent
     // click that targets a block re-takes focus right after, by design).
     releaseKeyboard();
+  }
+
+  // A table's edits rest a cell at a time. The live table holds every cell's
+  // marks, this session's and the ones resting from before, so each cell is
+  // read back as it stands: one with marks is an edit, with the note it had
+  // (the session's cell takes the session's); one with none is none.
+  function commitTableCells(session, note) {
+    const table = session.el;
+    const { anchorId } = session;
+    const kept = new Set();
+    for (const cell of table.querySelectorAll('td, th')) {
+      if (!cell.querySelector('del.md-pending-del, ins.md-pending-ins')) continue;
+      const index = cellIndexOf(table, cell);
+      const html = serializeMarkedBlock(cell);
+      if (!index || !/<del|<ins/.test(html)) continue;
+      const key = editKey(anchorId, index);
+      const before = state.blockOverlays.get(key);
+      const mine = sameCell(index, session.cell);
+      state.blockOverlays.set(key, { anchorId, cell: index, html, note: mine ? note : ((before && before.note) || '') });
+      kept.add(key);
+    }
+    for (const [key, ov] of Array.from(state.blockOverlays)) {
+      if (ov.anchorId === anchorId && ov.cell && !kept.has(key)) state.blockOverlays.delete(key);
+    }
   }
 
   // A table full screen covers the prompt, so there the keyboard stays with
@@ -6353,9 +6500,9 @@ function createMarkdownViewer({
 
   // Drop a committed edit: remove its overlay and re-decorate. The source was
   // never touched, so there is nothing to un-splice.
-  function undoOverlay(anchorId) {
-    if (!anchorId || !state.blockOverlays.has(anchorId)) return;
-    state.blockOverlays.delete(anchorId);
+  function undoOverlay(key) {
+    if (!key || !state.blockOverlays.has(key)) return;
+    state.blockOverlays.delete(key);
     reapplyEditDecorations();
     applyPendingMarkdownRefreshIfReady();
   }
@@ -6554,14 +6701,22 @@ function createMarkdownViewer({
         } else if (seg.kind === 'ins') {
           if (seg.text) {
             const at = getTextPositionWithin(el, mapToDom(offset) + shift);
-            if (!at) throw new Error('unmappable');
             const insEl = document.createElement('ins');
             insEl.className = kind === 'sent' ? 'md-sent-ins' : 'md-pending-ins';
             insEl.textContent = seg.text;
-            const r = document.createRange();
-            r.setStart(at.node, at.offset);
-            r.collapse(true);
-            r.insertNode(insEl);
+            if (at) {
+              const r = document.createRange();
+              r.setStart(at.node, at.offset);
+              r.collapse(true);
+              r.insertNode(insEl);
+            } else {
+              // No text is left to find it a place in: every word here is
+              // struck (one table cell, replaced whole). It follows the
+              // strike.
+              const struck = inserted[inserted.length - 1];
+              if (!struck || !struck.parentNode) throw new Error('unmappable');
+              struck.insertAdjacentElement('afterend', insEl);
+            }
             inserted.push(insEl);
             shift += insEl.textContent.length;
           }
@@ -6580,11 +6735,20 @@ function createMarkdownViewer({
   // shows a muted prompt, so a bare edit is still a discoverable handle to its
   // control. Click reopens the edit with the note in hand: the same editor and
   // strip a click on the marks opens.
-  function buildEditNoteRow(anchorId, note) {
-    const noteText = String(note || '').split('\n')[0].replace(/\s+/g, ' ').trim();
+  function buildEditNoteRow(key, ov, where = '') {
+    const { anchorId, cell } = ov;
+    const noteText = String(ov.note || '').split('\n')[0].replace(/\s+/g, ' ').trim();
     const row = document.createElement('div');
     row.className = noteText ? 'md-pending-note-mark' : 'md-pending-note-mark empty';
-    row.dataset.mdHunkKey = anchorId;
+    row.dataset.mdHunkKey = anchorId; // the block it rests under
+    row.dataset.mdEditKey = key; // the edit it is the note of
+    if (where) {
+      // A table's rows are one to an edited cell: each says which.
+      const label = document.createElement('span');
+      label.className = 'md-anno-cell';
+      label.textContent = where;
+      row.append(label);
+    }
     const text = document.createElement('span');
     text.className = 'md-anno-text';
     // First line, whitespace collapsed: same normalization as a comment's resting
@@ -6600,31 +6764,92 @@ function createMarkdownViewer({
       const block = article && getArticleAnchorById(article, anchorId);
       if (!block || state.editing) return;
       settleActiveCardForClick();
-      openEditorAt(block, null, { focusNote: true });
+      // A cell's edit opens in its cell, the caret at the cell's end.
+      const at = cell ? cellAt(block, cell) : null;
+      const caret = at
+        ? getTextOffsetWithin(block, at, 0, ON_SCREEN) + getSearchableTextNodes(at, ON_SCREEN).text.length
+        : null;
+      openEditorAt(block, caret, { focusNote: true });
     });
     return row;
   }
 
+  // An edit's unit is the block, and in a table the cell: named by its place,
+  // row and column, which both copies of the table and a fresh layout of it
+  // share while the edits wait (the source is frozen under them).
+  function editKey(anchorId, cell) {
+    return cell ? `${anchorId}#r${cell.row}c${cell.col}` : String(anchorId || '');
+  }
+
+  function sameCell(a, b) {
+    return !!a && !!b && a.row === b.row && a.col === b.col;
+  }
+
+  // A cell's text as the document has it: words waiting to be added left out.
+  function cellSourceText(cell) {
+    if (!cell) return '';
+    return getSearchableTextNodes(cell, ON_SCREEN).nodes
+      .filter(({ node }) => !node.parentElement.closest('ins.md-pending-ins, ins.md-sent-ins'))
+      .map(({ node }) => node.nodeValue)
+      .join('')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  // A cell named for a reader: its column's header, then its row by the
+  // row's first cell.
+  function cellLabel(table, index) {
+    const row = table && index ? table.querySelectorAll('tr')[index.row] : null;
+    if (!row) return '';
+    const head = table.tHead && table.tHead.rows[0];
+    const column = head && head.children[index.col] ? cellSourceText(head.children[index.col]) : '';
+    if (row === head) return [column, 'header'].filter(Boolean).join(' · ');
+    return [column, cellSourceText(row.children[0])].filter(Boolean).join(' · ');
+  }
+
+  // The edits that wait, in the order they were made; a table's cells
+  // together where its first was, in the table's own order.
+  function pendingEditEntries() {
+    const entries = Array.from(state.blockOverlays.entries());
+    const out = [];
+    const done = new Set();
+    for (const [key, ov] of entries) {
+      if (done.has(key)) continue;
+      if (!ov.cell) { out.push([key, ov]); done.add(key); continue; }
+      const cells = entries.filter(([, other]) => other.cell && other.anchorId === ov.anchorId)
+        .sort(([, a], [, b]) => a.cell.row - b.cell.row || a.cell.col - b.cell.col);
+      for (const entry of cells) { out.push(entry); done.add(entry[0]); }
+    }
+    return out;
+  }
+
   // Paint every pending overlay onto its block by the stable anchorId (the
   // source is frozen, so ids are stable across renders). Each overlay is the
-  // exact struck/inserted markup; set it as the block's content, then rest a note
-  // row under it. A strike-in-place edit is single-block and always has an
-  // overlay, so there is no diff enumeration here.
+  // exact struck/inserted markup; set it as the block's content, or in a
+  // table as its cell's, then rest a note row under the block: one row to an
+  // edit, so a table's are one to an edited cell, in the table's order. A
+  // strike-in-place edit is single-block and always has an overlay, so there
+  // is no diff enumeration here.
   function renderPendingDiffBlocks() {
     for (const article of [state.article, state.secondaryArticle]) {
       if (!article) continue;
       for (const el of article.querySelectorAll('.md-pending-note-mark')) el.remove();
     }
     if (!state.blockOverlays.size) return;
+    const entries = pendingEditEntries();
     for (const article of [state.article, state.secondaryArticle]) {
       if (!article) continue;
-      for (const [anchorId, ov] of state.blockOverlays) {
-        const el = getArticleAnchorById(article, anchorId);
-        if (!el) continue;
-        el.innerHTML = ov.html;
+      const lastRow = new Map(); // block → the last note row put under it
+      for (const [key, ov] of entries) {
+        const el = getArticleAnchorById(article, ov.anchorId);
+        const seat = el && ov.cell ? cellAt(el, ov.cell) : el;
+        if (!el || !seat) continue;
+        seat.innerHTML = ov.html;
         el.classList.add('md-pending-block');
-        el.dataset.mdHunkKey = anchorId;
-        el.insertAdjacentElement('afterend', buildEditNoteRow(anchorId, ov.note || ''));
+        el.dataset.mdHunkKey = ov.anchorId;
+        const row = buildEditNoteRow(key, ov, ov.cell ? cellLabel(el, ov.cell) : '');
+        (lastRow.get(el) || el).insertAdjacentElement('afterend', row);
+        lastRow.set(el, row);
       }
     }
   }
@@ -6637,7 +6862,13 @@ function createMarkdownViewer({
   // One edit thread from an overlay: its exact marks as the [Edit] envelope. The
   // ATX heading marker (if any) is restored from the frozen source so the agent's
   // target is unambiguous. The block is anchored by its frozen rendered text.
-  function buildEditThreadPayload(anchorId, ov, finalDoc, finalText) {
+  // A table's edit is a cell's: the envelope is the cell with its marks, and
+  // the anchor is the one a quote from that cell has (tableContextFor): the
+  // cell's text, its row as the context, its column's header. An empty cell
+  // has no text to quote, so its row stands for it and the column tells
+  // which of the row's cells it is.
+  function buildEditThreadPayload(ov, finalDoc, finalText) {
+    const { anchorId } = ov;
     const anchors = finalDoc && Array.isArray(finalDoc.anchors) ? finalDoc.anchors : [];
     const a = anchors.find((an) => an.id === anchorId);
     if (!a) return null;
@@ -6649,6 +6880,31 @@ function createMarkdownViewer({
     let heading = '';
     const hierarchy = getSectionHierarchyForLine(finalDoc.headings, a.startLine);
     if (Array.isArray(hierarchy) && hierarchy.length) heading = String(hierarchy[hierarchy.length - 1]);
+    if (ov.cell) {
+      // As the frozen source renders it; the page's own table (its waiting
+      // words left out) when that render is not one block.
+      const clean = rendered && (rendered.tagName === 'TABLE' ? rendered : rendered.querySelector('table'));
+      const table = clean || getArticleAnchorById(state.article, anchorId);
+      const cell = cellAt(table, ov.cell);
+      if (!cell) return null;
+      const text = cellSourceText(cell);
+      const row = Array.from(cell.parentElement.children).map(cellSourceText).filter(Boolean).join(' ');
+      const head = table.tHead && table.tHead.rows[0];
+      const column = head && head !== cell.parentElement && head.children[ov.cell.col]
+        ? cellSourceText(head.children[ov.cell.col])
+        : '';
+      return {
+        body: wrapEditEnvelope(inner, ''),
+        note: ov.note || '',
+        anchor: {
+          snippet: text || row || normalizeChangeMatchText(snippet),
+          context: row,
+          wholeBlock: false,
+          heading,
+          ...(column ? { column } : {}),
+        },
+      };
+    }
     return {
       body: wrapEditEnvelope(inner, marker),
       note: ov.note || '',
@@ -6797,7 +7053,7 @@ function createMarkdownViewer({
     const doc = state.resolvedPath || state.filePath;
     if (!doc || typeof submitMarkdownThreads !== 'function') return false;
     const commentRecords = getPendingMarkdownCommentRecords();
-    const overlayEntries = Array.from(state.blockOverlays.entries());
+    const overlayEntries = pendingEditEntries();
     const drafts = restingReplyDrafts({ except: reply ? reply.threadId : null });
     if (!overlayEntries.length && !commentRecords.length && !drafts.length && !reply) return false;
     try {
@@ -6811,7 +7067,7 @@ function createMarkdownViewer({
         ? state.doc
         : renderMarkdownDocument(finalText, markdownImageOptions({ path: doc }));
       const editThreads = overlayEntries
-        .map(([anchorId, ov]) => buildEditThreadPayload(anchorId, ov, finalDoc, finalText))
+        .map(([, ov]) => buildEditThreadPayload(ov, finalDoc, finalText))
         .filter(Boolean);
       const editCount = editThreads.length;
       const comments = commentRecords.map(getMarkdownThreadPayload);
@@ -6887,6 +7143,23 @@ function createMarkdownViewer({
     return null;
   }
 
+  // A block's text as the document has it: struck words in, words waiting to
+  // be added (the user's, pending or sent) left out.
+  function blockSourceReading(el) {
+    return normalizeChangeMatchText(getSearchableTextNodes(el, ON_SCREEN).nodes
+      .filter(({ node }) => !node.parentElement.closest('ins.md-pending-ins, ins.md-sent-ins'))
+      .map(({ node }) => node.nodeValue)
+      .join(''));
+  }
+
+  // Does the block hold an anchor's snippet? As it reads on screen, or, where
+  // an edit's marks stand in it, as the document has it: words waiting in a
+  // row of a table must not hide the row from a thread anchored to it.
+  function blockHoldsSnippet(el, snippet) {
+    if (normalizeChangeMatchText(getRenderedText(el)).includes(snippet)) return true;
+    return !!el.querySelector('ins.md-pending-ins, ins.md-sent-ins') && blockSourceReading(el).includes(snippet);
+  }
+
   function resolveThreadTarget(article, thread) {
     const anchor = (thread && thread.anchor) || {};
     if (!article) return null;
@@ -6905,7 +7178,7 @@ function createMarkdownViewer({
     if (!snippet) return null;
     const candidates = [];
     for (const el of article.querySelectorAll('[data-md-anchor-id]')) {
-      if (normalizeChangeMatchText(getRenderedText(el)).includes(snippet)) candidates.push(el);
+      if (blockHoldsSnippet(el, snippet)) candidates.push(el);
     }
     if (candidates.length) {
       let pool = candidates;
@@ -7302,6 +7575,19 @@ function createMarkdownViewer({
     return line;
   }
 
+  // A sent cell edit's row says which cell it waits on, as the row it rested
+  // in before the Send did: several wait under one table.
+  function nameRowCell(row, table, cell) {
+    const text = row && row.classList.contains('md-thread-waiting-line') ? row.querySelector('.md-anno-text') : null;
+    const where = text && cell !== table ? cellLabel(table, cellIndexOf(table, cell)) : '';
+    if (!where) return row;
+    const label = document.createElement('span');
+    label.className = 'md-anno-cell';
+    label.textContent = where;
+    text.before(label);
+    return row;
+  }
+
   // An open thread's flow element: blocked-on-you renders the full card (it is
   // the worklist, so it never folds on its own, only by hand), and so does the
   // agent's explanation ahead of its edit; awaiting the agent otherwise rests
@@ -7534,8 +7820,7 @@ function createMarkdownViewer({
           if (!thread || !thread.id) continue;
           const target = resolveThreadTarget(article, thread);
           const snip = snippetMatchText(thread.anchor && thread.anchor.snippet);
-          const exactTarget = !!(target && snip
-            && normalizeChangeMatchText(getRenderedText(target)).includes(snip));
+          const exactTarget = !!(target && snip && blockHoldsSnippet(target, snip));
           // A sent edit stays visible in place until the agent's change lands
           // (editLandedIn); then the block shows the document as written and
           // the thread renders as any open thread below.
@@ -7547,12 +7832,19 @@ function createMarkdownViewer({
             // edit). Only a true snippet match may be touched — a heading
             // fallback is a locator, and replacing it would eat the heading.
             const parsed = parseEditEnvelope(thread.messages[0].body);
-            if (parsed && parsed.kind === 'merged' && !parsed.lead
-              && decorateMergedIntoBlock(target, parsed.segments, 'sent')) {
+            // A table's edit is one cell's (its anchor names the row): its
+            // marks go back in that cell and the seal is the cell's, so the
+            // table's other cells stay open to edits.
+            const scope = tableAnchorScope(target, thread.anchor);
+            const marked = parsed && parsed.kind === 'merged' && !parsed.lead;
+            const sealed = !marked ? null
+              : scope ? decorateSentCell(scope, parsed.segments)
+                : (decorateMergedIntoBlock(target, parsed.segments, 'sent') ? target : null);
+            if (sealed) {
               // Sealed: the block's own (grey) border is the whole signal — no
               // "awaiting agent" chip. Grey because a sent edit needs nothing from
               // the user; amber is reserved for threads that do.
-              target.classList.add('md-sealed');
+              sealed.classList.add('md-sealed');
               // Blocked on an edit: the block stays sealed (nothing was applied)
               // and the agent's question renders beneath it. The card skips the
               // envelope — the sealed block above IS that message — and carries
@@ -7568,9 +7860,9 @@ function createMarkdownViewer({
               // the thread back; the card folds again on click). The row and the
               // seal pulse together while the agent works. Even without a note,
               // the row gives access to Reply and Remind agent.
-              target.classList.add('md-await-agent');
+              sealed.classList.add('md-await-agent');
               insertCommentFlowElementAfterTarget(target,
-                stampKeepKey(buildOpenThreadElement(thread, false, { skipEnvelope: true }), `thread:${thread.id}`));
+                stampKeepKey(nameRowCell(buildOpenThreadElement(thread, false, { skipEnvelope: true }), target, sealed), `thread:${thread.id}`));
               continue;
             }
             // Marks can't sit in the live text (structural hunk / conflict lead),
@@ -7578,8 +7870,10 @@ function createMarkdownViewer({
             // the note but never the agent's reply — so when the agent is blocked,
             // its question still has to render, or the ask would be invisible.
             // Once the agent's change has landed, the marks no longer fit
-            // because the block holds the change itself: no box over it.
-            if (!landed) {
+            // because the block holds the change itself: no box over it. Nor
+            // over a table for one cell's edit: its thread shows under the
+            // table as any open thread does, the edit in its card.
+            if (!landed && !scope) {
               const box = buildSentDiffElement(thread);
               target.replaceWith(box);
               if (!(thread.messages || []).some((m) => m.author === 'agent')) {
@@ -8383,8 +8677,9 @@ function createMarkdownViewer({
 
   // Full screen, a cell with a comment waiting on it wears a spreadsheet's
   // mark in its corner and says the comment to a resting pointer; a click on
-  // it opens that comment again (handleArticleClick). The comment's row is
-  // under the table's last, which may be screens away.
+  // it opens that comment again (handleArticleClick). So does a cell whose
+  // edit has a note: the edit shows in the cell, the note would not. Their
+  // rows are under the table's last, which may be screens away.
   function syncWaitingCellMarks() {
     if (!state.scroll) return;
     for (const cell of state.scroll.querySelectorAll('.md-cell-waiting')) {
@@ -8393,18 +8688,28 @@ function createMarkdownViewer({
     }
     const table = focusedTable();
     if (!table) return;
-    for (const comment of state.queuedComments) {
-      const cell = waitingCellOf(comment, table);
-      if (!cell) continue;
+    const mark = (cell, words) => {
+      if (!cell || !String(words || '').trim()) return;
       cell.classList.add('md-cell-waiting');
-      cell.title = cell.title ? `${cell.title}\n${comment.comment}` : String(comment.comment || '');
+      cell.title = cell.title ? `${cell.title}\n${words}` : String(words);
+    };
+    for (const comment of state.queuedComments) mark(waitingCellOf(comment, table), comment.comment);
+    const focus = state.tableFocus;
+    for (const ov of state.blockOverlays.values()) {
+      if (ov.cell && focus && ov.anchorId === focus.anchorId) mark(cellAt(table, ov.cell), ov.note);
     }
   }
 
   function waitingCellOf(comment, table) {
     const focus = state.tableFocus;
     if (!focus || !table || comment.anchorId !== focus.anchorId || !isOneBlockSelection(comment)) return null;
-    return cellOfOffset(table, comment.selectionStart);
+    // From its place in the source's text: words being typed into a cell
+    // before it move the text as drawn, and its drawn offsets are only put
+    // right at the next render.
+    const drawn = Number.isFinite(comment.sourceStart)
+      ? spanAcrossReadings(table, comment.sourceStart, comment.sourceEnd, 'source', 'drawn')
+      : null;
+    return cellOfOffset(table, drawn ? drawn.start : comment.selectionStart);
   }
 
   // The queued comment a click on `cell` opens: the first waiting on it.
@@ -8647,19 +8952,25 @@ function createMarkdownViewer({
   // edits, so a click there stays a block click.
   function gapOffsetAt(target, x, y) {
     if (!target || (target.closest && target.closest('.md-sealed'))) return null;
+    // A sealed cell of a table takes none either; the cells beside it do.
+    const open = (node) => {
+      const cell = cellOf(node, target);
+      return !(cell && cell.classList.contains('md-sealed'));
+    };
     const gap = gapCharAtPoint(target, x, y);
-    if (gap) return getTextOffsetWithin(target, gap.node, gap.index, ON_SCREEN);
+    if (gap) return open(gap.node) ? getTextOffsetWithin(target, gap.node, gap.index, ON_SCREEN) : null;
     const end = blockEndAtPoint(target, x, y);
-    if (end) return getTextOffsetWithin(target, end.node, end.offset, ON_SCREEN);
+    if (end) return open(end.node) ? getTextOffsetWithin(target, end.node, end.offset, ON_SCREEN) : null;
     const empty = emptyCellAtPoint(target, x, y);
-    return empty ? getTextOffsetWithin(target, empty, 0, ON_SCREEN) : null;
+    return empty && !empty.classList.contains('md-sealed') ? getTextOffsetWithin(target, empty, 0, ON_SCREEN) : null;
   }
 
   // A click that edits goes straight to the editor: at a gap the block caret
   // sits on the space; on the user's own mark the caret lands where clicked. False when the
   // block refuses the editor, so the caller arms it for a comment instead.
   function openEditorAt(target, caret, { gap = false, focusNote = false } = {}) {
-    if (state.editing || !target || blockEditBlockedReason(target)) return false;
+    if (state.editing || !target) return false;
+    if (blockEditBlockedReason(target, cellAt(target, entryCellOf(target, null, caret, null, null)))) return false;
     state.activeSelection = null; // the click supersedes any armed selection
     openBlockEditor(target, null, { caret });
     const session = state.editing;
@@ -8864,13 +9175,43 @@ function createMarkdownViewer({
     const rows = Array.from(target.querySelectorAll('tr'));
     const head = target.tHead && target.tHead.rows[0];
     const column = normalizeChangeMatchText(anchor.column);
-    const col = column && head ? Array.from(head.children).findIndex((th) => tableCellText(th) === column) : -1;
+    const col = column && head
+      ? Array.from(head.children).findIndex((th) => cellSourceText(th) === column || tableCellText(th) === column)
+      : -1;
     const context = normalizeChangeMatchText(anchor.context);
     const snippet = snippetMatchText(anchor.snippet);
-    const row = (context && rows.find((tr) => tableRowText(tr) === context))
+    // As the document has the row first: an edit's marks waiting in another
+    // of its cells change how it reads on screen, not which row it is.
+    const sourceRow = (tr) => Array.from(tr.children).map(cellSourceText).filter(Boolean).join(' ');
+    const row = (context && (rows.find((tr) => sourceRow(tr) === context) || rows.find((tr) => tableRowText(tr) === context)))
       || (col >= 0 && snippet && rows.find((tr) => tr !== head && tr.children[col] && tableCellText(tr.children[col]).includes(snippet)));
     if (!row) return null;
     return (col >= 0 && row.children[col]) || row;
+  }
+
+  // A sent edit of one cell, drawn back in that cell. scope is where its
+  // anchor points (tableAnchorScope): the cell, or its row when the anchor
+  // names no column, as a header cell's does. Returns the cell, or null when
+  // no cell there reads as it did when the edit was sent.
+  function decorateSentCell(scope, segments) {
+    const old = normalizeChangeMatchText(segments.map((g) => (g.kind === 'ins' ? '' : g.text)).join(''));
+    const cells = /^T[DH]$/.test(scope.tagName) ? [scope] : Array.from(scope.children);
+    const untouched = (cell) => !cell.querySelector('ins.md-sent-ins, del.md-sent-del');
+    if (!old) {
+      // Words for an empty cell: there is no text to find them a place in.
+      const cell = cells.length === 1 && untouched(cells[0]) && !cellSourceText(cells[0]) ? cells[0] : null;
+      if (!cell) return null;
+      for (const seg of segments) {
+        if (seg.kind !== 'ins' || !seg.text) continue;
+        const ins = document.createElement('ins');
+        ins.className = 'md-sent-ins';
+        ins.textContent = seg.text;
+        cell.appendChild(ins);
+      }
+      return cell.querySelector('ins.md-sent-ins') ? cell : null;
+    }
+    const cell = cells.find((c) => untouched(c) && cellSourceText(c) === old);
+    return cell && decorateMergedIntoBlock(cell, segments, 'sent') ? cell : null;
   }
 
   function handlePaneWheelIntent(event) {
@@ -8962,7 +9303,8 @@ function createMarkdownViewer({
     // armed across the card's close; openBlockEditor consumes them as the
     // entry point. A block the editor refuses keeps the card (and its text).
     const toEdit = () => {
-      const blocked = blockEditBlockedReason(target);
+      const blocked = blockEditBlockedReason(target,
+        cellAt(target, entryCellOf(target, null, null, state.activeSelection, composer.textarea.value)));
       if (blocked) {
         if (typeof showToast === 'function') showToast(blocked);
         return;

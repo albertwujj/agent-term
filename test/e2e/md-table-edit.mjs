@@ -6,8 +6,10 @@
 // the word typed there became a child of the row, which the browser draws as
 // one more cell: the table grew a column as you typed. Sent, a strike ending
 // at a cell's end could not be put back on the page at all, and the table
-// gave way to a box of its text, a cell to a line. The rules themselves are
-// unit-tested in test/edit-marks.test.js and test/markdown-table-edit.test.js.
+// gave way to a box of its text, a cell to a line. An edit is its cell's:
+// sent, it is that cell with its marks, and the seal is the cell's. The rules
+// themselves are unit-tested in test/edit-marks.test.js and
+// test/markdown-table-edit.test.js.
 import assert from 'node:assert/strict';
 import { launchElectron } from './electron.mjs';
 import * as path from 'node:path';
@@ -43,12 +45,14 @@ try {
   await page.setViewportSize({ width: 1500, height: 900 });
   await app.evaluate(({ ipcMain }, [doc, source]) => {
     globalThis.__store = { version: 1, turn: 0, threads: [] };
+    globalThis.__sent = [];
     for (const [channel, handler] of [
       ['read-markdown-file', () => ({ success: true, path: doc, content: source, mtimeMs: 1, size: source.length })],
       ['stat-markdown-file', () => ({ success: true, path: doc, mtimeMs: 1, size: source.length })],
       ['md-read-threads', () => ({ success: true, data: globalThis.__store })],
       ['md-runbook-preflight', () => ({ runbook: '/stub/agent-threads/md/user-intent.md' })],
       ['md-add-threads', (_event, payload) => {
+        globalThis.__sent.push(...payload.threads);
         const s = globalThis.__store;
         globalThis.__store = { ...s, turn: s.turn + 1, threads: s.threads.concat(payload.threads.map((t, i) => ({
           id: `t-${s.turn + 1}-${i}`, anchor: t.anchor, anchor_status: 'ok',
@@ -84,6 +88,10 @@ try {
       strays: rows.flatMap((tr) => [...tr.children]).filter((c) => !/^T[DH]$/.test(c.tagName)).map((c) => c.outerHTML),
       cell: cell.innerHTML.replace(/ class="md-(pending|sent)-(del|ins)"| data-md-gap=""/g, ''),
       sealed: el.classList.contains('md-sealed'),
+      cellSealed: cell.classList.contains('md-sealed'),
+      sealedCells: el.querySelectorAll('td.md-sealed, th.md-sealed').length,
+      columnWidths: rows.map((tr) => [...tr.children].map((c) => Math.round(c.getBoundingClientRect().width)).join()),
+      height: Math.round(rect.height),
     };
   });
   // The box of a word in the left page's table, in page coordinates.
@@ -128,11 +136,16 @@ try {
   const sent = await table();
   assert.ok(sent, 'the table is still on the page');
   assert.equal(await page.locator('.md-pending-diff.sent').count(), 0, 'no box of the table\'s text stands in for it');
-  assert.equal(sent.sealed, true, 'the table wears the sent edit\'s seal');
+  assert.deepEqual([sent.sealed, sent.cellSealed, sent.sealedCells], [false, true, 1], 'the edit\'s cell wears the sent edit\'s seal, and only it');
   assert.deepEqual(sent.strays, [], 'the row holds only its cells');
   assert.equal(sent.cell, '<del>Designer</del><ins> Artist</ins>', 'the marks are back in their cell');
-  assert.deepEqual([sent.left, sent.width], [before.left, before.width], 'the sealed table keeps its place and width');
-  console.log('PASS the sent edit shows in the table, which keeps its shape');
+  assert.deepEqual([sent.left, sent.width], [before.left, before.width], 'the table keeps its place and width');
+  assert.deepEqual([sent.columnWidths, sent.height], [editing.columnWidths, editing.height], 'the seal moves no cell: the table is drawn as it was while edited');
+  const thread = (await app.evaluate(() => globalThis.__sent)).pop();
+  assert.equal(thread.body, '[Edit]\n<del>Designer</del><ins> Artist</ins>\n[/Edit]', 'the edit sent is the cell\'s');
+  assert.deepEqual([thread.anchor.snippet, thread.anchor.context, thread.anchor.column],
+    ['Designer', 'Bob Designer Owns the palette and the typography', 'Role'], 'anchored as a quote from that cell is');
+  console.log('PASS the sent edit shows in its cell of the table, which keeps its shape');
 
   assert.deepEqual(errors, [], 'no renderer errors');
 } finally {

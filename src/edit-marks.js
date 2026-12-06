@@ -679,9 +679,9 @@ function cellPositionFor(node) {
 }
 
 // The table cell holding `node` inside the block, or null. A table is one
-// block, the unit an edit belongs to, but a cell is what a click points at:
-// a gap never runs from one cell into the next, each cell has an end of its
-// own, and erasing stops at a cell's edge.
+// block, but a cell is what a click points at and what an edit is of: a gap
+// never runs from one cell into the next, each cell has an end of its own,
+// and erasing stops at a cell's edge.
 function cellOf(node, block) {
   const el = node && node.nodeType === 3 ? node.parentElement : node;
   const cell = el && el.closest ? el.closest('td, th') : null;

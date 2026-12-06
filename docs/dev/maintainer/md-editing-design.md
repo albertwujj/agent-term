@@ -1194,6 +1194,8 @@ the table's text holds the line break markdown-it writes after each cell,
 which the gap test read as one space between two words.
 
 **The cell is the unit a click takes; the table stays the unit of an edit.**
+(The second half was undone the same day: "An edit in a table is its
+cell's", below, which also stops the arrows at the cell's edge.)
 
 - **A comment is about the clicked cell.** A click on a cell's word, or on
   the blank part of a cell that has text, arms that cell: its box wears the
@@ -1236,7 +1238,8 @@ which the gap test read as one space between two words.
   (`decorateMergedIntoBlock`); the elastic match remains for a block whose
   white space has changed.
 
-**Why the edit stays the table's.** Two deeper designs were weighed. With
+**Why the edit stays the table's** (superseded below; kept for what was
+weighed). Two deeper designs were weighed. With
 each cell its own edit, every pending edit rests with its own row and every
 sent one waits with its own, and nothing can sit under a cell: five changed
 cells would stack five rows under the table with nothing tying each to its
@@ -1344,6 +1347,66 @@ it closes the table.
 the count and the selection's place in jsdom;
 `test/e2e/md-table-fullscreen.mjs` runs it in the app, where the box sits,
 the refresh under it, and the window's animation.
+
+## An edit in a table is its cell's (2026-12-05)
+
+Amends the two sections above. With a click taking one cell and a comment
+being about one cell, an edit that stayed the table's read as a fault: words
+typed into three cells were one edit with one note, so a note written about
+one cell was sent as the note for all three, and Revert took back every
+cell. A cell is to a table what a paragraph is to the page, and an edit is
+now the cell's, as a comment is.
+
+- **One pending edit to a cell.** `state.blockOverlays` is keyed by the
+  block and, in a table, the cell (`editKey`); a cell's overlay holds that
+  cell's marked content and its own note. The table is still the element
+  that takes the keyboard, since the marks, the mirror on the other page and
+  the gap carets are all the block's, and a commit reads every marked cell
+  back into its own overlay (`commitTableCells`).
+- **An open edit stays in its cell.** The caret is put back at the edge an
+  arrow carried it over (`keepCaretInCell`), which amends "the arrows still
+  cross from cell to cell" above. A press on another cell ends the edit, as
+  a press on another paragraph does, and is then that cell's own press: an
+  edit at its end, its own change, or the cell armed for a comment
+  (`carryPressPastEdit`).
+- **The note says which cell it is about.** The strip is captioned with the
+  cell's column and its row's first cell (`cellLabel`), and each edited cell
+  rests as a row of its own under the table, captioned the same, in the
+  table's order; the row opens that cell's edit again. Revert drops that
+  cell's edit alone. Full screen, a cell whose edit has a note wears the
+  corner mark a queued comment's cell does, and the bar counts cells.
+- **Sent, each cell is a thread.** Its envelope is the cell with its marks
+  and its anchor is the one a quote from that cell has: the cell's text, its
+  row as `context`, its column's header as `column` (an empty cell has no
+  text to quote, so its row stands in and the column tells which cell of
+  it). The agent no longer has to find one changed cell in the table's text.
+  Nothing in `contract.md` changes; these are the fields a cell's comment
+  already sends.
+- **The seal is the cell's.** The marks come back in their cell
+  (`decorateSentCell`, by the row and column, read as the source has them so
+  that two sent edits in one row each find their own) and that cell alone is
+  sealed while its thread waits, so the rest of the table stays open. Its
+  waiting row keeps the cell's name (`nameRowCell`). A thread sent before
+  this, the whole table in one envelope, has no row in its anchor and is
+  drawn and sealed as it was.
+
+What the objections above came to. Rows stacked under a table with nothing
+tying each to its cell: each row names its cell and a click on it goes
+there. Three values fixed being three edits, each with its own undo: that is
+what three paragraphs are, and one Send still takes all of them. What this
+costs: a selection dragged across cells and typed over leaves marks in each
+of them, which become an edit each, the note going to the cell the selection
+began in.
+
+The note is not moved to the cell full screen. A comment's box sits beside
+its cell because nothing else is being done there; an edit is typed in the
+cell, and a box at the caret would cover the cells a reader is comparing
+with. The docked strip names its cell instead.
+
+`test/markdown-table-cells.test.js` covers the open edit, the notes, the
+rows and what is sent; `test/markdown-table-edit.test.js` the sent cells'
+marks and seals beside the older whole-table threads; the three table
+end-to-end tests run it in the app.
 
 ## Open questions
 

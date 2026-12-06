@@ -160,6 +160,7 @@ try {
       right: copy('.secondary'),
       waiting: [...document.querySelectorAll('.primary .md-thread-waiting-line')].filter(shown).length,
       sealed: !!document.querySelector('.primary table.md-sealed'),
+      sealedCells: [...document.querySelectorAll('.primary :is(td, th).md-sealed')].map((el) => el.textContent.trim()),
       toast: (document.querySelector('.md-table-focus-toast') || {}).textContent || '',
       // What the queued comments' highlight covers, one range per page copy.
       highlighted: CSS.highlights.has('md-comment-selection')
@@ -355,6 +356,8 @@ try {
   assert.equal(v.hint, 'typing edits · Esc reverts');
   assert.ok(v.strip.bottom <= v.viewport.bottom && v.strip.bottom > v.viewport.bottom - 40,
     `the edit's note is docked (${JSON.stringify(v.strip)})`);
+  assert.deepEqual([(await cellBox(5, 4)).marked, (await cellBox(5, 3)).marked], [true, false],
+    'words typed into a cell before it leave the queued comment\'s mark on its own cell');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(300);
   v = await view();
@@ -412,6 +415,56 @@ try {
   await page.keyboard.press('Home');
   await page.evaluate(() => { document.querySelector('.primary .md-page-viewport').scrollTop = 0; });
   console.log('PASS what was queued and pending on the page is in the table full screen');
+
+  // --- an edit is one cell's: its own note, and a press on another cell starts that cell's ---
+  const editing = () => page.evaluate(() => {
+    const strip = document.querySelector('.md-editing-strip');
+    const sel = getSelection();
+    const node = sel.rangeCount ? sel.focusNode : null;
+    const el = node && (node.nodeType === 3 ? node.parentElement : node);
+    const td = el && el.closest('.primary td, .primary th');
+    return {
+      where: strip && strip.querySelector('.md-editing-cell') ? strip.querySelector('.md-editing-cell').textContent : null,
+      note: strip ? strip.querySelector('textarea').value : null,
+      caret: td ? `${[...td.closest('table').querySelectorAll('tr')].indexOf(td.parentElement)},${[...td.parentElement.children].indexOf(td)}` : null,
+    };
+  });
+  await click(6, 1, 'after');
+  await page.keyboard.type(' ops');
+  await page.waitForTimeout(200);
+  assert.deepEqual(await editing(), { where: 'Owner · svc-6', note: '', caret: '6,1' }, 'the strip names the cell its note is about');
+  for (const arrow of ['ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowDown']) await page.keyboard.press(arrow);
+  await page.waitForTimeout(200);
+  assert.equal((await editing()).caret, '6,1', 'the arrows stop at the cell\'s edge: the edit is this cell\'s');
+  await page.locator('.md-editing-strip textarea').click();
+  await page.keyboard.type('second owner');
+  await click(7, 1, 'after');
+  v = await view();
+  assert.equal(v.editing, true, 'a press on another cell ends this cell\'s edit and opens that cell\'s');
+  assert.deepEqual(await editing(), { where: 'Owner · svc-7', note: '', caret: '7,1' }, 'with a note of its own');
+  assert.deepEqual(v.left.inserted, [' lead', ' ops'], 'the first cell\'s words rest in it');
+  assert.equal(v.left.notes, 2, 'each edited cell has its row under the table');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  v = await view();
+  assert.equal(v.editing, false);
+  assert.equal(v.waitingLabel, '1 comment · 2 edits', 'two cells edited are two edits');
+  await shot('two-edits');
+  assert.deepEqual([(await cellBox(6, 1)).marked, (await cellBox(6, 1)).says], [true, 'second owner'], 'a cell whose edit has a note wears the mark, and says it');
+  assert.equal((await cellBox(4, 1)).marked, false, 'one with no note shows only its change');
+  // A click on a cell's own change opens that cell's edit again, with its note.
+  const own = await page.evaluate(() => {
+    const ins = document.querySelector('.primary .md-viewer-body table').querySelectorAll('tr')[6].children[1].querySelector('ins.md-pending-ins');
+    const r = ins.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  });
+  await page.mouse.click(own.x, own.y);
+  await page.waitForTimeout(300);
+  assert.deepEqual([(await editing()).where, (await editing()).note], ['Owner · svc-6', 'second owner']);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  assert.deepEqual((await view()).left.inserted, [' lead', ' ops'], 'Esc leaves what rested');
+  console.log('PASS each edited cell is an edit of its own, with its own note');
 
   // --- Esc in full screen is the page's key: a comment first, the table last ---
   await click(6, 5);
@@ -471,24 +524,40 @@ try {
   console.log('PASS closing and reopening inside the window\'s own animations keeps the two in step');
 
   // --- Send from full screen ---
-  assert.equal((await view()).waitingLabel, '2 comments · 1 edit');
+  assert.equal((await view()).waitingLabel, '2 comments · 2 edits');
   await page.locator('.md-table-focus-send').click();
   await page.waitForFunction(() => document.querySelectorAll('.primary .md-queued-comment-mark').length === 0);
   await page.waitForTimeout(400);
   v = await view();
   await shot('sent');
   const sent = await app.evaluate(() => globalThis.__sent.map((thread) => [
-    thread.body.startsWith('[Edit]') ? 'edit' : thread.body, thread.anchor.snippet.replace(/\s+/g, ' ').trim().slice(0, 24),
-    thread.anchor.column || '',
+    thread.body.startsWith('[Edit]') ? thread.body.replace(/\n/g, '') : thread.body, thread.anchor.snippet.replace(/\s+/g, ' ').trim().slice(0, 24),
+    thread.anchor.column || '', thread.note || '',
   ]));
-  assert.deepEqual(sent.map((thread) => thread[0]), ['edit', 'check this note', 'second']);
-  assert.deepEqual(sent.slice(1).map((thread) => thread[2]), ['Latency', 'Errors'], 'each comment names its cell\'s column');
+  assert.deepEqual(sent, [
+    ['[Edit]team-4<ins> lead</ins>[/Edit]', 'team-4', 'Owner', ''],
+    ['[Edit]team-1<ins> ops</ins>[/Edit]', 'team-1', 'Owner', 'second owner'],
+    ['check this note', '45 ms', 'Latency', ''],
+    ['second', '0.6%', 'Errors', ''],
+  ], 'each edited cell is sent as an edit of its own, as a quote from that cell is anchored, with its own note');
   assert.equal(v.focus, true, 'the table stays up after a Send');
-  assert.equal(v.sealed, true, 'the sent edit seals the table');
+  assert.equal(v.sealed, false, 'a sent edit seals its cell, not the table');
+  assert.deepEqual(v.sealedCells, ['team-4 lead', 'team-1 ops']);
   assert.ok(v.waiting >= 1, 'the sent threads rest under it');
-  assert.equal(v.toast, 'Sent 1 edit and 2 comments', 'the Send is said in the view: the window\'s toasts are under it');
+  assert.equal(v.toast, 'Sent 2 edits and 2 comments', 'the Send is said in the view: the window\'s toasts are under it');
   assert.equal(v.waitingLabel, '', 'and nothing waits');
-  console.log('PASS a Send from full screen hands off the edit and both comments');
+  // The table's other cells still take an edit while those two wait.
+  await click(9, 1, 'after');
+  assert.equal((await view()).editing, true, 'a cell beside a sealed one still edits');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  const sealedAt = await point(4, 1, 'after');
+  await page.mouse.click(sealedAt.x, sealedAt.y);
+  await page.waitForTimeout(300);
+  assert.equal((await view()).editing, false, 'the sealed cell does not');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  console.log('PASS a Send from full screen hands off each cell\'s edit and both comments');
 
   // --- the agent's write lands in the table, which keeps its place in the document ---
   const anchorBefore = await page.evaluate(() => document.querySelector('.primary .md-viewer-body table').getAttribute('data-md-anchor-id'));
