@@ -1535,6 +1535,79 @@ alike); `test/e2e/md-table-fullscreen.mjs` where a note lies full screen;
 composer at a page's foot, a card led onto the next page, a reply typed in
 it.
 
+## In a table a change is its cells' (2026-12-06)
+
+The agent's change pulses the block it changed and leaves a bar in its
+margin, and a jump to a line tints the block it lands on. A table is one
+block, so each of these was the whole table's: one cell changed on row 40
+and three pages of table pulsed green, the bar ran down all of them, and the
+page turned to was the table's first. With the cell as the unit of a comment
+and an edit, it is the unit of a change too.
+
+- **A changed cell** wears the bar, down its own left edge, and is what
+  pulses. Hovering it lights the words that changed in it.
+- **A new row** is its cells, each marked. **A new column** likewise, header
+  and all.
+- **A row that went** leaves a line along the seam, under the row above it,
+  which pulses as a band. Nothing else can show where a row is not.
+- **A cell taken out of a row** (a column removed) marks the cell that closed
+  up: its bar is on its left edge, which is the seam.
+- **A block removed beside the table** leaves the same line on that edge of
+  the table (under its last row, or over its first), where a block would
+  wear the bar: the table is the void's neighbour, and its edge is the part
+  that is.
+- **A table that is new** has no old table to be told from, and is marked as
+  a new block is: the bar on the table.
+- **A table only re-spaced in its source** (an agent re-pads every column
+  when one cell grows) is not marked at all. It was, before: its lines
+  changed.
+
+A cell is what it shows: its content as rendered and how its column is
+aligned. So a cell whose words are the same and whose emphasis changed is
+marked, and re-aligning a column marks it down the column. The block's own
+telling, a word diff of the block's text, was not kept for tables: it finds
+no range for a change of emphasis, of case or of punctuation alone, and
+then fell back to marking the block.
+
+`diffTableCells` (`src/markdown-change-diff.js`) tells the old table from the
+new as rows of cells. Rows the edit left alone pair off first. Between them a
+new row is paired with the old row it shares at least half its cells with,
+by the pairing that keeps the most cells alike, so an edited row beside a
+new one is one changed cell and one new row and not two rewritten rows; what
+is left pairs in order. The old table is the one a line the edit left alone
+is a line of in both documents, which is what tells rows put into a table
+from a second table written under it.
+
+A mark outlives the write that made it (it ages over three Sends), and the
+table goes on changing. A cell's mark is taken at its place while the cell
+still reads the same there, else in its row where that row now is; a seam
+between the two rows it lay between. A mark that finds neither is dropped:
+a mark on the wrong cell is worse than none.
+
+Where a change is, for turning the page to it out of a roll-up and for
+knowing it has been seen, is the highest thing it marks: the cell, not the
+table's first row.
+
+A jump to a line (`landAt`) lands on the row the line is, or the row whose
+source line or cells hold the quoted text; the header's line and the rule
+under it are the header row. The row's cells carry the tint and the flash as
+one band, the bar is on its first cell, and the page turns to the row. A
+jump that names no row (text the table does not hold) lands on the table as
+before.
+
+Costs. A new row is a bar on each of its cells, which reads as a broken
+line. A cell that changed and lies on a seam pulses as a changed cell, and
+shows the seam once the pulse is over. A seam under a row whose notes are
+open is drawn under the gap. Full screen nothing turns to a change, as on a
+page being read: it pulses where it is.
+
+`test/markdown-change-diff.test.js` covers the pairing;
+`test/markdown-table-changes.test.js` what is marked for each kind of
+change, in both copies, and what is not;
+`test/markdown-viewer-landing.test.js` the row a jump lands on;
+`test/e2e/md-table-change-cells.mjs` how the marks are drawn, the page
+turned to, and the same full screen.
+
 ## Open questions
 
 - Default wording of the instruction template (tune against real agent behavior).

@@ -1,5 +1,6 @@
 const {
   diffArrays,
+  diffTableCells,
   findDeletionAnchorRanges,
   findInsertedTextRanges,
   findReplacementAnchor,
@@ -225,6 +226,66 @@ test('findReplacementAnchor finds nothing for a block deleted, split or turned i
   assertEqual(replacement(before, 'Alpha.\n\nBravo one.\n\nBravo two.\n\nCharlie.', 'Bravo.'), null);
   assertEqual(replacement(before, 'Alpha.\n\n```\nBravo\n```\n\nCharlie.', 'Bravo.'), null);
   assertEqual(replacement(before, 'Alpha and Bravo, merged.\n\nCharlie.', 'Bravo.'), null);
+});
+
+// A table as its rows of cell keys, from 'a|b / c|d'.
+const tableOf = (text) => text.split(' / ').map((row) => row.split('|'));
+const cellsOf = (result) => result.cells.map((cell) => `${cell.row},${cell.col}`).join(' ');
+const BEFORE = tableOf('Service|Owner|Status / svc-1|team-a|Ready / svc-2|team-b|Ready / svc-3|team-c|Hold');
+
+test('diffTableCells marks only the cell an edit changed', () => {
+  const result = diffTableCells(BEFORE, tableOf('Service|Owner|Status / svc-1|team-a|Ready / svc-2|team-b|Shipped / svc-3|team-c|Hold'));
+  assertEqual(result, { cells: [{ row: 2, col: 2, was: { row: 2, col: 2 } }], cuts: [] });
+  assertEqual(diffTableCells(BEFORE, BEFORE), { cells: [], cuts: [] });
+});
+
+test('diffTableCells marks every cell of a row that is new, and no other', () => {
+  const result = diffTableCells(BEFORE, tableOf('Service|Owner|Status / svc-1|team-a|Ready / svc-9|team-z|New / svc-2|team-b|Ready / svc-3|team-c|Hold'));
+  assertEqual(cellsOf(result), '2,0 2,1 2,2');
+  assertEqual(result.cells.every((cell) => cell.was === null), true);
+  assertEqual(result.cuts, []);
+});
+
+test('diffTableCells marks where a row went, between the rows it lay between', () => {
+  assertEqual(diffTableCells(BEFORE, tableOf('Service|Owner|Status / svc-1|team-a|Ready / svc-3|team-c|Hold')), { cells: [], cuts: [2] });
+  assertEqual(diffTableCells(BEFORE, tableOf('Service|Owner|Status / svc-1|team-a|Ready / svc-2|team-b|Ready')), { cells: [], cuts: [3] });
+  assertEqual(diffTableCells(BEFORE, tableOf('Service|Owner|Status / svc-3|team-c|Hold')), { cells: [], cuts: [1] });
+});
+
+test('diffTableCells tells an edited row from a new one beside it', () => {
+  // svc-2 is edited and a row is put in above it: the edit is one cell, the new row all of its own.
+  const result = diffTableCells(BEFORE, tableOf('Service|Owner|Status / svc-1|team-a|Ready / svc-9|team-z|New / svc-2|team-b|Shipped / svc-3|team-c|Hold'));
+  assertEqual(cellsOf(result), '2,0 2,1 2,2 3,2');
+  assertEqual(result.cells[3].was, { row: 2, col: 2 });
+  // And an edited row beside one that went.
+  const cut = diffTableCells(BEFORE, tableOf('Service|Owner|Status / svc-2|team-b|Shipped / svc-3|team-c|Hold'));
+  assertEqual(cellsOf(cut), '1,2');
+  assertEqual(cut.cuts, [1]);
+});
+
+test('diffTableCells pairs a row rewritten whole with the row it replaced', () => {
+  const result = diffTableCells(BEFORE, tableOf('Service|Owner|Status / svc-1|team-a|Ready / api-7|team-q|Later / svc-3|team-c|Hold'));
+  assertEqual(cellsOf(result), '2,0 2,1 2,2');
+  assertEqual(result.cells.map((cell) => cell.was && cell.was.row), [2, 2, 2]);
+  assertEqual(result.cuts, []);
+});
+
+test('diffTableCells marks a new column down the table, and the cell that closed up where one went', () => {
+  const wider = diffTableCells(BEFORE, tableOf('Service|Owner|Region|Status / svc-1|team-a|west|Ready / svc-2|team-b|east|Ready / svc-3|team-c|west|Hold'));
+  assertEqual(cellsOf(wider), '0,2 1,2 2,2 3,2');
+  assertEqual(wider.cells.every((cell) => cell.was === null && !cell.closed), true);
+  const narrower = diffTableCells(BEFORE, tableOf('Service|Status / svc-1|Ready / svc-2|Ready / svc-3|Hold'));
+  assertEqual(cellsOf(narrower), '0,1 1,1 2,1 3,1');
+  assertEqual(narrower.cells.every((cell) => cell.closed === true), true);
+  // The last column went: the cell now last wears it.
+  assertEqual(cellsOf(diffTableCells(BEFORE, tableOf('Service|Owner / svc-1|team-a / svc-2|team-b / svc-3|team-c'))), '0,1 1,1 2,1 3,1');
+});
+
+test('diffTableCells pairs a long rewritten stretch in order', () => {
+  const rows = (tag, count) => Array.from({ length: count }, (_, i) => [`${tag}-${i}`, `${tag}-owner-${i}`]);
+  const result = diffTableCells([['H', 'O'], ...rows('old', 210)], [['H', 'O'], ...rows('new', 205)]);
+  assertEqual(result.cells.length, 205 * 2);
+  assertEqual(result.cuts, [206]);
 });
 
 runTests();

@@ -48,6 +48,13 @@ const FIXTURE = [
   'Literal dots can precede more text.',
   '',
   'Literal dots...',
+  '',
+  // 24 header | 25 rule | 26..28 rows
+  '| Service | Owner | Status |',
+  '| --- | --- | --- |',
+  '| svc-1 | team-a | Ready |',
+  '| svc-2 | team-b | Planned |',
+  '| svc-3 | team-c | Hold |',
 ].join('\n');
 
 const noop = () => {};
@@ -158,6 +165,24 @@ async function run() {
   const tightText = await landing({ matchText: '- tight bullet two' });
   check('tight-list raw-markdown matchText lands on the list item', tightText.landedText === 'tight bullet two', tightText);
   check('tight-list raw-markdown matchText raises no toast', tightText.toasts.length === 0, tightText);
+
+  // A table is one block, and a line of it is a row: the landing is the row,
+  // its cells in both copies, and never the whole table.
+  const landedAs = () => Array.from(document.querySelectorAll('.md-landing-target')).map((el) => el.tagName).join('');
+  const row = await landing({ line: 27, landingKind: 'exact' });
+  check('a line in a table lands on its row', row.landedText === 'svc-2' && row.targetCount === 6 && landedAs() === 'TDTDTDTDTDTD',
+    { ...row, as: landedAs() });
+  check('the row flashes, in the jump\'s colour', row.pulseCount === 6 && row.variant === 'md-landing-pulse--exact', row);
+  check('a line in a table raises no toast', row.toasts.length === 0, row);
+  const header = await landing({ line: 25 });
+  check('the header\'s line and its rule land on the header row', header.landedText === 'Service' && landedAs() === 'THTHTHTHTHTH',
+    { ...header, as: landedAs() });
+  const rowText = await landing({ matchText: '| svc-3 | team-c | Hold |' });
+  check('a quoted source row lands on that row', rowText.landedText === 'svc-3' && rowText.targetCount === 6, rowText);
+  const cellText = await landing({ matchText: 'team-c' });
+  check('text quoted from a cell lands on the cell\'s row', cellText.landedText === 'svc-3' && cellText.targetCount === 6, cellText);
+  const clippedRow = await landing({ matchText: '| svc-1 | team-a ...' });
+  check('a clipped source row lands on that row', clippedRow.landedText === 'svc-1' && clippedRow.targetCount === 6, clippedRow);
 
   // A matchText that exists nowhere: no flash, viewer falls back to the top.
   const miss = await landing({ matchText: 'text that is in no version of this doc' });

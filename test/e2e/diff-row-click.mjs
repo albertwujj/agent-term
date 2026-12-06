@@ -61,9 +61,10 @@ const CURSOR_DIFF = [
 ];
 const CURSOR_ROWS = [
   ['unchanged opening', 'opening', 'explains the new settings'],
-  ['| Setting | Example |', 'Example', 'New setting'],
-  ['Old setting', 'removed', 'current value can be chosen', 'anchor'],
-  ['**New setting**', 'current', 'current value can be chosen', 'exact'],
+  // In a table the landing is the row, and not the rows beside it.
+  ['| Setting | Example |', 'Example', 'Setting', undefined, 'New setting'],
+  ['Old setting', 'removed', 'current value can be chosen', 'anchor', 'Example'],
+  ['**New setting**', 'current', 'current value can be chosen', 'exact', 'Example'],
   ['removed line at the end', 'hunk', 'last context paragraph', 'anchor'],
 ];
 
@@ -143,7 +144,7 @@ async function main() {
   const MOD_KEY = process.platform === 'darwin' ? 'Meta' : 'Control';
 
   async function checkDocRows(rows) {
-    for (const [needle, word, block, kind] of rows) {
+    for (const [needle, word, block, kind, beside] of rows) {
       await clearActions();
       const target = await wordTarget(needle, word);
       if (!target) { check(`row "${needle}" is on screen`, false); continue; }
@@ -151,7 +152,9 @@ async function main() {
       const landed = await page.waitForSelector('.vb-shell.vb-md.open .md-landing-target', { timeout: 5_000 })
         .then(() => page.evaluate(() => ({
           title: document.querySelector('.vb-shell.vb-md .vb-title')?.textContent || '',
-          text: document.querySelector('.vb-shell.vb-md .md-landing-target')?.textContent || '',
+          // A table's row is landed on as its cells: the row is what was landed on.
+          text: (document.querySelector('.vb-shell.vb-md .md-landing-target')?.closest('tr')
+            || document.querySelector('.vb-shell.vb-md .md-landing-target'))?.textContent || '',
           kind: [...(document.querySelector('.vb-shell.vb-md .md-landing-pulse')?.classList || [])]
             .find((name) => name.startsWith('md-landing-pulse--'))?.slice('md-landing-pulse--'.length),
           miss: document.body.textContent.includes('Text not found in markdown:'),
@@ -159,6 +162,7 @@ async function main() {
         .catch(() => null);
       check(`"${needle}" opens the diff's doc`, !!landed && landed.title.endsWith('e2e-diff-review.md'), landed?.title);
       check(`and lands on its line`, !!landed && landed.text.includes(block), landed?.text?.slice(0, 80));
+      if (beside) check('on its row of the table alone', !!landed && !landed.text.includes(beside), landed?.text?.slice(0, 80));
       if (kind) check(`and highlights it as ${kind}`, landed?.kind === kind, landed?.kind);
       check('without a text-miss warning', !!landed && !landed.miss);
       check('without a trip to the IDE', (await actions()).length === 0, await actions());

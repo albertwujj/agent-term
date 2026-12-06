@@ -499,8 +499,125 @@ function findInsertedTextRanges(oldText, newText) {
   return mergeRangesAcrossWhitespace(ranges, newSource);
 }
 
+// Old rows [i1, i2) and new rows [j1, j2) of a changed stretch of a table,
+// paired where a new row is an old one edited: the two share at least half
+// their cells. In order, and the pairing that keeps the most cells alike.
+function pairAlikeRows(oldRows, newRows, { i1, i2, j1, j2 }) {
+  const m = i2 - i1;
+  const n = j2 - j1;
+  if (!m || !n) return [];
+  const alike = (a, b) => {
+    const same = a.length === b.length
+      ? a.reduce((count, cell, k) => count + (cell === b[k] ? 1 : 0), 0)
+      : diffArrays(a, b).reduce((count, op) => count + (op.tag === 'equal' ? op.i2 - op.i1 : 0), 0);
+    return same > 0 && same * 2 >= Math.max(a.length, b.length) ? same : 0;
+  };
+  // Cells edited in place, the usual edit: every row is still its own.
+  if (m === n) {
+    const inPlace = [];
+    for (let k = 0; k < m && alike(oldRows[i1 + k], newRows[j1 + k]); k++) inPlace.push([i1 + k, j1 + k]);
+    if (inPlace.length === m) return inPlace;
+  }
+  if (m * n > 40000) return []; // a table rewritten wholesale pairs in order
+  const stride = n + 1;
+  const scores = new Uint16Array(m * n);
+  const best = new Uint32Array((m + 1) * stride);
+  for (let a = m - 1; a >= 0; a--) {
+    for (let b = n - 1; b >= 0; b--) {
+      const score = alike(oldRows[i1 + a], newRows[j1 + b]);
+      scores[a * n + b] = score;
+      best[a * stride + b] = Math.max(
+        best[(a + 1) * stride + b],
+        best[a * stride + b + 1],
+        score ? score + best[(a + 1) * stride + b + 1] : 0,
+      );
+    }
+  }
+  const pairs = [];
+  let a = 0;
+  let b = 0;
+  while (a < m && b < n) {
+    const score = scores[a * n + b];
+    if (score && best[a * stride + b] === score + best[(a + 1) * stride + b + 1]) {
+      pairs.push([i1 + a, j1 + b]);
+      a += 1;
+      b += 1;
+    } else if (best[(a + 1) * stride + b] >= best[a * stride + b + 1]) {
+      a += 1;
+    } else {
+      b += 1;
+    }
+  }
+  return pairs;
+}
+
+// What an edit did to a table, cell by cell. A table is its rows, a row the
+// keys of its cells (what each shows). Rows the edit left alone pair off
+// first; between them an edited row is paired with the old row it came from
+// (pairAlikeRows), and what is left pairs in order. Returns the new table's
+// changed cells, each { row, col, was }: `was` is the old cell it replaced,
+// null for a cell that is new, and `closed` marks the cell that closed up
+// where one was taken out of its row. `cuts` are where whole rows went: the
+// index of the new row each lay before (the row count: after the last row).
+function diffTableCells(oldRows, newRows) {
+  const before = Array.isArray(oldRows) ? oldRows : [];
+  const after = Array.isArray(newRows) ? newRows : [];
+  const cells = [];
+  const cuts = [];
+  const seen = new Set();
+  const mark = (row, col, was, closed = false) => {
+    if (seen.has(`${row},${col}`)) return;
+    seen.add(`${row},${col}`);
+    cells.push(closed ? { row, col, was: null, closed: true } : { row, col, was });
+  };
+  const cut = (row) => { if (!cuts.includes(row)) cuts.push(row); };
+  const added = (j) => after[j].forEach((_, col) => mark(j, col, null));
+  const edited = (i, j) => {
+    const was = before[i];
+    const now = after[j];
+    if (was.length === now.length) {
+      now.forEach((cell, col) => { if (cell !== was[col]) mark(j, col, { row: i, col }); });
+      return;
+    }
+    for (const op of diffArrays(was, now)) {
+      if (op.tag === 'equal') continue;
+      if (op.j1 === op.j2) {
+        if (now.length) mark(j, Math.min(op.j1, now.length - 1), null, true);
+        continue;
+      }
+      for (let col = op.j1; col < op.j2; col++) {
+        const from = op.i1 + (col - op.j1);
+        mark(j, col, from < op.i2 ? { row: i, col: from } : null);
+      }
+    }
+  };
+  const key = (row) => row.join('\u0001');
+  for (const op of diffArrays(before.map(key), after.map(key))) {
+    if (op.tag === 'equal') continue;
+    let i = op.i1;
+    let j = op.j1;
+    // The rows between two pairs: in order while both last, then the rest
+    // are new rows, or rows that went.
+    const settle = (iEnd, jEnd) => {
+      while (i < iEnd && j < jEnd) edited(i++, j++);
+      while (j < jEnd) added(j++);
+      if (i < iEnd) cut(jEnd);
+      i = iEnd;
+    };
+    for (const [pi, pj] of pairAlikeRows(before, after, op)) {
+      settle(pi, pj);
+      edited(pi, pj);
+      i = pi + 1;
+      j = pj + 1;
+    }
+    settle(op.i2, op.j2);
+  }
+  return { cells, cuts };
+}
+
 module.exports = {
   diffArrays,
+  diffTableCells,
   findDeletionAnchorRanges,
   findInsertedTextRanges,
   findReplacementAnchor,

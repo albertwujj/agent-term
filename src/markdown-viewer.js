@@ -4,6 +4,7 @@ const {
   renderMarkdownDocument,
 } = require('./markdown-render');
 const {
+  diffTableCells,
   findDeletionAnchorRanges,
   findInsertedTextRanges,
   findReplacementAnchor,
@@ -412,16 +413,32 @@ function ensureStyles() {
        without a shade ladder that proved undecodable. Tuned for normal vision
        by decision; colorblind users customize later. Declared before
        landing/comment-active so those states override. */
-    .md-viewer-body .md-change-bar {
+    .md-viewer-body .md-change-bar:not(td, th) {
       box-shadow: inset 2px 0 #1b8d4c;
       border-radius: 5px;
     }
-    .md-viewer-body .md-change-bar.md-change-age-1 {
+    .md-viewer-body .md-change-bar.md-change-age-1:not(td, th) {
       box-shadow: inset 2px 0 #69bfa2;
     }
-    .md-viewer-body .md-change-bar.md-change-age-2 {
+    .md-viewer-body .md-change-bar.md-change-age-2:not(td, th) {
       box-shadow: inset 2px 0 #b5d9d0;
     }
+    /* A table is not marked whole: a bar down a long table says only that
+       something in it changed. The bar is on each cell that changed, at the
+       cell's own left edge, and where a row went a line runs along the seam
+       it left: under the row above, or over the first row for a seam on the
+       table's top edge. A cell can wear all three, in the freshest shade. */
+    .md-viewer-body :is(td, th):is(.md-change-bar, .md-change-cut, .md-change-cut-top) {
+      --md-change-shade: #1b8d4c;
+      box-shadow: inset 2px 0 var(--md-change-bar-shade, transparent),
+                  inset 0 -2px var(--md-change-cut-shade, transparent),
+                  inset 0 2px var(--md-change-cut-top-shade, transparent);
+    }
+    .md-viewer-body :is(td, th).md-change-age-1 { --md-change-shade: #69bfa2; }
+    .md-viewer-body :is(td, th).md-change-age-2 { --md-change-shade: #b5d9d0; }
+    .md-viewer-body :is(td, th).md-change-bar { --md-change-bar-shade: var(--md-change-shade); }
+    .md-viewer-body :is(td, th).md-change-cut { --md-change-cut-shade: var(--md-change-shade); }
+    .md-viewer-body :is(td, th).md-change-cut-top { --md-change-cut-top-shade: var(--md-change-shade); }
     /* Residual landing marker: after the arrival flash decays, this is the only
        answer to "where did I jump to". The bar carries the signal — the same
        slate the neutral flash pulses, at the change-bar weight — and the tint
@@ -430,6 +447,9 @@ function ensureStyles() {
       background-color: var(--md-landing);
       box-shadow: inset 2px 0 #64748b;
     }
+    /* A jump into a table lands on a row (landingRowOf): its cells carry the
+       tint, and the bar is the row's, on its first cell. */
+    .md-viewer-body :is(td, th).md-landing-target:not(:first-child) { box-shadow: none; }
     /* The block a comment is about wears the comment yellow, paler than a
        selection's: yellow marks what a comment quotes, a few words or a whole
        block. In a table it is the one cell clicked. Left bars stay the change
@@ -569,11 +589,41 @@ function ensureStyles() {
                     inset 0 0 0 999px var(--md-cp-tint);
       }
     }
+    /* In a table the pulse is the changed cell's, squared to the cell, and
+       a seam's is a band along it (--md-cut-side: -1 under the row above,
+       1 over the first row). A cell that changed and lies on a seam pulses
+       as a changed cell. */
+    .md-viewer-body :is(td, th).md-change-pulse { border-radius: 0; }
+    .md-viewer-body :is(td, th):is(.md-change-cut-pulse, .md-change-cut-top-pulse):not(.md-change-pulse) {
+      --md-cut-side: -1;
+      animation: md-change-cut-pulse-kf 3000ms ease-in-out 3;
+      will-change: box-shadow;
+    }
+    .md-viewer-body :is(td, th).md-change-cut-top-pulse:not(.md-change-pulse) { --md-cut-side: 1; }
+    @keyframes md-change-cut-pulse-kf {
+      0%, 72%, 100% {
+        box-shadow: inset 0 calc(var(--md-cut-side) * 2px) 0 transparent,
+                    inset 0 calc(var(--md-cut-side) * 9px) 0 transparent;
+      }
+      12%, 45% {
+        box-shadow: inset 0 calc(var(--md-cut-side) * 2px) 0 #16a34a,
+                    inset 0 calc(var(--md-cut-side) * 9px) 0 rgba(34, 197, 94, 0.34);
+      }
+    }
     @media (prefers-reduced-motion: reduce) {
       .md-change-pulse {
         animation: none;
         box-shadow: inset 2px 0 0 var(--md-cp-accent),
                     inset 0 0 0 999px var(--md-cp-tint);
+      }
+      .md-viewer-body :is(td, th).md-change-pulse {
+        box-shadow: inset 2px 0 0 var(--md-cp-accent),
+                    inset 0 0 0 999px var(--md-cp-tint);
+      }
+      .md-viewer-body :is(td, th):is(.md-change-cut-pulse, .md-change-cut-top-pulse):not(.md-change-pulse) {
+        animation: none;
+        box-shadow: inset 0 calc(var(--md-cut-side) * 2px) 0 #16a34a,
+                    inset 0 calc(var(--md-cut-side) * 9px) 0 rgba(34, 197, 94, 0.34);
       }
     }
     /* Arrival flash for a jump-to-line. Reuses the change-pulse keyframes and the
@@ -599,6 +649,10 @@ function ensureStyles() {
       --md-cp-accent: #64748b;
       --md-cp-outline: rgba(100, 116, 139, 0.55);
     }
+    /* A landed row flashes as one band: no outline round each of its cells,
+       and the accent on the first only. */
+    .md-viewer-body :is(td, th).md-landing-pulse { border-radius: 0; --md-cp-outline: transparent; }
+    .md-viewer-body :is(td, th).md-landing-pulse:not(:first-child) { --md-cp-accent: transparent; }
     @media (prefers-reduced-motion: reduce) {
       .md-landing-pulse {
         animation: none;
@@ -1433,7 +1487,7 @@ function createMarkdownViewer({
     changeFlashTimer: 0,
     changeFlashStartedAt: 0,
     changePulseEls: [],
-    landingPulse: null, // { ids, variant } — survives layoutSpread rebuilds by anchor id
+    landingPulse: null, // { landings, variant } — survives layoutSpread rebuilds by anchor id (and row)
     fileSignature: '',
     fileStatSignature: '',
     fileMtimeMs: null, // when the document on screen was written (editLandedIn)
@@ -2855,12 +2909,12 @@ function createMarkdownViewer({
       const records = state.changeFlashRecords.slice();
       for (const record of records) {
         noteUnseen(`doc:${record.anchorId || record.sourceStartLine}`,
-          (article) => resolveChangeRecordAnchor(article, record) || article.firstElementChild);
+          (article) => changeRecordSpot(article, record) || article.firstElementChild);
       }
       if (!records.length) noteUnseen('doc:unlocated', (article) => article.firstElementChild);
       if (!beforeSend) {
         const first = records.sort((a, b) => (a.sourceStartLine || 0) - (b.sourceStartLine || 0))[0];
-        agentWrote(first ? () => resolveChangeRecordAnchor(state.article, first) : null);
+        agentWrote(first ? () => changeRecordSpot(state.article, first) : null);
       }
     }
     dropRefreshHeld(); // after the change's own keys, so the hue never blinks off
@@ -3481,9 +3535,9 @@ function createMarkdownViewer({
     for (const name of CHANGE_HOVER_HIGHLIGHT_NAMES) highlights.delete(name);
   }
 
-  // Hover a barred block → that block's changed ranges light up while the
-  // pointer rests there; leaving clears them. Delegated from the spread
-  // layout; the element guard keeps descendant mouseovers cheap.
+  // Hover a barred block (in a table, a barred cell) → its changed ranges
+  // light up while the pointer rests there; leaving clears them. Delegated
+  // from the spread layout; the element guard keeps descendant mouseovers cheap.
   function handleChangeBarHover(event) {
     const target = event.target && event.target.closest
       ? event.target.closest('.md-change-bar')
@@ -3495,10 +3549,19 @@ function createMarkdownViewer({
     const highlights = window.CSS && window.CSS.highlights;
     if (!highlights || typeof highlights.set !== 'function' || typeof window.Highlight !== 'function') return;
     const article = target.closest('.md-viewer-body');
-    const id = target.getAttribute('data-md-anchor-id');
-    const records = (state.changeBarRecords && state.changeBarRecords.get(id)) || [];
+    const marks = (state.changeBarRecords && state.changeBarRecords.get(target)) || [];
     const byKind = { exact: [], anchor: [] };
-    for (const record of records) {
+    for (const { record, entry } of marks) {
+      if (entry) { // a table's cell: the words that changed in it
+        if (cellText(target) !== entry.text) continue;
+        for (const kind of ['exact', 'anchor']) {
+          for (const span of entry[kind]) {
+            const range = createTextRangeWithin(target, span.start, span.end);
+            if (range) byKind[kind].push(range);
+          }
+        }
+        continue;
+      }
       const kind = record.kind === 'anchor' ? 'anchor' : 'exact';
       byKind[kind].push(...createChangeHighlightRangesForArticle(article, record));
     }
@@ -3516,15 +3579,16 @@ function createMarkdownViewer({
   }
 
   function clearChangePulse() {
-    for (const el of state.changePulseEls) {
-      el.classList.remove('md-change-pulse');
+    for (const { el, cls } of state.changePulseEls) {
+      el.classList.remove(cls);
       el.style.animationDelay = '';
     }
     state.changePulseEls = [];
   }
 
-  // Pulse the changed block(s) themselves — the freshly rendered anchor elements —
-  // so the tint rides the text (no overlay to re-measure on scroll). Called from
+  // Pulse the changed block(s) themselves — the freshly rendered anchor elements,
+  // or in a table the cells that changed and the seam a row left — so the tint
+  // rides the text (no overlay to re-measure on scroll). Called from
   // layoutSpread after the render, since startChangeFlash runs while the DOM still
   // holds the old content.
   function applyChangePulse() {
@@ -3532,13 +3596,16 @@ function createMarkdownViewer({
     const records = state.changeFlashRecords;
     if (!records || !records.length || !state.article || !state.secondaryArticle) return;
     const targets = [];
-    const seen = new Set();
+    const seen = new Map();
     for (const record of records) {
       for (const article of [state.article, state.secondaryArticle]) {
-        const el = resolveChangeRecordAnchor(article, record);
-        if (!el || seen.has(el)) continue;
-        seen.add(el);
-        targets.push(el);
+        for (const mark of changeMarksIn(article, record)) {
+          const cls = mark.cls === 'md-change-bar' ? 'md-change-pulse' : `${mark.cls}-pulse`;
+          if (!seen.has(mark.el)) seen.set(mark.el, new Set());
+          if (seen.get(mark.el).has(cls)) continue;
+          seen.get(mark.el).add(cls);
+          targets.push({ el: mark.el, cls });
+        }
       }
     }
     if (!targets.length) return;
@@ -3549,10 +3616,10 @@ function createMarkdownViewer({
     // Send moments after a change landed flashed it again, as if the Send had
     // made it. The pulse resumes at its elapsed time instead.
     const elapsed = Math.max(0, Date.now() - state.changeFlashStartedAt);
-    for (const el of targets) {
-      el.style.animationDelay = `-${elapsed}ms`;
-      el.classList.add('md-change-pulse');
-      state.changePulseEls.push(el);
+    for (const target of targets) {
+      target.el.style.animationDelay = `-${elapsed}ms`;
+      target.el.classList.add(target.cls);
+      state.changePulseEls.push(target);
     }
   }
 
@@ -3719,6 +3786,67 @@ function createMarkdownViewer({
     return results;
   }
 
+  // A table's change is its cells'. What a cell shows is its content and how
+  // its column is aligned; what it reads as is its text, which is how a mark
+  // finds its cell again in a table that has changed since.
+  const isTableElement = (element) => !!element && element.tagName === 'TABLE';
+  const cellText = (cell) => getSearchableTextNodes(cell).text;
+  const rowTextOf = (row) => Array.from(row.children).map(cellText).join('\u0001');
+  const tableRowKeys = (table) => Array.from(table.querySelectorAll('tr')).map((row) => (
+    Array.from(row.children).map((cell) => `${cell.getAttribute('style') || ''}\u0002${cell.innerHTML}`)));
+
+  // A table's record: found again as a block's is (its id, text and lines),
+  // and marking `table.cells` and `table.cuts` in place of the block.
+  function tableChangeRecord(tableRecords, anchor, element) {
+    if (!tableRecords.has(anchor.id)) {
+      tableRecords.set(anchor.id, {
+        kind: 'exact',
+        anchorId: anchor.id,
+        sourceStartLine: anchor.startLine,
+        sourceEndLine: anchor.endLine,
+        anchorText: getSearchableTextNodes(element).text,
+        ranges: [],
+        snippets: [],
+        table: { cells: [], cuts: [] },
+      });
+    }
+    return tableRecords.get(anchor.id);
+  }
+
+  // A seam where rows went: before row `row` of the table (its row count:
+  // under the last row), remembered by the rows on either side of it.
+  function addTableCut(record, element, row) {
+    if (record.table.cuts.some((cut) => cut.row === row)) return;
+    const rows = element.querySelectorAll('tr');
+    record.table.cuts.push({
+      row,
+      above: row > 0 && rows[row - 1] ? rowTextOf(rows[row - 1]) : null,
+      below: rows[row] ? rowTextOf(rows[row]) : null,
+    });
+  }
+
+  // The old table told from the new one, cell by cell: each changed cell
+  // with the words that changed in it (what hovering it lights), and a seam
+  // for each run of rows that went.
+  function addTableChanges(record, oldElement, newElement) {
+    const { cells, cuts } = diffTableCells(tableRowKeys(oldElement), tableRowKeys(newElement));
+    const oldRows = oldElement.querySelectorAll('tr');
+    const newRows = newElement.querySelectorAll('tr');
+    for (const { row, col, was, closed } of cells) {
+      const text = cellText(newRows[row].children[col]);
+      const before = was ? cellText(oldRows[was.row].children[was.col]) : (closed ? null : '');
+      record.table.cells.push({
+        row,
+        col,
+        text,
+        rowText: rowTextOf(newRows[row]),
+        exact: before == null ? [] : findInsertedTextRanges(before, text),
+        anchor: before ? findDeletionAnchorRanges(before, text) : [],
+      });
+    }
+    for (const row of cuts) addTableCut(record, newElement, row);
+  }
+
   function computeMarkdownChangeRecords({ oldDoc, newDoc, oldSource, newSource }) {
     if (!oldDoc || !newDoc || oldSource === newSource) return [];
     const oldAnchors = Array.isArray(oldDoc.anchors) ? oldDoc.anchors : [];
@@ -3729,7 +3857,38 @@ function createMarkdownViewer({
     const newArticle = createDetachedMarkdownArticle(newDoc);
     const exactByAnchor = new Map();
     const anchorRecords = new Map();
+    const tableRecords = new Map();
+    const tablesTold = new Set();
     const opcodes = getLineDiffOpcodes(oldSource, newSource);
+
+    // The old table a new one continues: the one a line the edit left alone
+    // is a line of in both.
+    const oldTableOf = (newAnchor) => {
+      for (const op of opcodes) {
+        if (!op || op.tag !== 'equal') continue;
+        const from = Math.max(newAnchor.startLine, op.j1 + 1);
+        if (from > Math.min(newAnchor.endLine, op.j2)) continue;
+        const line = from - (op.j1 - op.i1);
+        const old = oldAnchors.find((anchor) => anchor && anchor.type === newAnchor.type
+          && anchor.startLine <= line && anchor.endLine >= line);
+        if (old) return old;
+      }
+      return null;
+    };
+    // Tell a table's change cell by cell, once however many of its lines
+    // changed. False when there is no old table to tell it from: the table
+    // is new, and is marked as a new block is.
+    const tellTable = (newAnchor, newElement, oldAnchor) => {
+      if (tablesTold.has(newAnchor.id)) return true;
+      const oldElement = oldAnchor ? getArticleAnchorById(oldArticle, oldAnchor.id) : null;
+      if (!isTableElement(oldElement)) return false;
+      tablesTold.add(newAnchor.id);
+      addTableChanges(tableChangeRecord(tableRecords, newAnchor, newElement), oldElement, newElement);
+      return true;
+    };
+    // A table beside lines that went: a seam along the edge they lay past.
+    const cutTableEdge = (anchor, element, top) => addTableCut(
+      tableChangeRecord(tableRecords, anchor, element), element, top ? 0 : element.querySelectorAll('tr').length);
 
     for (const op of opcodes) {
       if (!op || op.tag === 'equal') continue;
@@ -3739,8 +3898,23 @@ function createMarkdownViewer({
       const newEndLine = op.j2;
 
       if (op.tag === 'delete' || op.j1 === op.j2) {
-        for (const anchor of findAnchorsFlankingDeletion(newAnchors, newStartLine)) {
-          addAnchorChangeRecord(anchorRecords, anchor, getAnchorTextFromArticle(newArticle, anchor.id));
+        const flanks = findAnchorsFlankingDeletion(newAnchors, newStartLine)
+          .map((anchor) => ({ anchor, element: getArticleAnchorById(newArticle, anchor.id) }));
+        // Rows taken out of a table are that table's change, and not the
+        // next block's as well.
+        const own = flanks.find(({ anchor, element }) => {
+          if (!isTableElement(element)) return false;
+          const inside = anchor.startLine < newStartLine && anchor.endLine >= newStartLine;
+          const old = oldTableOf(anchor)
+            || (inside ? getBestOldAnchorForNewAnchor(anchor, oldAnchors, oldStartLine, oldEndLine) : null);
+          return !!old && lineRangesIntersect(old.startLine, old.endLine, oldStartLine, oldEndLine)
+            && tellTable(anchor, element, old);
+        });
+        if (own) continue;
+        for (const { anchor, element } of flanks) {
+          const inside = anchor.startLine < newStartLine && anchor.endLine >= newStartLine;
+          if (isTableElement(element) && !inside) cutTableEdge(anchor, element, anchor.startLine >= newStartLine);
+          else addAnchorChangeRecord(anchorRecords, anchor, getAnchorTextFromArticle(newArticle, anchor.id));
         }
         continue;
       }
@@ -3748,7 +3922,9 @@ function createMarkdownViewer({
       const changedAnchors = getAnchorsIntersectingLineRange(newAnchors, newStartLine, newEndLine);
       if (!changedAnchors.length) {
         const anchor = findAnchorForLine(newAnchors, newStartLine);
-        addAnchorChangeRecord(anchorRecords, anchor, anchor ? getAnchorTextFromArticle(newArticle, anchor.id) : '');
+        const element = anchor ? getArticleAnchorById(newArticle, anchor.id) : null;
+        if (isTableElement(element)) cutTableEdge(anchor, element, anchor.startLine > newEndLine);
+        else addAnchorChangeRecord(anchorRecords, anchor, anchor ? getAnchorTextFromArticle(newArticle, anchor.id) : '');
         continue;
       }
 
@@ -3756,6 +3932,7 @@ function createMarkdownViewer({
         const newElement = getArticleAnchorById(newArticle, newAnchor.id);
         if (!newElement) continue;
         const oldAnchor = getBestOldAnchorForNewAnchor(newAnchor, oldAnchors, oldStartLine, oldEndLine);
+        if (isTableElement(newElement) && tellTable(newAnchor, newElement, oldTableOf(newAnchor) || oldAnchor)) continue;
         const oldElement = oldAnchor ? getArticleAnchorById(oldArticle, oldAnchor.id) : null;
         const newText = getSearchableTextNodes(newElement).text;
         const oldText = oldElement ? getSearchableTextNodes(oldElement).text : '';
@@ -3774,6 +3951,11 @@ function createMarkdownViewer({
 
     const records = Array.from(exactByAnchor.values());
     for (const record of anchorRecords.values()) records.push(record);
+    // A table whose lines changed and whose cells did not (its source was
+    // re-spaced) has nothing to mark.
+    for (const record of tableRecords.values()) {
+      if (record.table.cells.length || record.table.cuts.length) records.push(record);
+    }
     return records;
   }
 
@@ -3921,39 +4103,102 @@ function createMarkdownViewer({
     return createTextRangesForRecord(anchor, record);
   }
 
+  // What a table's record marks in `table` as it now stands: the cells that
+  // changed, each with the bar, and for a row that went the cells along the
+  // seam it left (the row above's, or the first row's for a seam on the
+  // table's top edge). A later edit can have moved a row or changed the cell
+  // again, so a cell is taken at its place while it still reads the same
+  // there, else in its row where that row now is, and a seam between the two
+  // rows it lay between; a mark that finds neither is dropped, never moved
+  // to another cell.
+  function tableChangeMarks(table, record) {
+    const rows = Array.from(table.querySelectorAll('tr'));
+    let texts = null;
+    const rowTexts = () => texts || (texts = rows.map(rowTextOf));
+    const nearest = (from, fits) => {
+      let best = -1;
+      for (let row = 0; row <= rows.length; row++) {
+        if (fits(row) && (best < 0 || Math.abs(row - from) < Math.abs(best - from))) best = row;
+      }
+      return best;
+    };
+    const marks = [];
+    for (const entry of record.table.cells) {
+      let cell = rows[entry.row] && rows[entry.row].children[entry.col];
+      if (!cell || cellText(cell) !== entry.text) {
+        const row = nearest(entry.row, (at) => at < rows.length && rowTexts()[at] === entry.rowText);
+        cell = row < 0 ? null : rows[row].children[entry.col];
+      }
+      if (cell) marks.push({ el: cell, cls: 'md-change-bar', record, entry });
+    }
+    for (const cut of record.table.cuts) {
+      const row = nearest(cut.row, (at) => (cut.above == null ? at === 0 : rowTexts()[at - 1] === cut.above)
+        && (cut.below == null ? at === rows.length : rowTexts()[at] === cut.below));
+      const edge = row < 0 ? null : rows[row ? row - 1 : 0];
+      for (const cell of edge ? edge.children : []) {
+        marks.push({ el: cell, cls: row ? 'md-change-cut' : 'md-change-cut-top', record });
+      }
+    }
+    return marks;
+  }
+
+  // What a change record marks in `article`: the block it changed, or in a
+  // table the cells and seams (tableChangeMarks). A table that is new is a
+  // block's record, and marks the table as any new block is marked.
+  function changeMarksIn(article, record) {
+    if (!article || !record) return [];
+    let anchor = resolveChangeRecordAnchor(article, record);
+    if (!record.table) return anchor ? [{ el: anchor, cls: 'md-change-bar', record }] : [];
+    if (!anchor || anchor.tagName !== 'TABLE') {
+      // The table changed again since, and its lines moved: its id may still be its own.
+      anchor = record.anchorId ? getArticleAnchorById(article, record.anchorId) : null;
+    }
+    return anchor && anchor.tagName === 'TABLE' ? tableChangeMarks(anchor, record) : [];
+  }
+
+  // Where a record's change is, for showing it and for knowing it has been
+  // seen: the highest thing it marks.
+  function changeRecordSpot(article, record) {
+    const marked = changeMarksIn(article, record).map((mark) => mark.el);
+    if (marked.length < 2) return marked[0] || null;
+    return marked.reduce((first, el) => (
+      first.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING ? el : first));
+  }
+
   // Settled presentation of tracked changes: a thin gutter bar on each changed
   // block, in both spread pages — one shade, one bit ("changed recently, not
-  // yet engaged"); batch age is retention only. The in-text ranges appear on
-  // hover (handleChangeBarHover), so reading stays quiet. Also rebuilds the
-  // anchorId → records index the hover handler reads.
+  // yet engaged"); batch age is retention only. A table is not marked whole:
+  // the bar is on each cell that changed, and a line runs along the seam a
+  // removed row left. The in-text ranges appear on hover
+  // (handleChangeBarHover), so reading stays quiet. Also rebuilds the
+  // element → marks index the hover handler reads.
+  const CHANGE_MARK_SELECTOR = '.md-change-bar, .md-change-cut, .md-change-cut-top';
   function updateChangeHighlights() {
     clearChangeHoverHighlight();
     state.changeHoverEl = null;
     state.changeBarRecords = new Map();
     for (const article of [state.article, state.secondaryArticle]) {
       if (!article) continue;
-      for (const el of article.querySelectorAll('.md-change-bar')) {
-        el.classList.remove('md-change-bar', 'md-change-age-1', 'md-change-age-2');
+      for (const el of article.querySelectorAll(CHANGE_MARK_SELECTOR)) {
+        el.classList.remove('md-change-bar', 'md-change-cut', 'md-change-cut-top', 'md-change-age-1', 'md-change-age-2');
       }
     }
     const ages = new Map();
     for (const batch of state.changeHighlightBatches) {
       for (const record of batch.records || []) {
         for (const article of [state.article, state.secondaryArticle]) {
-          const el = resolveChangeRecordAnchor(article, record);
-          if (!el) continue;
-          const prev = ages.get(el);
-          if (prev == null || batch.age < prev) ages.set(el, batch.age);
-          const id = el.getAttribute('data-md-anchor-id');
-          if (!id) continue;
-          if (!state.changeBarRecords.has(id)) state.changeBarRecords.set(id, []);
-          const list = state.changeBarRecords.get(id);
-          if (!list.includes(record)) list.push(record);
+          for (const mark of changeMarksIn(article, record)) {
+            const prev = ages.get(mark.el);
+            if (prev == null || batch.age < prev) ages.set(mark.el, batch.age);
+            mark.el.classList.add(mark.cls);
+            if (mark.cls !== 'md-change-bar') continue;
+            if (!state.changeBarRecords.has(mark.el)) state.changeBarRecords.set(mark.el, []);
+            state.changeBarRecords.get(mark.el).push(mark);
+          }
         }
       }
     }
     for (const [el, age] of ages) {
-      el.classList.add('md-change-bar');
       if (age === 1) el.classList.add('md-change-age-1');
       else if (age >= 2) el.classList.add('md-change-age-2');
     }
@@ -4873,15 +5118,13 @@ function createMarkdownViewer({
     // so hold the page top to content across it. Search refresh runs after —
     // when it jumps to a hit, that jump owns the frame and must land last.
     preserveSpreadTopAcross(() => {
-      const landingIds = Array.from(state.spreadLayout.querySelectorAll('.md-landing-target'))
-        .map((target) => target.getAttribute('data-md-anchor-id'))
-        .filter(Boolean);
+      const landings = landingsShown();
       const html = state.doc.html || '<div class="md-viewer-loading">Empty markdown file</div>';
       state.article.innerHTML = html;
       state.secondaryArticle.innerHTML = html;
       adoptTableFocusAnchor(); // a refresh's new id, with the blocks that carry it
-      for (const id of landingIds) {
-        for (const target of getAnchorElementsById(id)) target.classList.add('md-landing-target');
+      for (const landing of landings) {
+        for (const target of landingElements(landing)) target.classList.add('md-landing-target');
       }
       reapplyLandingPulse();
       renderThreadLayer(false);
@@ -4919,17 +5162,65 @@ function createMarkdownViewer({
   // within the flash's first beat, so a restart reads as the flash itself.
   // animationend retires the record, so a later rebuild can't resurrect a
   // finished flash; the md-landing-target marker stays behind as the residue.
-  function applyLandingPulse(landedEls, kind) {
+  function applyLandingPulse(landedEls, kind, landing) {
     clearLandingPulse();
     if (!landedEls || !landedEls.length) return;
     const variant = landingPulseVariant(kind);
-    const ids = Array.from(new Set(
-      landedEls.map((el) => el.getAttribute('data-md-anchor-id')).filter(Boolean),
-    ));
-    state.landingPulse = ids.length ? { ids, variant } : null;
+    state.landingPulse = landing && landing.id ? { landings: [landing], variant } : null;
     // Force a reflow so re-adding the class restarts the animation on a repeat jump.
     if (state.article) void state.article.offsetWidth;
     for (const el of landedEls) startLandingPulseOn(el, variant);
+  }
+
+  // A table is one block, but a line of it is one of its rows: a jump into a
+  // table lands on the row, which is what is marked and what the page turns
+  // to, where the whole of a long table says nothing of where. The row for a
+  // line of the table (its header and its rule are row 0; a line past either
+  // end is the row at that end), or without a line the row whose source line
+  // or cells hold the quoted text. Null when the jump names no row.
+  function landingRowOf(table, line, text) {
+    if (!table || table.tagName !== 'TABLE') return null;
+    const rows = Array.from(table.querySelectorAll('tr'));
+    const start = Number(table.getAttribute('data-source-start-line'));
+    const end = Number(table.getAttribute('data-source-end-line'));
+    if (!rows.length || !Number.isFinite(start) || !Number.isFinite(end)) return null;
+    let at = Number.isFinite(line) ? Math.min(end, Math.max(start, line)) : NaN;
+    if (!Number.isFinite(at) && text && state.sourceText) {
+      const lines = state.sourceText.split(/\r?\n/).slice(start - 1, end);
+      // A terminal preview may end in dots where it clipped the row.
+      const clipped = text.replace(/\s*(?:\.{3}|…)$/, '');
+      let found = lines.findIndex((source) => source.includes(text));
+      if (found < 0 && clipped !== text) found = lines.findIndex((source) => source.trimStart().startsWith(clipped));
+      if (found >= 0) at = start + found;
+    }
+    if (Number.isFinite(at)) return Math.min(rows.length - 1, Math.max(0, at - start - 1));
+    const needle = String(text || '').replace(/\s+/g, ' ');
+    const row = needle ? rows.findIndex((tr) => getRenderedText(tr).replace(/\s+/g, ' ').includes(needle)) : -1;
+    return row < 0 ? null : row;
+  }
+
+  // What a landing marks: the block's copies, or the cells of the row landed
+  // on in each copy of a table.
+  function landingElements({ id, row }) {
+    const blocks = getAnchorElementsById(id);
+    if (row == null) return blocks;
+    return blocks.flatMap((table) => {
+      const tr = table.querySelectorAll('tr')[row];
+      return tr ? Array.from(tr.children) : [table];
+    });
+  }
+
+  // The landings on show, each as its block's id and, in a table, its row.
+  function landingsShown() {
+    const landings = new Map();
+    for (const el of state.spreadLayout.querySelectorAll('.md-landing-target')) {
+      const block = el.closest('[data-md-anchor-id]');
+      const id = block && block.getAttribute('data-md-anchor-id');
+      if (!id) continue;
+      const row = block === el ? null : Array.from(block.querySelectorAll('tr')).indexOf(el.parentElement);
+      if (row == null || row >= 0) landings.set(`${id}#${row}`, { id, row });
+    }
+    return Array.from(landings.values());
   }
 
   function startLandingPulseOn(el, variant) {
@@ -4939,9 +5230,9 @@ function createMarkdownViewer({
 
   function reapplyLandingPulse() {
     if (!state.landingPulse) return;
-    const { ids, variant } = state.landingPulse;
-    for (const id of ids) {
-      for (const el of getAnchorElementsById(id)) startLandingPulseOn(el, variant);
+    const { landings, variant } = state.landingPulse;
+    for (const landing of landings) {
+      for (const el of landingElements(landing)) startLandingPulseOn(el, variant);
     }
   }
 
@@ -8341,20 +8632,27 @@ function createMarkdownViewer({
       return;
     }
 
-    const anchorId = target.getAttribute('data-md-anchor-id');
-    const landedEls = anchorId ? Array.from(getAnchorElementsById(anchorId)) : [target];
     // Mark and flash the landed block only when we hit a requested target. A
     // plain file open (resolution 'first') has nothing to point at, and a miss
     // falls back to the same first block, where a marker would claim a landing.
     const hit = resolution === 'exact' || resolution === 'nearest' || resolution === 'text';
+    const anchorId = target.getAttribute('data-md-anchor-id');
+    // In a table the landing is the row the line or the text is on.
+    const row = hit && anchorId
+      ? landingRowOf(target, resolution === 'text' ? NaN : requestedLine, resolution === 'text' ? requestedText : '')
+      : null;
+    const landing = { id: anchorId, row };
+    const landedEls = anchorId ? landingElements(landing) : [target];
     if (hit) for (const el of landedEls) el.classList.add('md-landing-target');
 
-    const targetTop = contentOffsetTop(target);
+    const landedRow = row == null ? null : target.querySelectorAll('tr')[row];
+    const targetTop = contentOffsetTop(target)
+      + (landedRow ? landedRow.getBoundingClientRect().top - target.getBoundingClientRect().top : 0);
     const desiredTop = Math.max(0, targetTop - state.primaryPane.clientHeight * 0.35);
     state.primaryPane.scrollTop = desiredTop;
     state.spreadGridTop = desiredTop; // landing jump re-bases the grid
     syncSecondaryPane();
-    if (hit) applyLandingPulse(landedEls, landingKind);
+    if (hit) applyLandingPulse(landedEls, landingKind, landing);
     reportLandingResult(resolution, requestedLine);
     if (!hasLine && hasMatchText && resolution !== 'text') {
       showMarkdownTextLandingMiss(requestedText);
