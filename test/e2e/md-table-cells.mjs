@@ -58,7 +58,9 @@ try {
         const s = globalThis.__store;
         globalThis.__store = { ...s, turn: s.turn + 1, threads: s.threads.concat(payload.threads.map((t, i) => ({
           id: `t-${s.turn + 1}-${i}`, anchor: t.anchor, anchor_status: 'ok',
-          messages: [{ author: 'user', body: t.body, ts: Date.now(), turn: s.turn + 1 }],
+          // An edit's note is the thread's second message, as the store keeps it.
+          messages: [{ author: 'user', body: t.body, ts: Date.now(), turn: s.turn + 1 }]
+            .concat(t.note ? [{ author: 'user', body: t.note, ts: Date.now(), turn: s.turn + 1 }] : []),
         }))) };
         return { success: true, data: globalThis.__store };
       }],
@@ -135,6 +137,12 @@ try {
       editing: el.classList.contains('md-rendered-editing'),
       sealed: el.classList.contains('md-sealed'),
       sealedCells: [...el.querySelectorAll('td.md-sealed, th.md-sealed')].map(place),
+      // The cells that wear a corner mark: which, queued or sent, its colour as
+      // drawn, what it says, and any box round the cell.
+      marks: [...el.querySelectorAll('.md-cell-waiting, .md-cell-sent')].map((c) => [
+        place(c), c.classList.contains('md-cell-waiting') ? 'queued' : 'sent',
+        (getComputedStyle(c).backgroundImage.match(/rgba?\([^)]*\)/) || [''])[0], c.title, getComputedStyle(c).boxShadow,
+      ]),
       notes: [...document.querySelectorAll('.primary .md-pending-note-mark')]
         .map((row) => [(row.querySelector('.md-anno-cell') || {}).textContent || '', row.querySelector('.md-anno-text').textContent]),
       strip: (() => {
@@ -227,6 +235,8 @@ try {
   assert.deepEqual([now.editing, now.caret], [true, '3,1'], 'a click in another empty cell opens that cell\'s edit');
   assert.deepEqual(now.strip, ['Role · Carol', ''], 'with its own, empty note');
   assert.deepEqual(now.notes, [['Decision · Bob', 'not sure yet']], 'the first cell\'s edit rests as a row with its note');
+  assert.deepEqual(now.marks.filter((mark) => mark[1] === 'queued'), [['2,3', 'queued', 'rgb(217, 119, 6)', 'not sure yet', 'none']],
+    'and its cell wears the queued mark, in yellow, on the page as full screen');
   await page.keyboard.type('Manager');
   for (const arrow of ['ArrowRight', 'ArrowRight', 'ArrowDown']) await page.keyboard.press(arrow);
   await page.waitForTimeout(200);
@@ -241,6 +251,11 @@ try {
   now = await table();
   assert.equal(now.sealed, false, 'a sent edit seals its cell, not the table');
   assert.deepEqual(now.sealedCells, ['2,3', '3,1']);
+  assert.deepEqual(now.marks, [
+    ['2,3', 'sent', 'rgb(100, 116, 139)', 'not sure yet', 'none'],
+    ['3,1', 'sent', 'rgb(100, 116, 139)', '', 'none'],
+    ['3,3', 'sent', 'rgb(100, 116, 139)', 'should be No', 'none'],
+  ], 'sent, each cell keeps its mark in gray and no box is drawn round it: the edits\' and the comment\'s alike');
   assert.equal(await page.locator('.md-pending-diff.sent').count(), 0, 'no box of the table\'s text stands in for it');
   assert.deepEqual([now.cells[2][3], now.cells[3][1], now.strays], ['<ins>Maybe</ins>', '<ins>Manager</ins>', []],
     'sent, the words are still in the empty cells they were typed in');
@@ -252,8 +267,8 @@ try {
   assert.ok(edits.every((edit) => edit.anchor.snippet === edit.anchor.context && edit.anchor.context.length > 0),
     'an empty cell is anchored by its row');
   assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.primary .md-thread-waiting-line .md-anno-text')].map((el) => el.innerHTML)),
-    ['should be No', '<ins>Maybe</ins>', '<ins>Manager</ins>'],
-    'the comment waits as its words, and each edit as the words it changed, not as its raw message');
+    ['should be No', 'not sure yet', '<ins>Manager</ins>'],
+    'the comment waits as its words, an edit as its note, and one with no note as the words it changed, not as its raw message');
   assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.primary .md-thread-waiting-line .md-anno-cell')].map((el) => el.textContent)),
     ['Decision · Bob', 'Role · Carol'], 'a sent cell edit\'s row still names its cell');
   // A cell beside the sealed ones still takes an edit.

@@ -320,6 +320,11 @@ async function run() {
     writeNote('why notes');
     await pressAt(after, 3);
     await reset();
+    const marked = (pane = 0) => Array.from(document.querySelectorAll('.md-viewer-body')[pane].querySelectorAll('.md-cell-waiting'))
+      .map((el) => `${el.textContent}: ${el.title}`);
+    check('each edited cell wears the queued mark and says its note, on both pages',
+      marked().join(' / ') === 'Yes ok: why alpha / Works on every page now: why notes' && marked(1).join(' / ') === marked().join(' / '),
+      [marked(), marked(1)]);
     check('two cells edited are two edits, each with its note',
       rows().join(' / ') === 'Alpha · Search: why alpha / Notes · Search: why notes'
       && cells()[1] === 'Search | Yes{ ok} | Yes | Works on every page{ now}', [rows(), cells()[1]]);
@@ -333,6 +338,7 @@ async function run() {
     check('a Send from it would take both', /^Send all \(2\)/.test(button(strip(), 'Send').textContent), button(strip(), 'Send').textContent);
     button(strip(), 'Revert').click();
     await sleep(10);
+    check('and its mark with it', marked().join() === 'Works on every page now: why notes', marked());
     check('Revert drops that cell\'s edit and leaves the other cell\'s',
       !editing() && cells()[1] === 'Search | Yes | Yes | Works on every page{ now}' && rows().join() === 'Notes · Search: why notes', [cells()[1], rows()]);
 

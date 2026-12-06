@@ -1389,6 +1389,20 @@ now the cell's, as a comment is.
   waiting row keeps the cell's name (`nameRowCell`). A thread sent before
   this, the whole table in one envelope, has no row in its anchor and is
   drawn and sealed as it was.
+- **One corner mark, in two colours.** A cell with something of the user's
+  waiting on it wears a sheet's mark in its corner, on the page and full
+  screen alike: yellowish while that is still queued (a comment on the cell,
+  or an edit of it, noted or not), gray once it is sent
+  (`syncWaitingCellMarks`, `markSentCell`). It says the comment or the
+  edit's note to a resting pointer. So a Send changes a cell's colour and
+  nothing else, and the marks on a table are the count the bar shows. The
+  sealed cell was first drawn as a gray box round the cell, the block's seal
+  made small; beside the queued mark that read as a different kind of thing,
+  and a box on every sent cell was heavy in a table. The gray mark is now
+  all of the seal that shows. This amends "the page's own tables keep the
+  page's model" above as far as the marks go: the rows and the composers
+  are still the page's there, and a click on a marked cell opens its queued
+  comment only full screen, where its row is out of reach.
 
 What the objections above came to. Rows stacked under a table with nothing
 tying each to its cell: each row names its cell and a click on it goes

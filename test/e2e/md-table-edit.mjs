@@ -89,6 +89,7 @@ try {
       cell: cell.innerHTML.replace(/ class="md-(pending|sent)-(del|ins)"| data-md-gap=""/g, ''),
       sealed: el.classList.contains('md-sealed'),
       cellSealed: cell.classList.contains('md-sealed'),
+      cellMark: [cell.classList.contains('md-cell-sent'), (getComputedStyle(cell).backgroundImage.match(/rgba?\([^)]*\)/) || [''])[0], getComputedStyle(cell).boxShadow],
       sealedCells: el.querySelectorAll('td.md-sealed, th.md-sealed').length,
       columnWidths: rows.map((tr) => [...tr.children].map((c) => Math.round(c.getBoundingClientRect().width)).join()),
       height: Math.round(rect.height),
@@ -137,6 +138,7 @@ try {
   assert.ok(sent, 'the table is still on the page');
   assert.equal(await page.locator('.md-pending-diff.sent').count(), 0, 'no box of the table\'s text stands in for it');
   assert.deepEqual([sent.sealed, sent.cellSealed, sent.sealedCells], [false, true, 1], 'the edit\'s cell wears the sent edit\'s seal, and only it');
+  assert.deepEqual(sent.cellMark, [true, 'rgb(100, 116, 139)', 'none'], 'the seal shows as a gray mark in the cell\'s corner, with no box round it');
   assert.deepEqual(sent.strays, [], 'the row holds only its cells');
   assert.equal(sent.cell, '<del>Designer</del><ins> Artist</ins>', 'the marks are back in their cell');
   assert.deepEqual([sent.left, sent.width], [before.left, before.width], 'the table keeps its place and width');

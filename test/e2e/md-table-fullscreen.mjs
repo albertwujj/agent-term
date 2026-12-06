@@ -72,7 +72,9 @@ try {
         const s = globalThis.__store;
         globalThis.__store = { ...s, turn: s.turn + 1, threads: s.threads.concat(payload.threads.map((t, i) => ({
           id: `t-${s.turn + 1}-${i}`, anchor: t.anchor, anchor_status: 'ok',
-          messages: [{ author: 'user', body: t.body, ts: Date.now(), turn: s.turn + 1 }],
+          // An edit's note is the thread's second message, as the store keeps it.
+          messages: [{ author: 'user', body: t.body, ts: Date.now(), turn: s.turn + 1 }]
+            .concat(t.note ? [{ author: 'user', body: t.note, ts: Date.now(), turn: s.turn + 1 }] : []),
         }))) };
         return { success: true, data: globalThis.__store };
       }],
@@ -236,6 +238,10 @@ try {
     return {
       left: Math.round(r.left), top: Math.round(r.top), right: Math.round(r.right), bottom: Math.round(r.bottom),
       marked: el.classList.contains('md-cell-waiting'), says: el.title,
+      sent: el.classList.contains('md-cell-sent'),
+      // The corner mark's colour as drawn, and any box around the cell.
+      corner: (getComputedStyle(el).backgroundImage.match(/rgba?\([^)]*\)/) || [''])[0],
+      box: getComputedStyle(el).boxShadow,
     };
   }, [row, col]);
   // Beside its cell, level with its top: where a spreadsheet opens a comment.
@@ -450,8 +456,9 @@ try {
   assert.equal(v.editing, false);
   assert.equal(v.waitingLabel, '1 comment · 2 edits', 'two cells edited are two edits');
   await shot('two-edits');
-  assert.deepEqual([(await cellBox(6, 1)).marked, (await cellBox(6, 1)).says], [true, 'second owner'], 'a cell whose edit has a note wears the mark, and says it');
-  assert.equal((await cellBox(4, 1)).marked, false, 'one with no note shows only its change');
+  assert.deepEqual([(await cellBox(6, 1)).marked, (await cellBox(6, 1)).says], [true, 'second owner'], 'an edited cell wears the queued mark, and says its note');
+  assert.deepEqual([(await cellBox(4, 1)).marked, (await cellBox(4, 1)).says], [true, ''], 'one with no note wears it too, and says nothing');
+  assert.equal((await cellBox(6, 1)).corner, 'rgb(217, 119, 6)', 'what is still queued is marked in yellow');
   // A click on a cell's own change opens that cell's edit again, with its note.
   const own = await page.evaluate(() => {
     const ins = document.querySelector('.primary .md-viewer-body table').querySelectorAll('tr')[6].children[1].querySelector('ins.md-pending-ins');
@@ -543,6 +550,14 @@ try {
   assert.equal(v.focus, true, 'the table stays up after a Send');
   assert.equal(v.sealed, false, 'a sent edit seals its cell, not the table');
   assert.deepEqual(v.sealedCells, ['team-4 lead', 'team-1 ops']);
+  // Sent, a cell keeps its mark and changes colour: the edits' and the comments' alike.
+  for (const [row, col, says] of [[4, 1, ''], [6, 1, 'second owner'], [5, 4, 'check this note'], [6, 5, 'second']]) {
+    const sentCell = await cellBox(row, col);
+    assert.deepEqual([sentCell.marked, sentCell.sent, sentCell.says], [false, true, says], `cell ${row},${col} wears the sent mark`);
+    assert.equal(sentCell.corner, 'rgb(100, 116, 139)', 'which is the queued mark in gray');
+    assert.equal(sentCell.box, 'none', 'and no box is drawn round the cell');
+  }
+  assert.equal((await cellBox(7, 1)).corner, '', 'a cell with nothing waiting has no mark');
   assert.ok(v.waiting >= 1, 'the sent threads rest under it');
   assert.equal(v.toast, 'Sent 2 edits and 2 comments', 'the Send is said in the view: the window\'s toasts are under it');
   assert.equal(v.waitingLabel, '', 'and nothing waits');

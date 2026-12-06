@@ -12,7 +12,8 @@
 // block. Here the block is the whole screen and the unit is the cell, so a
 // comment is a spreadsheet's (Excel, Sheets and Numbers agree on it): its
 // box opens beside the cell, a mark in the cell's corner says one is waiting
-// there, a click on that cell or a resting pointer shows it again, and the
+// there (the viewer's own mark, which the page's tables wear too), a click
+// on that cell or a resting pointer shows it again, and the
 // bar counts what waits and steps through it. The box has the grip of the
 // terminal's comment bubble, to pull it off what it covers. An edit is typed
 // in the cell itself; its note is the one thing docked, at the bottom edge,
@@ -79,11 +80,6 @@ function tableFocusRules(anchorId) {
     }
     ${article} ${T} thead { position: sticky; top: 0; z-index: 4; cursor: auto; background: #e3e8ef; }
     ${article} ${T} th { text-align: start; }
-    /* A comment waits on this cell: a spreadsheet's corner mark. */
-    ${article} ${T} :is(th, td).md-cell-waiting {
-      background-image: linear-gradient(to bottom left, #d97706 50%, transparent 50%);
-      background-position: top right; background-size: 10px 10px; background-repeat: no-repeat;
-    }
     ${article} ${T} th:not(.md-comment-target-active) { background-color: transparent; }
     ${article} ${T} img { max-width: 100%; height: auto !important; }
     ${article} ${T} code { padding: 1px 3px; border-radius: 3px; background: #e2e8f0; }

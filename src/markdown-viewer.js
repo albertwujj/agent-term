@@ -970,19 +970,29 @@ function ensureStyles() {
       margin-left: 0;
       margin-right: 0;
     }
-    /* One cell's sent edit seals the cell. The cell keeps the table's own
-       border and padding, so nothing in the table moves: its seal is a ring
-       drawn inside it. */
-    .md-viewer-body :is(td, th).md-sealed {
-      background-color: rgba(100, 116, 139, 0.07);
-      box-shadow: inset 0 0 0 1.5px rgba(100, 116, 139, 0.55);
+    /* In a table, a cell with something of yours waiting on it wears a
+       sheet's mark in its corner: yellowish while that is still queued, gray
+       once it is sent. One mark in two colours, so a Send changes a cell's
+       colour and nothing else. A sent edit's cell is sealed as well (it takes
+       no edit until the agent has answered); the gray mark is all of the seal
+       that shows, where a block's is a border. While the agent works the gray
+       breathes over the range the waiting rows do. */
+    @property --md-cell-mark { syntax: '<color>'; inherits: false; initial-value: transparent; }
+    .md-viewer-body :is(td, th):is(.md-cell-waiting, .md-cell-sent) {
+      background-image: linear-gradient(to bottom left, var(--md-cell-mark) 50%, transparent 50%);
+      background-position: top right;
+      background-size: 10px 10px;
+      background-repeat: no-repeat;
     }
-    @keyframes md-cell-edit-working {
-      0%, 100% { box-shadow: inset 0 0 0 1.5px rgba(148, 163, 184, 0.9); }
-      50%      { box-shadow: inset 0 0 0 1.5px rgba(30, 41, 59, 0.85); }
+    .md-viewer-body :is(td, th).md-cell-sent { --md-cell-mark: #64748b; }
+    /* Declared after: a cell with both shows what is still yours to send. */
+    .md-viewer-body :is(td, th).md-cell-waiting { --md-cell-mark: #d97706; }
+    @keyframes md-cell-sent-working {
+      0%, 100% { --md-cell-mark: #94a3b8; }
+      50%      { --md-cell-mark: #1e293b; }
     }
-    body.agent-working .md-viewer-body :is(td, th).md-sealed.md-await-agent {
-      animation: md-cell-edit-working 1.6s ease-in-out infinite;
+    body.agent-working .md-viewer-body :is(td, th).md-cell-sent.md-await-agent:not(.md-cell-waiting) {
+      animation: md-cell-sent-working 1.6s ease-in-out infinite;
     }
     /* Editing core: amber pending-edit bars (same gutter idiom as change bars,
        declared after them so pending wins on a block carrying both), and the
@@ -7808,6 +7818,10 @@ function createMarkdownViewer({
       if (!article) continue;
       for (const el of article.querySelectorAll(`${THREAD_FLOW_SELECTOR}, .md-keep-spacer`)) el.remove();
       for (const el of article.querySelectorAll('.md-sealed')) el.classList.remove('md-sealed');
+      for (const el of article.querySelectorAll('.md-cell-sent')) {
+        el.classList.remove('md-cell-sent', 'md-await-agent');
+        delete el.dataset.mdSentSays;
+      }
     }
     const store = state.threadStore;
     const threads = store && Array.isArray(store.threads) ? store.threads : [];
@@ -7845,6 +7859,7 @@ function createMarkdownViewer({
               // "awaiting agent" chip. Grey because a sent edit needs nothing from
               // the user; amber is reserved for threads that do.
               sealed.classList.add('md-sealed');
+              markSentCell(sealed, thread);
               // Blocked on an edit: the block stays sealed (nothing was applied)
               // and the agent's question renders beneath it. The card skips the
               // envelope — the sealed block above IS that message — and carries
@@ -7893,6 +7908,8 @@ function createMarkdownViewer({
             resolvedByBlock.get(key).threads.push(thread);
             continue;
           }
+          // In a table, the cell an open thread is about wears the sent mark.
+          if (target) markSentCell(tableAnchorScope(target, thread.anchor), thread, !threadNeedsUser(thread));
           const el = stampKeepKey(buildOpenThreadElement(thread, !target), `thread:${thread.id}`);
           // Card-on-show is buildOpenThreadElement's own condition: the
           // readback highlight exists exactly when a full card does.
@@ -7944,7 +7961,22 @@ function createMarkdownViewer({
     // everything from the page top down re-seats in syncSecondaryPane.
     restoreKeepSpacers();
     updateBottomSpacer();
+    syncWaitingCellMarks(); // the sent cells say their words beside the queued ones
     if (sync) syncSecondaryPane();
+  }
+
+  // A table cell a sent thread waits on: the queued mark's gray twin
+  // (syncWaitingCellMarks), which says your words of the thread, its comment
+  // or its edit's note. `awaiting` lets it breathe while the agent works.
+  function markSentCell(cell, thread, awaiting = false) {
+    if (!cell || !/^T[DH]$/.test(cell.tagName)) return;
+    cell.classList.add('md-cell-sent');
+    if (awaiting) cell.classList.add('md-await-agent');
+    const msgs = Array.isArray(thread.messages) ? thread.messages : [];
+    const first = (msgs[0] && msgs[0].body) || '';
+    const note = msgs.find((m, i) => i > 0 && m.author === 'user');
+    const words = String(parseEditEnvelope(first) ? ((note && note.body) || '') : first).trim();
+    if (words) cell.dataset.mdSentSays = cell.dataset.mdSentSays ? `${cell.dataset.mdSentSays}\n${words}` : words;
   }
 
   // Reply composer exits, in the comment bubble's grammar:
@@ -8675,34 +8707,48 @@ function createMarkdownViewer({
     if (reveal) revealInTableFocus(card.getBoundingClientRect());
   }
 
-  // Full screen, a cell with a comment waiting on it wears a spreadsheet's
-  // mark in its corner and says the comment to a resting pointer; a click on
-  // it opens that comment again (handleArticleClick). So does a cell whose
-  // edit has a note: the edit shows in the cell, the note would not. Their
-  // rows are under the table's last, which may be screens away.
+  // In a table, a cell with something of yours waiting on it wears a
+  // spreadsheet's mark in its corner, on the page and full screen: yellowish
+  // for what is still queued (a comment on the cell, an edit of it), gray
+  // once that is sent (markSentCell). It says the comment, or the edit's
+  // note, to a resting pointer. Full screen, a click on a queued comment's
+  // cell opens the comment again (handleArticleClick): its row is under the
+  // table's last, which may be screens away.
   function syncWaitingCellMarks() {
     if (!state.scroll) return;
-    for (const cell of state.scroll.querySelectorAll('.md-cell-waiting')) {
+    for (const cell of state.scroll.querySelectorAll('.md-cell-waiting, [data-md-cell-says]')) {
       cell.classList.remove('md-cell-waiting');
-      cell.removeAttribute('title');
+      if (cell.hasAttribute('data-md-cell-says')) cell.removeAttribute('title');
+      cell.removeAttribute('data-md-cell-says');
     }
-    const table = focusedTable();
-    if (!table) return;
-    const mark = (cell, words) => {
-      if (!cell || !String(words || '').trim()) return;
-      cell.classList.add('md-cell-waiting');
-      cell.title = cell.title ? `${cell.title}\n${words}` : String(words);
+    const said = new Map(); // cell → what it says, the queued first
+    const say = (cell, words) => {
+      const text = String(words || '').trim();
+      if (text) said.set(cell, (said.get(cell) || []).concat(text));
     };
-    for (const comment of state.queuedComments) mark(waitingCellOf(comment, table), comment.comment);
-    const focus = state.tableFocus;
+    const queue = (cell, words) => {
+      if (!cell) return;
+      cell.classList.add('md-cell-waiting');
+      say(cell, words);
+    };
+    const tables = (anchorId) => getAnchorElementsById(anchorId).filter((el) => el.tagName === 'TABLE');
+    for (const comment of state.queuedComments) {
+      for (const table of tables(comment.anchorId)) queue(waitingCellOf(comment, table), comment.comment);
+    }
     for (const ov of state.blockOverlays.values()) {
-      if (ov.cell && focus && ov.anchorId === focus.anchorId) mark(cellAt(table, ov.cell), ov.note);
+      if (!ov.cell) continue;
+      for (const table of tables(ov.anchorId)) queue(cellAt(table, ov.cell), ov.note);
+    }
+    for (const cell of state.scroll.querySelectorAll('.md-cell-sent')) say(cell, cell.dataset.mdSentSays);
+    for (const [cell, lines] of said) {
+      cell.title = lines.join('\n');
+      cell.setAttribute('data-md-cell-says', '');
     }
   }
 
   function waitingCellOf(comment, table) {
-    const focus = state.tableFocus;
-    if (!focus || !table || comment.anchorId !== focus.anchorId || !isOneBlockSelection(comment)) return null;
+    if (!table || table.tagName !== 'TABLE' || !isOneBlockSelection(comment)
+      || String(comment.anchorId) !== table.getAttribute('data-md-anchor-id')) return null;
     // From its place in the source's text: words being typed into a cell
     // before it move the text as drawn, and its drawn offsets are only put
     // right at the next render.

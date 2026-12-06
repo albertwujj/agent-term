@@ -174,7 +174,9 @@ const waiting = () => {
   const group = document.querySelector('.md-table-focus-pending');
   return group && !group.hidden ? group.querySelector('.md-table-focus-count').textContent : '';
 };
-const marked = () => Array.from(document.querySelectorAll('.md-cell-waiting')).map((el) => `${el.textContent.trim()}: ${el.title}`);
+// The cells of one page's copy that wear the queued mark, and what each says.
+const marked = (pane = 0) => Array.from(document.querySelectorAll('.md-viewer-body')[pane].querySelectorAll('.md-cell-waiting'))
+  .map((el) => `${el.textContent.trim()}: ${el.title}`);
 const press = (selector) => {
   const el = document.querySelector(selector);
   el.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
@@ -289,7 +291,9 @@ async function run() {
     check('and still marked on their own words, past the words typed in before them',
       highlighted().filter((t) => t === 'Works on every page').length === 2 && highlighted().filter((t) => t === 'No').length === 2, highlighted());
     check('the key guide is back in the band\'s bar', !document.querySelector('.md-table-focus-bar') && !!document.querySelector('.md-bar-hint'));
-    check('the page\'s cells wear no marks: there a comment\'s row is under its block', marked().length === 0, marked());
+    check('the page\'s cells wear the marks the table did, the edited cell\'s among them, on both pages',
+      marked().join(' / ') === 'Yes maybe:  / Works on every page: a / No: b' && marked(1).join(' / ') === marked().join(' / '),
+      [marked(), marked(1)]);
   }
 
   // --- back in the table: the edit and the comments are there, and the bar sends them ---

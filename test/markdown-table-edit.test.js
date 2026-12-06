@@ -111,6 +111,13 @@ const store = {
     thread('twoEmpty', BLOCKS.twoEmpty, 'Review\n\n\ndone', 'Review\n\n<ins>half</ins>\ndone'),
     thread('bold', BLOCKS.bold, 'bold', '<del>bold</del>'),
     {
+      // A comment on a cell of a row two of whose other cells have sent edits.
+      id: 'besideEdits',
+      anchor: { snippet: 'Wheel', context: 'Wheel Acme Hold', wholeBlock: false, heading: 'Tables', column: 'Part' },
+      anchor_status: 'ok',
+      messages: [{ author: 'user', body: 'which wheel', ts: 10, turn: 1 }],
+    },
+    {
       id: 'same',
       anchor: { snippet: 'Yes', context: 'Search Yes Yes', wholeBlock: false, heading: 'Tables', column: 'Beta' },
       anchor_status: 'ok',
@@ -253,6 +260,19 @@ async function run() {
       }
       return out;
     };
+    const sentMarks = (first) => Array.from(tableWith(first).querySelectorAll('.md-cell-sent')).map((c) => `${c.textContent}: ${c.title}`);
+    check('a sealed cell wears the sent mark, which is all of its seal that shows',
+      sentMarks('Wheel').join(' / ') === 'Part no.:  / Wheel: which wheel / Acme Apex:  / Hold for now: ' && sentMarks('Soup').join(' / ') === 'Ann:  / Friday: '
+      && Array.from(primary().querySelectorAll('.md-sealed')).filter((el) => /^T[DH]$/.test(el.tagName)).every((el) => el.classList.contains('md-cell-sent')),
+      [sentMarks('Wheel'), sentMarks('Soup')]);
+    check('a cell a sent comment waits on wears it too, and says the comment',
+      sentMarks('Search').join(' / ') === 'Yes: should be No' && sentMarks('Launch').join(' / ') === 'Soon: which month'
+      && tableWith('Search').querySelectorAll('tbody td')[2].classList.contains('md-cell-sent')
+      && tableWith('Launch').querySelectorAll('tbody td')[2].classList.contains('md-cell-sent')
+      && !tableWith('Search').querySelector('td.md-sealed'), [sentMarks('Search'), sentMarks('Launch')]);
+    check('a table sealed whole, as edits were sent before, marks no cell',
+      Array.from(primary().querySelectorAll('table.md-sealed')).length > 0
+      && Array.from(primary().querySelectorAll('table.md-sealed .md-cell-sent')).length === 0);
     check('a cell\'s sent edit seals the cell, not its table',
       !tableWith('Wheel').classList.contains('md-sealed') && !tableWith('Soup').classList.contains('md-sealed')
       && !tableWith('Lot').classList.contains('md-sealed'));
@@ -266,7 +286,7 @@ async function run() {
       Array.from(tableWith('Lot').querySelectorAll('tbody td')).map((td) => td.textContent).join('|') === 'A1|Fine|B2|Fine Poor'
       && sealedIn('Lot').join() === 'TD:<del>Fine</del><ins> Poor</ins>', sealedIn('Lot'));
     check('each waits as a row of its own under the table, naming its cell and showing its change',
-      rowsUnder('Wheel').slice().sort().join(' / ') === 'Maker · Wheel: <del>Acme</del><ins> Apex</ins> / Part · header: Part<ins> no.</ins> / State · Wheel: Hold<ins> for now</ins>'
+      rowsUnder('Wheel').slice().sort().join(' / ') === ': which wheel / Maker · Wheel: <del>Acme</del><ins> Apex</ins> / Part · header: Part<ins> no.</ins> / State · Wheel: Hold<ins> for now</ins>'
       && rowsUnder('Soup').slice().sort().join(' / ') === 'Cook · Soup: <ins>Ann</ins> / Day · Soup: <ins>Friday</ins>', [rowsUnder('Wheel'), rowsUnder('Soup')]);
   }
 
