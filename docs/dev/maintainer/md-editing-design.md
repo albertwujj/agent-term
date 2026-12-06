@@ -1267,6 +1267,84 @@ words of their own line on each side (`buildEnvelopeChangeNode` in
 shows alone, and changes on different lines are set apart by a dot. A body
 with no marks, or one with a conflict lead, still shows as text.
 
+## A table full screen is commented and edited there (2026-12-05)
+
+Full screen used to show a copy of the table, to read only. It now shows the
+page's own table (`src/table-inspector.js`): the viewer's scroll element
+takes the screen, and a stylesheet keyed to the table's anchor id hides
+everything in the left page's article but the table, the blocks it is nested
+in, and what rests under it. So the comment and edit code runs on the same
+elements and the same state in both views, and nothing has to be carried
+between them: what is queued or pending in one is there in the other.
+
+**Crossing settles what is open**, as a click elsewhere does, in both
+directions (`settleForViewChange`): a typed comment rests as its queued row,
+a reply as its draft, an edit as its marks. Going in, the right page's copy
+is not shown and a composer may be sitting in it; coming out, the element
+leaves the document for a moment (below) and a field in it loses the
+keyboard. The cell armed in the table is the cell armed on the page after.
+
+**The cell is the unit, so a comment is a spreadsheet's.** On the page a
+composer sits under its block; here the block is the whole screen. The first
+design docked the composer at the bottom edge. Excel, Google Sheets and
+Numbers agree on another, which is what a reader of a table already knows:
+
+- the box opens beside the cell, level with its top: on the right where the
+  screen has room, on the left where it has not, so the cell's own column
+  (where the next cell to comment on usually is) stays clear; under or over
+  the row only where neither side has room (`seatCardInTableFocus`). It is
+  laid in the table's scrolling content and goes where its cell goes. The
+  side is chosen once, as it opens.
+- a cell a comment waits on wears a mark in its corner and says the comment
+  to a resting pointer; a click on it opens that comment again
+  (`syncWaitingCellMarks`, `waitingCommentAt`). The comment's row is still
+  under the table's last row, as on the page, which may be screens away.
+- the bar counts what a Send would take and steps through the queued
+  comments (a sheet's next and previous), beside a Send.
+
+From the terminal's comment bubble it takes the grip: what the box covers
+cannot be scrolled out from under it. An edit is typed in the cell itself;
+its note is the one thing docked to the bottom edge, as a sheet's formula
+bar is docked while a cell is edited in place, and because a box at the
+caret would sit on the next cell to edit. The page's own tables keep the
+page's model: there a comment's row is under its block.
+
+Not done, and the open design question: a sent thread and the agent's reply
+still rest in rows under the table. A sheet would show them at the cell.
+
+**A queued selection keeps its place in the source's text.** Every offset
+counts the block's text as drawn: inserted words in, struck ones out. An
+edit made after a comment was queued, earlier in the same block, moved that
+text under the comment's words, and its highlight slid off them. In a table
+that is every edit, since the table is one block. A queued selection now
+also keeps its span in the text as the frozen source renders it, which no
+edit moves (`textReadings`, `noteQueuedSelectionSource`), and every render
+puts it back on the page from there.
+
+**The window's animation.** macOS animates a window into and out of full
+screen, and Chromium can be asked for one of the two at a time. Told to
+leave while the window is still animating in, Electron lets the window go
+back but reports the tab as still full screen for the length of the
+transition, so the page is never told it left; its next request is then
+granted by the page alone, in a window that is not full screen, and ends at
+whatever next makes the two compare notes (a resize, a screenshot). So the
+view asks for nothing while the window it moved is still moving: main sends
+the end of each animation (`window-full-screen`), a close the user asks for
+inside the entry happens when it has arrived, and an entry asked for inside
+the exit is made when the window is back (`createTableFocus`). The image
+viewer has the same exposure and no such gate.
+
+Everything outside a full-screen element is inert, so the keyboard rests on
+the scroll element while the view is up (`focusViewer`), and the window's
+toasts, drawn under it, are shown inside it. Esc is locked to the page
+(`navigator.keyboard.lock`), so it backs out of a comment or an edit before
+it closes the table.
+
+`test/markdown-table-fullscreen.test.js` drives the two views, the marks,
+the count and the selection's place in jsdom;
+`test/e2e/md-table-fullscreen.mjs` runs it in the app, where the box sits,
+the refresh under it, and the window's animation.
+
 ## Open questions
 
 - Default wording of the instruction template (tune against real agent behavior).

@@ -46,6 +46,10 @@ contextBridge.exposeInMainWorld('pty', {
   // Listen for caret insertion trigger from main process (Ctrl+K/Cmd+K)
   onInsertCaretPosition: (callback) => ipcRenderer.on('insert-caret-position', () => callback()),
   onShowCaretDiagnostics: (callback) => ipcRenderer.on('show-caret-diagnostics', () => callback()),
+  // The window's own full screen: where it is now, and the end of each
+  // animation into or out of it.
+  isWindowFullScreen: () => ipcRenderer.invoke('is-window-full-screen'),
+  onWindowFullScreen: (callback) => ipcRenderer.on('window-full-screen', (_event, fullscreen) => callback(fullscreen)),
   // Open the most recent viewer candidate from the terminal scrollback. No chord
   // sends this any more; the e2e harness drives it to put a viewer on screen.
   onOpenRecentViewerUrl: (callback) => ipcRenderer.on('open-recent-viewer-url', () => callback()),

@@ -946,7 +946,7 @@ function toggleViewerFullSize() {
 
 // Single entry point for every chord source (main window and webview guest).
 function handleViewerShortcut(action) {
-  if (document.querySelector('.at-fullscreen-viewer')) return;
+  if (document.querySelector('.at-fullscreen-surface')) return;
   if (action === 'selector') { toggleViewerSelector(); return; }
   if (action === 'toggle') { toggleViewerVisibility(); return; }
   if (action === 'size') { toggleViewerFullSize(); return; }
@@ -954,6 +954,15 @@ function handleViewerShortcut(action) {
 
 // Open-the-most-recent channel: no chord sends it, but the e2e harness does.
 window.pty.onOpenRecentViewerUrl(() => { queueRecentViewerOpen(); });
+// The window's own full screen, as main reports it, for a view that takes the
+// screen (src/table-inspector.js): once at the start, then as each animation ends.
+{
+  const announce = (fullscreen) => window.dispatchEvent(
+    new CustomEvent('at-window-fullscreen', { detail: { fullscreen: !!fullscreen } }),
+  );
+  window.pty.onWindowFullScreen(announce);
+  window.pty.isWindowFullScreen().then(announce, () => {});
+}
 // A batch went to the prompt unsubmitted (any surface): the user types there
 // next, so the same withdraw as typing — viewers roll up, terminal focused.
 if (typeof window.pty.onToPrompt === 'function') {
@@ -3141,7 +3150,7 @@ terminal.onSelectionChange(() => {
 // aimed at the terminal, so Esc still closes a viewer or a picker that has focus.
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
-  if (document.querySelector('.at-fullscreen-viewer')) return;
+  if (document.querySelector('.at-fullscreen-surface')) return;
   // Esc in the search field means "close search", frozen or not — the input's
   // own handler does that, and closeSearchBar refocuses the terminal so the
   // next Esc reaches the freeze cancel below. Without this the frozen branch

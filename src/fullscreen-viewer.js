@@ -27,7 +27,9 @@ function createFullscreenViewer() {
     const listeners = new window.AbortController();
     const { signal } = listeners;
     current = { panel, listeners, focus, onClose };
-    panel.classList.add('at-fullscreen-viewer', 'at-modal-overlay');
+    // at-fullscreen-surface: the shell's own keys stand down under anything
+    // that owns the screen (the md viewer's full-screen table carries it too).
+    panel.classList.add('at-fullscreen-viewer', 'at-fullscreen-surface', 'at-modal-overlay');
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-modal', 'true');
     panel.setAttribute('aria-label', label);

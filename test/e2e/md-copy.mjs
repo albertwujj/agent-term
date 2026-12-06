@@ -160,11 +160,13 @@ try {
   const titleBar = page.locator('.vb-shell.vb-md .vb-title');
   const titleBeforeExpand = await titleBar.textContent();
   await expandTable.click();
-  await page.waitForFunction(() => document.fullscreenElement?.classList.contains('md-table-inspector'));
-  const expandedTable = page.getByRole('dialog', { name: 'Expanded table' });
-  assert.deepEqual(await expandedTable.locator('th').allTextContents(), ['Lab', 'Host', 'Status']);
-  assert.equal(await expandedTable.locator('tbody tr').count(), 2);
-  const tableFits = await expandedTable.getByRole('region', { name: 'Table contents' })
+  await page.waitForFunction(() => document.fullscreenElement?.classList.contains('md-table-focus'));
+  // The page's own table is what is shown: of the document, only it is visible.
+  const expandedTable = page.getByRole('region', { name: 'Expanded table' });
+  assert.deepEqual(await expandedTable.locator('th:visible').allTextContents(), ['Lab', 'Host', 'Status']);
+  assert.equal(await expandedTable.locator('tbody tr:visible').count(), 2);
+  assert.equal(await expandedTable.locator('.md-viewer-body :is(h1, h2, p, ol):visible').count(), 0);
+  const tableFits = await expandedTable.locator('.primary .md-page-viewport')
     .evaluate((el) => el.scrollWidth <= el.clientWidth);
   assert.equal(tableFits, true);
   await page.keyboard.press('Escape');
@@ -184,7 +186,7 @@ try {
   assert.equal(await expandedTable.count(), 0);
 
   await page.locator('.md-viewer-body thead th').filter({ hasText: 'Lab' }).first().dblclick();
-  await page.waitForFunction(() => document.fullscreenElement?.classList.contains('md-table-inspector'));
+  await page.waitForFunction(() => document.fullscreenElement?.classList.contains('md-table-focus'));
   await expandedTable.getByRole('button', { name: 'Close' }).click();
   await expandedTable.waitFor({ state: 'detached' });
   assert.equal(await expandTable.isVisible(), true);
@@ -274,11 +276,37 @@ try {
   assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), imageBlock);
   console.log('PASS modifier-copy writes the containing block source');
 
+  // A viewer that takes the screen moves the window. On macOS that is an
+  // animation, whose end lays the page out once more and takes the pointer's
+  // capture, so what measures or drags next waits for the window to say it
+  // arrived, and for the element to hold its size.
+  await app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    win.on('enter-full-screen', () => { globalThis.__windowFullscreen = true; });
+    win.on('leave-full-screen', () => { globalThis.__windowFullscreen = false; });
+  });
+  const windowArrived = async (fullscreen, selector) => {
+    if (process.platform === 'darwin') {
+      for (let tries = 0; (await app.evaluate(() => globalThis.__windowFullscreen)) !== fullscreen; tries++) {
+        assert.ok(tries < 100, `the window ${fullscreen ? 'enters' : 'leaves'} full screen`);
+        await page.waitForTimeout(100);
+      }
+    }
+    await page.waitForFunction((selector) => {
+      const el = document.querySelector(selector);
+      const rect = el && el.getBoundingClientRect();
+      const size = rect ? `${selector} ${rect.width}x${rect.height}` : '';
+      const same = !!size && window.__sizeSeen === size;
+      window.__sizeSeen = size;
+      return same;
+    }, selector, { polling: 300 });
+  };
   const expanded = page.getByRole('dialog', { name: 'Expanded image' });
   const { x, y } = await imagePoint('Wide diagram');
   await page.mouse.dblclick(x, y);
   await page.waitForFunction(() => document.fullscreenElement?.classList.contains('md-image-inspector'));
   assert.equal(await expanded.locator('img').getAttribute('alt'), 'Wide diagram');
+  await windowArrived(true, '.md-image-stage');
   const stage = expanded.locator('.md-image-stage');
   const { frame, image } = await stage.evaluate((el) => ({
     frame: el.getBoundingClientRect().toJSON(),
@@ -305,6 +333,9 @@ try {
   assert.equal(await page.locator('img.md-copy-image').getAttribute('alt'), 'Wide diagram');
   assert.equal(await page.locator('.vb-shell.vb-md').evaluate((el) => el === document.activeElement), true);
   console.log('PASS double-click fits the exact image, zooms further, and Escape returns to its selection');
+
+  // What follows measures the pages: they have their size again first.
+  await windowArrived(false, '.vb-md.open .primary .md-page-viewport');
 
   // Let the user turn the page before the image above it gets its dimensions.
   let releaseImage;

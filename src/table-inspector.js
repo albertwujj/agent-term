@@ -1,60 +1,414 @@
-function openTableInspector(viewer, source, { onClose, onLinkClick }) {
-  if (viewer.isOpen()) return;
-  ensureStyles();
-  const panel = document.createElement('div');
-  panel.className = 'md-table-inspector';
-  panel.innerHTML = `
-    <div class="md-table-viewport" role="region" aria-label="Table contents" tabindex="0"></div>
-    <div class="at-fullscreen-toolbar">
-      <button type="button" data-close title="Close table (Esc)">Close</button>
-    </div>`;
-  const viewport = panel.querySelector('.md-table-viewport');
-  // Copy the rendered rows without the outer table's viewer anchor or state.
-  const table = document.createElement('table');
-  for (const child of source.children) table.appendChild(child.cloneNode(true));
-  table.style.setProperty('--table-columns', table.rows[0]?.cells.length || 1);
-  table.querySelector('.md-edit-caret')?.remove();
-  // The spread caches rendered image heights at its own column width.
-  for (const image of table.querySelectorAll('img')) image.style.removeProperty('height');
-  table.addEventListener('click', (event) => {
-    const link = event.target.closest?.('a[href]');
-    if (!link) return;
-    event.preventDefault();
-    onLinkClick(event, link);
-  });
-  viewport.appendChild(table);
-  viewer.open(panel, { label: 'Expanded table', initialFocus: viewport, onClose });
+// A table of the markdown viewer, full screen.
+//
+// The page's own table is what is shown, not a copy of it: the viewer's
+// scroll element takes the screen and a stylesheet keyed to the table's
+// anchor id hides everything in the left page's article but the table and
+// what rests under it (queued comments, edit notes, threads, the open
+// composer). The comment and edit code therefore runs on the same elements
+// and the same state as on the page, and what is queued or pending in one
+// view is there in the other.
+//
+// On the page a comment's unit is the block, and its composer sits under the
+// block. Here the block is the whole screen and the unit is the cell, so a
+// comment is a spreadsheet's (Excel, Sheets and Numbers agree on it): its
+// box opens beside the cell, a mark in the cell's corner says one is waiting
+// there, a click on that cell or a resting pointer shows it again, and the
+// bar counts what waits and steps through it. The box has the grip of the
+// terminal's comment bubble, to pull it off what it covers. An edit is typed
+// in the cell itself; its note is the one thing docked, at the bottom edge,
+// as a sheet's formula bar is docked while a cell is edited in place.
+
+const FOCUS_CLASS = 'md-table-focus';
+// The shell's key handlers (viewer chords, the terminal's Esc) stand down
+// while anything owns the screen; the image viewer's panel carries it too.
+const SURFACE_CLASS = 'at-fullscreen-surface';
+// macOS animates a window into and out of full screen, and Chromium can be
+// asked for one of the two at a time. Told to leave while the window is still
+// animating in, it lets the window go back but never tells the page, which
+// then believes it is leaving for good: its next full screen is the page's
+// alone, in a window that is not, and ends with whatever next makes the two
+// compare notes. So the view asks for nothing while the window it moved is
+// still moving. Main says when each animation ends (renderer.js relays it as
+// 'at-window-fullscreen'); where nothing says, a length they stay under does.
+const WINDOW_ANIMATES = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || '');
+const ANIMATION_MS = 900;
+const ANIMATION_UNREPORTED_MS = 3000; // an end main never reported
+
+function cssString(value) {
+  return String(value == null ? '' : value).replace(/["\\]/g, '\\$&');
+}
+
+// The rules that pick one table out of the article. Kept as a stylesheet, not
+// as classes on the elements: the article is rebuilt on every render, and
+// what rests under a block is put there by many hands.
+function tableFocusRules(anchorId) {
+  const id = cssString(anchorId);
+  const T = `[data-md-anchor-id="${id}"]`;
+  const article = `.${FOCUS_CLASS} .md-spread-pane.primary .md-viewer-body`;
+  // The table, the blocks it is nested in, and what rests under it.
+  const keep = `:is(${T}, :has(${T}), [data-md-comment-anchor-id="${id}"], `
+    + `.md-pending-note-mark[data-md-hunk-key="${id}"], ${T} ~ .md-editing-strip, ${T} ~ .md-runbook-notice)`;
+  const under = `:is([data-md-comment-anchor-id="${id}"], .md-pending-note-mark[data-md-hunk-key="${id}"], `
+    + `${T} ~ .md-editing-strip, ${T} ~ .md-runbook-notice)`;
+  const dock = `:is(.md-editing-strip, .md-runbook-notice)`;
+  return `
+    ${article} > :not(${keep}),
+    ${article} :has(${T}) > :not(${keep}) { display: none !important; }
+    /* A quote or list item the table sits in: its box goes, and with a zero
+       font so does any text of its own beside the table. */
+    ${article} :has(${T}) {
+      display: block !important; margin: 0 !important; padding: 0 !important;
+      border: 0 !important; background: none !important; box-shadow: none !important;
+      outline: 0 !important; list-style: none !important; animation: none !important;
+      max-width: none !important; font-size: 0 !important; line-height: 0 !important;
+    }
+    ${article} ${T} {
+      width: 100%; margin: 0; table-layout: fixed;
+      border-collapse: separate; border-spacing: 0;
+      border-top: 1px solid #d8dee6; border-left: 1px solid #d8dee6;
+      background-color: #f9fafb; color: #111827;
+      font: 15px/1.5 system-ui, sans-serif;
+    }
+    ${article} ${T}.md-comment-target-active { background-color: rgba(250, 204, 21, 0.2); }
+    ${article} ${T}.md-sealed {
+      padding: 0; border: 1.5px solid rgba(100, 116, 139, 0.55); border-radius: 0;
+    }
+    ${article} ${T} :is(th, td) {
+      padding: 8px 12px; border: 0;
+      border-right: 1px solid #d8dee6; border-bottom: 1px solid #d8dee6;
+    }
+    ${article} ${T} thead { position: sticky; top: 0; z-index: 4; cursor: auto; background: #e3e8ef; }
+    ${article} ${T} th { text-align: start; }
+    /* A comment waits on this cell: a spreadsheet's corner mark. */
+    ${article} ${T} :is(th, td).md-cell-waiting {
+      background-image: linear-gradient(to bottom left, #d97706 50%, transparent 50%);
+      background-position: top right; background-size: 10px 10px; background-repeat: no-repeat;
+    }
+    ${article} ${T} th:not(.md-comment-target-active) { background-color: transparent; }
+    ${article} ${T} img { max-width: 100%; height: auto !important; }
+    ${article} ${T} code { padding: 1px 3px; border-radius: 3px; background: #e2e8f0; }
+    ${article} ${T} a { color: #1d4ed8; }
+    /* What rests under the table keeps a reading width and its place on
+       screen while the table scrolls sideways; the sizes are the page's, in
+       pixels, since a block the table is nested in has no font to scale. */
+    ${article} ${under} {
+      position: sticky; left: 16px; box-sizing: border-box;
+      width: min(760px, 100vw - 32px); font-size: 17px; line-height: 1.62;
+    }
+    ${article} ${under}:is(.md-thread-resolved-line, .md-thread-waiting-line, .md-pending-note-mark, .md-queued-comment-mark) {
+      font-size: 12.6px; line-height: 1.5;
+    }
+    ${article} ${under}:is(.md-thread-card, .md-queued-comment-card) { font-size: 13.6px; }
+    ${article} ${under}.md-runbook-notice { font-size: 13px; line-height: 1.4; }
+    ${article} ${under}.md-resolved-item { width: min(742px, 100vw - 50px); }
+    /* The edit's note stays on screen. */
+    ${article} ${under}${dock} {
+      bottom: 8px; z-index: 3;
+      box-shadow: 0 6px 18px rgba(15, 23, 42, 0.18);
+    }
+    /* The composer floats at its cell: the viewer sets left and top. */
+    ${article} ${under}.md-comment-card {
+      position: absolute; left: 16px; top: 0; z-index: 3;
+      width: min(440px, 100vw - 32px); margin: 0 !important;
+      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.26);
+    }
+    ${article} ${T} + ${under}, ${article} ${T} + .md-keep-spacer + ${under} { margin-top: 12px; }
+  `;
 }
 
 function ensureStyles() {
-  if (document.getElementById('md-table-inspector-style')) return;
+  if (document.getElementById('md-table-focus-style')) return;
   const style = document.createElement('style');
-  style.id = 'md-table-inspector-style';
+  style.id = 'md-table-focus-style';
   style.textContent = `
-    .md-table-viewport {
-      box-sizing: border-box; flex: 1 1 auto; min-height: 0; min-width: 0;
-      overflow: auto; padding: 0 16px 12px; color-scheme: light;
-      scrollbar-width: thin; scrollbar-color: #aeb8c5 transparent;
-      background: #eef1f5; color: #111827; font: 15px/1.5 system-ui, sans-serif;
+    /* Fixed, for where full screen is refused: the table then fills the
+       viewer's band. Full screen itself needs none of it. */
+    .md-viewer-scroll.${FOCUS_CLASS} {
+      position: fixed; inset: 0; z-index: 10001;
+      display: flex; flex-direction: column;
+      background-color: #eef1f5; transition: none; outline: none;
     }
-    .md-table-viewport:focus-visible { outline: 2px solid #6380a6; outline-offset: -2px; }
-    .md-table-viewport table {
-      width: 100%; min-width: calc(var(--table-columns) * 8rem);
-      table-layout: fixed; border-collapse: separate; border-spacing: 0;
-      border-top: 1px solid #d8dee6; border-left: 1px solid #d8dee6;
-      background: #f9fafb;
+    .${FOCUS_CLASS}::backdrop { background: #eef1f5; }
+    .${FOCUS_CLASS} > .md-spread-layout {
+      display: block; flex: 1 1 auto; min-height: 0; height: auto; padding: 0;
     }
-    .md-table-viewport :is(th, td) {
-      padding: 8px 12px; vertical-align: top; overflow-wrap: anywhere;
-      border-right: 1px solid #d8dee6; border-bottom: 1px solid #d8dee6;
+    .${FOCUS_CLASS} .md-spread-pane.secondary,
+    .${FOCUS_CLASS} .md-recap-veil,
+    .${FOCUS_CLASS} .md-bottom-spacer,
+    .${FOCUS_CLASS} .md-keep-spacer { display: none !important; }
+    .${FOCUS_CLASS} .md-spread-pane.primary {
+      height: 100%; padding: 0; overflow: visible; isolation: auto;
     }
-    .md-table-viewport thead { position: sticky; top: 0; z-index: 1; background: #e3e8ef; }
-    .md-table-viewport th { font-weight: 600; text-align: start; }
-    .md-table-viewport img { max-width: 100%; height: auto; }
-    .md-table-viewport code { padding: 1px 3px; border-radius: 3px; background: #e2e8f0; }
-    .md-table-viewport a { color: #1d4ed8; }
+    .${FOCUS_CLASS} .md-spread-pane.primary::before { content: none; }
+    .${FOCUS_CLASS} .md-spread-pane.primary > .md-page-viewport {
+      height: 100% !important; overflow: auto; overscroll-behavior: contain;
+    }
+    /* As wide as the screen, and no narrower than its columns can be read
+       at: past that the table scrolls sideways. */
+    .${FOCUS_CLASS} .md-spread-pane.primary .md-viewer-body {
+      box-sizing: border-box; width: auto; max-width: none; min-height: 0;
+      min-width: calc(var(--md-table-columns, 1) * 8rem + 32px);
+      margin: 0; padding: 0 16px 12px;
+      position: relative; /* what the composer's left and top count from */
+    }
+    .md-table-focus-bar {
+      display: flex; align-items: center; flex: 0 0 auto; gap: 10px;
+      min-height: 26px; padding: 7px 10px; background: #30343c; color: #f0f2f5;
+      font: 13px system-ui, sans-serif;
+    }
+    .md-table-focus-bar .md-bar-hint { padding: 0 2px; font-size: 13px; }
+    .md-table-focus-space { flex: 1 1 auto; }
+    .md-table-focus-pending { display: flex; align-items: center; gap: 8px; }
+    .md-table-focus-pending[hidden] { display: none; }
+    .md-table-focus-bar button {
+      padding: 4px 9px; border: 1px solid #696f79; border-radius: 4px;
+      background: #454b55; color: inherit; cursor: pointer; font: inherit;
+    }
+    .md-table-focus-bar button:hover { background: #565e6a; }
+    .md-table-focus-bar button.md-table-focus-count { border-color: transparent; background: none; }
+    .md-table-focus-bar button.md-table-focus-count:hover { background: #454b55; }
+    .md-table-focus-bar button.md-table-focus-send { border-color: #2c974b; background: #1f883d; }
+    .md-table-focus-bar button.md-table-focus-send:hover { background: #2c974b; }
+    /* The composer's grip, as on the terminal's bubble. */
+    .${FOCUS_CLASS} .md-card-grip {
+      display: flex; align-items: center; justify-content: center;
+      height: 12px; margin: -5px -4px 4px; cursor: move; user-select: none;
+    }
+    .${FOCUS_CLASS} .md-card-grip::before {
+      content: ''; width: 26px; height: 3px; border-radius: 2px; background: rgba(15, 23, 42, 0.24);
+    }
+    .${FOCUS_CLASS} .md-card-grip:hover::before { background: rgba(15, 23, 42, 0.5); }
+    /* The app's toasts are drawn on the window, under a full-screen element. */
+    .md-table-focus-toast {
+      position: absolute; top: 16px; left: 50%; transform: translateX(-50%);
+      z-index: 5; max-width: 60vw; padding: 10px 18px; border-radius: 8px;
+      background: #1f2328; color: #fff; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.3);
+      font: 500 14px/1.4 system-ui, sans-serif; text-align: center; cursor: default;
+      white-space: pre-wrap; opacity: 1; transition: opacity 320ms ease;
+    }
+    .md-table-focus-toast.error { background: #b42318; }
+    .md-table-focus-toast.out { opacity: 0; }
   `;
   document.head.appendChild(style);
 }
 
-module.exports = { openTableInspector };
+// host: the viewer's scroll element. onClose: the view's own Close. onExit:
+// full screen ended from outside (the system's own exit), so the viewer has
+// to leave the view too. onReattached: the host was taken out of full screen
+// after leave() had returned (see leaveFullscreen), so the viewer redraws
+// what that undid. onNext, onSend: the bar's count of what is waiting (it
+// opens the next of it) and its Send.
+function createTableFocus(host, { onClose, onExit, onReattached, onNext, onSend } = {}) {
+  let current = null;
+  let moving = null; // 'in' | 'out': the window is animating that way for this view
+  let movingTimer = 0;
+  let ownsWindow = false; // the window is full screen because this view asked
+  let windowFullscreen = null; // main's last word; null where nothing reports
+  const waiting = [];
+
+  function began(direction) {
+    if (!WINDOW_ANIMATES) return;
+    moving = direction;
+    clearTimeout(movingTimer);
+    movingTimer = setTimeout(still, windowFullscreen === null ? ANIMATION_MS : ANIMATION_UNREPORTED_MS);
+  }
+
+  // The window has stopped: what was asked for meanwhile happens now.
+  function still() {
+    clearTimeout(movingTimer);
+    moving = null;
+    if (!current) leaveFullscreenLate();
+    else if (!current.asked) request(current);
+    for (const fn of waiting.splice(0)) fn();
+  }
+
+  window.addEventListener('at-window-fullscreen', (event) => {
+    windowFullscreen = !!(event.detail && event.detail.fullscreen);
+    if (moving === (windowFullscreen ? 'in' : 'out')) still();
+  });
+
+  function request(entry) {
+    entry.asked = true;
+    // A window the user had already made full screen has nothing to animate.
+    ownsWindow = windowFullscreen !== true;
+    if (ownsWindow) began('in');
+    const refused = () => { if (moving === 'in') still(); };
+    try {
+      const asked = host.requestFullscreen && host.requestFullscreen();
+      if (asked && asked.then) asked.then(() => { if (current !== entry) leaveFullscreenLate(); }, refused);
+      else refused();
+    } catch { refused(); }
+  }
+
+  // Taking the element out of the document is what ends its full screen; it
+  // goes straight back where it was. exitFullscreen() is not used: its
+  // promise settles only once the window is back, and one asked for too
+  // early never does (the image viewer removes its panel for the same
+  // reason). Out of the document the element's scrollers lose their place,
+  // the keyboard leaves it, and live ranges inside it collapse: the place is
+  // put back here, the rest is the viewer's to redraw. True when it was
+  // taken out.
+  function leaveFullscreen() {
+    if (document.fullscreenElement !== host || !host.parentNode) return false;
+    const scrollers = Array.from(host.querySelectorAll('.md-page-viewport'))
+      .map((el) => [el, el.scrollLeft, el.scrollTop]);
+    const parent = host.parentNode;
+    const next = host.nextSibling;
+    host.remove();
+    parent.insertBefore(host, next);
+    for (const [el, left, top] of scrollers) {
+      el.scrollLeft = left;
+      el.scrollTop = top;
+    }
+    try { if (navigator.keyboard && navigator.keyboard.unlock) navigator.keyboard.unlock(); } catch {}
+    if (ownsWindow) began('out');
+    return true;
+  }
+
+  // A full screen that outlived the view: an entry granted after the view
+  // was left. It ends once the window has stopped.
+  function leaveFullscreenLate() {
+    if (current || moving === 'in') return;
+    if (leaveFullscreen() && typeof onReattached === 'function') onReattached();
+  }
+
+  document.addEventListener('fullscreenchange', () => {
+    if (!current) {
+      leaveFullscreenLate();
+      return;
+    }
+    if (document.fullscreenElement === host) {
+      current.entered = true;
+    } else if (current.entered) {
+      current.entered = false;
+      if (ownsWindow) began('out');
+      if (typeof onExit === 'function') onExit();
+    }
+  });
+
+  function enter(anchorId) {
+    if (current) return false;
+    ensureStyles();
+    const style = document.createElement('style');
+    style.textContent = tableFocusRules(anchorId);
+    document.head.appendChild(style);
+    const bar = document.createElement('div');
+    bar.className = 'md-table-focus-bar';
+    // A press must not take the keyboard from an open composer or edit.
+    const button = (label, className, title, onClick) => {
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.className = className;
+      el.textContent = label;
+      el.title = title;
+      el.addEventListener('mousedown', (event) => event.preventDefault());
+      el.addEventListener('click', () => { if (typeof onClick === 'function') onClick(); });
+      return el;
+    };
+    const space = document.createElement('span');
+    space.className = 'md-table-focus-space';
+    // What is waiting to be sent rests under the table's last row, which may
+    // be screens away: the bar keeps its count in sight, as the terminal's
+    // footer does.
+    const pending = document.createElement('span');
+    pending.className = 'md-table-focus-pending';
+    pending.hidden = true;
+    const count = button('', 'md-table-focus-count', 'Open the next one waiting', onNext);
+    pending.append(count, button('Send', 'md-table-focus-send', 'Send everything waiting', onSend));
+    bar.append(space, pending, button('Close', 'md-table-focus-close', 'Close table (Esc)', onClose));
+    current = { anchorId, style, bar, pending, count, asked: false, entered: false };
+    host.classList.add(FOCUS_CLASS, SURFACE_CLASS);
+    host.setAttribute('role', 'region');
+    host.setAttribute('aria-label', 'Expanded table');
+    host.setAttribute('tabindex', '-1'); // the viewer's keys rest here (focusViewer)
+    host.appendChild(bar);
+    // A window still on its way back from the last table is asked when it
+    // has arrived (still()); until then the view fills the window it has.
+    if (moving !== 'out') request(current);
+    // Full screen takes Esc for itself and leaves; held, it stays the page's
+    // key, so Esc backs out of a comment or an edit before it closes the table.
+    try {
+      const locked = navigator.keyboard && navigator.keyboard.lock && navigator.keyboard.lock(['Escape']);
+      if (locked && locked.catch) locked.catch(() => {});
+    } catch {}
+    return true;
+  }
+
+  // The table's anchor id counts blocks from the top, so a refresh that adds
+  // a block above gives the same table a new one.
+  function retarget(anchorId) {
+    if (!current || current.anchorId === anchorId) return;
+    current.anchorId = anchorId;
+    current.style.textContent = tableFocusRules(anchorId);
+  }
+
+  function leave() {
+    if (!current) return false;
+    const { style, bar } = current;
+    current = null;
+    style.remove();
+    bar.remove();
+    for (const toast of host.querySelectorAll('.md-table-focus-toast')) toast.remove();
+    host.classList.remove(FOCUS_CLASS, SURFACE_CLASS);
+    host.removeAttribute('role');
+    host.removeAttribute('aria-label');
+    host.removeAttribute('tabindex');
+    host.style.removeProperty('--md-table-columns');
+    if (!leaveFullscreen()) {
+      try { if (navigator.keyboard && navigator.keyboard.unlock) navigator.keyboard.unlock(); } catch {}
+    }
+    return true;
+  }
+
+  // True while the window is animating into the full screen this view asked
+  // for: a close the user asks for then is one for whenStill.
+  function settling() {
+    return !!current && moving === 'in';
+  }
+
+  function whenStill(fn) {
+    if (moving) waiting.push(fn);
+    else fn();
+  }
+
+  function setColumns(count) {
+    if (current) host.style.setProperty('--md-table-columns', String(Math.max(1, count || 1)));
+  }
+
+  // '' when nothing waits.
+  function setPending(label) {
+    if (!current) return;
+    current.pending.hidden = !label;
+    current.count.textContent = label || '';
+  }
+
+  function toast(message, { variant = 'info' } = {}) {
+    if (!current || !message) return null;
+    for (const old of host.querySelectorAll('.md-table-focus-toast')) old.remove();
+    const el = document.createElement('div');
+    el.className = `md-table-focus-toast${variant === 'error' ? ' error' : ''}`;
+    el.setAttribute('role', 'status');
+    el.textContent = String(message);
+    el.addEventListener('click', () => el.remove());
+    host.appendChild(el);
+    const stay = variant === 'error' ? 6000 : 2600;
+    setTimeout(() => el.classList.add('out'), stay);
+    setTimeout(() => el.remove(), stay + 400);
+    return el;
+  }
+
+  return {
+    enter,
+    leave,
+    settling,
+    whenStill,
+    retarget,
+    setColumns,
+    setPending,
+    toast,
+    isOn: () => !!current,
+    get bar() { return current ? current.bar : null; },
+  };
+}
+
+module.exports = { createTableFocus, tableFocusRules, SURFACE_CLASS };

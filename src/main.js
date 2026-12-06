@@ -2958,6 +2958,14 @@ function createWindow() {
   mainWindow.on('focus', noteUserInput);
   mainWindow.on('focus', notePresence);
   mainWindow.on('focus', deliverOlderCodeNotice);
+  // The end of each full-screen animation, for a view that takes the screen
+  // and has to give it back (src/table-inspector.js): asked to leave while
+  // macOS is still animating in, Chromium loses track of where it is.
+  for (const [event, fullscreen] of [['enter-full-screen', true], ['leave-full-screen', false]]) {
+    mainWindow.on(event, () => {
+      if (!mainWindow.isDestroyed()) mainWindow.webContents.send('window-full-screen', fullscreen);
+    });
+  }
   mainWindow.on('close', (event) => {
     if (quitting || closeEndsSession || !hidesOnClose()) return;
     event.preventDefault();
@@ -4355,6 +4363,11 @@ ipcMain.handle('get-caret-position', async () => {
     frontendPort: FRONTEND_PORT,
     backendPort: NAVIGATOR_PORT,
   });
+});
+
+ipcMain.handle('is-window-full-screen', (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  return !!(win && !win.isDestroyed() && win.isFullScreen());
 });
 
 ipcMain.handle('get-caret-diagnostics', async () => {

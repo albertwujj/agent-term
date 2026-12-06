@@ -19,7 +19,7 @@ const { createWheelTurns, wheelDeltaPx } = require('./wheel-turns');
 const { copyImageToClipboard } = require('./image-clipboard');
 const { createFullscreenViewer } = require('./fullscreen-viewer');
 const { openImageInspector } = require('./image-inspector');
-const { openTableInspector } = require('./table-inspector');
+const { createTableFocus } = require('./table-inspector');
 const { createViewerBand } = require('./viewer-band');
 const { createUnseenTracker, elementIsShown } = require('./viewer-updates');
 const { createComposer, toPromptAction, shiftModEnterLabel, modKeyLabel, isModKey, isMac, isPasteCommentShortcut } = require('./comment-ui');
@@ -1250,7 +1250,7 @@ function createMarkdownViewer({
   readMarkdownThreads,
   addMarkdownThreadMessage,
   remindMarkdownThread,
-  showToast,
+  showToast: showAppToast,
   openURL,
   openDocPath,
   getTerminalMetrics,
@@ -1354,9 +1354,30 @@ function createMarkdownViewer({
     // cache-buster so a regenerated image refetches without an md change.
     imageVersions: new Map(),
     imageRefreshPending: false,
+    // The table shown full screen (enterTableFocus), or null: its anchor id,
+    // and what the page was at when the view opened.
+    tableFocus: null,
   };
 
   const fullscreenViewer = createFullscreenViewer();
+  // The full-screen table's chrome; made with the scroll element it works on.
+  let tableFocusView = null;
+
+  // Where the keyboard rests while the viewer has it and no field does. Full
+  // screen makes everything outside its element inert, the band's shell
+  // included, so under a table full screen the table's own element takes it;
+  // it is inside the shell, and a key from it is still a key from the viewer.
+  function focusViewer() {
+    const el = state.tableFocus ? state.scroll : state.shell;
+    try { el.focus({ preventScroll: true }); } catch {}
+  }
+
+  // The app's toasts are drawn on the window, which a full-screen element
+  // covers, so there the table's view shows them.
+  function showToast(message, options) {
+    if (state.tableFocus && tableFocusView) return tableFocusView.toast(message, options);
+    return typeof showAppToast === 'function' ? showAppToast(message, options) : null;
+  }
 
   // Chrome (shell, bar, hide/roll-up, sizing, hue, Esc) is the shared band; this
   // viewer only fills the content slot (the spread) + a bar widget (the comment
@@ -1383,6 +1404,7 @@ function createMarkdownViewer({
     // show — close it (clearing its highlights) so Ctrl-F targets the terminal.
     onHide: () => {
       fullscreenViewer.close(false);
+      exitTableFocus({ rearm: false });
       // Rolling up abandons the transient target/selection (and clears the bar
       // hint with it). Leaves live edits and open composers untouched.
       clearActiveTarget();
@@ -1393,6 +1415,7 @@ function createMarkdownViewer({
     },
     onClose: () => {
       fullscreenViewer.close(false);
+      exitTableFocus({ restore: false });
       resetCopyModifier();
       teardownMarkdown();
       if (typeof onClose === 'function') onClose();
@@ -1481,7 +1504,7 @@ function createMarkdownViewer({
       copyBtn.button.addEventListener('pointerenter', handleCopyModifier);
       copyBtn.button.addEventListener('pointermove', handleCopyModifier);
       const expandTableBtn = band.makeBtn('Expand table', 'Expand table (or double-click its header)', () => {
-        openRenderedTable(state.activeTarget);
+        enterTableFocus(state.activeTarget);
       });
       expandTableBtn.classList.add('md-expand-table');
       band.barRight.append(expandTableBtn, copyBtn.button);
@@ -1572,6 +1595,13 @@ function createMarkdownViewer({
 
     state.shell = band.shell;
     state.scroll = scroll;
+    tableFocusView = createTableFocus(scroll, {
+      onClose: () => exitTableFocus(),
+      onExit: () => exitTableFocus(),
+      onReattached: () => redrawAfterTableFocus(),
+      onNext: () => openNextWaitingInTableFocus(),
+      onSend: () => sendFromTableFocus(),
+    });
     state.spreadLayout = spreadLayout;
     // The viewports are the scrollers ("panes" to the rest of the code); the
     // outer pane divs only carry the page-margin padding.
@@ -1656,6 +1686,7 @@ function createMarkdownViewer({
   // overlap lines that stitch the seam inside a spread repeat across the flip.
   function flipSpread(direction) {
     if (!state.primaryPane) return;
+    if (state.tableFocus) { scrollTableFocus(0, direction, 'page'); return; }
     // Full page height for the advance arithmetic — the bottom trim from the
     // previous alignment pass must not shrink the flip.
     state.primaryPane.style.height = '';
@@ -1695,6 +1726,7 @@ function createMarkdownViewer({
   // spread, however slowly the wheel rolls.
   const wheelTurns = createWheelTurns({ turn: (direction) => flipSpread(direction) });
   function handleSpreadWheel(event) {
+    if (state.tableFocus) return; // a table full screen scrolls; nothing turns
     handlePaneWheelIntent(event);
     event.preventDefault();
     const pageHeight = state.primaryPane ? state.primaryPane.clientHeight : 0;
@@ -1891,6 +1923,7 @@ function createMarkdownViewer({
   // edges and changes nothing.
   function syncSecondaryPane() {
     if (!state.primaryPane || !state.secondaryPane || !state.secondaryArticle) return;
+    if (state.tableFocus) { syncTableFocus(); return; } // no pages to align
     state.primaryPane.style.height = '';
     state.secondaryPane.style.height = '';
     // Cards and rows first: any that would straddle a page top from here down
@@ -2208,6 +2241,8 @@ function createMarkdownViewer({
   }
 
   function handlePrimaryPaneScroll() {
+    // A table full screen scrolls under whatever is armed; nothing left a page.
+    if (state.tableFocus) { checkUnseenSoon(); return; }
     syncSecondaryPane();
     // An armed cell is a block's kind of target: it stays armed across a turn.
     if (state.activeSelection && !state.activeSelection.cell && !state.activeCard) {
@@ -2473,11 +2508,21 @@ function createMarkdownViewer({
 
   function applyMarkdownReadResult(result, { preserveScroll = false, rendered = null, seats = null, armed = null } = {}) {
     if (!result || !result.success || !state.article || !state.secondaryArticle) return false;
-    const previousScrollTop = preserveScroll && state.primaryPane ? state.primaryPane.scrollTop : 0;
     const previousDoc = state.doc;
     const previousSourceText = state.sourceText;
     const nextSourceText = result.content || '';
     const nextDoc = rendered || renderMarkdownDocument(nextSourceText, markdownImageOptions(result));
+    // A table shown full screen stays up across the refresh when the new
+    // document still has it; the page comes back when it does not.
+    if (state.tableFocus) {
+      const nextId = preserveScroll
+        ? tableFocusAnchorAfter(previousDoc, nextDoc, previousSourceText, nextSourceText)
+        : null;
+      if (nextId) state.tableFocus.nextAnchorId = nextId;
+      else exitTableFocus();
+    }
+    const previousScrollTop = preserveScroll && state.primaryPane ? state.primaryPane.scrollTop : 0;
+    const previousScrollLeft = state.tableFocus && state.primaryPane ? state.primaryPane.scrollLeft : 0;
     const changeRecords = preserveScroll
       ? computeMarkdownChangeRecords({
           oldDoc: previousDoc,
@@ -2510,7 +2555,8 @@ function createMarkdownViewer({
     if (preserveScroll && state.primaryPane) {
       const maxScrollTop = Math.max(0, state.primaryPane.scrollHeight - state.primaryPane.clientHeight);
       state.primaryPane.scrollTop = Math.min(previousScrollTop, maxScrollTop);
-      state.spreadGridTop = state.primaryPane.scrollTop; // re-base the grid after a live refresh
+      if (state.tableFocus) state.primaryPane.scrollLeft = previousScrollLeft;
+      else state.spreadGridTop = state.primaryPane.scrollTop; // re-base the grid after a live refresh
       syncSecondaryPane();
     } else {
       state.spreadGridTop = 0; // a fresh open starts at the top
@@ -3079,7 +3125,7 @@ function createMarkdownViewer({
   // two pages: left alone when either page already holds it, otherwise the
   // spread jumps so it sits a third of the way down the left page.
   function bringIntoSpread(target) {
-    if (!target || !state.primaryPane) return;
+    if (!target || !state.primaryPane || state.tableFocus) return;
     const targetTop = getElementTopInPrimaryArticle(target);
     const paneTop = state.primaryPane.scrollTop;
     const paneHeight = state.primaryPane.clientHeight || 0;
@@ -3145,7 +3191,7 @@ function createMarkdownViewer({
     // Hand focus back to the doc only when it's actually on screen — closing a
     // search as the band rolls up must not focus the hidden shell.
     if (band.isOpen()) {
-      try { state.shell.focus({ preventScroll: true }); } catch {}
+      focusViewer();
     }
     syncSecondaryPane();
     return getMarkdownSearchResult();
@@ -3951,6 +3997,7 @@ function createMarkdownViewer({
   }
 
   function updateSelectionHighlights() {
+    syncWaitingCellMarks(); // they follow what the highlights follow: the queue, and each render
     if (!canUseSelectionHighlights()) return false;
     const highlights = window.CSS.highlights;
 
@@ -4179,7 +4226,39 @@ function createMarkdownViewer({
     }
   }
 
+  // A table full screen has no page to turn: held past its top or bottom
+  // edge, the drag scrolls it, and the selection's end rides the edge.
+  const VDRAG_SCROLL_MS = 40;
+  const VDRAG_SCROLL_PX = 26;
+  function updateVdragScroll(drag, beyond) {
+    drag.scrollDir = beyond;
+    if (!beyond) {
+      if (drag.scrollTimer) { clearInterval(drag.scrollTimer); drag.scrollTimer = null; }
+      return;
+    }
+    if (drag.scrollTimer) return;
+    drag.scrollTimer = setInterval(() => {
+      const vp = viewportRectOf(state.primaryPane);
+      if (state.vdrag !== drag || !state.tableFocus || !drag.scrollDir || !vp) {
+        clearInterval(drag.scrollTimer);
+        drag.scrollTimer = null;
+        return;
+      }
+      state.primaryPane.scrollTop += drag.scrollDir * VDRAG_SCROLL_PX;
+      const table = focusedTable();
+      const head = table && table.tHead ? table.tHead.offsetHeight : 0;
+      const x = Math.max(vp.left + 8, Math.min(drag.x, vp.right - 8));
+      const y = drag.scrollDir > 0 ? vp.bottom - 10 : vp.top + head + 10;
+      const point = resolveArticlePoint(x, y);
+      if (point) {
+        drag.focus = point;
+        scheduleVdragPaint();
+      }
+    }, VDRAG_SCROLL_MS);
+  }
+
   function updateVdragFlip(drag, beyond) {
+    if (state.tableFocus) { updateVdragScroll(drag, beyond); return; }
     if (!beyond) {
       drag.flipDir = 0;
       drag.flipSpent = 0;
@@ -4218,6 +4297,8 @@ function createMarkdownViewer({
       if (s && s.removeAllRanges) try { s.removeAllRanges(); } catch {}
       if (state.spreadLayout) state.spreadLayout.classList.add('md-vdrag');
     }
+    drag.x = event.clientX;
+    drag.y = event.clientY;
     const edges = spreadEdges();
     const beyond = edges ? (event.clientY < edges.top ? -1 : (event.clientY > edges.bottom ? 1 : 0)) : 0;
     updateVdragFlip(drag, beyond);
@@ -4236,6 +4317,7 @@ function createMarkdownViewer({
     document.removeEventListener('mousemove', handleVdragMove, true);
     document.removeEventListener('mouseup', handleVdragUp, true);
     if (drag.flipTimer) clearTimeout(drag.flipTimer);
+    if (drag.scrollTimer) clearInterval(drag.scrollTimer);
     if (state.spreadLayout) state.spreadLayout.classList.remove('md-vdrag');
   }
 
@@ -4367,7 +4449,7 @@ function createMarkdownViewer({
   // window — either edge, so a span cut by the page top pulls back into view
   // the same as one cut by the bottom. The grid follows the scroll.
   function fitSpanOnPane(spanTop, spanBottom, pane) {
-    if (!state.primaryPane) return;
+    if (!state.primaryPane || state.tableFocus) return;
     // Full page height for the fit arithmetic (the flipSpread idiom): a bottom
     // trim left by the previous alignment pass would shrink both the window and
     // the page advance here, mis-aiming the fit by up to a line.
@@ -4408,8 +4490,12 @@ function createMarkdownViewer({
     syncSecondaryPane();
   }
 
-  function fitActiveCommentCard() {
+  function fitActiveCommentCard({ opening = false } = {}) {
     if (!state.activeCard || !state.primaryPane) return;
+    if (state.tableFocus) {
+      seatCardInTableFocus({ opening, reveal: true });
+      return;
+    }
     updateBottomSpacer();
     // The editor height is intentionally capped, so normal panes can fit the
     // active card. Tiny/pathological panes rely on textarea internal scroll.
@@ -4468,6 +4554,13 @@ function createMarkdownViewer({
     const range = s.getRangeAt(0);
     if (!session.el.contains(range.startContainer)) return;
     const offset = getTextOffsetWithin(session.el, range.startContainer, range.startOffset);
+    if (state.tableFocus) {
+      // No page to turn: the table scrolls the caret out from under the
+      // header row and the docked note.
+      updateEditingStripSeat();
+      revealInTableFocus(rectForTextOffset(session.el, offset), session.strip);
+      return;
+    }
     if (caretOffsetVisible(session.el, offset)) {
       updateEditingStripSeat();
       return;
@@ -4558,6 +4651,14 @@ function createMarkdownViewer({
     const session = state.editing;
     if (!session || !session.strip || !session.strip.isConnected) return;
     const strip = session.strip;
+    if (state.tableFocus) {
+      // Docked by the full-screen table's own rules, from its seat in the flow.
+      if (strip.classList.contains('pinned') || strip.previousElementSibling !== session.el) {
+        strip.classList.remove('pinned', 'pinned-top');
+        session.el.insertAdjacentElement('afterend', strip);
+      }
+      return;
+    }
     if (strip.contains(document.activeElement)) return;
     const pane = paneOf(session.el);
     const vp = viewportRectOf(pane);
@@ -4627,6 +4728,7 @@ function createMarkdownViewer({
       const html = state.doc.html || '<div class="md-viewer-loading">Empty markdown file</div>';
       state.article.innerHTML = html;
       state.secondaryArticle.innerHTML = html;
+      adoptTableFocusAnchor(); // a refresh's new id, with the blocks that carry it
       for (const id of landingIds) {
         for (const target of getAnchorElementsById(id)) target.classList.add('md-landing-target');
       }
@@ -5057,12 +5159,80 @@ function createMarkdownViewer({
     syncSecondaryPane();
   }
 
+  // A block's text has two readings once an edit rests in it: as drawn
+  // (inserted words in, struck ones out: what every offset in this file
+  // counts) and as its frozen source renders (the reverse). An edit made
+  // after a comment was queued moves the first under the comment's words and
+  // never the second. So a queued selection keeps its place in the second
+  // (sourceStart, sourceEnd), and every render puts it back on the page from
+  // there: its highlight, and where its composer reopens, stay on its words.
+  function textReadings(root) {
+    const parts = [];
+    const filter = window.NodeFilter || { SHOW_TEXT: 4 };
+    const walker = document.createTreeWalker(root, filter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      const parent = node.parentElement;
+      const tag = parent && parent.tagName ? parent.tagName.toUpperCase() : '';
+      if (!node.nodeValue || !parent || tag === 'SCRIPT' || tag === 'STYLE') continue;
+      parts.push({
+        length: node.nodeValue.length,
+        drawn: !parent.closest('del.md-pending-del, del.md-sent-del'),
+        source: !parent.closest('ins.md-pending-ins, ins.md-sent-ins'),
+      });
+    }
+    return parts;
+  }
+
+  // The span [start, end) of one reading, in the other; null when none of
+  // its characters are in the other (words typed in by an edit since undone).
+  function spanAcrossReadings(root, start, end, from, to) {
+    if (!root || !Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
+    const parts = textReadings(root);
+    // Where the character at `index` of `from` falls in `to`, and whether it is there at all.
+    const cross = (index) => {
+      let a = 0;
+      let b = 0;
+      for (const part of parts) {
+        if (part[from] && index < a + part.length) return { at: b + (part[to] ? index - a : 0), shared: part[to] };
+        if (part[from]) a += part.length;
+        if (part[to]) b += part.length;
+      }
+      return null;
+    };
+    const first = cross(start);
+    const last = cross(end - 1);
+    if (!first || !last) return null;
+    const span = { start: first.at, end: last.at + (last.shared ? 1 : 0) };
+    return span.end > span.start ? span : null;
+  }
+
+  function isOneBlockSelection(comment) {
+    return isMarkdownSelectionKind(comment.targetKind)
+      && (comment.endAnchorId || comment.anchorId) === comment.anchorId
+      && Number.isFinite(comment.selectionStart) && Number.isFinite(comment.selectionEnd);
+  }
+
+  // Taken while the block is drawn as it was when the offsets were counted:
+  // nothing renders between a selection and its comment's queueing.
+  function noteQueuedSelectionSource(comment) {
+    comment.sourceStart = null;
+    comment.sourceEnd = null;
+    if (!isOneBlockSelection(comment) || !comment.target || !comment.target.isConnected) return;
+    const span = spanAcrossReadings(comment.target, comment.selectionStart, comment.selectionEnd, 'drawn', 'source');
+    if (!span) return;
+    comment.sourceStart = span.start;
+    comment.sourceEnd = span.end;
+  }
+
   function insertQueuedMarkdownComment(comment, index) {
     const targetIndex = Number.isInteger(index)
       ? Math.max(0, Math.min(index, state.queuedComments.length))
       : state.queuedComments.length;
+    noteQueuedSelectionSource(comment);
     state.queuedComments.splice(targetIndex, 0, comment);
     createQueuedMarkdownCommentCard(comment);
+    syncTableFocusPending();
   }
 
   function removeQueuedMarkdownComment(comment) {
@@ -5070,6 +5240,7 @@ function createMarkdownViewer({
     if (at !== -1) state.queuedComments.splice(at, 1);
     removeQueuedMarkdownCommentCard(comment);
     updateSelectionHighlights();
+    syncTableFocusPending();
   }
 
   function clearQueuedMarkdownComments() {
@@ -5449,7 +5620,7 @@ function createMarkdownViewer({
   // its keys from the shell.
   function focusCopyTarget() {
     if (state.activeTarget && state.shell) {
-      try { state.shell.focus({ preventScroll: true }); } catch {}
+      focusViewer();
     }
   }
 
@@ -6148,7 +6319,14 @@ function createMarkdownViewer({
     // The edit is done; typing means the prompt again. Without this, focus
     // dies on <body> and the keyboard reaches nothing (a commit-adjacent
     // click that targets a block re-takes focus right after, by design).
-    if (typeof focusTerminal === 'function') focusTerminal();
+    releaseKeyboard();
+  }
+
+  // A table full screen covers the prompt, so there the keyboard stays with
+  // the viewer: Esc and the scroll keys go on working.
+  function releaseKeyboard() {
+    if (state.tableFocus) focusViewer();
+    else if (typeof focusTerminal === 'function') focusTerminal();
   }
 
   function releaseEditingFollowers(session) {
@@ -6170,7 +6348,7 @@ function createMarkdownViewer({
     // drops the in-progress marks and restores any prior overlay untouched.
     reapplyEditDecorations();
     applyPendingMarkdownRefreshIfReady();
-    if (typeof focusTerminal === 'function') focusTerminal();
+    releaseKeyboard();
   }
 
   // Drop a committed edit: remove its overlay and re-decorate. The source was
@@ -6212,6 +6390,20 @@ function createMarkdownViewer({
       const target = article && getArticleAnchorById(article, c.anchorId);
       if (!target) continue; // anchor gone (rare) — the mark returns on the next full render
       c.target = target;
+      // A selection seated by a refresh was found in the new source's own
+      // text; any other keeps the place it had there (textReadings).
+      if (isOneBlockSelection(c)) {
+        const seat = seats && seats.get(c);
+        if (seat && Number.isFinite(seat.selectionStart)) {
+          c.sourceStart = seat.selectionStart;
+          c.sourceEnd = seat.selectionEnd;
+        }
+        const drawn = spanAcrossReadings(target, c.sourceStart, c.sourceEnd, 'source', 'drawn');
+        if (drawn) {
+          c.selectionStart = drawn.start;
+          c.selectionEnd = drawn.end;
+        }
+      }
       if (seats && seats.has(c)) {
         // Send quotes the block as it reads now, which is what the user saw
         // when they sent: the agent and the thread anchor find it on the page.
@@ -6485,9 +6677,12 @@ function createMarkdownViewer({
       // last edit awaiting the send.
       const composers = state.shell ? state.shell.querySelectorAll('.cu-composer') : [];
       const pendingBlocks = state.shell ? state.shell.querySelectorAll('.md-pending-block') : [];
-      const anchor = host && host.isConnected
+      let anchor = host && host.isConnected
         ? host
         : (composers[composers.length - 1] || pendingBlocks[pendingBlocks.length - 1]);
+      // Full screen shows one table: under a block that is not on screen the
+      // choice would wait unseen, so there it sits under the table.
+      if (state.tableFocus && !(anchor && anchor.getClientRects().length)) anchor = focusedTable();
       if (!anchor) {
         if (typeof showToast === 'function') showToast('agent-threads is not installed; the agent has no guide for this send', { variant: 'error' });
         resolve('cancel');
@@ -7514,6 +7709,11 @@ function createMarkdownViewer({
     if (!reply || !state.primaryPane) return;
     const card = reply.card;
     if (!card || !card.isConnected) return;
+    if (state.tableFocus) {
+      // The reply sits in its card, under the table: scrolled to, not docked.
+      if (typeof card.scrollIntoView === 'function') card.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      return;
+    }
     const cardTop = getProjectedOffsetTop(card);
     fitSpanOnPane(cardTop, cardTop + card.offsetHeight, isInSecondaryPane(card) ? 'right' : 'left');
   }
@@ -7789,6 +7989,7 @@ function createMarkdownViewer({
   // retires that doc's poll.
   function resetForNextDoc() {
     fullscreenViewer.close(false);
+    exitTableFocus({ restore: false });
     const token = ++state.openToken;
     reservedArticleImages.clear();
     stopMarkdownAutoRefresh();
@@ -7848,6 +8049,8 @@ function createMarkdownViewer({
 
   function handleArticleDoubleClick(event) {
     if (!band.isOpen() || state.editing || isFollowModifier(event)) return;
+    // Full screen already: a double click selects its word, as in a body cell.
+    if (state.tableFocus) return;
     const image = event.target.closest?.('.md-viewer-body img');
     if (image) {
       const target = image.closest('[data-md-anchor-id]');
@@ -7867,17 +8070,480 @@ function createMarkdownViewer({
     if (table !== state.activeTarget || state.activeSelection || state.activeImage) {
       armBlock(table, { link: event.target.closest('a[href]') });
     }
-    openRenderedTable(table);
+    enterTableFocus(table);
   }
 
-  function openRenderedTable(table) {
-    if (!band.isOpen() || table?.tagName !== 'TABLE' || !table.isConnected) return;
-    openTableInspector(fullscreenViewer, table, {
-      onClose: restoreSpreadOnClose(),
-      onLinkClick: (event, link) => {
-        if (event.detail === 0 || isFollowModifier(event)) followLink(link);
-      },
+  // ── A table full screen ────────────────────────────────────────────────
+  // The left page's copy of the table, shown alone and scrolling both ways
+  // (table-inspector.js). It is the page's own table and the page's own
+  // state, so a click, a key, a queued comment or a pending edit is the same
+  // thing in both views, and crossing between them carries all of it. What
+  // differs is everything the spread does to stand in for scrolling: turning
+  // pages, aligning them, and fitting a composer onto one. Each of those asks
+  // state.tableFocus and stands down.
+  function focusedTable() {
+    return state.tableFocus ? getAnchorElement({ id: state.tableFocus.anchorId }) : null;
+  }
+
+  function enterTableFocus(table) {
+    if (!band.isOpen() || state.tableFocus || !tableFocusView || fullscreenViewer.isOpen()) return false;
+    if (!table || table.tagName !== 'TABLE' || !table.isConnected) return false;
+    const anchorId = getAnchorIdForTarget(table);
+    if (!anchorId || !getAnchorElement({ id: anchorId })) return false;
+    // What is armed stays the page's: the table opens with nothing armed, so
+    // the first Esc closes it, and the page gets its target back on return.
+    const armed = !state.activeImage && getAnchorIdForTarget(state.activeTarget) === anchorId
+      ? { cell: (state.activeSelection && state.activeSelection.cell) || null }
+      : null;
+    const pane = isInSecondaryPane(table) ? 'right' : 'left';
+    const focusBefore = document.activeElement;
+    settleForViewChange();
+    if (state.search.isOpen) {
+      if (typeof closeSearchBar === 'function') closeSearchBar();
+      else closeSearch();
+    }
+    if (!getAnchorElement({ id: anchorId })) return false;
+    state.tableFocus = {
+      anchorId,
+      nextAnchorId: null,
+      armed,
+      pane,
+      focusBefore,
+      page: { top: state.primaryPane.scrollTop, gridTop: state.spreadGridTop, token: state.openToken },
+    };
+    tableFocusView.enter(anchorId);
+    // The key guide moves with the keyboard: the band's bar is under the table.
+    if (state.barHint && tableFocusView.bar) tableFocusView.bar.insertBefore(state.barHint, tableFocusView.bar.firstChild);
+    syncTableFocus();
+    state.primaryPane.scrollTop = 0;
+    state.primaryPane.scrollLeft = 0;
+    focusViewer();
+    return true;
+  }
+
+  // Crossing between the page and the full-screen table is a click
+  // elsewhere to whatever is open: a typed comment rests as its queued row,
+  // a reply as its draft, an edit as its marks. Nothing typed is lost, and
+  // all of it shows in the other view. (Going in, the right page's copy is
+  // not shown, and a composer may be sitting in it; coming out, the table
+  // leaves the document for a moment, and a field in it loses the keyboard.)
+  function settleForViewChange() {
+    cancelVdrag();
+    if (state.threadReply) collapseThreadReply();
+    if (state.activeCard) {
+      if (getActiveMarkdownCommentText()) queueActiveMarkdownCommentDraft();
+      else closeActiveCard({ restoreQueuedDraft: !!state.activeCard.queueMode });
+    }
+    if (state.editing) commitBlockEditor();
+    clearActiveTarget();
+  }
+
+  // Leaving full screen takes the page out of the document and puts it back
+  // (table-inspector.js), which collapses every live range in it: the
+  // selection and thread highlights. A render draws them again.
+  function redrawAfterTableFocus() {
+    if (!state.doc || !state.article) return;
+    // Not under an armed block or an open composer, whose DOM a render replaces.
+    if (state.activeTarget || state.activeCard || state.editing || state.threadReply) {
+      updateSelectionHighlights();
+      return;
+    }
+    relayoutThroughQueuedComments();
+  }
+
+  // restore: false when the document itself is going (the band closes, or
+  // another doc takes it). rearm: false when the band is rolling up, which
+  // drops the armed target anyway.
+  function exitTableFocus({ restore = true, rearm = true } = {}) {
+    const focus = state.tableFocus;
+    if (!focus || !tableFocusView) return false;
+    // A close asked for while the window is still animating into full screen
+    // happens when it has arrived (table-inspector.js). The closes that
+    // cannot wait, below, are not the user's and not within that half second.
+    if (restore && rearm && tableFocusView.settling()) {
+      if (!focus.closing) {
+        focus.closing = true;
+        tableFocusView.whenStill(() => { if (state.tableFocus === focus) exitTableFocus(); });
+      }
+      return true;
+    }
+    if (!restore) {
+      state.tableFocus = null;
+      if (state.barHint && band.barRight) band.barRight.insertBefore(state.barHint, band.barRight.firstChild);
+      tableFocusView.leave();
+      return true;
+    }
+    // The armed cell crosses to the page; with none armed here, the page's
+    // own target comes back.
+    let cell;
+    const selection = state.activeSelection;
+    if (rearm && !state.activeCard && !state.editing && !state.threadReply) {
+      if (state.activeTarget && (!selection || selection.cell)) cell = (selection && selection.cell) || null;
+      else if (!state.activeTarget && focus.armed) cell = focus.armed.cell;
+    }
+    settleForViewChange();
+    state.tableFocus = null;
+    if (state.barHint && band.barRight) band.barRight.insertBefore(state.barHint, band.barRight.firstChild);
+    tableFocusView.leave();
+    if (focus.page.token !== state.openToken || !state.primaryPane) return true;
+    state.spreadGridTop = focus.page.gridTop;
+    updateBottomSpacer();
+    state.primaryPane.scrollLeft = 0;
+    state.primaryPane.scrollTop = focus.page.top;
+    redrawAfterTableFocus();
+    if (!band.isOpen()) return true; // rolled up: laid out when it shows again
+    realignPagesPreservingTop();
+    scheduleArticleImageSettle();
+    // Back on the page the table was opened from, or the one it is on now.
+    bringIntoSpread(getAnchorElement({ id: focus.anchorId }));
+    if (cell !== undefined) {
+      const onPage = tableCopyOnPage(focus.anchorId, focus.pane);
+      if (onPage) armBlock(onPage, { cell: cellAt(onPage, cell) });
+    }
+    if (rearm) {
+      // Back where the keyboard was (the Expand table button, a page's block).
+      const back = focus.focusBefore && focus.focusBefore.isConnected && state.shell.contains(focus.focusBefore)
+        ? focus.focusBefore : state.shell;
+      try { back.focus({ preventScroll: true }); } catch {}
+      if (document.activeElement !== back) focusViewer(); // the button went with its target
+    }
+    return true;
+  }
+
+  // The copy of a block that a page shows, the preferred pane's first.
+  function tableCopyOnPage(anchorId, prefer) {
+    const copies = [[state.article, state.primaryPane], [state.secondaryArticle, state.secondaryPane]];
+    if (prefer === 'right') copies.reverse();
+    let first = null;
+    for (const [article, viewport] of copies) {
+      const el = article && getArticleAnchorById(article, anchorId);
+      if (!el) continue;
+      first = first || el;
+      if (viewport && elementIsShown(el, viewport.getBoundingClientRect())) return el;
+    }
+    return first;
+  }
+
+  // Runs wherever the spread would align its pages (syncSecondaryPane): after
+  // every render and every change to what rests under a block.
+  function syncTableFocus() {
+    const focus = state.tableFocus;
+    if (!focus || !tableFocusView) return;
+    const table = getAnchorElement({ id: focus.anchorId });
+    // Gone from the page: deleted, or a sent edit's box stands in for it.
+    if (!table || table.tagName !== 'TABLE') { exitTableFocus(); return; }
+    state.primaryPane.style.height = '';
+    state.secondaryPane.style.height = '';
+    tableFocusView.setColumns(table.rows[0] ? table.rows[0].cells.length : 1);
+    seatCardInTableFocus(); // the table reflowed under it
+    syncTableFocusPending();
+    syncWaitingCellMarks();
+    // A composer that closed took the keyboard with it; the prompt it would
+    // go back to is under the table.
+    const active = document.activeElement;
+    if (!active || active === document.body) {
+      focusViewer();
+    }
+    checkUnseenSoon();
+  }
+
+  // A refresh renumbers the blocks: the table's place in the new document,
+  // or null when the agent's write left no table there.
+  function tableFocusAnchorAfter(previousDoc, nextDoc, oldSource, newSource) {
+    const oldAnchors = (previousDoc && Array.isArray(previousDoc.anchors)) ? previousDoc.anchors : [];
+    const old = oldAnchors.find((anchor) => anchor && anchor.id === state.tableFocus.anchorId);
+    const nextAnchors = (nextDoc && Array.isArray(nextDoc.anchors)) ? nextDoc.anchors : [];
+    if (!old) return null;
+    const opcodes = getLineDiffOpcodes(oldSource, newSource);
+    const next = mapIntactAnchors([old], nextAnchors, opcodes).get(old.id)
+      || findReplacementAnchor(old, nextAnchors, opcodes);
+    return next ? next.id : null;
+  }
+
+  // Taken up inside the rebuild that puts the new ids on the page, so the
+  // view's rules never name a block of the old document by a new id.
+  function adoptTableFocusAnchor() {
+    const focus = state.tableFocus;
+    if (!focus || !focus.nextAnchorId) return;
+    focus.anchorId = focus.nextAnchorId;
+    focus.nextAnchorId = null;
+    tableFocusView.retarget(focus.anchorId);
+  }
+
+  // What the open composer is about, full screen: the cell a selection
+  // starts in through the one it ends in; for a comment on the whole table,
+  // the top of what is on screen. In the window's coordinates.
+  function tableFocusCardAnchor(active) {
+    const { target, targetKind, selectionStart, selectionEnd } = active;
+    if (isMarkdownSelectionKind(targetKind) && selectionEnd > selectionStart) {
+      const first = cellOfOffset(target, selectionStart);
+      const last = cellOfOffset(target, selectionEnd - 1) || first;
+      if (first && last) {
+        const a = first.getBoundingClientRect();
+        const b = last.getBoundingClientRect();
+        return {
+          left: Math.min(a.left, b.left), right: Math.max(a.right, b.right),
+          top: Math.min(a.top, b.top), bottom: Math.max(a.bottom, b.bottom),
+        };
+      }
+    }
+    const vp = viewportRectOf(state.primaryPane);
+    const table = focusedTable();
+    const head = table && table.tHead ? table.tHead.getBoundingClientRect() : null;
+    const line = vp ? Math.max(vp.top, head ? head.bottom : vp.top) : 0;
+    const left = (vp ? vp.left : 0) + 16;
+    return { left, right: left, top: line, bottom: line, whole: true };
+  }
+
+  // The cell holding the character at `offset` of a table's text.
+  function cellOfOffset(table, offset) {
+    const position = getTextPositionWithin(table, offset);
+    const node = position && position.node;
+    const el = node && (node.nodeType === 1 ? node : node.parentElement);
+    return el && el.closest ? el.closest('td, th') : null;
+  }
+
+  // A spreadsheet's comment box: beside its cell, level with its top, on the
+  // right where the screen has the room and on the left where it has not,
+  // so the cell's own column, where the next cell to comment on usually is,
+  // stays clear. Where neither side has room (a narrow window, a cell as
+  // wide as it) it goes under the row, or over it. The side is chosen once,
+  // as it opens, so typing never moves it across; it is laid in the table's
+  // own scrolling content, and goes where its cell goes. reveal: bring it on
+  // screen (it opened, or is being typed in).
+  const TABLE_FOCUS_CARD_GAP = 6;
+  function seatCardInTableFocus({ opening = false, reveal = false, dragging = false } = {}) {
+    const active = state.activeCard;
+    if (!active || !state.tableFocus || !state.article || !active.card.isConnected) return;
+    const { card } = active;
+    const pane = state.primaryPane;
+    const vp = viewportRectOf(pane);
+    if (!vp) return;
+    const gap = TABLE_FOCUS_CARD_GAP;
+    const width = card.offsetWidth;
+    const height = card.offsetHeight;
+    let base = state.article.getBoundingClientRect();
+    // A comment on the whole table has no cell to follow: it keeps the place
+    // it opened at.
+    if (!active.anchorAt || !active.anchorAt.whole) {
+      const at = tableFocusCardAnchor(active);
+      active.anchorAt = {
+        left: at.left - base.left, right: at.right - base.left,
+        top: at.top - base.top, bottom: at.bottom - base.top, whole: !!at.whole,
+      };
+    }
+    const anchor = active.anchorAt;
+    const onScreen = () => ({
+      left: base.left + anchor.left, right: base.left + anchor.right,
+      top: base.top + anchor.top, bottom: base.top + anchor.bottom,
+      height: Math.max(1, anchor.bottom - anchor.top),
     });
+    if (opening && reveal) {
+      // The cell first (a queued comment may reopen far from what is on
+      // screen): the side is then chosen for where it came to rest.
+      revealInTableFocus(onScreen());
+      base = state.article.getBoundingClientRect();
+    }
+    if (!active.side) {
+      const at = onScreen();
+      const table = focusedTable();
+      const head = table && table.tHead ? table.tHead.getBoundingClientRect() : null;
+      const room = {
+        left: vp.left + gap, right: vp.left + pane.clientWidth - gap,
+        top: (head ? Math.max(vp.top, head.bottom) : vp.top) + gap, bottom: vp.top + pane.clientHeight - gap,
+      };
+      if (anchor.whole) active.side = 'below';
+      else if (at.right + gap + width <= room.right) active.side = 'right';
+      else if (at.left - gap - width >= room.left) active.side = 'left';
+      else if (at.bottom + gap + height <= room.bottom || at.top - gap - height < room.top) active.side = 'below';
+      else active.side = 'above';
+      // Beside a cell near the foot of the screen it starts higher, by as
+      // much as keeps it whole.
+      active.lift = active.side === 'right' || active.side === 'left'
+        ? Math.max(0, Math.min(at.top + height - room.bottom, at.top - room.top))
+        : 0;
+    }
+    const seat = {
+      right: [anchor.right + gap, anchor.top - active.lift],
+      left: [anchor.left - gap - width, anchor.top - active.lift],
+      above: [anchor.left, anchor.top - gap - height],
+      below: [anchor.left, anchor.bottom + gap],
+    }[active.side];
+    const left = Math.max(8, Math.min(seat[0] + (active.dragX || 0), state.article.offsetWidth - width - 8));
+    const top = Math.max(0, seat[1] + (active.dragY || 0));
+    if (dragging) {
+      // Pulled past an edge it stops there, and comes back at the first move the other way.
+      active.dragX = left - seat[0];
+      active.dragY = top - seat[1];
+    }
+    card.style.left = `${Math.round(left)}px`;
+    card.style.top = `${Math.floor(top)}px`; // down, so a box lifted to fit does fit
+    if (reveal) revealInTableFocus(card.getBoundingClientRect());
+  }
+
+  // Full screen, a cell with a comment waiting on it wears a spreadsheet's
+  // mark in its corner and says the comment to a resting pointer; a click on
+  // it opens that comment again (handleArticleClick). The comment's row is
+  // under the table's last, which may be screens away.
+  function syncWaitingCellMarks() {
+    if (!state.scroll) return;
+    for (const cell of state.scroll.querySelectorAll('.md-cell-waiting')) {
+      cell.classList.remove('md-cell-waiting');
+      cell.removeAttribute('title');
+    }
+    const table = focusedTable();
+    if (!table) return;
+    for (const comment of state.queuedComments) {
+      const cell = waitingCellOf(comment, table);
+      if (!cell) continue;
+      cell.classList.add('md-cell-waiting');
+      cell.title = cell.title ? `${cell.title}\n${comment.comment}` : String(comment.comment || '');
+    }
+  }
+
+  function waitingCellOf(comment, table) {
+    const focus = state.tableFocus;
+    if (!focus || !table || comment.anchorId !== focus.anchorId || !isOneBlockSelection(comment)) return null;
+    return cellOfOffset(table, comment.selectionStart);
+  }
+
+  // The queued comment a click on `cell` opens: the first waiting on it.
+  function waitingCommentAt(cell) {
+    const table = cell && focusedTable();
+    if (!table || !table.contains(cell)) return null;
+    return state.queuedComments.find((comment) => waitingCellOf(comment, table) === cell) || null;
+  }
+
+  function openWaitingComment(comment) {
+    const mark = [comment.card, comment.cardCounterpart].find((el) => el && state.article.contains(el)) || null;
+    return openQueuedMarkdownCommentForEdit(comment, mark);
+  }
+
+  // What the bubble covers cannot be scrolled out from under it, since it
+  // moves with the table: the grip pulls it off, as the terminal's does.
+  function buildCardGrip(card) {
+    const grip = document.createElement('div');
+    grip.className = 'md-card-grip';
+    grip.title = 'Drag to move';
+    grip.addEventListener('mousedown', (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault(); // the textarea keeps the keyboard
+      event.stopPropagation();
+      const active = state.activeCard;
+      if (!active || active.card !== card) return;
+      const from = { x: event.clientX - (active.dragX || 0), y: event.clientY - (active.dragY || 0) };
+      const onMove = (move) => {
+        move.preventDefault();
+        if (state.activeCard !== active) return;
+        active.dragX = move.clientX - from.x;
+        active.dragY = move.clientY - from.y;
+        seatCardInTableFocus({ dragging: true });
+      };
+      const onUp = () => {
+        document.removeEventListener('mousemove', onMove, true);
+        document.removeEventListener('mouseup', onUp, true);
+      };
+      document.addEventListener('mousemove', onMove, true);
+      document.addEventListener('mouseup', onUp, true);
+    });
+    for (const type of ['click', 'dblclick']) grip.addEventListener(type, (event) => event.stopPropagation());
+    return grip;
+  }
+
+  // The bar's count of what a Send would take: the rows it rests in are under
+  // the table's last row, out of sight of most of the table.
+  function syncTableFocusPending() {
+    if (!state.tableFocus || !tableFocusView) return;
+    const parts = [
+      [state.queuedComments.length, 'comment', 'comments'],
+      [state.blockOverlays.size, 'edit', 'edits'],
+      [restingReplyDrafts().length, 'reply', 'replies'],
+    ].filter(([count]) => count > 0).map(([count, one, many]) => `${count} ${count === 1 ? one : many}`);
+    tableFocusView.setPending(parts.join(' · '));
+  }
+
+  // The count's press: the next queued comment on this table opens at its
+  // cell, round and round; with none, the first edit's marks, or the rows
+  // under the table, come on screen.
+  function openNextWaitingInTableFocus() {
+    const focus = state.tableFocus;
+    if (!focus) return;
+    const here = (comment) => comment.anchorId === focus.anchorId
+      && (comment.endAnchorId || comment.anchorId) === focus.anchorId;
+    const active = state.activeCard;
+    // The one open left the queue when it opened: its place is the next one's.
+    const from = active && active.queueMode && Number.isInteger(active.queueIndex) ? active.queueIndex : 0;
+    const queue = state.queuedComments;
+    const next = queue.find((comment, index) => index >= from && here(comment)) || queue.find(here);
+    if (next) {
+      openWaitingComment(next);
+      return;
+    }
+    const table = focusedTable();
+    const edit = table && table.querySelector('ins.md-pending-ins, del.md-pending-del');
+    if (edit) revealInTableFocus(edit.getBoundingClientRect());
+    else state.primaryPane.scrollTop = state.primaryPane.scrollHeight;
+  }
+
+  // The bar's Send is the page-wide one (the chord's): everything waiting,
+  // with the open composer's words or the open edit.
+  function sendFromTableFocus() {
+    if (state.activeCard) { submitComment(); return; }
+    if (state.editing) commitBlockEditor();
+    sendEditBatch({ toPrompt: false });
+  }
+
+  // Scroll the full-screen table until `rect` (a cell's words, the caret) is
+  // clear of the header row above and of `dock` (the composer or the edit's
+  // note) below. onlyUnderDock: move only for something the dock covers,
+  // not for something the reader scrolled away from.
+  function revealInTableFocus(rect, dock, { onlyUnderDock = false } = {}) {
+    const pane = state.primaryPane;
+    const vp = viewportRectOf(pane);
+    if (!rect || !vp || !(rect.height > 0)) return;
+    const table = focusedTable();
+    const head = table && table.tHead ? table.tHead.getBoundingClientRect() : null;
+    const inHead = !!head && rect.top >= head.top - 1 && rect.bottom <= head.bottom + 1;
+    const top = (head && !inHead ? Math.max(vp.top, head.bottom) : vp.top) + 6;
+    const dockRect = dock && dock.isConnected ? dock.getBoundingClientRect() : null;
+    const edge = vp.top + pane.clientHeight; // above the sideways scrollbar
+    const dockTop = dockRect && dockRect.height > 0 ? Math.min(edge, dockRect.top) : edge;
+    const bottom = dockTop - 6;
+    if (onlyUnderDock && !(rect.bottom > bottom && rect.top < edge)) return;
+    if (rect.bottom > bottom && !inHead) pane.scrollTop += Math.min(rect.bottom - bottom, rect.top - top);
+    else if (rect.top < top) pane.scrollTop -= top - rect.top;
+    if (onlyUnderDock) return;
+    const left = vp.left + 6;
+    const right = vp.left + pane.clientWidth - 6;
+    if (rect.right > right) pane.scrollLeft += Math.min(rect.right - right, rect.left - left);
+    else if (rect.left < left) pane.scrollLeft -= left - rect.left;
+  }
+
+  // The keys that turn a page scroll the full-screen table instead: a line
+  // for an arrow, a screenful (less the header row, and a row kept in view)
+  // for Space and the page keys.
+  function scrollTableFocus(dx, dy, unit) {
+    const pane = state.primaryPane;
+    if (!pane) return;
+    const table = focusedTable();
+    const head = table && table.tHead ? table.tHead.offsetHeight : 0;
+    const page = unit === 'page';
+    if (dy) pane.scrollTop += dy * (page ? Math.max(80, pane.clientHeight - head - 56) : 56);
+    if (dx) pane.scrollLeft += dx * (page ? Math.max(96, pane.clientWidth - 96) : 96);
+  }
+
+  // Tab stays in the full-screen table: past its last control lies the
+  // window underneath, which is not on screen.
+  function keepTabInTableFocus(event) {
+    if (state.editing && state.editing.el && state.editing.el.contains(event.target)) return false;
+    const stops = Array.from(state.scroll.querySelectorAll('button, textarea, input, a[href]'))
+      .filter((el) => !el.disabled && el.getClientRects().length > 0);
+    const at = stops.indexOf(document.activeElement);
+    const leaving = at < 0 || (event.shiftKey ? at === 0 : at === stops.length - 1);
+    if (!leaving) return false;
+    event.preventDefault();
+    if (stops.length) stops[event.shiftKey ? stops.length - 1 : 0].focus({ preventScroll: true });
+    return true;
   }
 
   function restoreSpreadOnClose() {
@@ -7954,6 +8620,10 @@ function createMarkdownViewer({
       : null;
     settleActiveCardForClick();
     if ((ownMark || gap != null) && openEditorAt(target, gap != null ? gap : caret, { gap: gap != null })) return;
+    // Full screen, a cell that already has a comment waiting shows it again,
+    // as a spreadsheet's marked cell does; the click arms any other.
+    const waiting = !image && !link && state.tableFocus ? waitingCommentAt(cellOf(event.target, target)) : null;
+    if (waiting && openWaitingComment(waiting)) return;
     armBlock(target, { link, image, cell: cellOf(event.target, target) });
   }
 
@@ -8233,7 +8903,7 @@ function createMarkdownViewer({
     showHint(target, { selection, link });
     syncBarActions();
     updateSelectionHighlights();
-    try { state.shell.focus({ preventScroll: true }); } catch {}
+    focusViewer();
   }
 
   // Clicking link text arms the block like any other text, so the hint is where
@@ -8248,7 +8918,7 @@ function createMarkdownViewer({
     hideHint();
     if (!state.barHint) return;
     state.barHint.textContent = (selection && !selection.cell ? 'letters and digits comment · other keys edit' : 'type to comment')
-      + (state.activeImage ? ' · double-click to expand' : '') + (link ? FOLLOW_HINT : '');
+      + (state.activeImage && !state.tableFocus ? ' · double-click to expand' : '') + (link ? FOLLOW_HINT : '');
     state.barHint.classList.add('on');
     state.hint = state.barHint;
   }
@@ -8341,6 +9011,7 @@ function createMarkdownViewer({
       ],
     });
     composer.textarea.spellcheck = true;
+    if (state.tableFocus) card.appendChild(buildCardGrip(card));
     card.appendChild(composer.root);
 
     // The composer seats where the reader finished: after the selection's END
@@ -8400,7 +9071,7 @@ function createMarkdownViewer({
 
     autoGrowTextarea(composer.textarea);
     syncActiveCommentPlaceholder();
-    fitActiveCommentCard();
+    fitActiveCommentCard({ opening: true });
     composer.focus();
     return true;
   }
@@ -8471,9 +9142,12 @@ function createMarkdownViewer({
       event.preventDefault();
       event.stopPropagation();
       if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
-      if (typeof openSearchBar === 'function') openSearchBar('markdown');
+      // The search bar is the window's, under a table shown full screen.
+      if (!state.tableFocus && typeof openSearchBar === 'function') openSearchBar('markdown');
       return;
     }
+    if (state.tableFocus && event.key === 'Tab' && !event.metaKey && !event.ctrlKey && !event.altKey
+      && keepTabInTableFocus(event)) return;
     const searchBarTarget = event.target && event.target.closest
       ? event.target.closest('#search-bar')
       : null;
@@ -8551,6 +9225,13 @@ function createMarkdownViewer({
     if (event.key === 'Escape' && state.editing) {
       event.preventDefault();
       revertBlockEditor();
+      return;
+    }
+    // With nothing left to back out of, Esc closes a table shown full screen
+    // and leaves the band as it was.
+    if (event.key === 'Escape' && state.tableFocus) {
+      event.preventDefault();
+      exitTableFocus();
       return;
     }
     // Nothing else consumed Esc → roll the band up (escToHide:false on the band,
@@ -8667,7 +9348,15 @@ function createMarkdownViewer({
         || (event.key === ' ' && event.shiftKey);
       if (forward || backward) {
         event.preventDefault();
-        flipSpread(forward ? 1 : -1);
+        if (state.tableFocus) scrollTableFocus(0, forward ? 1 : -1, pageOnlyKey || event.key === ' ' ? 'page' : 'line');
+        else flipSpread(forward ? 1 : -1);
+        return;
+      }
+      // A table full screen also scrolls sideways.
+      if (state.tableFocus && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')
+        && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+        event.preventDefault();
+        scrollTableFocus(event.key === 'ArrowRight' ? 1 : -1, 0, 'line');
         return;
       }
     }
