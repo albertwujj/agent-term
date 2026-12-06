@@ -193,7 +193,7 @@ async function run() {
   check('an open composer holds the edit', shows(ALPHA) && !shows('the way the agent rewrote it'));
   check('the held edit takes the unseen hue', unseenHue());
 
-  // Send lands it with the receipt, not a poll later.
+  // Send lands it at once, not a poll later.
   click(sendButton());
   await sleep(60);
   check('the comment went out', batches.length === 1 && batches[0].threads.length === 1);

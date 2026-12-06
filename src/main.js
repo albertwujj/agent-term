@@ -2057,14 +2057,72 @@ function getInputClock() {
 }
 
 // Input the user gives a web contents of this window: its page, or the
-// embedded viewer's.
+// embedded viewer's. All of it says the user is here (notePresence); pointer
+// motion says only that, and does not count as using the window.
 function watchUserInput(contents) {
   contents.on('before-input-event', (event, input) => {
-    if (input.type === 'keyDown') noteUserInput();
+    if (input.type !== 'keyDown') return;
+    noteUserInput();
+    notePresence();
   });
+  // Where the pointer last was. A move event at the same spot is the page
+  // changing under a pointer nobody holds, not the user.
+  let pointerAt = '';
   contents.on('before-mouse-event', (event, mouse) => {
-    if (mouse.type === 'mouseDown' || mouse.type === 'mouseWheel') noteUserInput();
+    if (mouse.type === 'mouseDown' || mouse.type === 'mouseWheel') {
+      noteUserInput();
+      notePresence();
+    } else if (mouse.type === 'mouseMove') {
+      const at = `${mouse.x},${mouse.y},${mouse.globalX},${mouse.globalY}`;
+      const moved = pointerAt !== '' && pointerAt !== at;
+      pointerAt = at;
+      if (moved) notePresence();
+    }
   });
+}
+
+// ---- Away (viewer-band.js setUserAway) ----
+//
+// The user is away once this window has had no input for AWAY_MS: no key,
+// click or scroll, no pointer moving over it, no focus coming to it. Reading
+// gives no input either, so the bound is longer than a page takes to read.
+// Away with the terminal ahead of them, the agent having printed real content
+// since their last input (lastAgentOutputTime, which spinner frames and idle
+// repaints do not move), the renderer holds the viewer band to the split:
+// they come back to the terminal's latest beside the viewer. A window where
+// nothing printed keeps its band as they left it. Their first input ends it,
+// and the renderer hears so ahead of what that input does: watchUserInput is
+// registered before the handlers that forward a chord.
+// Overridable so an end-to-end test can outwait it.
+const AWAY_MS = Number(process.env.AGENT_TERM_AWAY_MS) || 3 * 60 * 1000;
+let lastPresenceAt = Date.now();
+let awayTimer = null;
+let awayTold = false; // what the renderer last heard
+
+function notePresence() {
+  lastPresenceAt = Date.now();
+  if (awayTold) tellAway(false);
+  if (!awayTimer) awayTimer = setTimeout(onAwayTimer, AWAY_MS);
+}
+// One timer serves a stream of input: it runs out what is left of the bound
+// from the latest input rather than restarting on each.
+function onAwayTimer() {
+  awayTimer = null;
+  const left = AWAY_MS - (Date.now() - lastPresenceAt);
+  if (left > 0) { awayTimer = setTimeout(onAwayTimer, left); return; }
+  syncAway();
+}
+// As the bound runs out, and at each of the agent's prints after it.
+function syncAway() {
+  if (awayTold || Date.now() - lastPresenceAt < AWAY_MS) return;
+  if (lastAgentOutputTime > lastPresenceAt) tellAway(true);
+}
+function tellAway(on) {
+  awayTold = on;
+  log(on ? '[away] user away with the terminal ahead: viewer bands hold to the split' : '[away] user back');
+  try {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('viewer-away', on);
+  } catch {}
 }
 
 // The user acted in this window: count the minute on the shared input clock
@@ -2896,7 +2954,9 @@ function createWindow() {
   // using the window; pointer motion alone does not.
   restartWindowTimer();
   watchUserInput(mainWindow.webContents);
+  notePresence();
   mainWindow.on('focus', noteUserInput);
+  mainWindow.on('focus', notePresence);
   mainWindow.on('focus', deliverOlderCodeNotice);
   mainWindow.on('close', (event) => {
     if (quitting || closeEndsSession || !hidesOnClose()) return;
@@ -3392,7 +3452,9 @@ function isPlainEnter(data) {
 // — see lastAgentOutputTime.
 function noteAgentScreenActivity() {
   const now = Date.now();
-  if (now - lastTypingTime > USER_QUIET_MS) lastAgentOutputTime = now;
+  if (now - lastTypingTime <= USER_QUIET_MS) return;
+  lastAgentOutputTime = now;
+  syncAway();
 }
 ipcMain.on('stream:buffer-update', (event, payload) => {
   try {

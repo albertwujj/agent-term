@@ -6473,8 +6473,9 @@ function createMarkdownViewer({
   // an alert. Have the agent clone agent-threads under ai/ (the setup guide's
   // step, as a prompt, goes to the composer and the card waits, polling once
   // a second, until the clone lands and the send goes ahead on its own), send
-  // without the guide, or cancel and keep the draft. The wait is part of the Send, so
-  // a full-size band recedes now, letting the terminal show the clone.
+  // without the guide, or cancel and keep the draft. Asking for the clone is
+  // asking for something that plays out in the terminal, so a full-size band
+  // recedes then to show it: the one move a Send's path still makes.
   // Resolves to { runbook }, 'send', or 'cancel'.
   function askRunbookDecision(host, doc) {
     return new Promise((resolve) => {
@@ -6629,10 +6630,9 @@ function createMarkdownViewer({
         const result = await submitMarkdownThreads({ docPath: doc, threads, followUps, batchKind, allowMissingRunbook, toPrompt });
         if (!result || !result.success) throw new Error((result && result.error) || 'Could not send the batch');
         adoptThreadStore(result.data);
-        // A Send recedes a full band to golden, the receipt; the agent's
-        // answer brings full back (viewer-band.js). To prompt is the user
-        // taking the terminal instead: main's 'to-prompt' event rolls the
-        // band up.
+        // A Send leaves the band where it is: the user may be reading on
+        // (viewer-band.js). To prompt is the user taking the terminal
+        // instead: main's 'to-prompt' event rolls the band up.
         if (!toPrompt) sentFromViewer();
       }
       if (reply) state.threadReply = null; // its holder vanishes in the re-render
@@ -6646,7 +6646,7 @@ function createMarkdownViewer({
       clearQueuedMarkdownComments();
       clearActiveTarget();
       // A refresh the batch held is the agent's earlier work: it lands now,
-      // with the receipt, not a poll later as the agent's answer.
+      // with the Send, not a poll later as the agent's answer.
       if (state.pendingRefreshResult) state.pendingRefreshBeforeSend = true;
       if (!applyPendingMarkdownRefreshIfReady()) layoutSpread();
       if (typeof showToast === 'function') {
@@ -6869,11 +6869,12 @@ function createMarkdownViewer({
     else state.foldedThreads.set(thread.id, threadAgentWord(thread));
   }
 
-  // A Send recedes the band (viewer-band.js). A doc refresh still held when it
-  // went out is the agent's earlier work, landing only now that the Send has
-  // released what held it: it must not take back the receipt.
+  // A Send moves no band, and ends its wait on the agent's earlier writes
+  // (viewer-band.js). A doc refresh still held when it went out is the
+  // agent's earlier work too, landing only now that the Send has released
+  // what held it: it must not read as the agent's answer to this Send.
   function sentFromViewer() {
-    band.recede();
+    band.userSent();
     if (state.pendingRefreshResult) state.pendingRefreshBeforeSend = true;
   }
 

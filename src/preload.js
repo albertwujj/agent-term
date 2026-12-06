@@ -28,6 +28,9 @@ contextBridge.exposeInMainWorld('pty', {
   // the viewers up and focus the terminal, the user types there next.
   onToPrompt: (callback) => ipcRenderer.on('to-prompt', () => callback()),
   onViewerAutoOpen: (callback) => ipcRenderer.on('viewer-auto-open', (event, armed) => callback(armed)),
+  // The user left this window while the terminal moved on, or is back
+  // (main.js syncAway): the viewer bands hold to the split meanwhile.
+  onViewerAway: (callback) => ipcRenderer.on('viewer-away', (event, away) => callback(away)),
   onExit: (callback) => ipcRenderer.on('pty-exit', (event, code) => callback(code)),
   onResize: (callback) => ipcRenderer.on('resize', (event, size) => callback(size)),
   // Navigate to file:line in the IDE via the navigator plugin

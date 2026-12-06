@@ -133,8 +133,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     // → forward its kind to the host, which prompts the agent with a fixed
     // message. Delegated, so it survives the comment re-renders. The paste is
     // an agent ping like Send's, so it lands like one (pingFinished) — but on
-    // its own channel: a nudge hands no threads over, so it recedes without
-    // arming Send's resume-to-full.
+    // its own channel: a nudge hands no threads over.
     document.addEventListener('click', function (e) {
       var btn = e.target && e.target.closest ? e.target.closest('.rv-regen') : null;
       if (!btn) return;
@@ -1390,10 +1389,9 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
 
   // How every agent ping lands, Send and banner nudge alike: a failure toasts
   // the reason; success toasts okMsg and tells the host on `channel`.
-  // Channels: 'rv-sent' (a Send — the host recedes a full band to golden so
-  // the pasted prompt, the receipt, shows in the terminal), 'rv-nudged' (a
-  // banner nudge — the toast is its receipt; the band stays), 'rv-to-prompt'
-  // (main's 'to-prompt' rolls the band up).
+  // Channels: 'rv-sent' (a Send — the band stays where it is, and the host
+  // ends its wait on the agent's earlier writes), 'rv-nudged' (a banner
+  // nudge), 'rv-to-prompt' (main's 'to-prompt' rolls the band up).
   function pingFinished(res, channel, okMsg) {
     // The user canceled the missing-runbook dialog themselves — no toast.
     if (res && res.canceled) return false;

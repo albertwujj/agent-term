@@ -1,14 +1,15 @@
-// Every Send is a Send all, and a Send is the one thing that shrinks the band,
-// driving the REAL src/markdown-viewer.js in jsdom.
+// Every Send is a Send all, and no Send moves the band, driving the REAL
+// src/markdown-viewer.js in jsdom.
 //
 // A reply's Send used to carry only the reply: comments and edits waiting in
 // the page stayed behind, though the comment composer's Send flushed them,
 // and no Send carried a reply draft resting in its card. Now every Send takes
 // everything waiting — queued comments, edits, resting reply drafts — in one
 // batch and one turn, and a link will not drop a resting draft either. Either
-// way the Send recedes a full band to golden, the receipt, and the agent's
-// answer landing in the store brings full back (viewer-band.js; the decision
-// is unit-tested in viewer-band.test.js, the wiring from the store here).
+// way the Send leaves the band where it is, since the user may be reading on,
+// and the agent's answer landing in the store brings a split picked by hand
+// back up full (viewer-band.js; the decision is unit-tested in
+// viewer-band.test.js, the wiring from the store here).
 
 const { JSDOM } = require('jsdom');
 
@@ -167,11 +168,14 @@ async function run() {
     calls.batches[0] && calls.batches[0].followUps);
   check('not a separate reply send', calls.replies.length === 0);
   check('the composer closed', !find('.md-thread-reply'));
-  check('the Send receded the band to golden', isGolden());
+  check('the Send left the band at full', isFull());
 
   // The agent answers both: the thread it was blocked on resolved, a question
   // on the new comment that blocks it. Statuses on both leave no thread
-  // waiting, the round's last write, so full comes back at once.
+  // waiting, the round's last write, so a split picked by hand to watch the
+  // agent comes back up full at once.
+  viewer.toggleFullSize();
+  check('the size chord drops to golden', isGolden());
   store = {
     version: 1,
     turn: store.turn,
@@ -182,12 +186,7 @@ async function run() {
   await sleep(1300); // the store poll
   check("the agent's last status returns to full", isFull());
 
-  // A reply with nothing waiting is a plain Send, and still the receipt.
-  // The size chord twice: golden, then full again, by hand.
-  viewer.toggleFullSize();
-  check('the size chord drops to golden', isGolden());
-  viewer.toggleFullSize();
-  check('back at full by hand', isFull());
+  // A reply with nothing waiting is a plain Send, and moves nothing either.
   click(Array.from(find('.md-thread-card.needs-user').querySelectorAll('button')).find((b) => b.textContent === 'Reply'));
   await sleep(20);
   check('with nothing waiting it is a plain Send', !!replyButton('Send') && !replyButton('Send all'));
@@ -195,7 +194,7 @@ async function run() {
   click(replyButton('Send'));
   await sleep(60);
   check('a plain reply goes as a reply', calls.replies.length === 1 && calls.batches.length === 1);
-  check('and recedes the band too', isGolden());
+  check('and leaves the band at full too', isFull());
 
   // A reply draft resting in its card rides the next Send, whatever the Send.
   await sleep(1300); // the store poll picks up the sent reply

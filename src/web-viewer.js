@@ -271,12 +271,11 @@ function createWebViewer({ onOpen, onClose, onDeviceAuthBlock, onShortcut, getTe
         const action = e.args && e.args[0];
         if (action === 'selector' || action === 'toggle' || action === 'size') onShortcut(action);
       }
-      // A review Send (every one is a Send all) hands the turn to the agent:
-      // a full band recedes to golden so the terminal shows the pasted pointer,
-      // the receipt; the agent's answer brings full back (viewer-band.js).
-      // Only a Send moves the band; a banner nudge's toast is its own receipt,
-      // and To prompt rolls the band up through main's 'to-prompt'.
-      if (e.channel === 'rv-sent') band.recede();
+      // A review Send (every one is a Send all) hands the turn to the agent
+      // and leaves the band where it is: the user may be reading on
+      // (viewer-band.js). To prompt rolls the band up through main's
+      // 'to-prompt'.
+      if (e.channel === 'rv-sent') band.userSent();
       // Writing in the page (a comment, a reply, the commit message): the
       // agent's content waits until the user stops (viewer-band.js).
       if (e.channel === 'rv-writing') band.setWriting(e.args && e.args[0]);

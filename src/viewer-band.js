@@ -16,19 +16,25 @@
 // 'major'` ~62vh (golden major), 'minor' ~38vh. The band's bottom is
 // grid-snapped to a terminal row so the row peeking below isn't chopped.
 //
-// Automatic moves. Full and rolled up are where the band rests; golden only
-// ever waits for the agent. The band moves on its own in three cases:
+// Automatic moves. Full and rolled up are where the band rests; golden is
+// picked by hand to watch the agent, or held for a user who is away. The
+// band moves on its own in three cases:
 //   - The agent puts new content in (the host's auto-open of a handoff, or
 //     the open viewer's doc, threads or review package changing): full,
 //     once the agent is through with it (agentWrote). A band the user rolled
 //     up by hand stays rolled up until they act on the terminal again, since
 //     one turn often writes several times and each write would pull the band
 //     back over what they went to read (contentArrived).
-//   - A Send: a full band drops to golden so the terminal shows the agent
-//     picking it up, the acknowledgment (recede).
+//   - The user goes away while the terminal moves on (setUserAway): the band
+//     stands no taller than golden until they are back, so they return to
+//     the terminal's latest beside the viewer. A full band drops to golden,
+//     the agent's content leaves golden where it is, and a reveal lands on
+//     it. Their return moves nothing.
 //   - The user acts on the terminal, a key or a click: the band rolls up
 //     (the host's; withdraw and hide).
-// One invariant covers the agent's moves: none lands while the user is
+// A Send moves nothing: it does not say the user is through reading, and a
+// resize re-lays the page under them.
+// One invariant covers the automatic moves: none lands while the user is
 // typing, in a viewer or in the terminal, so nothing moves the text being
 // typed. userIsTyping() is that check; the host registers what typing in the
 // terminal means (setTypingProbe) and calls it before its own automatic moves.
@@ -54,6 +60,21 @@ function userIsTyping() {
   if (active && active.closest && active.closest('.vb-shell') && isTextEntry(active)) return true;
   try { return !!(typingProbe && typingProbe()); } catch { return false; }
 }
+
+// Away: the host's word that the user has left this window while the
+// terminal moved on (main.js syncAway: no input here for minutes, and the
+// agent printing since). Every band then holds to golden at most; see the
+// header. The host also clears it on the user's first input, ahead of
+// whatever that input does, so a band they open or resize by hand never
+// meets the cap.
+let userAway = false;
+const awayDrops = new Set();
+function setUserAway(on) {
+  if (userAway === !!on) return;
+  userAway = !!on;
+  if (userAway) for (const drop of awayDrops) drop();
+}
+function userIsAway() { return userAway; }
 
 function ensureBandStyles() {
   if (document.getElementById(VIEWER_BAND_STYLE_ID)) return;
@@ -532,11 +553,12 @@ function createViewerBand({
     try { focusTerminal(); } catch {}
   }
 
-  // Every reveal lands full, except a page opened over the split, which keeps it.
+  // Every reveal lands full, except a page opened over the split, which keeps
+  // it, and one made while the user is away, which lands on the split.
   function open() {
     mount();
     dropAgentWait();
-    if (!(state === 'open' && sizeMode === 'golden')) sizeMode = 'full';
+    if (!(state === 'open' && sizeMode === 'golden')) sizeMode = userAway ? 'golden' : 'full';
     heldUp = false;
     applyOpenSize();
     shell.classList.remove('hidden');
@@ -577,6 +599,7 @@ function createViewerBand({
   function show() {
     if (state !== 'hidden') return;
     heldUp = false;
+    if (userAway) sizeMode = 'golden';
     snap(() => {
       applyOpenSize();
       shell.classList.remove('hidden');
@@ -607,23 +630,38 @@ function createViewerBand({
   }
   function isFull() { return state === 'open' && sizeMode === 'full'; }
 
-  // A Send hands the turn to the agent. At full size that leaves the user blind
-  // to the pickup, so drop to golden: the terminal slides in underneath with
-  // the pasted prompt, the receipt. Golden then waits for the agent's content.
+  // A Send hands the turn to the agent and leaves the band where it is: the
+  // user may be reading on. It ends a wait on the agent's earlier writes,
+  // which are the user's now.
+  function userSent() { dropAgentWait(); }
+  // The user asked for something that plays out in the terminal while the
+  // viewer waits on it (md's runbook clone): a full band drops to golden so
+  // the terminal shows it.
   function recede() {
     dropAgentWait();
     if (isFull()) applySize('golden');
   }
+  // The user went away while the terminal moved on (setUserAway): a full band
+  // drops to golden, where they find the terminal's latest when they return.
+  // The agent's wait runs on; its content will leave the split as it is.
+  function awayDrop() {
+    if (!isFull() || guestWriting || userIsTyping()) return;
+    applySize('golden');
+  }
+  awayDrops.add(awayDrop);
   // The agent put new content in the viewer: show it full. Never over the
   // user's typing, nor out of a roll-up by hand. Says what it did, so the
   // viewer can bring the content into view where the user was not reading:
   // 'revealed' (out of the roll-up), 'grown' (from the split), or null.
+  // While the user is away the split is as tall as the band stands: it stays
+  // as it is, and a reveal lands on it.
   function contentArrived() {
     if (state === 'closed' || isFull()) return null;
     if (state === 'hidden' && heldUp) return null;
     if (guestWriting || userIsTyping()) return null;
+    if (userAway && state === 'open') return null;
     const from = state;
-    applySize('full');
+    applySize(userAway ? 'golden' : 'full');
     return from === 'hidden' ? 'revealed' : 'grown';
   }
   function setWriting(on) { guestWriting = !!on; }
@@ -843,7 +881,7 @@ function createViewerBand({
   const api = {
     mount, open, hide, withdraw, show, toggle, toggleFullSize, close, isOpen, isHidden, isFull,
     setTitle, makeBtn, makeCopyBtn, flash, setUnseen,
-    recede, contentArrived, agentWrote, setWriting,
+    userSent, recede, contentArrived, agentWrote, setWriting,
     get shell() { return shell; },
     get bar() { return bar; },
     get barLeft() { return barLeft; },
@@ -854,4 +892,4 @@ function createViewerBand({
   return api;
 }
 
-module.exports = { createViewerBand, userIsTyping, setTypingProbe };
+module.exports = { createViewerBand, userIsTyping, setTypingProbe, setUserAway, userIsAway };

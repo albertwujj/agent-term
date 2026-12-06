@@ -60,8 +60,8 @@ Around those rules:
   thread resolved over its edit would drop the seal from the old text, and
   the edit would seem to vanish. Thread renders also wait while a composer is
   open or a block is armed.
-- **Send lands what it held at once,** as the agent's earlier work under the
-  receipt (`pendingRefreshBeforeSend`), not as the agent's answer.
+- **Send lands what it held at once,** as the agent's earlier work
+  (`pendingRefreshBeforeSend`), not as the agent's answer.
 - **A pulse resumes across a rebuild.** Otherwise a Send seconds after a
   change landed would restart the pulse, and the change would look like the
   Send's doing again.

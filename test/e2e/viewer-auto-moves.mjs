@@ -7,8 +7,8 @@
 //   - A conversation doc's path printed in answer opens the doc, full; a second
 //     one printed with it does not replace it, and a toast says it arrived.
 //   - Any input to the terminal rolls the viewer up, a one-key answer included.
-//   - A Send recedes the band to golden, and the agent's answer returns it to
-//     full.
+//   - A Send leaves the band at full, through the agent's answer too (going
+//     away is what drops it to the split: viewer-away.mjs).
 //   - The agent's write to the open doc brings the band up full: out of a
 //     roll-up by typing, and out of a split picked by hand. A band rolled up
 //     by hand stays up through the next write.
@@ -188,9 +188,9 @@ try {
   check('the handle brings it back at full', await waitBand('md', 'full', 2000) === 'full', await band('md'));
   await sleep(450); // a step swallows clicks off the bar for a beat
 
-  // A Send at full: golden while the agent works, full once it is done.
-  // A click on a word arms its block for a comment (one near a space would
-  // open an edit there).
+  // A Send at full moves nothing: the band is full while the agent works and
+  // once it is done. A click on a word arms its block for a comment (one near
+  // a space would open an edit there).
   const onWord = await page.evaluate(() => {
     const p = [...document.querySelectorAll('.primary .md-viewer-body p')].find((el) => el.textContent.includes('first paragraph'));
     const node = p.firstChild;
@@ -205,16 +205,18 @@ try {
   await page.keyboard.type('Tighten this.');
   await page.waitForSelector('.md-comment-card textarea');
   await page.keyboard.press('Enter');
-  check('a Send recedes the band to golden', await waitBand('md', 'golden', 3000) === 'golden', await band('md'));
   const answeredAt = Date.now() + 8000;
   const answered = () => {
     try { return /"status":"resolved"/.test(fs.readFileSync(store.replace(/-comments\.json$/, '-agent.jsonl'), 'utf8')); }
     catch { return false; }
   };
-  while (!answered() && Date.now() < answeredAt) await sleep(100);
+  // Every size the band shows from the Send until the answer has landed.
+  const sizes = new Set();
+  while (!answered() && Date.now() < answeredAt) { sizes.add(await band('md')); await sleep(100); }
   check('the fake agent answered', answered());
-  check("the agent's answer returns to full", await waitBand('md', 'full', 5000) === 'full', await band('md'));
-  await sleep(3500); // the fake's turn runs out
+  const landedAt = Date.now() + 3500; // the store poll, then the band's rest; the fake's turn runs out
+  while (Date.now() < landedAt) { sizes.add(await band('md')); await sleep(100); }
+  check('a Send leaves the band at full, through the answer', [...sizes].join() === 'full', [...sizes]);
 
   // The agent's write to the open doc is new content: full. Out of a roll-up
   // by typing, since the write answers what was typed.

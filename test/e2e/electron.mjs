@@ -15,6 +15,12 @@ import { _electron } from 'playwright-core';
 export const CHECKOUT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 process.env.AGENT_TERM_START_CWD = CHECKOUT_DIR;
 
+// Playwright's keys never reach main's input watchers, so to main a test that
+// only types has had no user since the window opened, and a long one would
+// have its viewer band held to the split (src/main.js syncAway). Tests run
+// with that bound out of reach unless they set their own.
+if (!process.env.AGENT_TERM_AWAY_MS) process.env.AGENT_TERM_AWAY_MS = String(24 * 60 * 60 * 1000);
+
 // On Linux a run has no window at all. Playwright's input reaches the page over
 // the debugging protocol, so a test needs no screen, and a real window can take
 // focus from whatever someone is typing in, whose keystrokes then land in the

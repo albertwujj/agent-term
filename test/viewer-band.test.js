@@ -11,7 +11,7 @@ Object.defineProperty(window, 'innerHeight', {
   value: 1000,
 });
 
-const { createViewerBand, userIsTyping, setTypingProbe } = require('../src/viewer-band');
+const { createViewerBand, userIsTyping, setTypingProbe, setUserAway, userIsAway } = require('../src/viewer-band');
 const { createUnseenTracker, elementIsShown } = require('../src/viewer-updates');
 
 // Host-held baselines survive guest reloads; visibility never implies a reveal.
@@ -274,21 +274,29 @@ fullBand.close();
 }
 
 // The automatic moves. The agent's new content brings the band up full, from
-// golden or the handle; a Send recedes full to golden; the user acting on
-// the terminal rolls it up (withdraw). A roll-up by hand holds through the
-// agent's content until the user acts on the terminal or brings it back, and
-// nothing moves while the user types.
+// golden or the handle; a Send moves nothing; the user acting on the terminal
+// rolls it up (withdraw). A roll-up by hand holds through the agent's content
+// until the user acts on the terminal or brings it back, and nothing moves
+// while the user types.
 {
   const rt = createViewerBand({ name: 'moves', escToHide: false });
   rt.open();
-  rt.recede();
-  assert.ok(rt.isOpen() && !rt.isFull(), 'a Send at full recedes to golden');
-  rt.recede();
+  rt.userSent();
+  assert.ok(rt.isFull(), 'a Send at full leaves the band full');
+  rt.toggleFullSize(); // a split by hand
+  rt.userSent();
   assert.ok(rt.isOpen() && !rt.isFull(), 'a Send at golden stays there');
   rt.contentArrived();
-  assert.ok(rt.isFull(), "the agent's content returns golden to full");
+  assert.ok(rt.isFull(), "the agent's content brings golden up full");
   rt.contentArrived();
   assert.ok(rt.isFull(), 'and leaves full alone');
+
+  // Asking for something that plays out in the terminal (md's runbook clone).
+  rt.recede();
+  assert.ok(rt.isOpen() && !rt.isFull(), 'recede drops a full band to golden');
+  rt.recede();
+  assert.ok(rt.isOpen() && !rt.isFull(), 'and leaves golden alone');
+  rt.contentArrived();
 
   rt.toggleFullSize(); // a split by hand, to watch the agent
   rt.contentArrived();
@@ -340,14 +348,15 @@ fullBand.close();
 
 // The agent's writes move the band once the agent is through: no thread the
 // user sent still waits on it, and the writes have rested. The user's own
-// move, or a Send, ends the wait.
+// move, or a Send, ends the wait. The split here is picked by hand
+// (toggleFullSize), to watch the agent.
 {
   const ended = [];
   const SETTLE = 30;
   const rt = createViewerBand({ name: 'wait', escToHide: false, settleMs: SETTLE, onAgentContent: (moved) => ended.push(moved) });
   const rest = (ms = SETTLE + 20) => new Promise((resolve) => setTimeout(resolve, ms));
   rt.open();
-  rt.recede(); // a Send: the split waits for the agent
+  rt.toggleFullSize(); // the split waits for the agent
   rt.agentWrote({ waiting: true }); // the doc edit, its answer still to come
   await rest();
   assert.ok(!rt.isFull(), 'a write while a sent thread waits on the agent leaves the split');
@@ -367,7 +376,7 @@ fullBand.close();
   assert.ok(rt.isFull(), 'out of a roll-up too');
   assert.deepStrictEqual(ended.slice(1), ['revealed']);
 
-  rt.recede();
+  rt.toggleFullSize();
   rt.agentWrote({ waiting: true });
   rt.withdraw(); // a key in the terminal, mid-turn
   assert.ok(rt.isHidden());
@@ -376,11 +385,11 @@ fullBand.close();
   assert.ok(rt.isFull(), 'a key in the terminal leaves the wait running');
   assert.deepStrictEqual(ended.slice(2), ['revealed']);
 
-  rt.recede();
+  rt.toggleFullSize();
   rt.agentWrote({ waiting: false });
-  rt.recede(); // a second Send before the rest ran out
+  rt.userSent(); // a Send before the rest ran out
   await rest();
-  assert.ok(!rt.isFull(), 'a Send ends the wait');
+  assert.ok(rt.isOpen() && !rt.isFull(), 'a Send ends the wait');
   rt.agentWrote({ waiting: false });
   rt.hide(); // by hand, mid-wait
   await rest();
@@ -389,7 +398,7 @@ fullBand.close();
 
   // The status that leaves nothing waiting is the round's last write.
   rt.show();
-  rt.recede();
+  rt.toggleFullSize();
   rt.agentWrote({ waiting: true });
   rt.agentWrote({ waiting: false, final: true });
   await rest(5);
@@ -400,6 +409,69 @@ fullBand.close();
   rt.agentWrote({ waiting: false });
   await rest();
   assert.strictEqual(ended.length, 6, 'a closed band waits on nothing');
+}
+
+// Away: while the user is gone with the terminal moving on, the band stands
+// no taller than golden. A full band drops to it, the agent's content leaves
+// it as it is, and a reveal or an open lands on it. The return moves nothing,
+// and the rules above take over from there.
+{
+  const ended = [];
+  const SETTLE = 30;
+  const rest = (ms = SETTLE + 20) => new Promise((resolve) => setTimeout(resolve, ms));
+  const away = createViewerBand({ name: 'away', escToHide: false, settleMs: SETTLE, onAgentContent: (moved) => ended.push(moved) });
+  const isGolden = () => away.isOpen() && !away.isFull();
+  away.open();
+  setUserAway(true);
+  assert.ok(userIsAway());
+  assert.ok(isGolden(), 'going away drops a full band to golden');
+  assert.strictEqual(away.contentArrived(), null);
+  assert.ok(isGolden(), "the agent's content leaves the split as it is");
+  setUserAway(false);
+  assert.ok(isGolden(), 'the return moves nothing');
+  assert.strictEqual(away.contentArrived(), 'grown');
+  assert.ok(away.isFull(), 'and the next content brings the band up full');
+
+  away.withdraw(); // typed in the terminal, then left
+  setUserAway(true);
+  assert.ok(away.isHidden(), 'going away leaves a rolled-up band rolled up');
+  assert.strictEqual(away.contentArrived(), 'revealed');
+  assert.ok(isGolden(), "the agent's content reveals it on the split");
+  setUserAway(false);
+  away.hide(); // by hand
+  setUserAway(true);
+  assert.strictEqual(away.contentArrived(), null);
+  assert.ok(away.isHidden(), 'a roll-up by hand holds while away too');
+  away.show(); // the host's own reveal (a review printed again)
+  assert.ok(isGolden(), "the host's reveal lands on the split");
+  away.close();
+  away.open(); // a handoff opened while away
+  assert.ok(isGolden(), 'and so does a handoff it opens');
+  setUserAway(false);
+  away.hide();
+  away.show();
+  assert.ok(away.isFull(), 'back, a reveal lands full again');
+
+  // The wait on the agent runs on through the drop, and ends on the split.
+  away.agentWrote({ waiting: true });
+  setUserAway(true);
+  assert.ok(isGolden());
+  away.agentWrote({ waiting: false });
+  await rest();
+  assert.ok(isGolden(), "the agent's last write leaves the split too");
+  assert.deepStrictEqual(ended, [null], 'and says nothing moved');
+  setUserAway(false);
+
+  // Nothing moves the text being typed, away or not.
+  away.toggleFullSize(); // full, by hand
+  const field = document.createElement('textarea');
+  away.content.appendChild(field);
+  field.focus();
+  setUserAway(true);
+  assert.ok(away.isFull(), 'a band left mid-sentence stays as it is');
+  field.remove();
+  setUserAway(false);
+  away.close();
 }
 
 console.log('viewer-band test passed');

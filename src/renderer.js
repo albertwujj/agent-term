@@ -64,7 +64,7 @@ const {
 const { isReviewPackagePath } = require('./review-package-path');
 const { isConversationDocPath } = require('./conversation-doc-path');
 const { gitDiffSidePath } = require('./git-diff-header');
-const { userIsTyping, setTypingProbe } = require('./viewer-band');
+const { userIsTyping, setTypingProbe, setUserAway } = require('./viewer-band');
 
 // Custom title-bar / chrome bar — replaces the old session-banner row and
 // the Electron application menu. Mounts once on load and updates in place
@@ -1541,6 +1541,20 @@ function noteTerminalInput(data) {
   terminalTypedAt = /^(?:\r\n?|\n|\u0003|\u0015|\u001b)$/.test(data) ? 0 : Date.now();
 }
 setTypingProbe(() => terminalTypedAt > 0 && Date.now() - terminalTypedAt < TERMINAL_TYPING_MS);
+
+// Away, for the band's hold at the split (viewer-band.js setUserAway): main
+// says when the user has left this window with the terminal moving on, and
+// when they are back. Its word of the return is a message, and can land
+// behind the input that caused it; a key, press or scroll in this page ends
+// the hold here first, so what that input opens or resizes is not held to
+// the split. Pointer motion is left to main: the page moving under a still
+// pointer reads as motion here.
+if (typeof window.pty.onViewerAway === 'function') {
+  window.pty.onViewerAway((away) => setUserAway(away));
+}
+for (const type of ['keydown', 'pointerdown', 'wheel']) {
+  window.addEventListener(type, (event) => { if (event.isTrusted) setUserAway(false); }, { capture: true, passive: true });
+}
 
 // Terminal input → PTY (typing into the shell resumes a frozen view)
 terminal.onData((data) => {
