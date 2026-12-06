@@ -30,7 +30,7 @@ Editing supports new sections and blocks: Shift+Enter starts a new line on the r
 <a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/change-highlight-framed-78e94b782e20.svg"><img src="assets/change-highlight-framed-78e94b782e20.svg" width="65%" alt="a long changed paragraph: a bar in the margin marks the block, and hovering shows the exact words that changed"></a>
 </p>
 
-You can also track what the agent changed. A bar in the margin marks each block it edited, and in a table each cell. Hover one and the exact words show.
+You can also track what the agent changed. A bar in the margin marks each block it edited, and in a table an outline marks the cells. Hover one and the exact words show.
 
 When a draft is ready to go out, one button copies the whole or any section, as plain text for Teams or email, or as markdown for GitHub ([copy a doc into a message](copy.md)).
 

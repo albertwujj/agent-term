@@ -1544,23 +1544,35 @@ and three pages of table pulsed green, the bar ran down all of them, and the
 page turned to was the table's first. With the cell as the unit of a comment
 and an edit, it is the unit of a change too.
 
-- **A changed cell** wears the bar, down its own left edge, and is what
-  pulses. Hovering it lights the words that changed in it.
-- **A new row** is its cells, each marked. **A new column** likewise, header
-  and all.
+- **A changed cell** is outlined, as a sheet outlines one, and is what
+  pulses: it fills green inside its outline. Hovering it lights the words
+  that changed in it.
+- **Cells that changed side by side share one outline.** A cell draws an
+  edge only where the cell beyond it did not change, so a new row is one box
+  and a new column, header and all, is one box.
 - **A row that went** leaves a line along the seam, under the row above it,
-  which pulses as a band. Nothing else can show where a row is not.
-- **A cell taken out of a row** (a column removed) marks the cell that closed
-  up: its bar is on its left edge, which is the seam.
-- **A block removed beside the table** leaves the same line on that edge of
-  the table (under its last row, or over its first), where a block would
-  wear the bar: the table is the void's neighbour, and its edge is the part
-  that is.
+  which swells to a band as its pulse. The line is blue: the viewer's colour
+  for where something was deleted (the words beside a cut, lit on hover, and
+  the flash of a jump to a deleted diff row).
+- **A cell taken out of a row** (a column removed) leaves the same blue line
+  down the left edge of the cell that closed up, which down a column is one
+  line.
+- **A block removed beside the table** leaves that line on the table's edge
+  (under its last row, or over its first), where a block would wear the bar:
+  the table is the void's neighbour, and its edge is the part that is.
 - **A table that is new** has no old table to be told from, and is marked as
   a new block is: the bar on the table.
 - **A table only re-spaced in its source** (an agent re-pads every column
   when one cell grows) is not marked at all. It was, before: its lines
   changed.
+
+A box is something there, a line something gone. The mark was a bar first,
+down the changed cell's left edge as a block's is down its margin: a new row
+was then a broken line of bars, and with the seam under a removed row a
+table carried bars both ways. Lines along the rows only would have made a
+new row one line, a new column a ladder of them, and a new row and a removed
+one the same line in two colours. The outline treats rows and columns
+alike, and what is removed is the only thing left that is a line.
 
 A cell is what it shows: its content as rendered and how its column is
 aligned. So a cell whose words are the same and whose emphasis changed is
@@ -1595,11 +1607,11 @@ one band, the bar is on its first cell, and the page turns to the row. A
 jump that names no row (text the table does not hold) lands on the table as
 before.
 
-Costs. A new row is a bar on each of its cells, which reads as a broken
-line. A cell that changed and lies on a seam pulses as a changed cell, and
-shows the seam once the pulse is over. A seam under a row whose notes are
-open is drawn under the gap. Full screen nothing turns to a change, as on a
-page being read: it pulses where it is.
+Costs. An outline is four lines where a block's mark is one, so a table
+with many scattered changes carries more ink than the page beside it. Cells
+of different ages in one outline are shaded each by its own. A seam under a
+row whose notes are open is drawn under the gap. Full screen nothing turns
+to a change, as on a page being read: it pulses where it is.
 
 `test/markdown-change-diff.test.js` covers the pairing;
 `test/markdown-table-changes.test.js` what is marked for each kind of

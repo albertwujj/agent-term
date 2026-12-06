@@ -424,21 +424,39 @@ function ensureStyles() {
       box-shadow: inset 2px 0 #b5d9d0;
     }
     /* A table is not marked whole: a bar down a long table says only that
-       something in it changed. The bar is on each cell that changed, at the
-       cell's own left edge, and where a row went a line runs along the seam
-       it left: under the row above, or over the first row for a seam on the
-       table's top edge. A cell can wear all three, in the freshest shade. */
-    .md-viewer-body :is(td, th):is(.md-change-bar, .md-change-cut, .md-change-cut-top) {
+       something in it changed. A cell that changed is outlined, as a sheet
+       outlines one, and cells that changed side by side share one outline
+       (outlineChangedCells gives each the edges it has to draw), so a new
+       row or a new column is one box and not a mark per cell. Where
+       something was taken out there is nothing to outline: a line runs
+       along the seam it left, in the blue that marks a deletion everywhere
+       else (the words beside a cut on hover, a jump to a deleted diff row):
+       under the row above for a row that went, over the first row for a
+       seam on the table's top edge, and down the left edge of the cell that
+       closed up where a cell went. A box is something there, a line
+       something gone. Both age by lightness, as a block's bar does. */
+    .md-viewer-body :is(td, th):is(.md-change-bar, .md-change-cut, .md-change-cut-top, .md-change-cut-left) {
       --md-change-shade: #1b8d4c;
-      box-shadow: inset 2px 0 var(--md-change-bar-shade, transparent),
-                  inset 0 -2px var(--md-change-cut-shade, transparent),
-                  inset 0 2px var(--md-change-cut-top-shade, transparent);
+      --md-change-gone: #2563eb;
+      --md-change-edges:
+        inset 0 -2px var(--md-seam-b, transparent),
+        inset 0 2px var(--md-seam-t, transparent),
+        inset 2px 0 var(--md-seam-l, transparent),
+        inset 0 1.5px var(--md-box-t, transparent),
+        inset -1.5px 0 var(--md-box-r, transparent),
+        inset 0 -1.5px var(--md-box-b, transparent),
+        inset 1.5px 0 var(--md-box-l, transparent);
+      box-shadow: var(--md-change-edges);
     }
-    .md-viewer-body :is(td, th).md-change-age-1 { --md-change-shade: #69bfa2; }
-    .md-viewer-body :is(td, th).md-change-age-2 { --md-change-shade: #b5d9d0; }
-    .md-viewer-body :is(td, th).md-change-bar { --md-change-bar-shade: var(--md-change-shade); }
-    .md-viewer-body :is(td, th).md-change-cut { --md-change-cut-shade: var(--md-change-shade); }
-    .md-viewer-body :is(td, th).md-change-cut-top { --md-change-cut-top-shade: var(--md-change-shade); }
+    .md-viewer-body :is(td, th).md-change-age-1 { --md-change-shade: #69bfa2; --md-change-gone: #7d9fe8; }
+    .md-viewer-body :is(td, th).md-change-age-2 { --md-change-shade: #b5d9d0; --md-change-gone: #c0ceed; }
+    .md-viewer-body :is(td, th).md-change-cut { --md-seam-b: var(--md-change-gone); }
+    .md-viewer-body :is(td, th).md-change-cut-top { --md-seam-t: var(--md-change-gone); }
+    .md-viewer-body :is(td, th).md-change-cut-left { --md-seam-l: var(--md-change-gone); }
+    .md-viewer-body :is(td, th).md-change-edge-t { --md-box-t: var(--md-change-shade); }
+    .md-viewer-body :is(td, th).md-change-edge-r { --md-box-r: var(--md-change-shade); }
+    .md-viewer-body :is(td, th).md-change-edge-b { --md-box-b: var(--md-change-shade); }
+    .md-viewer-body :is(td, th).md-change-edge-l { --md-box-l: var(--md-change-shade); }
     /* Residual landing marker: after the arrival flash decays, this is the only
        answer to "where did I jump to". The bar carries the signal — the same
        slate the neutral flash pulses, at the change-bar weight — and the tint
@@ -448,8 +466,9 @@ function ensureStyles() {
       box-shadow: inset 2px 0 #64748b;
     }
     /* A jump into a table lands on a row (landingRowOf): its cells carry the
-       tint, and the bar is the row's, on its first cell. */
-    .md-viewer-body :is(td, th).md-landing-target:not(:first-child) { box-shadow: none; }
+       tint, and the bar is the row's, on its first cell. A cell of the row
+       that wears a change's mark keeps it. */
+    .md-viewer-body :is(td, th).md-landing-target:not(:first-child, .md-change-bar, .md-change-cut, .md-change-cut-top, .md-change-cut-left) { box-shadow: none; }
     /* The block a comment is about wears the comment yellow, paler than a
        selection's: yellow marks what a comment quotes, a few words or a whole
        block. In a table it is the one cell clicked. Left bars stay the change
@@ -589,25 +608,40 @@ function ensureStyles() {
                     inset 0 0 0 999px var(--md-cp-tint);
       }
     }
-    /* In a table the pulse is the changed cell's, squared to the cell, and
-       a seam's is a band along it (--md-cut-side: -1 under the row above,
-       1 over the first row). A cell that changed and lies on a seam pulses
-       as a changed cell. */
-    .md-viewer-body :is(td, th).md-change-pulse { border-radius: 0; }
-    .md-viewer-body :is(td, th):is(.md-change-cut-pulse, .md-change-cut-top-pulse):not(.md-change-pulse) {
-      --md-cut-side: -1;
-      animation: md-change-cut-pulse-kf 3000ms ease-in-out 3;
+    /* In a table the pulse is the cell's: a changed cell fills green inside
+       its outline, which stays drawn through the pulse, and a seam swells
+       to a band along it in the seam's blue (--md-cut-x and --md-cut-y say
+       which edge: under the row above, over the first row, or down the
+       cell's left). One animation for both, so a cell that changed and
+       lies on a seam shows both; and a row landed on flashes by it too
+       (--md-land-accent, --md-land-tint), so a cell wears its change's mark
+       through the flash and one pulse does not start as the other ends. */
+    .md-viewer-body :is(td, th):is(.md-change-pulse, .md-change-cut-pulse, .md-change-cut-top-pulse, .md-change-cut-left-pulse) {
+      border-radius: 0;
+      animation: md-cell-change-pulse-kf 3000ms ease-in-out 3;
       will-change: box-shadow;
     }
-    .md-viewer-body :is(td, th).md-change-cut-top-pulse:not(.md-change-pulse) { --md-cut-side: 1; }
-    @keyframes md-change-cut-pulse-kf {
+    .md-viewer-body :is(td, th).md-change-pulse { --md-pulse-fill: rgba(34, 197, 94, 0.3); }
+    .md-viewer-body :is(td, th):is(.md-change-cut-pulse, .md-change-cut-top-pulse, .md-change-cut-left-pulse) {
+      --md-pulse-band: rgba(37, 99, 235, 0.3);
+    }
+    .md-viewer-body :is(td, th).md-change-cut-pulse { --md-cut-y: -1; }
+    .md-viewer-body :is(td, th).md-change-cut-top-pulse { --md-cut-y: 1; }
+    .md-viewer-body :is(td, th).md-change-cut-left-pulse { --md-cut-x: 1; }
+    @keyframes md-cell-change-pulse-kf {
       0%, 72%, 100% {
-        box-shadow: inset 0 calc(var(--md-cut-side) * 2px) 0 transparent,
-                    inset 0 calc(var(--md-cut-side) * 9px) 0 transparent;
+        box-shadow: var(--md-change-edges, inset 0 0 transparent),
+                    inset 2px 0 0 transparent,
+                    inset calc(var(--md-cut-x, 0) * 9px) calc(var(--md-cut-y, 0) * 9px) 0 transparent,
+                    inset 0 0 0 999px transparent,
+                    inset 0 0 0 999px transparent;
       }
       12%, 45% {
-        box-shadow: inset 0 calc(var(--md-cut-side) * 2px) 0 #16a34a,
-                    inset 0 calc(var(--md-cut-side) * 9px) 0 rgba(34, 197, 94, 0.34);
+        box-shadow: var(--md-change-edges, inset 0 0 transparent),
+                    inset 2px 0 0 var(--md-land-accent, transparent),
+                    inset calc(var(--md-cut-x, 0) * 9px) calc(var(--md-cut-y, 0) * 9px) 0 var(--md-pulse-band, transparent),
+                    inset 0 0 0 999px var(--md-pulse-fill, transparent),
+                    inset 0 0 0 999px var(--md-land-tint, transparent);
       }
     }
     @media (prefers-reduced-motion: reduce) {
@@ -616,14 +650,11 @@ function ensureStyles() {
         box-shadow: inset 2px 0 0 var(--md-cp-accent),
                     inset 0 0 0 999px var(--md-cp-tint);
       }
-      .md-viewer-body :is(td, th).md-change-pulse {
-        box-shadow: inset 2px 0 0 var(--md-cp-accent),
-                    inset 0 0 0 999px var(--md-cp-tint);
-      }
-      .md-viewer-body :is(td, th):is(.md-change-cut-pulse, .md-change-cut-top-pulse):not(.md-change-pulse) {
+      .md-viewer-body :is(td, th):is(.md-change-pulse, .md-change-cut-pulse, .md-change-cut-top-pulse, .md-change-cut-left-pulse) {
         animation: none;
-        box-shadow: inset 0 calc(var(--md-cut-side) * 2px) 0 #16a34a,
-                    inset 0 calc(var(--md-cut-side) * 9px) 0 rgba(34, 197, 94, 0.34);
+        box-shadow: var(--md-change-edges, inset 0 0 transparent),
+                    inset calc(var(--md-cut-x, 0) * 9px) calc(var(--md-cut-y, 0) * 9px) 0 var(--md-pulse-band, transparent),
+                    inset 0 0 0 999px var(--md-pulse-fill, transparent);
       }
     }
     /* Arrival flash for a jump-to-line. Reuses the change-pulse keyframes and the
@@ -650,14 +681,24 @@ function ensureStyles() {
       --md-cp-outline: rgba(100, 116, 139, 0.55);
     }
     /* A landed row flashes as one band: no outline round each of its cells,
-       and the accent on the first only. */
-    .md-viewer-body :is(td, th).md-landing-pulse { border-radius: 0; --md-cp-outline: transparent; }
-    .md-viewer-body :is(td, th).md-landing-pulse:not(:first-child) { --md-cp-accent: transparent; }
+       and the accent on the first only. Its cells flash by the cells' own
+       keyframes (above), which keep a change's mark drawn. */
+    .md-viewer-body :is(td, th).md-landing-pulse { border-radius: 0; animation-name: md-cell-change-pulse-kf; }
+    .md-viewer-body :is(td, th).md-landing-pulse--exact { --md-land-tint: rgba(34, 197, 94, 0.34); --md-land-accent: #16a34a; }
+    .md-viewer-body :is(td, th).md-landing-pulse--anchor { --md-land-tint: rgba(37, 99, 235, 0.30); --md-land-accent: #2563eb; }
+    .md-viewer-body :is(td, th).md-landing-pulse--neutral { --md-land-tint: rgba(100, 116, 139, 0.28); --md-land-accent: #64748b; }
+    .md-viewer-body :is(td, th).md-landing-pulse:not(:first-child) { --md-land-accent: transparent; }
     @media (prefers-reduced-motion: reduce) {
       .md-landing-pulse {
         animation: none;
         box-shadow: inset 2px 0 0 var(--md-cp-accent),
                     inset 0 0 0 999px var(--md-cp-tint);
+      }
+      .md-viewer-body :is(td, th).md-landing-pulse {
+        animation: none;
+        box-shadow: var(--md-change-edges, inset 0 0 transparent),
+                    inset 2px 0 0 var(--md-land-accent, transparent),
+                    inset 0 0 0 999px var(--md-land-tint, transparent);
       }
     }
     .md-bottom-spacer {
@@ -3826,8 +3867,9 @@ function createMarkdownViewer({
   }
 
   // The old table told from the new one, cell by cell: each changed cell
-  // with the words that changed in it (what hovering it lights), and a seam
-  // for each run of rows that went.
+  // with the words that changed in it (what hovering it lights), the cell
+  // that closed up where one was taken out of its row, and a seam for each
+  // run of rows that went.
   function addTableChanges(record, oldElement, newElement) {
     const { cells, cuts } = diffTableCells(tableRowKeys(oldElement), tableRowKeys(newElement));
     const oldRows = oldElement.querySelectorAll('tr');
@@ -3840,6 +3882,7 @@ function createMarkdownViewer({
         col,
         text,
         rowText: rowTextOf(newRows[row]),
+        closed: !!closed, // nothing in it changed: a cell beside it went
         exact: before == null ? [] : findInsertedTextRanges(before, text),
         anchor: before ? findDeletionAnchorRanges(before, text) : [],
       });
@@ -4104,9 +4147,9 @@ function createMarkdownViewer({
   }
 
   // What a table's record marks in `table` as it now stands: the cells that
-  // changed, each with the bar, and for a row that went the cells along the
-  // seam it left (the row above's, or the first row's for a seam on the
-  // table's top edge). A later edit can have moved a row or changed the cell
+  // changed, each with the change mark, and where something went the cells along
+  // the seam it left (the row above's for a row, or the first row's for a
+  // seam on the table's top edge; the cell that closed up for a cell). A later edit can have moved a row or changed the cell
   // again, so a cell is taken at its place while it still reads the same
   // there, else in its row where that row now is, and a seam between the two
   // rows it lay between; a mark that finds neither is dropped, never moved
@@ -4129,7 +4172,11 @@ function createMarkdownViewer({
         const row = nearest(entry.row, (at) => at < rows.length && rowTexts()[at] === entry.rowText);
         cell = row < 0 ? null : rows[row].children[entry.col];
       }
-      if (cell) marks.push({ el: cell, cls: 'md-change-bar', record, entry });
+      if (!cell) continue;
+      // A cell that only closed up where one went wears a seam on its left
+      // edge, as a row that went leaves one under the row above.
+      if (entry.closed) marks.push({ el: cell, cls: 'md-change-cut-left', record });
+      else marks.push({ el: cell, cls: 'md-change-bar', record, entry });
     }
     for (const cut of record.table.cuts) {
       const row = nearest(cut.row, (at) => (cut.above == null ? at === 0 : rowTexts()[at - 1] === cut.above)
@@ -4168,11 +4215,46 @@ function createMarkdownViewer({
   // Settled presentation of tracked changes: a thin gutter bar on each changed
   // block, in both spread pages — one shade, one bit ("changed recently, not
   // yet engaged"); batch age is retention only. A table is not marked whole:
-  // the bar is on each cell that changed, and a line runs along the seam a
-  // removed row left. The in-text ranges appear on hover
+  // the cells that changed are outlined (md-change-bar is the mark's class
+  // there too, and outlineChangedCells its edges), and a blue line runs along
+  // the seam where a row or a cell went. The in-text ranges appear on hover
   // (handleChangeBarHover), so reading stays quiet. Also rebuilds the
   // element → marks index the hover handler reads.
-  const CHANGE_MARK_SELECTOR = '.md-change-bar, .md-change-cut, .md-change-cut-top';
+  const CHANGE_MARK_CLASSES = ['md-change-bar', 'md-change-cut', 'md-change-cut-top', 'md-change-cut-left'];
+  const CHANGE_MARK_SELECTOR = CHANGE_MARK_CLASSES.map((cls) => `.${cls}`).join(', ');
+  const CHANGE_EDGE_CLASSES = ['md-change-edge-t', 'md-change-edge-r', 'md-change-edge-b', 'md-change-edge-l'];
+
+  // A changed cell is outlined, and cells that changed side by side share
+  // one outline: a cell draws an edge only where the cell beyond it did not
+  // change. A new row is then one box, a new column one box, and a lone cell
+  // its own; an edge for every cell would rule the row into a line of boxes.
+  function outlineChangedCells(cells) {
+    const changed = new Set(cells);
+    const grids = new Map(); // table → its rows of cells, and where each cell is
+    const gridOf = (table) => {
+      if (!grids.has(table)) {
+        const rows = Array.from(table.querySelectorAll('tr')).map((row) => Array.from(row.children));
+        const at = new Map();
+        rows.forEach((row, r) => row.forEach((cell, c) => at.set(cell, [r, c])));
+        grids.set(table, { rows, at });
+      }
+      return grids.get(table);
+    };
+    for (const cell of changed) {
+      const table = cell.closest('table');
+      const grid = table ? gridOf(table) : null;
+      const place = grid && grid.at.get(cell);
+      if (!place) continue;
+      const [r, c] = place;
+      const beyond = [
+        grid.rows[r - 1] && grid.rows[r - 1][c],
+        grid.rows[r][c + 1],
+        grid.rows[r + 1] && grid.rows[r + 1][c],
+        grid.rows[r][c - 1],
+      ];
+      CHANGE_EDGE_CLASSES.forEach((cls, side) => cell.classList.toggle(cls, !changed.has(beyond[side])));
+    }
+  }
   function updateChangeHighlights() {
     clearChangeHoverHighlight();
     state.changeHoverEl = null;
@@ -4180,7 +4262,7 @@ function createMarkdownViewer({
     for (const article of [state.article, state.secondaryArticle]) {
       if (!article) continue;
       for (const el of article.querySelectorAll(CHANGE_MARK_SELECTOR)) {
-        el.classList.remove('md-change-bar', 'md-change-cut', 'md-change-cut-top', 'md-change-age-1', 'md-change-age-2');
+        el.classList.remove(...CHANGE_MARK_CLASSES, ...CHANGE_EDGE_CLASSES, 'md-change-age-1', 'md-change-age-2');
       }
     }
     const ages = new Map();
@@ -4202,6 +4284,8 @@ function createMarkdownViewer({
       if (age === 1) el.classList.add('md-change-age-1');
       else if (age >= 2) el.classList.add('md-change-age-2');
     }
+    outlineChangedCells(Array.from(ages.keys())
+      .filter((el) => el.classList.contains('md-change-bar') && (el.tagName === 'TD' || el.tagName === 'TH')));
   }
 
   function getCurrentSelectionContextResult() {
@@ -5237,8 +5321,10 @@ function createMarkdownViewer({
   }
 
   function retireLandingPulse(event) {
-    // animationend bubbles; only the pulse's own keyframes end the record.
-    if (event && event.animationName && event.animationName !== 'md-change-pulse-kf') return;
+    // animationend bubbles; only the pulse's own keyframes end the record
+    // (a block's, or a cell's), and on the landed element, not a cell in it.
+    if (event && event.animationName && !['md-change-pulse-kf', 'md-cell-change-pulse-kf'].includes(event.animationName)) return;
+    if (event && event.target && event.currentTarget && event.target !== event.currentTarget) return;
     state.landingPulse = null;
   }
 

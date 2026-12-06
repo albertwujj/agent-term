@@ -5,9 +5,10 @@
 // line tints the block it lands on. A table is one block: marked whole, a
 // table pages long says only that something in it changed or that the line
 // is somewhere in it, and the page turned to is the table's first. So in a
-// table the pulse and the bar are the changed cells', a row that went leaves
-// a line along the seam, a jump tints the row, and the page turned to is the
-// cell's or the row's. Drives the real app; main's file read is stubbed so
+// table the pulse and the mark are the changed cells' (an outline, one for
+// cells changed side by side), a row or a cell that went leaves a blue line
+// along the seam, a jump tints the row, and the page turned to is the cell's
+// or the row's. Drives the real app; main's file read is stubbed so
 // the test plays the agent by changing what it returns. The rules are in
 // test/markdown-table-changes.test.js and test/markdown-viewer-landing.test.js.
 import assert from 'node:assert/strict';
@@ -126,13 +127,17 @@ try {
       const r = cell.getBoundingClientRect();
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
       const style = getComputedStyle(cell);
-      seen = seen || { shadow: style.boxShadow, animation: style.animationName, background: style.backgroundColor, radius: style.borderTopLeftRadius, shown: false };
+      seen = seen || { shadow: style.boxShadow, animation: style.animationName, background: style.backgroundColor, radius: style.borderTopLeftRadius, classes: cell.className, shown: false };
       if (hit && cell.contains(hit)) seen.shown = true;
     }
     return seen;
   }, [name, col]);
   const scrollTop = () => page.locator('.primary .md-page-viewport').evaluate((pane) => pane.scrollTop);
   const GREEN = 'rgb(27, 141, 76)';
+  // The sides of its outline a cell draws (top, right, bottom, left), read from how it is drawn.
+  const outline = (drawn) => [['t', '0px 1.5px'], ['r', '-1.5px 0px'], ['b', '0px -1.5px'], ['l', '1.5px 0px']]
+    .filter(([, offset]) => drawn.shadow.includes(`${GREEN} ${offset} 0px 0px inset`)).map(([side]) => side).join('');
+  const BLUE = 'rgb(37, 99, 235)'; // where something was taken out
   const NONE = 'none none rgba(0, 0, 0, 0)';
   const edit = (rows, changes) => rows.map((line) => changes.reduce((text, [from, to]) => (text === from ? to : text), line));
 
@@ -152,16 +157,16 @@ try {
   assert.deepEqual([m.left.pulse, m.right.pulse], ['svc-5:3 svc-40:3', 'svc-5:3 svc-40:3'], 'and they are what pulses');
   assert.deepEqual([m.left.blocks, m.left.table, m.right.blocks, m.right.table], ['', NONE, '', NONE], 'the table is not marked, and is drawn as it was');
   let cell = await cellAt('svc-5', 3);
-  assert.ok(cell.shown && cell.animation === 'md-change-pulse-kf' && cell.radius === '0px', `the changed cell on the page pulses, square to the cell (${JSON.stringify(cell)})`);
+  assert.ok(cell.shown && cell.animation === 'md-cell-change-pulse-kf' && cell.radius === '0px', `the changed cell on the page pulses, square to the cell (${JSON.stringify(cell)})`);
   assert.equal((await cellAt('svc-5', 2)).animation, 'none', 'the cell beside it does not');
   assert.equal(await scrollTop(), top, 'a page being read stays where it is');
   assert.equal((await cellAt('svc-40', 3)).shown, false, 'which leaves the other change pages below');
 
-  // The pulse over, the cell's bar is what is left: down its own left edge.
+  // The pulse over, the cell's outline is what is left.
   await page.waitForTimeout(9500);
   cell = await cellAt('svc-5', 3);
-  await shot('cell-bar');
-  assert.ok(cell.animation === 'none' && cell.shadow.includes(`${GREEN} 2px 0px 0px 0px inset`), `the cell wears the bar (${JSON.stringify(cell)})`);
+  await shot('cell-outline');
+  assert.ok(cell.animation === 'none' && outline(cell) === 'trbl', `the cell is outlined on all four sides (${JSON.stringify(cell)})`);
   assert.equal((await cellAt('svc-5', 2)).shadow, 'none', 'and the cell beside it none');
   m = await marks();
   assert.deepEqual([m.left.bar, m.left.pulse, m.left.table], ['svc-5:3 svc-40:3', '', NONE]);
@@ -195,11 +200,15 @@ try {
   assert.equal(m.left.pulse, 'svc-new:0 svc-new:1 svc-new:2 svc-new:3 svc-new:4', 'the new row is what pulses now');
   assert.deepEqual([m.left.blocks, m.left.table], ['', NONE], 'and still not the table');
   cell = await cellAt('svc-7', 1);
-  assert.ok(cell.shown && cell.animation === 'md-change-cut-pulse-kf', `the seam pulses along the row (${JSON.stringify(cell)})`);
+  assert.ok(cell.shown && cell.animation === 'md-cell-change-pulse-kf', `the seam pulses along the row (${JSON.stringify(cell)})`);
   await page.waitForTimeout(9500);
   cell = await cellAt('svc-7', 1);
   await shot('seam');
-  assert.ok(cell.animation === 'none' && cell.shadow.includes(`${GREEN} 0px -2px 0px 0px inset`), `and stays as a line under it (${JSON.stringify(cell)})`);
+  assert.ok(cell.animation === 'none' && cell.shadow.includes(`${BLUE} 0px -2px 0px 0px inset`), `and stays as a line under it, in the blue of a deletion (${JSON.stringify(cell)})`);
+  assert.equal(outline(cell), '', 'a seam is a line, and outlines nothing');
+  // The new row is one box: its cells draw no edge between them.
+  assert.deepEqual([outline(await cellAt('svc-new', 0)), outline(await cellAt('svc-new', 2)), outline(await cellAt('svc-new', 4))],
+    ['tbl', 'tb', 'trb'], 'a new row is outlined as one box');
 
   // --- full screen shows the same marks on the same cells ---
   await page.mouse.click(p.x, p.y);
@@ -211,7 +220,7 @@ try {
   cell = await cellAt('svc-5', 3);
   await shot('full-screen');
   assert.equal(m.left.bar, 'svc-5:3 svc-new:0 svc-new:1 svc-new:2 svc-new:3 svc-new:4 svc-40:3', 'full screen the same cells wear the bar');
-  assert.ok(cell.shown && cell.shadow.includes(`${GREEN} 2px 0px 0px 0px inset`), `drawn the same (${JSON.stringify(cell)})`);
+  assert.ok(cell.shown && outline(cell) === 'trbl', `drawn the same (${JSON.stringify(cell)})`);
   // A change while it is up pulses its cell there.
   rows = edit(rows, [[row(3), row(3).replace('| Hold |', '| Ship |')]]);
   await serve(rows);
@@ -221,7 +230,7 @@ try {
   await shot('full-screen-change');
   assert.ok(await page.evaluate(() => !!document.fullscreenElement), 'the table stays full screen through the change');
   assert.equal(m.left.pulse, 'svc-3:4', 'a change full screen pulses its cell');
-  assert.ok(cell.shown && cell.animation === 'md-change-pulse-kf', `in the cell (${JSON.stringify(cell)})`);
+  assert.ok(cell.shown && cell.animation === 'md-cell-change-pulse-kf', `in the cell (${JSON.stringify(cell)})`);
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.waitForFunction(() => !document.fullscreenElement && !document.querySelector('.md-viewer-scroll').classList.contains('md-table-focus'));
   await page.waitForTimeout(800);
@@ -272,6 +281,27 @@ try {
   assert.ok(cell.shown && cell.background !== 'rgba(0, 0, 0, 0)', `the row is on the page and tinted (${JSON.stringify(cell)})`);
   assert.equal((await cellAt('svc-1', 0)).shown, false, 'the page turned to is the row\'s');
   assert.equal((await cellAt('svc-29', 2)).background, 'rgba(0, 0, 0, 0)', 'the row above is not tinted');
+
+  // --- a column goes: a seam down the cells that closed up ---
+  rows = rows.map((line) => line.replace(/^(\|[^|]*\|[^|]*\|)[^|]*\|/, '$1'));
+  await app.evaluate((_, [doc, content, mtimeMs]) => { globalThis.__tableDoc = { doc, content, mtimeMs }; },
+    [DOC, source(rows).replace('| Service | Owner | Region |', '| Service | Owner |').replace('| --- | --- | --- | --- | --- |', '| --- | --- | --- | --- |'), version++]);
+  await page.waitForTimeout(2500);
+  cell = await cellAt('svc-31', 2);
+  await shot('column-out');
+  assert.ok(cell.shown && cell.animation === 'md-cell-change-pulse-kf', `the cell that closed up pulses along its left edge (${JSON.stringify(cell)})`);
+  cell = await cellAt('svc-30', 2);
+  assert.ok(cell.animation === 'md-cell-change-pulse-kf' && cell.shadow.includes(`${BLUE} 2px 0px 0px 0px inset`), `and so does the one on the row landed on, its line drawn through the flash (${JSON.stringify(cell)})`);
+  await page.waitForTimeout(9500);
+  cell = await cellAt('svc-31', 2);
+  await shot('column-seam');
+  assert.ok(cell.shown && cell.animation === 'none' && cell.shadow.includes(`${BLUE} 2px 0px 0px 0px inset`), `and keeps a blue line down it (${JSON.stringify(cell)})`);
+  assert.equal((await cellAt('svc-31', 1)).shadow, 'none', 'the cell before it wears nothing');
+  // The row landed on is tinted still, and the line runs through it unbroken.
+  cell = await cellAt('svc-30', 2);
+  assert.ok(cell.shadow.includes(`${BLUE} 2px 0px 0px 0px inset`), `the landed row keeps the line (${JSON.stringify(cell)})`);
+  m = await marks();
+  assert.deepEqual([m.left.bar, m.left.blocks], ['', ''], 'nothing is marked as changed');
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('ALL PASS');

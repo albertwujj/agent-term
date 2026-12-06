@@ -3,9 +3,11 @@
 //
 // A block the agent changed wears a bar and pulses. A table is one block,
 // and marked whole it says only that something in it changed, somewhere down
-// its rows: so in a table the bar and the pulse are the changed cells', a
-// row that went leaves a line along the seam, and the table itself is marked
-// only when all of it is new. jsdom has no layout: what the marks look like
+// its rows: so in a table the mark and the pulse are the changed cells'
+// (each outlined, and cells changed side by side in one outline), a row or a
+// cell that went leaves a line along the seam (in the blue that marks a
+// deletion elsewhere), and the table itself is marked only when all of it is
+// new. jsdom has no layout: what the marks look like
 // and where the page turns to are the end-to-end test's
 // (test/e2e/md-table-change-cells.mjs).
 
@@ -82,6 +84,9 @@ const both = (cls) => copies().map((article) => wearing(cls, article)).join(' | 
 const blocks = (cls) => Array.from(copies()[0].querySelectorAll(`.${cls}:not(td, th)`))
   .map((el) => el.tagName.toLowerCase()).join(' ');
 const cell = (row, col, article = copies()[0]) => article.querySelector('table').querySelectorAll('tr')[row].children[col];
+// The edges of its outline a cell draws: top, right, bottom, left.
+const edges = (row, col, article = copies()[0]) => ['t', 'r', 'b', 'l']
+  .filter((side) => cell(row, col, article).classList.contains(`md-change-edge-${side}`)).join('');
 const lit = (name) => {
   const highlight = dom.window.CSS.highlights.get(name);
   return highlight ? highlight.ranges.map((range) => range.toString()).join(' | ') : '';
@@ -115,8 +120,10 @@ async function run() {
   await open(doc(ROWS));
   check('a table as it was opened has nothing marked', both('md-change-bar') === ' | ' && !blocks('md-change-bar'));
   await agentWrites(doc(edited(['| svc-2 | team-b | Ready |', '| svc-2 | team-b | Shipped |'])));
-  check('the cell the agent changed wears the bar, in both copies', both('md-change-bar') === '2,2 | 2,2', both('md-change-bar'));
+  check('the cell the agent changed is marked, in both copies', both('md-change-bar') === '2,2 | 2,2', both('md-change-bar'));
   check('and pulses, alone', both('md-change-pulse') === '2,2 | 2,2', both('md-change-pulse'));
+  check('a lone changed cell is outlined on all four sides', edges(2, 2) === 'trbl' && edges(2, 2, copies()[1]) === 'trbl', edges(2, 2));
+  check('and no other cell draws an edge', copies()[0].querySelectorAll('[class*="md-change-edge-"]').length === 1);
   check('the table is not marked', !blocks('md-change-bar') && !blocks('md-change-pulse'),
     { bar: blocks('md-change-bar'), pulse: blocks('md-change-pulse') });
   check('nor is any seam', both('md-change-cut') === ' | ' && both('md-change-cut-top') === ' | ');
@@ -145,13 +152,16 @@ async function run() {
   check('a new row is marked cell by cell, and the earlier marks follow their rows',
     both('md-change-bar') === '1,0 1,1 1,2 1,3 3,2 4,3 | 1,0 1,1 1,2 1,3 3,2 4,3', both('md-change-bar'));
   check('the new row\'s cells pulse', both('md-change-pulse') === '1,0 1,1 1,2 1,3 | 1,0 1,1 1,2 1,3', both('md-change-pulse'));
+  check('a new row is one box: its cells draw no edge between them',
+    [0, 1, 2, 3].map((col) => edges(1, col)).join(' ') === 'tbl tb tb trb', [0, 1, 2, 3].map((col) => edges(1, col)).join(' '));
+  check('and the cells that changed apart from it keep their own', edges(3, 2) === 'trbl' && edges(4, 3) === 'trbl', [edges(3, 2), edges(4, 3)]);
   hover(cell(1, 3));
   check('a new cell lights whole', lit('md-change-hover-exact') === 'Added first', lit('md-change-hover-exact'));
 
   // --- a Send ages the marks, as it ages a block's ---
   store.turn += 1;
   await sleep(1400);
-  check('a Send ages the cells\' bars one level',
+  check('a Send ages the cells\' marks one level',
     wearing('md-change-age-1') === '1,0 1,1 1,2 1,3 3,2 4,3' && wearing('md-change-age-2') === '', wearing('md-change-age-1'));
 
   // --- a row taken out ---
@@ -193,6 +203,20 @@ async function run() {
   await open(doc(ROWS));
   await agentWrites(doc(ROWS.map((row, index) => row.replace(/^(\|[^|]*\|[^|]*\|)/, `$1 ${index === 0 ? 'Region' : index === 1 ? '---' : 'west'} |`))));
   check('a new column is marked down the column, header and all', wearing('md-change-bar') === '0,2 1,2 2,2 3,2 4,2', wearing('md-change-bar'));
+  check('as one box down the column',
+    [0, 1, 2, 3, 4].map((row) => edges(row, 2)).join(' ') === 'trl rl rl rl rbl', [0, 1, 2, 3, 4].map((row) => edges(row, 2)).join(' '));
+
+  // --- a column taken out: nothing in the cells beside it changed ---
+  await open(doc(ROWS));
+  await agentWrites(doc(ROWS.map((row) => row.replace(/^(\|[^|]*\|)[^|]*\|/, '$1'))));
+  check('a column that went marks no cell as changed', both('md-change-bar') === ' | ', both('md-change-bar'));
+  check('nor outlines any', copies()[0].querySelectorAll('[class*="md-change-edge-"]').length === 0);
+  check('and leaves a seam down the left edge of the cells that closed up',
+    both('md-change-cut-left') === '0,1 1,1 2,1 3,1 4,1 | 0,1 1,1 2,1 3,1 4,1', both('md-change-cut-left'));
+  check('which pulses as a seam does', wearing('md-change-cut-left-pulse') === '0,1 1,1 2,1 3,1 4,1' && wearing('md-change-pulse') === '',
+    { seam: wearing('md-change-cut-left-pulse'), cell: wearing('md-change-pulse') });
+  hover(cell(1, 1));
+  check('a cell that closed up lights nothing', lit('md-change-hover-exact') === '' && lit('md-change-hover-anchor') === '');
 
   // --- beside the table ---
   await open(doc(ROWS));
