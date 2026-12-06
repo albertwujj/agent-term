@@ -1,7 +1,7 @@
 // A table full screen takes comments and edits as the page does, driving the
 // REAL src/markdown-viewer.js in jsdom.
 //
-// Full screen shows the page's own table (src/table-inspector.js), so what
+// Full screen shows the page's own table (src/full-view.js), so what
 // is queued or pending in one view is there in the other, and crossing
 // between them settles what is open as a click elsewhere does. Nothing
 // about a cell rests under the table, in either view: at rest it is a mark
@@ -174,7 +174,7 @@ async function send() {
   return sent.length ? sent[sent.length - 1] : null;
 }
 
-const { tableFocusRules } = require('../src/table-inspector');
+const { tableFocusRules } = require('../src/full-view');
 const host = () => document.querySelector('.md-viewer-scroll');
 const inTable = () => host().classList.contains('md-table-focus');
 // The queued comments' rows on a page copy. Sorted: a row put back is laid
@@ -182,8 +182,8 @@ const inTable = () => host().classList.contains('md-table-focus');
 const queued = (pane = 0) => Array.from(document.querySelectorAll('.md-viewer-body')[pane].querySelectorAll('.md-queued-comment-mark'))
   .map((el) => el.textContent.trim()).sort();
 const waiting = () => {
-  const group = document.querySelector('.md-table-focus-pending');
-  return group && !group.hidden ? group.querySelector('.md-table-focus-count').textContent : '';
+  const group = document.querySelector('.md-full-view-pending');
+  return group && !group.hidden ? group.querySelector('.md-full-view-count').textContent : '';
 };
 // The cells of one page's copy that wear the queued mark, and what each says.
 const marked = (pane = 0) => Array.from(document.querySelectorAll('.md-viewer-body')[pane].querySelectorAll('.md-cell-waiting'))
@@ -198,7 +198,7 @@ const inGap = (pane = 0) => Array.from(copy(pane).querySelectorAll('.md-in-gap')
 const shut = (pane = 0) => Array.from(copy(pane).querySelectorAll('.md-gap-shut')).map((el) => `${kindOf(el)}@${el.getAttribute('data-md-cell')}`).sort();
 const parted = (pane = 0) => Array.from(copy(pane).querySelector('table').querySelectorAll('tr'))
   .map((tr, i) => (tr.classList.contains('md-row-gap') ? i : null)).filter((i) => i != null);
-const sendShown = () => { const el = document.querySelector('.md-table-focus-send'); return !!el && !el.hidden; };
+const sendShown = () => { const el = document.querySelector('.md-full-view-send'); return !!el && !el.hidden; };
 const press = (selector) => {
   const el = document.querySelector(selector);
   el.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
@@ -238,7 +238,7 @@ async function run() {
       marked().join(' / ') === 'Works on every page: a / No: b', marked());
     check('and the mark is all that shows of it: no row rests under the table',
       shut().join() === 'comment@1,3,comment@2,1' && inGap().length === 0 && parted().length === 0, [shut(), inGap(), parted()]);
-    check('the key guide is in the view\'s bar', !!document.querySelector('.md-table-focus-bar .md-bar-hint'));
+    check('the key guide is in the view\'s bar', !!document.querySelector('.md-full-view-bar .md-bar-hint'));
   }
 
   // --- the same click, the same letter ---
@@ -285,10 +285,10 @@ async function run() {
 
   // --- the count opens what waits; Esc puts it back ---
   {
-    press('.md-table-focus-count');
+    press('.md-full-view-count');
     await sleep(10);
     check('the count opens the first queued comment', !!card() && card().value === 'a' && queued().join() === 'b', [card() && card().value, queued()]);
-    press('.md-table-focus-count');
+    press('.md-full-view-count');
     await sleep(10);
     check('and then the next, the first back in its place', !!card() && card().value === 'b' && queued().join() === 'a', [card() && card().value, queued()]);
     key(card(), { key: 'Escape' });
@@ -305,7 +305,7 @@ async function run() {
     type(editing(), ' maybe');
     await sleep(10);
     check('the bar counts the edit once it rests', waiting() === '2 comments', waiting());
-    press('.md-table-focus-close');
+    press('.md-full-view-close');
     await sleep(30);
     check('Close gives the page back', !inTable() && !host().hasAttribute('role'));
     check('the open edit rests on both pages, as after a click elsewhere', !editing()
@@ -314,7 +314,7 @@ async function run() {
     check('the queued comments are on both pages', queued().join() === 'a,b' && queued(1).join() === 'a,b', [queued(), queued(1)]);
     check('and still marked on their own words, past the words typed in before them',
       highlighted().filter((t) => t === 'Works on every page').length === 2 && highlighted().filter((t) => t === 'No').length === 2, highlighted());
-    check('the key guide is back in the band\'s bar', !document.querySelector('.md-table-focus-bar') && !!document.querySelector('.md-bar-hint'));
+    check('the key guide is back in the band\'s bar', !document.querySelector('.md-full-view-bar') && !!document.querySelector('.md-bar-hint'));
     check('the page\'s cells wear the marks the table did, the edited cell\'s among them, on both pages',
       marked().join(' / ') === 'Yes maybe:  / Works on every page: a / No: b' && marked(1).join(' / ') === marked().join(' / '),
       [marked(), marked(1)]);
@@ -328,11 +328,11 @@ async function run() {
     check('the bar counts them all', waiting() === '2 comments · 1 edit', waiting());
     check('the edit\'s note rests shut with the comments, its cell marked', shut().join() === 'comment@1,3,comment@2,1,note@1,1'
       && marked()[0] === 'Yes maybe: ', [shut(), marked()]);
-    press('.md-table-focus-count');
+    press('.md-full-view-count');
     await sleep(10);
     check('the count opens the first marked cell in the table\'s order: the edit\'s note, under its row',
       !card() && inGap().join() === 'note@1,1' && parted().join() === '1', [inGap(), parted()]);
-    press('.md-table-focus-count');
+    press('.md-full-view-count');
     await sleep(10);
     check('and then the next, a comment, for typing; the cell opened by hand stays open',
       !!card() && card().value === 'a' && inGap().join() === 'composer@1,3,note@1,1', [card() && card().value, inGap()]);
@@ -343,7 +343,7 @@ async function run() {
     await sleep(10);
     check('Esc closes the cell opened by hand, and leaves the table up', inGap().length === 0 && parted().length === 0 && inTable(), [inGap(), parted()]);
     const before = sentBatches.length;
-    press('.md-table-focus-send');
+    press('.md-full-view-send');
     await sleep(40);
     const sent = sentBatches.length > before ? sentBatches[sentBatches.length - 1] : [];
     check('the bar\'s Send hands off the edit and both comments', sent.length === 3
@@ -381,7 +381,7 @@ async function run() {
     await sleep(10);
     check('its close folds the card by hand: the corner and the count stay', inGap().length === 0
       && cell(2, 1).classList.contains('md-cell-asks') && waiting() === '1 needs you', [inGap(), waiting()]);
-    press('.md-table-focus-count');
+    press('.md-full-view-count');
     await sleep(10);
     check('and the count opens it again', inGap().join() === 'card@2,1', inGap());
     press('.md-cell-gap-close');
@@ -392,7 +392,7 @@ async function run() {
   {
     await clickCell(2, 0, 2); // "Export"
     check('a cell armed in the table', washed().join() === 'TD:Export', washed());
-    press('.md-table-focus-close');
+    press('.md-full-view-close');
     await sleep(30);
     check('is the cell armed on the page after Close', !inTable() && washed().join() === 'TD:Export' && hint().startsWith('type to comment'), [washed(), hint()]);
     await reset();

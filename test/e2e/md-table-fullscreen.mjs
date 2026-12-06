@@ -1,7 +1,7 @@
 // End-to-end: a table full screen takes comments and edits as the page does.
 //
 // Full screen used to show a copy of the table, to read only. It now shows
-// the page's own table (src/table-inspector.js), so a click arms a cell, a
+// the page's own table (src/full-view.js), so a click arms a cell, a
 // letter comments, a gap edits in place, and what is queued or pending in one
 // view is there in the other. On the page what is said about a block rests
 // under the block; here the block is the screen and the unit is the cell, so
@@ -162,11 +162,11 @@ try {
       })),
       parted: [...document.querySelectorAll('.primary tr.md-row-gap')].map((tr) => [...tr.closest('table').querySelectorAll('tr')].indexOf(tr)),
       closes: document.querySelectorAll('.primary .md-cell-gap-close').length,
-      sendShown: (() => { const el = document.querySelector('.md-table-focus-send'); return !!el && !el.hidden && el.getClientRects().length > 0; })(),
+      sendShown: (() => { const el = document.querySelector('.md-full-view-send'); return !!el && !el.hidden && el.getClientRects().length > 0; })(),
       head: box(document.querySelector('.primary .md-viewer-body table thead')),
       washed: [...document.querySelectorAll('.primary .md-comment-target-active')].map((el) => `${el.tagName}:${el.textContent.trim()}`),
       hint: hint.classList.contains('on') ? hint.textContent : '',
-      hintInTable: !!hint.closest('.md-table-focus-bar'),
+      hintInTable: !!hint.closest('.md-full-view-bar'),
       card: box(card),
       cardText: card ? card.querySelector('textarea').value : null,
       strip: box(strip),
@@ -176,13 +176,13 @@ try {
       waiting: [...document.querySelectorAll('.primary .md-thread-waiting-line')].filter(shown).length,
       sealed: !!document.querySelector('.primary table.md-sealed'),
       sealedCells: [...document.querySelectorAll('.primary :is(td, th).md-sealed')].map((el) => el.textContent.trim()),
-      toast: (document.querySelector('.md-table-focus-toast') || {}).textContent || '',
+      toast: (document.querySelector('.md-full-view-toast') || {}).textContent || '',
       // What the queued comments' highlight covers, one range per page copy.
       highlighted: CSS.highlights.has('md-comment-selection')
         ? [...CSS.highlights.get('md-comment-selection')].map((range) => range.toString()) : [],
       waitingLabel: (() => {
-        const group = document.querySelector('.md-table-focus-pending');
-        return group && !group.hidden ? group.querySelector('.md-table-focus-count').textContent : '';
+        const group = document.querySelector('.md-full-view-pending');
+        return group && !group.hidden ? group.querySelector('.md-full-view-count').textContent : '';
       })(),
       activeIn: document.activeElement === scroll ? 'table view'
         : (document.activeElement && document.activeElement.closest('.md-comment-card, .md-editing-strip') ? 'composer'
@@ -333,7 +333,7 @@ try {
   assert.ok(under(v.card, await cellBox(5, 4)), 'under its row');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
-  await page.locator('.md-table-focus-count').click();
+  await page.locator('.md-full-view-count').click();
   await page.waitForTimeout(300);
   v = await view();
   assert.equal(v.cardText, 'check this note', 'and so does the bar\'s count');
@@ -558,7 +558,7 @@ try {
 
   // --- Send from full screen ---
   assert.equal((await view()).waitingLabel, '2 comments · 2 edits');
-  await page.locator('.md-table-focus-send').click();
+  await page.locator('.md-full-view-send').click();
   await page.waitForFunction(() => document.querySelectorAll('.primary .md-queued-comment-mark').length === 0);
   await page.waitForTimeout(400);
   v = await view();
@@ -654,7 +654,7 @@ try {
   await page.waitForTimeout(300);
   v = await view();
   assert.deepEqual([v.gap, v.waitingLabel], [[], '1 needs you'], 'folded by hand, it is its cell\'s corner and the bar\'s count');
-  await page.locator('.md-table-focus-count').click();
+  await page.locator('.md-full-view-count').click();
   await page.waitForTimeout(400);
   v = await view();
   assert.deepEqual(v.gap.map((note) => `${note.kind}@${note.cell}`), ['thread-card@6,5'], 'and the count opens it again');

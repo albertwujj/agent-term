@@ -1,0 +1,348 @@
+// End-to-end: the document in one column, full screen.
+//
+// A spread's pages are as wide as the window makes them and turn. The column
+// is the left page's own article, scrolling, at a page's measure in the
+// middle of the screen (src/full-view.js): a double click in the blank
+// beside a block opens it with that block in the middle of the screen, the
+// wheel scrolls it where it turned the pages, a comment and an edit are made
+// as on a page, the agent's write keeps the reader's place by its block, and
+// leaving puts the spread on the block the reader was at.
+import assert from 'node:assert/strict';
+import { launchElectron } from './electron.mjs';
+import * as path from 'node:path';
+import * as url from 'node:url';
+
+const APP_DIR = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..', '..');
+const ELECTRON_BIN = process.platform === 'darwin'
+  ? path.join(APP_DIR, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron')
+  : path.join(APP_DIR, 'node_modules/electron/dist/electron');
+const DOC = path.join(APP_DIR, 'test/fixtures/md-viewer-test.md');
+const SHOTS = process.env.AT_SHOTS || '';
+
+const para = (i) => `Paragraph ${i} of the plan, with enough words in it to wrap onto a second and a third line of the page at this measure, so that a block has some height to be put in the middle of a screen.`;
+const sourceWith = ({ lead = [], edit = {} } = {}) => [
+  '# Reading plan',
+  '',
+  ...lead,
+  ...Array.from({ length: 48 }, (_, k) => {
+    const i = k + 1;
+    const lines = [edit[i] || para(i), ''];
+    if (i % 12 === 0) lines.push(`## Section ${i / 12}`, '');
+    if (i === 20) lines.push('- a first item of a list', '- a second item of the list', '');
+    return lines;
+  }).flat(),
+  'The end.',
+].join('\n');
+
+const app = await launchElectron({ executablePath: ELECTRON_BIN, args: ['--no-sandbox', APP_DIR], timeout: 45_000 });
+try {
+  const page = await app.firstWindow();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.waitForSelector('.xterm-helper-textarea');
+  await page.waitForTimeout(1200);
+  if (await page.locator('.at-picker-overlay').count()) await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await app.evaluate(({ ipcMain }, [doc, source]) => {
+    globalThis.__doc = { source, mtimeMs: 1 };
+    globalThis.__store = { version: 1, turn: 0, threads: [] };
+    globalThis.__sent = [];
+    const file = () => ({ success: true, path: doc, content: globalThis.__doc.source, mtimeMs: globalThis.__doc.mtimeMs, size: globalThis.__doc.source.length });
+    for (const [channel, handler] of [
+      ['read-markdown-file', file],
+      ['stat-markdown-file', file],
+      ['md-read-threads', () => ({ success: true, data: globalThis.__store })],
+      ['md-runbook-preflight', () => ({ runbook: '/stub/agent-threads/md/user-intent.md' })],
+      ['md-add-threads', (_event, payload) => {
+        globalThis.__sent.push(...payload.threads);
+        const s = globalThis.__store;
+        globalThis.__store = { ...s, turn: s.turn + 1, threads: s.threads.concat(payload.threads.map((t, i) => ({
+          id: `t-${s.turn + 1}-${i}`, anchor: t.anchor, anchor_status: 'ok',
+          messages: [{ author: 'user', body: t.body, ts: Date.now(), turn: s.turn + 1 }],
+        }))) };
+        return { success: true, data: globalThis.__store };
+      }],
+    ]) {
+      ipcMain.removeHandler(channel);
+      ipcMain.handle(channel, handler);
+    }
+  }, [DOC, sourceWith()]);
+  await page.locator('.xterm-helper-textarea').focus();
+  await page.keyboard.type(`echo ${DOC}`);
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(700);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('open-recent-viewer-url'));
+  await page.waitForSelector('.vb-shell.vb-md.open .md-viewer-body h1');
+  await page.waitForTimeout(600);
+
+  let shots = 0;
+  const shot = async (name) => {
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${String(++shots).padStart(2, '0')}-${name}.png`) });
+  };
+  // The paragraph that starts with `words`, in the copy a page really shows:
+  // its box, the page's column of text, and the page's window.
+  const block = (words) => page.evaluate((words) => {
+    for (const sel of ['.primary', '.secondary']) {
+      const article = document.querySelector(`${sel} .md-viewer-body`);
+      const vp = article.parentElement.getBoundingClientRect();
+      if (!vp.height) continue;
+      const el = [...article.querySelectorAll('[data-md-anchor-id]')].find((b) => b.textContent.trim().startsWith(words));
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      if (r.bottom <= vp.top || r.top >= vp.bottom) continue;
+      const a = article.getBoundingClientRect();
+      const pad = parseFloat(getComputedStyle(article).paddingLeft);
+      return {
+        pane: sel.slice(1), top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height,
+        textLeft: a.left + pad, textRight: a.right - pad, vpTop: vp.top, vpBottom: vp.bottom, vpHeight: vp.height,
+        middle: (r.top + r.bottom) / 2 - (vp.top + vp.bottom) / 2,
+      };
+    }
+    return null;
+  }, words);
+  const view = () => page.evaluate(() => {
+    const scroll = document.querySelector('.md-viewer-scroll');
+    const vp = document.querySelector('.primary .md-page-viewport');
+    const article = document.querySelector('.primary .md-viewer-body');
+    const a = article.getBoundingClientRect();
+    const hint = document.querySelector('.md-bar-hint');
+    return {
+      column: scroll.classList.contains('md-column-focus'),
+      table: scroll.classList.contains('md-table-focus'),
+      fullscreen: document.fullscreenElement === scroll,
+      scrollTop: Math.round(vp.scrollTop),
+      articleLeft: Math.round(a.left), articleRight: Math.round(a.right), width: window.innerWidth,
+      secondaryShown: document.querySelector('.secondary .md-page-viewport').getClientRects().length > 0,
+      hint: hint && hint.classList.contains('on') ? hint.textContent : '',
+      hintInView: !!(hint && hint.closest('.md-full-view-bar')),
+      count: (() => {
+        const group = document.querySelector('.md-full-view-pending');
+        return group && !group.hidden ? group.querySelector('.md-full-view-count').textContent : '';
+      })(),
+      composer: !!document.querySelector('.primary .md-comment-card textarea'),
+      queued: [...document.querySelectorAll('.primary .md-queued-comment-mark')].map((el) => el.textContent.trim()),
+      focusInView: scroll.contains(document.activeElement),
+      toast: (document.querySelector('.md-full-view-toast') || {}).textContent || '',
+      spread: (document.querySelector('.md-spread-count') || {}).textContent || '',
+    };
+  });
+  const entered = () => page.waitForFunction(() => {
+    const scroll = document.querySelector('.md-viewer-scroll');
+    return scroll.classList.contains('md-column-focus') && document.fullscreenElement === scroll;
+  });
+  const left = () => page.waitForFunction(() => !document.fullscreenElement
+    && !document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus'));
+  // The window's own animation, where it has one, is over.
+  const settle = () => page.waitForTimeout(1600);
+  const beside = async (words, side = 'left') => {
+    const b = await block(words);
+    assert.ok(b, `the block "${words}" is on a page`);
+    return { x: side === 'left' ? b.textLeft - 12 : b.textRight + 12, y: b.top + Math.min(b.height / 2, 14), b };
+  };
+
+  // --- a double click on the text is still a word's, and opens nothing ---
+  let b = await block('Paragraph 3 ');
+  await page.mouse.dblclick(b.left + 40, b.top + 12);
+  await page.waitForTimeout(400);
+  let v = await view();
+  assert.ok(!v.column && !v.fullscreen, `a double click on a word opens no column (${JSON.stringify(v)})`);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+
+  // --- a double click beside a block of the right page opens the column on it ---
+  await shot('pages');
+  const onRight = await page.evaluate(() => {
+    const article = document.querySelector('.secondary .md-viewer-body');
+    const vp = article.parentElement.getBoundingClientRect();
+    const el = [...article.querySelectorAll('p')].filter((p) => {
+      const r = p.getBoundingClientRect();
+      return r.top > vp.top + 120 && r.bottom < vp.bottom - 40;
+    })[1];
+    return el.textContent.trim().split(' ').slice(0, 2).join(' ') + ' ';
+  });
+  let at = await beside(onRight, 'right');
+  assert.equal(at.b.pane, 'secondary', 'the block is on the right page');
+  await page.mouse.dblclick(at.x, at.y);
+  await entered();
+  await settle();
+  v = await view();
+  b = await block(onRight);
+  await shot('column-opened');
+  assert.ok(v.column && v.fullscreen && !v.table, `the column has the screen (${JSON.stringify(v)})`);
+  assert.ok(!v.secondaryShown, 'one page of text, not two');
+  assert.ok(Math.abs((v.articleLeft + v.articleRight) / 2 - v.width / 2) <= 2, `in the middle of the screen (${JSON.stringify(v)})`);
+  assert.ok(v.articleRight - v.articleLeft < 820, `at a page's measure, not the screen's (${v.articleRight - v.articleLeft}px)`);
+  assert.ok(b && Math.abs(b.middle) <= 3, `the block asked for is in the middle of the screen (${JSON.stringify(b)})`);
+  assert.equal(await page.evaluate(() => window.getSelection().toString()), '', 'and no word of it was selected');
+  assert.ok(v.focusInView, 'the keyboard is with the column');
+
+  // --- the wheel scrolls it, by the wheel's own measure ---
+  const before = v.scrollTop;
+  await page.mouse.move(v.width / 2, 400);
+  await page.mouse.wheel(0, 130);
+  await page.waitForTimeout(300);
+  v = await view();
+  assert.equal(v.scrollTop - before, 130, `a wheel notch scrolls the column by its own length, not by a page (${v.scrollTop - before})`);
+  // The keys that turn a page scroll: a line for an arrow, a screen for Space.
+  await page.keyboard.press('ArrowDown');
+  await page.waitForTimeout(200);
+  const afterArrow = (await view()).scrollTop;
+  assert.ok(afterArrow - v.scrollTop > 20 && afterArrow - v.scrollTop < 120, `an arrow scrolls a line or so (${afterArrow - v.scrollTop})`);
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(200);
+  const afterSpace = (await view()).scrollTop;
+  assert.ok(afterSpace - afterArrow > 500, `Space scrolls a screen (${afterSpace - afterArrow})`);
+
+  // --- a double click beside another block brings it to the middle ---
+  const lower = await page.evaluate(() => {
+    const article = document.querySelector('.primary .md-viewer-body');
+    const vp = article.parentElement.getBoundingClientRect();
+    const el = [...article.querySelectorAll('p')].filter((p) => {
+      const r = p.getBoundingClientRect();
+      return r.top > vp.top + vp.height * 0.7 && r.bottom < vp.bottom - 10;
+    })[0];
+    return el.textContent.trim().split(' ').slice(0, 2).join(' ') + ' ';
+  });
+  at = await beside(lower, 'left');
+  assert.ok(Math.abs(at.b.middle) > 150, 'it is well off the middle');
+  await page.mouse.dblclick(at.x - 60, at.y);
+  await page.waitForTimeout(1200);
+  b = await block(lower);
+  await shot('column-recentred');
+  assert.ok(b && Math.abs(b.middle) <= 3, `the block beside the double click came to the middle (${JSON.stringify(b)})`);
+  v = await view();
+  assert.ok(v.column && v.fullscreen, 'and the column is still up');
+
+  // --- a comment is made as on a page ---
+  await page.mouse.click(b.left + 40, b.top + 12);
+  await page.waitForTimeout(300);
+  v = await view();
+  assert.ok(v.hint.includes('type to comment') && v.hintInView, `a click arms the block, and the guide is in the column's bar (${JSON.stringify(v)})`);
+  await page.keyboard.type('tighten this');
+  await page.waitForTimeout(300);
+  v = await view();
+  await shot('column-comment');
+  assert.ok(v.composer, 'a letter opens the composer under the block');
+  const card = await page.evaluate(() => {
+    const el = document.querySelector('.primary .md-comment-card');
+    const vp = document.querySelector('.primary .md-page-viewport').getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    return { top: r.top, bottom: r.bottom, vpTop: vp.top, vpBottom: vp.bottom };
+  });
+  assert.ok(card.top >= card.vpTop && card.bottom <= card.vpBottom, `and it is on screen (${JSON.stringify(card)})`);
+  // A click elsewhere rests it as a queued row, and the bar counts it.
+  const other = await block(lower.replace(/\d+/, (n) => String(Number(n) - 2)));
+  await page.mouse.click(other.left + 40, other.top + 12);
+  await page.waitForTimeout(400);
+  v = await view();
+  assert.deepEqual(v.queued.map((text) => text.includes('tighten this')), [true], `the comment rests under its block (${JSON.stringify(v.queued)})`);
+  assert.equal(v.count, '1 comment', 'and the bar counts it');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+
+  // --- the agent's write above keeps the reader's place ---
+  const held = await block(lower);
+  await app.evaluate((_, source) => { globalThis.__doc = { source, mtimeMs: 2 }; },
+    sourceWith({ lead: ['A paragraph the agent added at the top, long enough to take a few lines of the column and push everything under it down the page by that much.', '', 'And a second one after it.', ''] }));
+  await page.waitForFunction(() => document.querySelector('.primary .md-viewer-body').textContent.includes('the agent added at the top'), null, { timeout: 8000 });
+  await page.waitForTimeout(500);
+  b = await block(lower);
+  v = await view();
+  await shot('column-refreshed');
+  assert.ok(v.column && v.fullscreen, 'the column stays up across the refresh');
+  assert.ok(b && Math.abs(b.top - held.top) <= 2, `and the block the reader was at is where it was (${held.top} → ${b && b.top})`);
+  assert.deepEqual(v.queued.map((text) => text.includes('tighten this')), [true], 'the queued comment came through it');
+
+  // --- an edit is typed in the text, as on a page; its note stays on screen ---
+  const editing = lower.replace(/\d+/, (n) => String(Number(n) + 1));
+  const gap = await page.evaluate((words) => {
+    const el = [...document.querySelectorAll('.primary .md-viewer-body [data-md-anchor-id]')].find((b) => b.textContent.trim().startsWith(words));
+    const node = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
+    const range = document.createRange();
+    const at = node.data.indexOf(' ');
+    range.setStart(node, at);
+    range.setEnd(node, at + 1);
+    const r = range.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }, editing);
+  await page.mouse.click(gap.x, gap.y);
+  await page.waitForTimeout(300);
+  await page.keyboard.type('new ');
+  await page.waitForTimeout(400);
+  const edit = await page.evaluate(() => {
+    const strip = document.querySelector('.md-editing-strip');
+    const vp = document.querySelector('.primary .md-page-viewport').getBoundingClientRect();
+    const r = strip ? strip.getBoundingClientRect() : null;
+    return {
+      inserted: [...document.querySelectorAll('.primary ins.md-pending-ins')].map((el) => el.textContent),
+      strip: r ? { top: r.top, bottom: r.bottom, onScreen: r.top >= vp.top && r.bottom <= vp.bottom, inPrimary: !!strip.closest('.primary') } : null,
+    };
+  });
+  await shot('column-edit');
+  assert.equal(edit.inserted.join('').trim(), 'new', `the word typed is an insertion in the text (${JSON.stringify(edit)})`);
+  assert.ok(edit.strip && edit.strip.onScreen && edit.strip.inPrimary, `and the edit's note is on screen (${JSON.stringify(edit)})`);
+  // A click elsewhere rests it, and the bar counts both.
+  b = await block(lower.replace(/\d+/, (n) => String(Number(n) - 1)));
+  await page.mouse.click(b.left + 40, b.top + 12);
+  await page.waitForTimeout(500);
+  v = await view();
+  assert.equal(v.count, '1 comment · 1 edit', `the bar counts what a Send would take (${JSON.stringify(v)})`);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+
+  // --- the bar's count goes to the next thing waiting, and its Send sends ---
+  await page.mouse.move(v.width / 2, 400);
+  await page.mouse.wheel(0, -900);
+  await page.waitForTimeout(300);
+  await page.locator('.md-full-view-count').click();
+  await page.waitForTimeout(400);
+  const stepped = await page.evaluate(() => {
+    const vp = document.querySelector('.primary .md-page-viewport').getBoundingClientRect();
+    const r = document.querySelector('.primary .md-queued-comment-mark').getBoundingClientRect();
+    return (r.top + r.bottom) / 2 - (vp.top + vp.bottom) / 2;
+  });
+  assert.ok(Math.abs(stepped) <= 3, `the count's press brings the queued comment to the middle (${stepped})`);
+  await page.locator('.md-full-view-send').click();
+  await page.waitForFunction(() => !document.querySelector('.md-full-view-pending') || document.querySelector('.md-full-view-pending').hidden, null, { timeout: 8000 });
+  const sent = await app.evaluate(() => globalThis.__sent.map((t) => t.body || ''));
+  v = await view();
+  await shot('column-sent');
+  assert.equal(sent.length, 2, `Send takes the comment and the edit (${JSON.stringify(sent)})`);
+  assert.ok(v.column && v.fullscreen, 'and the column stays up');
+
+  // --- Esc backs out of what is armed, then leaves: the spread is on the block read ---
+  await page.keyboard.press('Escape');
+  await left();
+  await settle();
+  v = await view();
+  b = await block(lower);
+  await shot('pages-after');
+  assert.ok(!v.column && !v.fullscreen && v.secondaryShown, `the pages are back (${JSON.stringify(v)})`);
+  assert.ok(b, `on the block the reader was at ("${lower.trim()}"; ${v.spread})`);
+  assert.ok(!v.hintInView, 'the key guide is back in the band\'s bar');
+
+  // --- the bar's button opens it where the left page is, and its Close leaves ---
+  const topOfPage = await page.evaluate(() => {
+    const article = document.querySelector('.primary .md-viewer-body');
+    const vp = article.parentElement.getBoundingClientRect();
+    const el = [...article.querySelectorAll('p')].find((p) => p.getBoundingClientRect().top >= vp.top);
+    return el.textContent.trim().split(' ').slice(0, 2).join(' ') + ' ';
+  });
+  const onPage = await block(topOfPage);
+  await page.locator('.md-single-column').click();
+  await entered();
+  await settle();
+  b = await block(topOfPage);
+  await shot('column-from-button');
+  assert.ok(b && Math.abs((b.top - b.vpTop) - (onPage.top - onPage.vpTop)) <= 40, `the column opens where the left page was (${JSON.stringify([onPage.top - onPage.vpTop, b && b.top - b.vpTop])})`);
+  await page.locator('.md-full-view-close').click();
+  await left();
+  await settle();
+  v = await view();
+  assert.ok(!v.column && v.secondaryShown, 'Close puts the pages back');
+
+  assert.deepEqual(errors, [], 'no page errors');
+  console.log('ALL PASS');
+} finally {
+  await app.close();
+}

@@ -955,7 +955,7 @@ function handleViewerShortcut(action) {
 // Open-the-most-recent channel: no chord sends it, but the e2e harness does.
 window.pty.onOpenRecentViewerUrl(() => { queueRecentViewerOpen(); });
 // The window's own full screen, as main reports it, for a view that takes the
-// screen (src/table-inspector.js): once at the start, then as each animation ends.
+// screen (src/full-view.js): once at the start, then as each animation ends.
 {
   const announce = (fullscreen) => window.dispatchEvent(
     new CustomEvent('at-window-fullscreen', { detail: { fullscreen: !!fullscreen } }),

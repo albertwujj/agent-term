@@ -2959,7 +2959,7 @@ function createWindow() {
   mainWindow.on('focus', notePresence);
   mainWindow.on('focus', deliverOlderCodeNotice);
   // The end of each full-screen animation, for a view that takes the screen
-  // and has to give it back (src/table-inspector.js): asked to leave while
+  // and has to give it back (src/full-view.js): asked to leave while
   // macOS is still animating in, Chromium loses track of where it is.
   for (const [event, fullscreen] of [['enter-full-screen', true], ['leave-full-screen', false]]) {
     mainWindow.on(event, () => {

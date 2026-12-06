@@ -1273,7 +1273,7 @@ with no marks, or one with a conflict lead, still shows as text.
 ## A table full screen is commented and edited there (2026-12-05)
 
 Full screen used to show a copy of the table, to read only. It now shows the
-page's own table (`src/table-inspector.js`): the viewer's scroll element
+page's own table (`src/full-view.js`): the viewer's scroll element
 takes the screen, and a stylesheet keyed to the table's anchor id hides
 everything in the left page's article but the table, the blocks it is nested
 in, and what rests under it. So the comment and edit code runs on the same
@@ -1334,7 +1334,7 @@ whatever next makes the two compare notes (a resize, a screenshot). So the
 view asks for nothing while the window it moved is still moving: main sends
 the end of each animation (`window-full-screen`), a close the user asks for
 inside the entry happens when it has arrived, and an entry asked for inside
-the exit is made when the window is back (`createTableFocus`). The image
+the exit is made when the window is back (`createFullView`). The image
 viewer has the same exposure and no such gate.
 
 Everything outside a full-screen element is inert, so the keyboard rests on
@@ -1619,6 +1619,72 @@ change, in both copies, and what is not;
 `test/markdown-viewer-landing.test.js` the row a jump lands on;
 `test/e2e/md-table-change-cells.mjs` how the marks are drawn, the page
 turned to, and the same full screen.
+
+## The document in one column (2026-12-06)
+
+The spread is for finding a way around a document: two pages as wide as the
+window makes them, which turn. A passage being read closely, commented on
+and edited wants neither the second page beside it nor a turn under it. So
+the document also opens as one column, full screen: the left page's own
+article, at a page's measure in the middle of the screen, scrolling
+(`state.columnFocus`).
+
+**It is the page's article, as a table full screen is the page's table.**
+`src/full-view.js` (once `table-inspector.js`) now serves both views: the
+scroll element takes the screen, the right page is not shown, and the left
+page's viewport scrolls. `md-full-view` is on the host in either,
+`md-table-focus` or `md-column-focus` says which; the table's per-anchor
+stylesheet that hides the rest of the document has no counterpart here,
+since the whole document is shown. Everything the spread does to stand in
+for scrolling stands down for both through one test (`fullViewState`), and
+what is queued, pending or armed in the column is so on the pages, with
+nothing carried across.
+
+**A double click in the blank beside a block opens it on that block.** The
+blank is the page's margins and the space between the pages
+(`blockBeside`): a point outside every shown article's column of text, on
+the article itself or outside it. The block is the one whose line is at
+that height on the nearer page (`blockLevelWith`), and it is put in the
+middle of the screen; one taller than the screen, by its head. On the text
+a double click is still a word's, and between two blocks, inside the
+column of text, it is nothing. The press that makes the second click is
+cancelled there, or the browser would select the nearest word. The bar has
+a button too, which opens the column where the left page is.
+
+The window grows into full screen over about a second and the column
+reflows at each size it passes through, so the block is put back where it
+belongs after every layout for two seconds (`holdColumnPlace`), and the
+reader's first press, wheel or key lets go of it sooner.
+
+**Inside, it scrolls.** The wheel is the browser's (`handleSpreadWheel`
+returns), and the keys that turned pages scroll by a line or a screen
+(`scrollFullView`). A double click beside another block brings that one to
+the middle, which is the same gesture meaning the same thing. Comments,
+replies and edits are the page's: a composer opens under its block, a
+cell's notes under its row, an edit's strip keeps to the bottom of the
+screen while its block runs past it. The bar counts what a Send would take
+and its press goes to the next one waiting (`goToNextWaitingInColumn`),
+beside a Send and a Close.
+
+**A place is a block, not an offset.** The agent's write renumbers the
+blocks and moves everything under what it added. The column keeps the first
+block on the screen where it was (`columnPlaceAfter`, `restoreColumnPlace`,
+by the id the refresh gives it, `anchorAfterRefresh`). Leaving, the pages
+turn to the block in the middle of the screen (`exitColumnFocus`), so a
+reader who scrolled on comes back to where they read to, not where they
+left.
+
+Costs. The search bar is the window's and lies under a full-screen
+element, so there is no search in the column, as in a table full screen.
+An image or a table does not expand from inside it: one element has the
+screen at a time. Nothing turns to an agent's change while it is up; the
+change pulses where it is. The right page's copy of every block is still
+in the document, laid out and unseen.
+
+`test/markdown-column-view.test.js` drives entering, the keys, the
+comment, the refresh and leaving in jsdom, on stand-in boxes;
+`test/e2e/md-column-view.mjs` runs it in the app: where the block lands,
+the wheel, an edit, the count, Send, and the pages it comes back to.
 
 ## Open questions
 

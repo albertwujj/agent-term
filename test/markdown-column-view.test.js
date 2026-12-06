@@ -1,0 +1,262 @@
+// The document in one column, full screen, driving the REAL
+// src/markdown-viewer.js in jsdom.
+//
+// A spread's pages turn; the column (src/full-view.js) is the left page's
+// own article, scrolling, in the middle of the screen. A double click in the
+// blank beside a block opens it with that block in the middle, the keys and
+// the wheel scroll it, a comment queued in it is queued on the page, the
+// agent's write keeps the reader's place by its block, and Esc leaves it
+// once nothing is armed. jsdom has no layout and no full screen: the boxes
+// below stand in for one (every block 80px tall, 100px apart), and what the
+// screen really shows is test/e2e/md-column-view.mjs.
+
+const { JSDOM } = require('jsdom');
+
+const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', {
+  pretendToBeVisual: true,
+});
+global.window = dom.window;
+global.document = dom.window.document;
+global.Node = dom.window.Node;
+Object.defineProperty(globalThis, 'navigator', {
+  configurable: true,
+  value: { platform: 'Win32' }, // no window animation to wait for
+});
+global.requestAnimationFrame = dom.window.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 0);
+global.cancelAnimationFrame = dom.window.cancelAnimationFrame = (id) => clearTimeout(id);
+dom.window.matchMedia = dom.window.matchMedia || (() => ({
+  matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {},
+}));
+if (!dom.window.CSS) dom.window.CSS = { escape: (s) => s };
+if (!dom.window.CSS.highlights) dom.window.CSS.highlights = new Map();
+if (!dom.window.Highlight) dom.window.Highlight = class { constructor(...ranges) { this.ranges = ranges; } };
+const BOX = { width: 10, height: 10, left: 0, right: 10, top: 0, bottom: 10 };
+dom.window.Range.prototype.getClientRects = () => [BOX];
+dom.window.Range.prototype.getBoundingClientRect = () => BOX;
+
+let aimed = null;
+document.caretRangeFromPoint = () => {
+  if (!aimed || !aimed.node.isConnected) return null;
+  const r = document.createRange();
+  r.setStart(aimed.node, aimed.offset);
+  r.collapse(true);
+  return r;
+};
+document.elementFromPoint = () => null;
+
+// A layout to stand on. Two pages 700 wide, 800 tall, their text 20px in
+// from each side; in the column one page, the screen's width, its text in
+// the middle. A block is 80px tall and the blocks 100px apart, from the top
+// of the article, which scrolls with its page.
+const SCREEN = 800;
+const host = () => document.querySelector('.md-viewer-scroll');
+const inColumn = () => host().classList.contains('md-column-focus');
+const box = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top });
+const NONE = box(0, 0, 0, 0);
+function boxOf(el) {
+  const pane = el.closest && el.closest('.md-spread-pane');
+  if (!pane) return NONE;
+  const right = pane.classList.contains('secondary');
+  if (right && inColumn()) return NONE; // the column shows one page
+  const paneLeft = inColumn() ? 0 : (right ? 760 : 0);
+  const paneWidth = inColumn() ? 1500 : 700;
+  const textLeft = inColumn() ? 400 : paneLeft + 20;
+  const textWidth = inColumn() ? 700 : 660;
+  const viewport = pane.querySelector('.md-page-viewport');
+  if (el === pane || el === viewport) return box(paneLeft, 0, paneWidth, SCREEN);
+  const article = pane.querySelector('.md-viewer-body');
+  const scrolled = right ? 0 : viewport.scrollTop;
+  if (el === article) return box(textLeft, -scrolled, textWidth, 5000);
+  const block = el.closest('[data-md-anchor-id]');
+  if (!block || !article.contains(block)) return NONE;
+  const index = Array.from(article.querySelectorAll('[data-md-anchor-id]')).indexOf(block);
+  return box(textLeft, index * 100 - scrolled, textWidth, 80);
+}
+dom.window.Element.prototype.getBoundingClientRect = function getBoundingClientRect() { return boxOf(this); };
+dom.window.Element.prototype.getClientRects = function getClientRects() {
+  const rect = boxOf(this);
+  return rect.height ? [rect] : [];
+};
+Object.defineProperty(dom.window.HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get() { return this.classList.contains('md-page-viewport') ? SCREEN : 0; },
+});
+
+const { createMarkdownViewer } = require('../src/markdown-viewer');
+
+const source = ({ lead = [] } = {}) => ['# Column', ...lead, ...Array.from({ length: 20 }, (_, k) => `Paragraph ${k + 1} has a few words.`)].join('\n\n');
+let disk = source();
+let mtime = 1;
+let searches = 0;
+const store = { version: 1, turn: 1, threads: [] };
+const noop = () => {};
+const viewer = createMarkdownViewer({
+  readMarkdownFile: async () => ({ success: true, path: '/fake/column.md', content: disk, mtimeMs: mtime, size: disk.length }),
+  statMarkdownFile: async () => ({ success: true, mtimeMs: mtime, size: disk.length }),
+  submitMarkdownThreads: async () => ({ success: true, data: store }),
+  preflightMarkdownRunbook: async () => ({ runbook: '/fake/agent-threads/md/user-intent.md' }),
+  requestRunbookClone: async () => ({ ok: true }),
+  readMarkdownThreads: async () => ({ success: true, data: store }),
+  addMarkdownThreadMessage: async () => ({ success: true, data: store }),
+  writeMarkdownFile: async () => ({ success: false }),
+  showToast: noop,
+  openURL: noop,
+  getTerminalMetrics: () => ({ cols: 80, rows: 24, cellWidth: 8, cellHeight: 16 }),
+  focusTerminal: noop,
+  openSearchBar: () => { searches += 1; },
+  closeSearchBar: noop,
+  getSearchState: () => ({ isOpen: false }),
+  onClose: noop,
+  platform: 'darwin',
+});
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const copy = (pane) => document.querySelectorAll('.md-viewer-body')[pane];
+const pane = (index) => document.querySelectorAll('.md-spread-pane')[index];
+const scroller = () => document.querySelector('.md-spread-pane.primary .md-page-viewport');
+const paragraph = (n, page = 0) => Array.from(copy(page).querySelectorAll('p')).find((p) => p.textContent.startsWith(`Paragraph ${n} `));
+const hint = () => (document.querySelector('.md-bar-hint.on') || { textContent: '' }).textContent;
+const card = () => document.querySelector('.md-comment-card textarea');
+const queued = (page = 0) => Array.from(copy(page).querySelectorAll('.md-queued-comment-mark')).map((el) => el.textContent.trim());
+const waiting = () => {
+  const group = document.querySelector('.md-full-view-pending');
+  return group && !group.hidden ? group.querySelector('.md-full-view-count').textContent : '';
+};
+// Where a block's middle is, from the middle of the screen.
+const offMiddle = (el) => { const r = el.getBoundingClientRect(); return (r.top + r.bottom) / 2 - SCREEN / 2; };
+const mouse = (el, type, init) => {
+  const event = new dom.window.MouseEvent(type, { bubbles: true, cancelable: true, ...init });
+  el.dispatchEvent(event);
+  return event;
+};
+const key = (el, init) => el.dispatchEvent(new dom.window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+async function click(el) {
+  aimed = { node: el.firstChild, offset: 2 };
+  mouse(el, 'click', { clientX: 450, clientY: 5, detail: 1 });
+  await sleep(10);
+  aimed = null;
+}
+// A double click in the blank at (x, y), on what is under it there.
+async function doubleClick(on, x, y) {
+  mouse(on, 'mousedown', { clientX: x, clientY: y, detail: 2, button: 0 });
+  mouse(on, 'dblclick', { clientX: x, clientY: y, detail: 2 });
+  await sleep(20);
+}
+
+let passed = 0;
+let failed = 0;
+function check(name, cond, detail) {
+  if (cond) { passed++; console.log(`PASS ${name}`); }
+  else { failed++; console.log(`FAIL ${name}${detail !== undefined ? `  ${JSON.stringify(detail)}` : ''}`); }
+}
+
+async function run() {
+  await viewer.open({ filePath: '/fake/column.md' });
+  await sleep(60);
+
+  // --- on the pages ---
+  await doubleClick(paragraph(3), 300, 340);
+  check('a double click on a block\'s text opens no column', !inColumn());
+  await doubleClick(copy(0), 300, 395);
+  check('nor one between two blocks, in the column of text', !inColumn());
+  let wheel = new dom.window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 120 });
+  document.querySelector('.md-spread-layout').dispatchEvent(wheel);
+  check('on the pages the wheel is the viewer\'s, to turn them', wheel.defaultPrevented);
+  scroller().scrollTop = 0;
+
+  // --- a double click beside a block of the right page ---
+  // x 1440 is right of the right page's text; y 650 is level with its block 6.
+  const down = mouse(pane(1), 'mousedown', { clientX: 1440, clientY: 650, detail: 2, button: 0 });
+  check('the second press beside the text selects no word', down.defaultPrevented);
+  mouse(pane(1), 'dblclick', { clientX: 1440, clientY: 650, detail: 2 });
+  await sleep(20);
+  check('it opens the column', inColumn() && host().classList.contains('md-full-view'), host().className);
+  check('which is not a table\'s view', !host().classList.contains('md-table-focus'));
+  check('on the block it was beside, in the middle of the screen', offMiddle(paragraph(6)) === 0, offMiddle(paragraph(6)));
+  check('the key guide is in the column\'s bar', !!document.querySelector('.md-full-view-bar .md-bar-hint'));
+  check('with a Close', !!document.querySelector('.md-full-view-bar .md-full-view-close'));
+
+  // --- it scrolls where the pages turned ---
+  let top = scroller().scrollTop;
+  wheel = new dom.window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 120 });
+  document.querySelector('.md-spread-layout').dispatchEvent(wheel);
+  check('the wheel is left to scroll it', !wheel.defaultPrevented);
+  key(host(), { key: 'ArrowDown' });
+  check('an arrow scrolls a line', scroller().scrollTop - top === 56, scroller().scrollTop - top);
+  top = scroller().scrollTop;
+  key(host(), { key: 'PageDown' });
+  check('a page key scrolls a screen, less what is kept in view', scroller().scrollTop - top === SCREEN - 56, scroller().scrollTop - top);
+  key(host(), { key: 'PageUp' });
+  check('and back', scroller().scrollTop === top, scroller().scrollTop);
+
+  // --- a double click beside another block brings it to the middle ---
+  check('a block lower down is off the middle', offMiddle(paragraph(9)) !== 0, offMiddle(paragraph(9)));
+  const at = paragraph(9).getBoundingClientRect();
+  await doubleClick(scroller(), 200, at.top + 10); // x 200 is left of the column's text
+  check('a double click beside it brings it there', offMiddle(paragraph(9)) === 0, offMiddle(paragraph(9)));
+  check('and the column is still up', inColumn());
+  const head = copy(0).querySelector('h1');
+  await doubleClick(head, 450, head.getBoundingClientRect().top + 5);
+  check('a double click on the text is a word\'s still', inColumn() && offMiddle(paragraph(9)) === 0);
+
+  // --- a comment, as on a page ---
+  await click(paragraph(9));
+  check('a click arms the block', hint().includes('type to comment'), hint());
+  key(host(), { key: 't' });
+  await sleep(10);
+  check('a letter opens the composer', !!card());
+  card().value = 'tighten this';
+  card().dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+  await click(paragraph(8));
+  check('a click elsewhere rests it under its block', queued().join('|').includes('tighten this'), queued());
+  check('the bar counts what a Send would take', waiting() === '1 comment', waiting());
+  key(document, { key: 'f', metaKey: true });
+  check('the search bar, which is the window\'s, does not open under the column', searches === 0, searches);
+
+  // --- Esc backs out before it leaves ---
+  key(host(), { key: 'Escape' });
+  await sleep(10);
+  check('Esc disarms the block first', inColumn() && !hint());
+  key(host(), { key: 'Escape' });
+  await sleep(20);
+  check('and then leaves the column', !inColumn() && !host().classList.contains('md-full-view'), host().className);
+  check('the key guide is back in the band\'s bar', !document.querySelector('.md-full-view-bar') && !!document.querySelector('.md-bar-hint'));
+  check('the comment queued in the column is queued on both pages',
+    queued(0).join('|').includes('tighten this') && queued(1).join('|').includes('tighten this'), [queued(0), queued(1)]);
+
+  // --- the bar's button, and the agent's write ---
+  mouse(document.querySelector('.md-single-column'), 'click', {});
+  await sleep(20);
+  check('the bar\'s button opens the column', inColumn());
+  scroller().scrollTop = 340; // block 3 cut by the top of the screen, 40px of it gone
+  const before = paragraph(3).getBoundingClientRect().top;
+  disk = source({ lead: ['A paragraph the agent wrote above.'] });
+  mtime += 1;
+  await sleep(1700);
+  check('the agent\'s write is on the page', copy(0).textContent.includes('the agent wrote above'));
+  check('the column stays up across it', inColumn());
+  check('on the block the reader was at, where it was', paragraph(3).getBoundingClientRect().top === before,
+    [before, paragraph(3).getBoundingClientRect().top, scroller().scrollTop]);
+  check('the queued comment came through', queued().join('|').includes('tighten this'), queued());
+
+  // --- the view's own Close ---
+  mouse(document.querySelector('.md-full-view-close'), 'click', {});
+  await sleep(20);
+  check('Close leaves the column', !inColumn());
+
+  // --- the band going takes the column with it ---
+  mouse(document.querySelector('.md-single-column'), 'click', {});
+  await sleep(20);
+  check('up again', inColumn());
+  viewer.close();
+  await sleep(20);
+  check('closing the viewer leaves the column', !inColumn() && !host().classList.contains('md-full-view'));
+
+  console.log(`\n${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+}
+
+run().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});
