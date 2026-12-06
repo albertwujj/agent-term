@@ -88,7 +88,10 @@ const { createMarkdownViewer } = require('../src/markdown-viewer');
 const source = ({ lead = [] } = {}) => ['# Column', ...lead, ...Array.from({ length: 20 }, (_, k) => `Paragraph ${k + 1} has a few words.`)].join('\n\n');
 let disk = source();
 let mtime = 1;
+// The window's search bar, as the renderer keeps it: open or not, and the
+// viewer's own search opened and closed with it.
 let searches = 0;
+const searchBar = { isOpen: false, scope: 'markdown' };
 const store = { version: 1, turn: 1, threads: [] };
 const noop = () => {};
 const viewer = createMarkdownViewer({
@@ -104,9 +107,9 @@ const viewer = createMarkdownViewer({
   openURL: noop,
   getTerminalMetrics: () => ({ cols: 80, rows: 24, cellWidth: 8, cellHeight: 16 }),
   focusTerminal: noop,
-  openSearchBar: () => { searches += 1; },
-  closeSearchBar: noop,
-  getSearchState: () => ({ isOpen: false }),
+  openSearchBar: () => { searches += 1; searchBar.isOpen = true; viewer.openSearch(); },
+  closeSearchBar: () => { searchBar.isOpen = false; viewer.closeSearch(); },
+  getSearchState: () => searchBar,
   onClose: noop,
   platform: 'darwin',
 });
@@ -156,6 +159,7 @@ async function run() {
   await sleep(60);
 
   // --- on the pages ---
+  check('on the pages the search bar is the window\'s', viewer.getSearchHost() === null);
   await doubleClick(paragraph(3), 300, 340);
   check('a double click on a block\'s text opens no column', !inColumn());
   await doubleClick(copy(0), 300, 395);
@@ -211,8 +215,32 @@ async function run() {
   await click(paragraph(8));
   check('a click elsewhere rests it under its block', queued().join('|').includes('tighten this'), queued());
   check('the bar counts what a Send would take', waiting() === '1 comment', waiting());
+
+  // --- a search, in the column ---
   key(document, { key: 'f', metaKey: true });
-  check('the search bar, which is the window\'s, does not open under the column', searches === 0, searches);
+  check('the find key opens the search in the column', searches === 1 && searchBar.isOpen, searches);
+  check('and its bar is drawn in the view, which covers the window', viewer.getSearchHost() === host());
+  // The bar, as the renderer puts it in the view.
+  const bar = document.createElement('div');
+  bar.id = 'search-bar';
+  const field = bar.appendChild(document.createElement('input'));
+  host().appendChild(bar);
+  key(field, { key: 't' });
+  await sleep(10);
+  check('a letter typed in the bar is no comment on the armed block', !card());
+  let found = viewer.runSearch('Paragraph 18 has');
+  check('a match off the screen is scrolled to the middle of it', found.matchCount === 1 && offMiddle(paragraph(18)) === 0,
+    [found, offMiddle(paragraph(18))]);
+  found = viewer.runSearch('has a few');
+  check('a search starts from where the reader is, not from the top', found.matchCount === 20 && found.currentIndex > 10, found);
+  const from = scroller().scrollTop;
+  found = viewer.navigateSearch(1);
+  check('a step to a match in sight leaves the column where it is', scroller().scrollTop === from, [from, scroller().scrollTop]);
+  key(field, { key: 'Escape' });
+  await sleep(10);
+  check('Esc in the bar closes the search', !searchBar.isOpen && copy(0).querySelectorAll('mark.md-search-match').length === 0);
+  check('and nothing under it: the column is up and its block still armed', inColumn() && hint().includes('type to comment'), hint());
+  bar.remove();
 
   // --- Esc backs out before it leaves ---
   key(host(), { key: 'Escape' });
@@ -241,9 +269,13 @@ async function run() {
   check('the queued comment came through', queued().join('|').includes('tighten this'), queued());
 
   // --- the view's own Close ---
+  key(document, { key: 'f', metaKey: true });
+  viewer.runSearch('Paragraph 2');
+  check('a search is open in the column', searchBar.isOpen && copy(0).querySelectorAll('mark.md-search-match').length > 0);
   mouse(document.querySelector('.md-full-view-close'), 'click', {});
   await sleep(20);
   check('Close leaves the column', !inColumn());
+  check('and closes the search with it', !searchBar.isOpen && copy(0).querySelectorAll('mark.md-search-match').length === 0);
 
   // --- the band going takes the column with it ---
   mouse(document.querySelector('.md-single-column'), 'click', {});

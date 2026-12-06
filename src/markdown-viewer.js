@@ -3282,11 +3282,15 @@ function createMarkdownViewer({
     return article.querySelector(`[data-md-anchor-id="${escapeSelectorValue(id)}"]`);
   }
 
+  // A table full screen shows its table alone, and so searches it alone: a
+  // match in a block that is not on screen could not be gone to.
   function collectMarkdownSearchMatches(query) {
     const matches = [];
+    const only = focusedTable();
     for (const anchor of getArticleAnchors(state.article)) {
       const anchorId = anchor.getAttribute('data-md-anchor-id');
       if (!anchorId) continue;
+      if (only && anchor !== only && !only.contains(anchor)) continue;
       const { text } = getSearchableTextNodes(anchor);
       for (const range of findMarkdownSearchRanges(text, query)) {
         matches.push({
@@ -3374,11 +3378,61 @@ function createMarkdownViewer({
     return state.article.querySelector(`mark.md-search-match[data-md-search-index="${match.index}"]`);
   }
 
-  function scrollMarkdownSearchMatchIntoView(match) {
+  // rendered: the page was drawn again under an open search, not searched
+  // or stepped. A full-screen view keeps its own place across that.
+  function scrollMarkdownSearchMatchIntoView(match, { rendered = false } = {}) {
     if (!match || !state.primaryPane) return;
     const mark = getPrimarySearchMark(match);
     const anchor = getArticleAnchorById(state.article, match.anchorId);
+    if (fullViewState()) {
+      if (!rendered) showMatchInFullView(mark || anchor);
+      return;
+    }
     bringIntoSpread(mark || anchor);
+  }
+
+  // Full screen the view scrolls, so a match is scrolled to: left where it
+  // is when it is in sight, and otherwise brought to the middle of what is
+  // clear, which in a table is under its header row. Sideways, in a wide
+  // table, by the least that shows it.
+  function showMatchInFullView(target) {
+    const pane = state.primaryPane;
+    const vp = viewportRectOf(pane);
+    const rect = target ? target.getBoundingClientRect() : null;
+    if (!vp || !rect || !(rect.height > 0)) return;
+    if (state.columnFocus) state.columnFocus.hold = null; // the search has the column now
+    const table = focusedTable();
+    const head = table && table.tHead ? table.tHead.getBoundingClientRect() : null;
+    const inHead = !!head && rect.top >= head.top - 1 && rect.bottom <= head.bottom + 1;
+    if (!inHead) {
+      // The search bar lies over the top of the column on a narrow screen.
+      const edge = state.columnFocus ? 56 : 6;
+      const top = (head ? Math.max(vp.top, head.bottom) : vp.top) + edge;
+      const bottom = vp.top + pane.clientHeight - edge;
+      if (rect.top < top || rect.bottom > bottom) {
+        pane.scrollTop += rect.top - top - Math.max(0, (bottom - top - rect.height) / 2);
+      }
+    }
+    if (state.tableFocus) revealInFullView(target.getBoundingClientRect());
+  }
+
+  // Where a search starts, full screen: the first match on the screen or
+  // under it, as a browser's does, and the first of all when every match is
+  // above. The pages start from the block nearest their middle
+  // (getBestInitialMarkdownSearchIndex); a table is one block, and a column
+  // can be read finer than by its blocks.
+  function searchIndexFromScreen() {
+    const vp = viewportRectOf(state.primaryPane);
+    if (!vp || !state.article) return -1;
+    let first = -1;
+    for (const mark of state.article.querySelectorAll('mark.md-search-match')) {
+      const rect = mark.getBoundingClientRect();
+      if (!(rect.height > 0)) continue;
+      const index = Number(mark.getAttribute('data-md-search-index'));
+      if (first < 0) first = index;
+      if (rect.bottom > vp.top) return index;
+    }
+    return first;
   }
 
   // Show `target`, an element of the primary article, on one of the spread's
@@ -3474,6 +3528,14 @@ function createMarkdownViewer({
     state.search.matches = collectMarkdownSearchMatches(state.search.query);
     state.search.currentIndex = getBestInitialMarkdownSearchIndex(state.search.matches);
     applyMarkdownSearchHighlights();
+    if (fullViewState() && state.search.matches.length) {
+      // Measured on the marks, which are drawn by now.
+      const from = searchIndexFromScreen();
+      if (from >= 0 && from !== state.search.currentIndex) {
+        state.search.currentIndex = from;
+        applyMarkdownSearchHighlights();
+      }
+    }
     if (state.search.currentIndex >= 0) {
       scrollMarkdownSearchMatchIntoView(state.search.matches[state.search.currentIndex]);
     } else {
@@ -3501,11 +3563,20 @@ function createMarkdownViewer({
     }
     applyMarkdownSearchHighlights();
     if (state.search.currentIndex >= 0) {
-      scrollMarkdownSearchMatchIntoView(state.search.matches[state.search.currentIndex]);
+      scrollMarkdownSearchMatchIntoView(state.search.matches[state.search.currentIndex], { rendered: true });
     } else {
       syncSecondaryPane();
     }
     return true;
+  }
+
+  // A search does not cross between the pages and a full-screen view: its
+  // matches are the view's (a table full screen searches its table), and
+  // its bar is drawn where the view is. It is closed on the way.
+  function closeSearchForViewChange() {
+    if (!state.search.isOpen) return;
+    if (typeof closeSearchBar === 'function') closeSearchBar();
+    else closeSearch();
   }
 
   function getSearchSelectionText() {
@@ -8997,10 +9068,7 @@ function createMarkdownViewer({
     const pane = isInSecondaryPane(table) ? 'right' : 'left';
     const focusBefore = document.activeElement;
     settleForViewChange();
-    if (state.search.isOpen) {
-      if (typeof closeSearchBar === 'function') closeSearchBar();
-      else closeSearch();
-    }
+    closeSearchForViewChange();
     if (!getAnchorElement({ id: anchorId })) return false;
     state.tableFocus = {
       anchorId,
@@ -9066,6 +9134,7 @@ function createMarkdownViewer({
       }
       return true;
     }
+    closeSearchForViewChange();
     if (!restore) {
       state.tableFocus = null;
       if (state.barHint && band.barRight) band.barRight.insertBefore(state.barHint, band.barRight.firstChild);
@@ -9192,10 +9261,7 @@ function createMarkdownViewer({
       : (state.primaryPane.scrollTop > 0 ? blockAtTop(state.primaryPane) : null);
     const focusBefore = document.activeElement;
     settleForViewChange();
-    if (state.search.isOpen) {
-      if (typeof closeSearchBar === 'function') closeSearchBar();
-      else closeSearch();
-    }
+    closeSearchForViewChange();
     state.columnFocus = {
       hold: place ? { ...place, until: Date.now() + COLUMN_HOLD_MS } : null,
       focusBefore,
@@ -9321,6 +9387,7 @@ function createMarkdownViewer({
       }
       return true;
     }
+    closeSearchForViewChange();
     // Where the reader is: the block still held, or the one in the middle
     // of the screen. The spread comes back on it.
     let at = '';
@@ -10920,8 +10987,8 @@ function createMarkdownViewer({
       event.preventDefault();
       event.stopPropagation();
       if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
-      // The search bar is the window's, under a full-screen view.
-      if (!fullViewState() && typeof openSearchBar === 'function') openSearchBar('markdown');
+      // Full screen the bar opens inside the view (getSearchHost).
+      if (typeof openSearchBar === 'function') openSearchBar('markdown');
       return;
     }
     if (fullViewState() && event.key === 'Tab' && !event.metaKey && !event.ctrlKey && !event.altKey
@@ -10930,9 +10997,10 @@ function createMarkdownViewer({
       ? event.target.closest('#search-bar')
       : null;
     const currentSearchState = typeof getSearchState === 'function' ? getSearchState() : null;
+    // Esc closes an open search before anything under it, wherever the
+    // keyboard is: on the page, in the bar's field, or on one of its buttons.
     if (
-      !searchBarTarget
-      && event.key === 'Escape'
+      event.key === 'Escape'
       && currentSearchState
       && currentSearchState.isOpen
       && currentSearchState.scope === 'markdown'
@@ -10944,6 +11012,9 @@ function createMarkdownViewer({
       closeSearchBar();
       return;
     }
+    // Any other key typed in the search bar is the bar's: no letter of a
+    // query is a comment's, and its Enter steps and sends nothing.
+    if (searchBarTarget) return;
     // A composer whose DOM was ripped by a re-render must not keep the
     // keyboard hostage — heal the state instead of swallowing every key.
     if (state.threadReply && state.threadReply.root && !state.threadReply.root.isConnected) {
@@ -11181,6 +11252,9 @@ function createMarkdownViewer({
     close,
     closeSearch,
     getSearchSelectionText,
+    // Where the window's search bar is drawn for this viewer: inside a
+    // full-screen view, which covers the window; null for the window itself.
+    getSearchHost: () => (fullViewState() ? state.scroll : null),
     hide: () => band.hide(),
     withdraw: () => band.withdraw(),
     isOpen,

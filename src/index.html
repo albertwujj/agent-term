@@ -79,6 +79,13 @@
     #search-bar * {
       -webkit-app-region: no-drag;
     }
+    /* Inside a view that has the screen (placeSearchBar) there is no title
+       bar to clear, and a scrollbar down the right edge. */
+    .at-fullscreen-surface > #search-bar {
+      top: 10px;
+      right: 28px;
+      max-width: calc(100vw - 56px);
+    }
     #search-input {
       background: #3c3c3c;
       border: 1px solid #555;

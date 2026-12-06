@@ -219,6 +219,11 @@ async function run() {
 
   check('the view\'s rules quote the table\'s id', tableFocusRules('a"b').includes('[data-md-anchor-id="a\\"b"]'));
 
+  // --- a search on the pages is of the document ---
+  check('on the pages a search finds what is said round the table', viewer.runSearch('paragraph').matchCount === 2
+    && viewer.getSearchHost() === null);
+  viewer.closeSearch();
+
   // --- what is queued on the page is in the table, and a composer left open goes in as its queued row ---
   {
     await clickCell(1, 3, 2); // "Works on every page"
@@ -239,6 +244,11 @@ async function run() {
     check('and the mark is all that shows of it: no row rests under the table',
       shut().join() === 'comment@1,3,comment@2,1' && inGap().length === 0 && parted().length === 0, [shut(), inGap(), parted()]);
     check('the key guide is in the view\'s bar', !!document.querySelector('.md-full-view-bar .md-bar-hint'));
+    // A search full screen is of the table shown, and its bar is the view's.
+    check('full screen a search is of the table alone', viewer.runSearch('paragraph').matchCount === 0
+      && viewer.runSearch('Yes').matchCount === 2, [viewer.runSearch('paragraph'), viewer.runSearch('Yes')]);
+    check('and its bar is drawn in the view', viewer.getSearchHost() === host());
+    viewer.closeSearch();
   }
 
   // --- the same click, the same letter ---

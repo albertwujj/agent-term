@@ -1689,10 +1689,8 @@ The screen is asked for behind the file's read, not in the click's own
 handler. Electron grants it all the same: a request the page made itself,
 six seconds after the last input, was granted too.
 
-Costs. The search bar is the window's and lies under a full-screen
-element, so there is no search in the column, as in a table full screen.
-An image or a table does not expand from inside it: one element has the
-screen at a time. Nothing turns to an agent's change while it is up; the
+Costs. An image or a table does not expand from inside it: one element has
+the screen at a time. Nothing turns to an agent's change while it is up; the
 change pulses where it is. The right page's copy of every block is still
 in the document, laid out and unseen.
 
@@ -1702,6 +1700,54 @@ comment, the refresh, leaving and the jump in jsdom, on stand-in boxes;
 the wheel, an edit, the count, Send, and the pages it comes back to;
 `test/e2e/diff-row-click.mjs` clicks each row of a diff in the terminal
 and finds the column up on its line, and the terminal's keyboard after.
+
+## Search in a full-screen view (2026-12-06)
+
+The search bar is the window's (`#search-bar`, the renderer's), and a
+full-screen view covers the window, so the find key did nothing in a table
+full screen or in the column. With a jump from the terminal landing in the
+column, that was a reader with no search at the place they read most.
+
+**The bar is drawn in the view.** The renderer asks the viewer where the bar
+belongs (`getSearchHost`: the scroll element while a view is up, else
+nothing) and moves its own element there when the search opens, and back
+to the window when it closes (`placeSearchBar`). It is the same bar with
+the same wiring; only its parent changes, and its place, since a view has
+no title bar to clear (`.at-fullscreen-surface > #search-bar`).
+
+**A match is scrolled to.** On the pages the spread turns to a match
+(`bringIntoSpread`, which stands down full screen). In a view a match in
+sight is left where it is, and one out of sight is brought to the middle of
+what is clear: under a table's header row, which stays at the top
+(`showMatchInFullView`). A search starts at the first match on the screen
+or under it, as a browser's does (`searchIndexFromScreen`): the pages'
+rule, the block nearest the middle, cannot tell one row of a table from
+another, the table being one block. A page drawn again under an open
+search (the poll, a comment resting) goes to no match in a view, which
+keeps its own place.
+
+**A table full screen searches its table.** The rest of the document is
+not on screen there, and a match in it could be counted and never gone to
+(`collectMarkdownSearchMatches`). The column searches the document.
+
+**A search does not cross between views.** Entering a view closed the
+search already; leaving one now does too (`closeSearchForViewChange`). Its
+matches are the view's and its bar is the view's child, which leaves the
+document for a moment when the view ends.
+
+**Esc closes the search first, wherever the keyboard is.** The viewer's
+key handler runs before the bar's own, and with the keyboard in the bar it
+used to run its whole Esc ladder as well: on the pages one Esc in the
+field closed the search and rolled the band up, and in a view it would
+have closed the view. An open search now takes the Esc and nothing else
+does, and any other key typed in the bar is the bar's: no letter of a
+query opens a comment on an armed block.
+
+`test/e2e/md-search-full-view.mjs` runs it in the app: the bar in reach in
+each view, the scroll to a match far down, the table's count, Esc and
+leaving. `test/markdown-column-view.test.js` and
+`test/markdown-table-fullscreen.test.js` cover the keys and what is
+searched in jsdom.
 
 ## Open questions
 

@@ -3716,6 +3716,20 @@ function updateSearchCount() {
   });
 }
 
+// The bar is the window's, drawn over it. A markdown view that has the screen
+// covers the window, so there the bar is put inside the view (host), and it
+// goes back to the window when the search closes.
+let searchBarHome = null;
+function placeSearchBar(host) {
+  const bar = document.getElementById('search-bar');
+  if (!bar || !bar.parentNode) return;
+  if (!searchBarHome) searchBarHome = { parent: bar.parentNode, next: bar.nextSibling };
+  const parent = host && host.isConnected ? host : searchBarHome.parent;
+  if (bar.parentNode === parent) return;
+  if (parent !== searchBarHome.parent) parent.appendChild(bar);
+  else parent.insertBefore(bar, searchBarHome.next && searchBarHome.next.parentNode === parent ? searchBarHome.next : null);
+}
+
 // Open the search bar
 function openSearchBar(scope) {
   const bar = document.getElementById('search-bar');
@@ -3737,6 +3751,7 @@ function openSearchBar(scope) {
   }
 
   searchState.isOpen = true;
+  placeSearchBar(markdownSearch && typeof markdownSearch.getSearchHost === 'function' ? markdownSearch.getSearchHost() : null);
   bar.style.display = 'flex';
 
   if (markdownSearch) {
@@ -3777,6 +3792,7 @@ function closeSearchBar({ restoreFocus = true } = {}) {
   const previousScope = searchState.scope;
   searchState.isOpen = false;
   bar.style.display = 'none';
+  placeSearchBar(null);
 
   if (previousScope === 'markdown') {
     const viewer = getOpenMarkdownViewer();
