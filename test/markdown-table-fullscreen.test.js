@@ -3,12 +3,14 @@
 //
 // Full screen shows the page's own table (src/table-inspector.js), so what
 // is queued or pending in one view is there in the other, and crossing
-// between them settles what is open as a click elsewhere does. A comment
-// there is a spreadsheet's: a box at its cell, with a grip; a mark in the
-// corner of a cell one waits on, which a click opens again; and a count in
-// the bar that steps through them.
-// jsdom has no layout and no full screen: where the bubble sits, and the
-// window's own animation, are test/e2e/md-table-fullscreen.mjs's.
+// between them settles what is open as a click elsewhere does. Nothing
+// about a cell rests under the table, in either view: at rest it is a mark
+// in the cell's corner, a click on the cell opens it in a gap under the
+// cell's row, and full screen a count in the bar steps through what is the
+// user's to act on. On the page both copies of the table part alike.
+// jsdom has no layout and no full screen: where a note lies in its gap, the
+// page breaks round it, and the window's own animation, are the table
+// end-to-end tests' (test/e2e/md-table-fullscreen.mjs, md-table-page-notes.mjs).
 
 const { JSDOM } = require('jsdom');
 
@@ -66,7 +68,16 @@ const noop = () => {};
 const viewer = createMarkdownViewer({
   readMarkdownFile: async () => ({ success: true, path: '/fake/cells.md', content: FIXTURE, mtimeMs: 1, size: FIXTURE.length }),
   statMarkdownFile: async () => ({ success: true, mtimeMs: 1, size: FIXTURE.length }),
-  submitMarkdownThreads: async ({ threads }) => { sentBatches.push(threads); return { success: true, data: store }; },
+  submitMarkdownThreads: async ({ threads }) => {
+    sentBatches.push(threads);
+    store.turn += 1;
+    store.threads = store.threads.concat(threads.map((t, i) => ({
+      id: `t-${store.turn}-${i}`, anchor: t.anchor, anchor_status: 'ok',
+      messages: [{ author: 'user', body: t.body, ts: store.turn * 10 + i, turn: store.turn }]
+        .concat(t.note ? [{ author: 'user', body: t.note, ts: store.turn * 10 + i, turn: store.turn }] : []),
+    })));
+    return { success: true, data: store };
+  },
   preflightMarkdownRunbook: async () => ({ runbook: '/fake/agent-threads/md/user-intent.md' }),
   requestRunbookClone: async () => ({ ok: true }),
   readMarkdownThreads: async () => ({ success: true, data: store }),
@@ -177,6 +188,17 @@ const waiting = () => {
 // The cells of one page's copy that wear the queued mark, and what each says.
 const marked = (pane = 0) => Array.from(document.querySelectorAll('.md-viewer-body')[pane].querySelectorAll('.md-cell-waiting'))
   .map((el) => `${el.textContent.trim()}: ${el.title}`);
+// What lies in a gap under a row of the left page's table, as kind@row,col;
+// and the rows that are parted for one.
+const KIND = { 'md-comment-card': 'composer', 'md-comment-card-spacer': 'blank', 'md-queued-comment-mark': 'comment', 'md-pending-note-mark': 'note',
+  'md-thread-waiting-line': 'line', 'md-thread-card': 'card' };
+const kindOf = (el) => KIND[Object.keys(KIND).find((name) => el.classList.contains(name))] || el.className;
+const copy = (pane) => document.querySelectorAll('.md-viewer-body')[pane];
+const inGap = (pane = 0) => Array.from(copy(pane).querySelectorAll('.md-in-gap')).map((el) => `${kindOf(el)}@${el.getAttribute('data-md-cell')}`).sort();
+const shut = (pane = 0) => Array.from(copy(pane).querySelectorAll('.md-gap-shut')).map((el) => `${kindOf(el)}@${el.getAttribute('data-md-cell')}`).sort();
+const parted = (pane = 0) => Array.from(copy(pane).querySelector('table').querySelectorAll('tr'))
+  .map((tr, i) => (tr.classList.contains('md-row-gap') ? i : null)).filter((i) => i != null);
+const sendShown = () => { const el = document.querySelector('.md-table-focus-send'); return !!el && !el.hidden; };
 const press = (selector) => {
   const el = document.querySelector(selector);
   el.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
@@ -214,6 +236,8 @@ async function run() {
     check('the bar counts what waits', waiting() === '2 comments', waiting());
     check('each cell a comment waits on is marked, and says it to a resting pointer',
       marked().join(' / ') === 'Works on every page: a / No: b', marked());
+    check('and the mark is all that shows of it: no row rests under the table',
+      shut().join() === 'comment@1,3,comment@2,1' && inGap().length === 0 && parted().length === 0, [shut(), inGap(), parted()]);
     check('the key guide is in the view\'s bar', !!document.querySelector('.md-table-focus-bar .md-bar-hint'));
   }
 
@@ -223,11 +247,11 @@ async function run() {
     check('a click arms the cell', washed().join() === 'TD:Planned for later' && hint() === 'type to comment', [washed(), hint()]);
     key(document, { key: 'c' });
     await sleep(10);
-    const bubble = card() && card().closest('.md-comment-card');
-    check('a letter opens the composer, with the grip a bubble has', !!bubble && card().value === 'c' && !!bubble.querySelector('.md-card-grip'));
+    check('a letter opens the composer in a gap under the cell\'s row', !!card() && card().value === 'c'
+      && inGap().join() === 'composer@2,3' && parted().join() === '2', [inGap(), parted()]);
     key(card(), { key: 'Escape' });
     await sleep(10);
-    check('Esc closes the composer and leaves the table up', !card() && inTable());
+    check('Esc closes the composer and its gap, and leaves the table up', !card() && inTable() && parted().length === 0, parted());
     await clickCell(2, 3, 2);
     key(document, { key: 'Escape' });
     await sleep(10);
@@ -237,8 +261,8 @@ async function run() {
   // --- a marked cell shows its comment again ---
   {
     await clickCell(1, 3, 2);
-    check('a click on a marked cell opens the comment waiting on it', !!card() && card().value === 'a' && queued().join() === 'b',
-      [card() && card().value, queued()]);
+    check('a click on a marked cell opens the comment waiting on it, under its row', !!card() && card().value === 'a' && queued().join() === 'b'
+      && inGap().join() === 'composer@1,3' && parted().join() === '1', [card() && card().value, queued(), inGap(), parted()]);
     card().value = 'a, revised';
     card().dispatchEvent(new dom.window.Event('input', { bubbles: true }));
     await clickCell(2, 2, null); // an empty cell beside it: a click elsewhere
@@ -302,10 +326,22 @@ async function run() {
     check('the pending edit and the queued comments are in the table', inTable() && cells()[1] === 'Search | Yes{ maybe} | Yes | Works on every page'
       && queued().join() === 'a,b', [cells(), queued()]);
     check('the bar counts them all', waiting() === '2 comments · 1 edit', waiting());
+    check('the edit\'s note rests shut with the comments, its cell marked', shut().join() === 'comment@1,3,comment@2,1,note@1,1'
+      && marked()[0] === 'Yes maybe: ', [shut(), marked()]);
     press('.md-table-focus-count');
     await sleep(10);
+    check('the count opens the first marked cell in the table\'s order: the edit\'s note, under its row',
+      !card() && inGap().join() === 'note@1,1' && parted().join() === '1', [inGap(), parted()]);
+    press('.md-table-focus-count');
+    await sleep(10);
+    check('and then the next, a comment, for typing; the cell opened by hand stays open',
+      !!card() && card().value === 'a' && inGap().join() === 'composer@1,3,note@1,1', [card() && card().value, inGap()]);
     key(card(), { key: 'Escape' });
     await sleep(10);
+    check('Esc rests the comment', !card() && inGap().join() === 'note@1,1' && inTable(), inGap());
+    key(document, { key: 'Escape' });
+    await sleep(10);
+    check('Esc closes the cell opened by hand, and leaves the table up', inGap().length === 0 && parted().length === 0 && inTable(), [inGap(), parted()]);
     const before = sentBatches.length;
     press('.md-table-focus-send');
     await sleep(40);
@@ -317,6 +353,39 @@ async function run() {
     check('a comment queued before the edit still quotes its own cell', !!first && first.anchor.snippet === 'Works on every page'
       && first.anchor.column === 'Notes', first && first.anchor);
     check('the table stays up, and nothing waits', inTable() && waiting() === '' && queued().length === 0, [waiting(), queued()]);
+  }
+
+  // --- what was sent is a gray corner; a click on its cell opens the thread under the row ---
+  {
+    const sentCells = () => Array.from(primary().querySelectorAll('.md-cell-sent')).map((el) => el.textContent.trim());
+    check('each sent thread rests shut, its cell marked', shut().join() === 'line@1,1,line@1,3,line@2,1' && inGap().length === 0
+      && sentCells().join(' / ') === 'Yes maybe / Works on every page / No', [shut(), sentCells()]);
+    await clickCell(1, 3, 2);
+    check('a click on a sent cell opens its thread as a card under the row, and arms the cell',
+      inGap().join() === 'card@1,3' && parted().join() === '1' && washed().join() === 'TD:Works on every page', [inGap(), parted(), washed()]);
+    check('the gap has a close of its own', primary().querySelectorAll('.md-cell-gap-close').length === 1);
+    press('.md-cell-gap-close');
+    await sleep(10);
+    check('which folds the thread back to its corner', inGap().length === 0 && parted().length === 0
+      && shut().join() === 'line@1,1,line@1,3,line@2,1', [inGap(), shut()]);
+    // The agent asks back on the comment at "No".
+    const asked = store.threads.find((t) => t.messages[0].body === 'b');
+    asked.messages.push({ author: 'agent', body: 'Which release?', ts: 99, turn: store.turn });
+    asked.status = 'open';
+    await sleep(1400); // one poll
+    check('a thread the agent asked back on stands open under its row, without a click',
+      inGap().join() === 'card@2,1' && parted().join() === '2', [inGap(), parted()]);
+    check('its cell\'s corner is the yellowish one again', cell(2, 1).classList.contains('md-cell-asks') && cell(2, 1).classList.contains('md-cell-sent'));
+    check('the bar counts it, with nothing to send', waiting() === '1 needs you' && !sendShown(), [waiting(), sendShown()]);
+    press('.md-cell-gap-close');
+    await sleep(10);
+    check('its close folds the card by hand: the corner and the count stay', inGap().length === 0
+      && cell(2, 1).classList.contains('md-cell-asks') && waiting() === '1 needs you', [inGap(), waiting()]);
+    press('.md-table-focus-count');
+    await sleep(10);
+    check('and the count opens it again', inGap().join() === 'card@2,1', inGap());
+    press('.md-cell-gap-close');
+    await sleep(10);
   }
 
   // --- Esc closes it last, and the cell armed here is armed on the page ---
@@ -332,6 +401,54 @@ async function run() {
     await sleep(30);
     check('with nothing open, Esc closes the table', !inTable());
     check('and not the document under it', viewer.isVisible() && !!table());
+  }
+
+  // --- on the page a cell's notes are shown the same way, in both copies of the table ---
+  {
+    const both = (read) => `${read(0).join()} | ${read(1).join()}`;
+    check('back on the page the sent threads rest shut in both copies, as their cells\' marks',
+      both(shut) === 'line@1,1,line@1,3,line@2,1 | line@1,1,line@1,3,line@2,1' && both(inGap) === ' | ' && both(parted) === ' | ',
+      [both(shut), both(inGap), both(parted)]);
+    await clickCell(1, 3, 2);
+    check('a click on a marked cell opens its thread under its row, in both copies, and arms the cell',
+      both(inGap) === 'card@1,3 | card@1,3' && both(parted) === '1 | 1' && washed().join() === 'TD:Works on every page',
+      [both(inGap), both(parted), washed()]);
+    key(document, { key: 'Escape' });
+    await sleep(10);
+    check('Esc disarms the cell, and the cell opened by hand stays open: on the page Esc is the band\'s',
+      washed().length === 0 && both(inGap) === 'card@1,3 | card@1,3', [washed(), both(inGap)]);
+    press('.md-cell-gap-close');
+    await sleep(10);
+    check('its close shuts it in both', both(inGap) === ' | ' && both(parted) === ' | ', [both(inGap), both(parted)]);
+    await clickCell(2, 3, 2);
+    key(document, { key: 'z' });
+    await sleep(10);
+    check('a letter opens the composer under its cell\'s row, and its blank in the other copy lies in the same gap there',
+      !!card() && both(inGap) === 'composer@2,3 | blank@2,3' && both(parted) === '2 | 2', [both(inGap), both(parted)]);
+    check('the blank has no close of its own', copy(0).querySelectorAll('.md-cell-gap-close').length === 1
+      && copy(1).querySelectorAll('.md-cell-gap-close').length === 0);
+    await clickCell(0, 0, 2);
+    check('a click elsewhere queues it: its row is shut in both copies and its cell marked',
+      !card() && both(inGap) === ' | ' && both(parted) === ' | ' && queued().join() === 'z' && queued(1).join() === 'z'
+      && shut().includes('comment@2,3') && shut(1).includes('comment@2,3') && cell(2, 3).classList.contains('md-cell-waiting'),
+      [both(inGap), both(shut), queued()]);
+    await reset();
+    await clickCell(2, 3, 2);
+    check('and a click on its cell opens it for typing again, under its row', !!card() && card().value === 'z'
+      && both(inGap) === 'composer@2,3 | blank@2,3', [card() && card().value, both(inGap)]);
+    key(card(), { key: 'Escape' });
+    await sleep(10);
+    check('Esc rests it', !card() && queued().join() === 'z' && both(inGap) === ' | ', [queued(), both(inGap)]);
+    // A header cell's quote has no column to name in its anchor: sent, it is still that cell's.
+    await reset();
+    await clickCell(0, 2, 2);
+    key(document, { key: 'h' });
+    await sleep(10);
+    const header = await send();
+    await sleep(1400); // one poll
+    check('a comment on a header cell is sent with no column', !!header && header.body === 'h' && !header.anchor.column, header && header.anchor);
+    check('and still rests as that cell\'s mark, not as a row under the table',
+      cell(0, 2).classList.contains('md-cell-sent') && shut().includes('line@0,2') && shut(1).includes('line@0,2'), [shut(), shut(1)]);
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);

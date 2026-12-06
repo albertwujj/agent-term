@@ -3,21 +3,26 @@
 // The page's own table is what is shown, not a copy of it: the viewer's
 // scroll element takes the screen and a stylesheet keyed to the table's
 // anchor id hides everything in the left page's article but the table and
-// what rests under it (queued comments, edit notes, threads, the open
+// what is said about it (queued comments, edit notes, threads, the open
 // composer). The comment and edit code therefore runs on the same elements
 // and the same state as on the page, and what is queued or pending in one
 // view is there in the other.
 //
-// On the page a comment's unit is the block, and its composer sits under the
-// block. Here the block is the whole screen and the unit is the cell, so a
-// comment is a spreadsheet's (Excel, Sheets and Numbers agree on it): its
-// box opens beside the cell, a mark in the cell's corner says one is waiting
-// there (the viewer's own mark, which the page's tables wear too), a click
-// on that cell or a resting pointer shows it again, and the
-// bar counts what waits and steps through it. The box has the grip of the
-// terminal's comment bubble, to pull it off what it covers. An edit is typed
-// in the cell itself; its note is the one thing docked, at the bottom edge,
-// as a sheet's formula bar is docked while a cell is edited in place.
+// On the page a comment's unit is the block, and what is said about a block
+// rests under it. Here the block is the whole screen and the unit is the
+// cell, and under the table is screens away from most of its cells. So what
+// is said about a cell is shown at the cell: at rest as a mark in the cell's
+// corner (a spreadsheet's, and the viewer's own mark, which the page's
+// tables wear too), which says it to a resting pointer; opened, by a click
+// on the cell, in a gap under the cell's row, from the cell's column (the
+// viewer's syncCellGaps). A gap rather than a spreadsheet's floating box:
+// it covers no cell, needs no grip to pull it aside, and what the agent has
+// asked back can stand open in it. The bar counts what is the user's to act
+// on and steps through it. An edit is typed in the cell itself; its note is
+// the one thing docked, at the bottom edge, as a sheet's formula bar is
+// docked while a cell is edited in place. Only what is about the whole
+// table still rests under it, and a comment on the whole table floats. The
+// page's own tables show a cell's notes the same way, by the same pass.
 
 const FOCUS_CLASS = 'md-table-focus';
 // The shell's key handlers (viewer chords, the terminal's Esc) stand down
@@ -48,7 +53,8 @@ function tableFocusRules(anchorId) {
   const article = `.${FOCUS_CLASS} .md-spread-pane.primary .md-viewer-body`;
   // The table, the blocks it is nested in, and what rests under it.
   const keep = `:is(${T}, :has(${T}), [data-md-comment-anchor-id="${id}"], `
-    + `.md-pending-note-mark[data-md-hunk-key="${id}"], ${T} ~ .md-editing-strip, ${T} ~ .md-runbook-notice)`;
+    + `.md-pending-note-mark[data-md-hunk-key="${id}"], ${T} ~ .md-editing-strip, ${T} ~ .md-runbook-notice, `
+    + `.md-cell-gap-layer)`;
   const under = `:is([data-md-comment-anchor-id="${id}"], .md-pending-note-mark[data-md-hunk-key="${id}"], `
     + `${T} ~ .md-editing-strip, ${T} ~ .md-runbook-notice)`;
   const dock = `:is(.md-editing-strip, .md-runbook-notice)`;
@@ -79,6 +85,10 @@ function tableFocusRules(anchorId) {
       border-right: 1px solid #d8dee6; border-bottom: 1px solid #d8dee6;
     }
     ${article} ${T} thead { position: sticky; top: 0; z-index: 4; cursor: auto; background: #e3e8ef; }
+    /* A header cell's notes open under the header row, which then scrolls
+       with the table: held at the top, its gap would stay there too. */
+    ${article} ${T} thead:has(tr.md-row-gap) { position: static; }
+    ${article} ${T} tr.md-row-gap > :is(th, td) { padding-bottom: calc(8px + var(--md-row-gap, 0px)); }
     ${article} ${T} th { text-align: start; }
     ${article} ${T} th:not(.md-comment-target-active) { background-color: transparent; }
     ${article} ${T} img { max-width: 100%; height: auto !important; }
@@ -102,13 +112,19 @@ function tableFocusRules(anchorId) {
       bottom: 8px; z-index: 3;
       box-shadow: 0 6px 18px rgba(15, 23, 42, 0.18);
     }
-    /* The composer floats at its cell: the viewer sets left and top. */
+    /* A comment on the whole table floats over it: the viewer sets left and
+       top. A cell's composer lies in its row's gap (below). */
     ${article} ${under}.md-comment-card {
       position: absolute; left: 16px; top: 0; z-index: 3;
       width: min(440px, 100vw - 32px); margin: 0 !important;
       box-shadow: 0 10px 28px rgba(15, 23, 42, 0.26);
     }
     ${article} ${T} + ${under}, ${article} ${T} + .md-keep-spacer + ${under} { margin-top: 12px; }
+    /* A cell's notes lie in the gap under its row (the viewer's
+       syncCellGaps sets left, top and width); they go where the table goes. */
+    ${article} ${under}.md-in-gap { position: absolute; z-index: 2; box-shadow: none; }
+    ${article} ${under}.md-comment-card.md-in-gap { box-shadow: 0 1px 4px rgba(15, 23, 42, 0.16); }
+    ${article} .md-in-gap .md-card-grip { display: none; }
   `;
 }
 
@@ -165,7 +181,7 @@ function ensureStyles() {
     .md-table-focus-bar button.md-table-focus-count:hover { background: #454b55; }
     .md-table-focus-bar button.md-table-focus-send { border-color: #2c974b; background: #1f883d; }
     .md-table-focus-bar button.md-table-focus-send:hover { background: #2c974b; }
-    /* The composer's grip, as on the terminal's bubble. */
+    /* The floating composer's grip, as on the terminal's bubble. */
     .${FOCUS_CLASS} .md-card-grip {
       display: flex; align-items: center; justify-content: center;
       height: 12px; margin: -5px -4px 4px; cursor: move; user-select: none;
@@ -303,16 +319,17 @@ function createTableFocus(host, { onClose, onExit, onReattached, onNext, onSend 
     };
     const space = document.createElement('span');
     space.className = 'md-table-focus-space';
-    // What is waiting to be sent rests under the table's last row, which may
-    // be screens away: the bar keeps its count in sight, as the terminal's
-    // footer does.
+    // What is yours to act on is a corner mark on its cell, and most of a
+    // long table is off screen: the bar keeps its count in sight, as the
+    // terminal's footer does, and steps through it.
     const pending = document.createElement('span');
     pending.className = 'md-table-focus-pending';
     pending.hidden = true;
     const count = button('', 'md-table-focus-count', 'Open the next one waiting', onNext);
-    pending.append(count, button('Send', 'md-table-focus-send', 'Send everything waiting', onSend));
+    const send = button('Send', 'md-table-focus-send', 'Send everything waiting', onSend);
+    pending.append(count, send);
     bar.append(space, pending, button('Close', 'md-table-focus-close', 'Close table (Esc)', onClose));
-    current = { anchorId, style, bar, pending, count, asked: false, entered: false };
+    current = { anchorId, style, bar, pending, count, send, asked: false, entered: false };
     host.classList.add(FOCUS_CLASS, SURFACE_CLASS);
     host.setAttribute('role', 'region');
     host.setAttribute('aria-label', 'Expanded table');
@@ -371,11 +388,12 @@ function createTableFocus(host, { onClose, onExit, onReattached, onNext, onSend 
     if (current) host.style.setProperty('--md-table-columns', String(Math.max(1, count || 1)));
   }
 
-  // '' when nothing waits.
-  function setPending(label) {
+  // '' when nothing waits. send: false when none of it is the user's to send.
+  function setPending(label, { send = true } = {}) {
     if (!current) return;
     current.pending.hidden = !label;
     current.count.textContent = label || '';
+    current.send.hidden = !send;
   }
 
   function toast(message, { variant = 'info' } = {}) {

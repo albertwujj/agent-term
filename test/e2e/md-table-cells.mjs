@@ -8,9 +8,10 @@
 // caret opens at the end of any cell and in an empty one, and words typed
 // into an empty cell are still in it once the edit is sent. The edit is the
 // cell's too: each edited cell has its own note and is sent as its own
-// thread, sealing only that cell. The rules are unit-tested in
-// test/click-gap.test.js, test/markdown-table-cells.test.js and
-// test/markdown-table-edit.test.js.
+// thread, sealing only that cell. What is said about a cell is shown at the
+// cell: its corner mark at rest, and under its row when the cell is clicked.
+// The rules are unit-tested in test/click-gap.test.js,
+// test/markdown-table-cells.test.js and test/markdown-table-edit.test.js.
 import assert from 'node:assert/strict';
 import { launchElectron } from './electron.mjs';
 import * as path from 'node:path';
@@ -177,13 +178,49 @@ try {
   await page.waitForTimeout(300);
   now = await table();
   assert.deepEqual(now.washed, ['3,3'], 'the cell keeps its wash while its comment is written');
-  assert.equal(await page.evaluate(() => {
-    const card = document.querySelector('.primary .md-comment-card');
-    return !!card && card.previousElementSibling === document.querySelector('.primary .md-viewer-body table');
-  }), true, 'the comment card sits under the table');
+  // What lies under a row of the left page's table: each note's kind and
+  // cell, and whether it is inside its cell's row, below the cell's words,
+  // and no wider than the table.
+  const underRows = () => page.evaluate(() => {
+    const el = document.querySelector('.primary .md-viewer-body table');
+    const within = el.getBoundingClientRect();
+    return [...document.querySelectorAll('.primary .md-in-gap')].map((note) => {
+      const [row, col] = note.getAttribute('data-md-cell').split(',').map(Number);
+      const cell = el.querySelectorAll('tr')[row].children[col].getBoundingClientRect();
+      const box = note.getBoundingClientRect();
+      const kind = ['md-comment-card', 'md-queued-comment-mark', 'md-pending-note-mark', 'md-thread-waiting-line', 'md-thread-card']
+        .find((name) => note.classList.contains(name)).replace(/^md-/, '');
+      const placed = box.height > 0 && box.top > cell.top + 20 && box.bottom <= cell.bottom
+        && box.left >= within.left - 1 && box.right <= within.right + 1
+        && (Math.abs(box.left - cell.left) <= 1 || box.right <= cell.right);
+      return `${kind}@${row},${col}${placed ? '' : ' misplaced'}`;
+    });
+  });
+  // Both pages lay the document alike: the right page is the other copy, a page on.
+  const copiesAlike = () => page.evaluate(() => {
+    const [a, b] = ['.primary', '.secondary'].map((pane) => document.querySelector(`${pane} .md-viewer-body`));
+    const gaps = (article) => [...article.querySelectorAll('tr.md-row-gap')].map((tr) => tr.style.getPropertyValue('--md-row-gap')).join();
+    return Math.abs(a.getBoundingClientRect().height - b.getBoundingClientRect().height) < 0.5 && gaps(a) === gaps(b);
+  });
+  const shownUnder = () => page.locator('.primary :is(.md-thread-waiting-line, .md-queued-comment-mark, .md-pending-note-mark):not(.md-in-gap):visible').count();
+  assert.deepEqual(await underRows(), ['comment-card@3,3'], 'the comment is written under its cell\'s row, not under the table');
+  assert.equal(now.height > before.height, true, 'the row parts from the next to make room');
+  assert.equal(await copiesAlike(), true, 'and the other page\'s copy of the table is parted the same');
   await page.keyboard.press('Enter');
-  await page.waitForSelector('.md-thread-waiting-line');
+  await page.waitForSelector('.md-thread-waiting-line', { state: 'attached' });
   await page.waitForTimeout(300);
+  now = await table();
+  assert.deepEqual([await underRows(), await shownUnder(), now.height], [[], 0, before.height],
+    'sent, it is its cell\'s mark: the table is whole again and nothing rests under it');
+  assert.deepEqual(now.marks, [['3,3', 'sent', 'rgb(100, 116, 139)', 'should be No', 'none']]);
+  // A click on the marked cell opens it under the cell's row, and arms the cell.
+  await click(3, 3, 'start');
+  now = await table();
+  assert.deepEqual([await underRows(), now.washed], [['thread-card@3,3'], ['3,3']], 'a click on the marked cell opens its thread under its row');
+  assert.equal(await copiesAlike(), true);
+  await page.locator('.primary .md-cell-gap-close').click();
+  await page.waitForTimeout(300);
+  assert.deepEqual([await underRows(), (await table()).height], [[], before.height], 'and its close shuts it');
   const comment = (await app.evaluate(() => globalThis.__sent)).pop();
   assert.deepEqual(comment.anchor, {
     snippet: 'Yes',
@@ -234,7 +271,8 @@ try {
   now = await table();
   assert.deepEqual([now.editing, now.caret], [true, '3,1'], 'a click in another empty cell opens that cell\'s edit');
   assert.deepEqual(now.strip, ['Role · Carol', ''], 'with its own, empty note');
-  assert.deepEqual(now.notes, [['Decision · Bob', 'not sure yet']], 'the first cell\'s edit rests as a row with its note');
+  assert.deepEqual(now.notes, [['Decision · Bob', 'not sure yet']], 'the first cell\'s edit rests with its note');
+  assert.equal(await shownUnder(), 0, 'which is its cell\'s mark, not a row under the table');
   assert.deepEqual(now.marks.filter((mark) => mark[1] === 'queued'), [['2,3', 'queued', 'rgb(217, 119, 6)', 'not sure yet', 'none']],
     'and its cell wears the queued mark, in yellow, on the page as full screen');
   await page.keyboard.type('Manager');

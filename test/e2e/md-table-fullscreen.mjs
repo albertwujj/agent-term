@@ -3,11 +3,12 @@
 // Full screen used to show a copy of the table, to read only. It now shows
 // the page's own table (src/table-inspector.js), so a click arms a cell, a
 // letter comments, a gap edits in place, and what is queued or pending in one
-// view is there in the other. On the page a composer sits under its block;
-// here the block is the screen and the unit is the cell, so a comment is a
-// spreadsheet's: its box opens beside the cell, a mark in the cell's corner
-// says one is waiting, a click on that cell opens it again, and the bar
-// counts what waits. Only an edit's note is docked to the bottom edge.
+// view is there in the other. On the page what is said about a block rests
+// under the block; here the block is the screen and the unit is the cell, so
+// nothing rests under the table: at rest a cell's corner mark is all that
+// shows, a click on the cell opens what is on it in a gap under the cell's
+// row, from the cell's column, and the bar counts what is the user's to act
+// on. Only an edit's note is docked to the bottom edge, while it is typed.
 import assert from 'node:assert/strict';
 import { launchElectron } from './electron.mjs';
 import * as path from 'node:path';
@@ -148,8 +149,20 @@ try {
       window: { width: innerWidth, height: innerHeight },
       viewport: box(vp),
       scroll: { left: vp.scrollLeft, top: vp.scrollTop, width: vp.scrollWidth, clientWidth: vp.clientWidth },
+      // The gap layer holds only what is placed over the table's own rows.
       shownBlocks: [...document.querySelectorAll('.primary .md-viewer-body > *')].filter(shown)
+        .filter((el) => !el.matches('.md-cell-gap-layer, .md-in-gap'))
         .map((el) => el.tagName.toLowerCase() + (el.classList.contains('md-anchor') ? '' : `.${el.classList[0]}`)),
+      // What lies in a gap under a row, as kind@row,col with its box.
+      gap: [...document.querySelectorAll('.primary .md-in-gap')].map((el) => ({
+        kind: ['md-comment-card', 'md-queued-comment-mark', 'md-pending-note-mark', 'md-thread-waiting-line', 'md-thread-card']
+          .find((name) => el.classList.contains(name)).replace(/^md-/, ''),
+        cell: el.getAttribute('data-md-cell'),
+        ...box(el),
+      })),
+      parted: [...document.querySelectorAll('.primary tr.md-row-gap')].map((tr) => [...tr.closest('table').querySelectorAll('tr')].indexOf(tr)),
+      closes: document.querySelectorAll('.primary .md-cell-gap-close').length,
+      sendShown: (() => { const el = document.querySelector('.md-table-focus-send'); return !!el && !el.hidden && el.getClientRects().length > 0; })(),
       head: box(document.querySelector('.primary .md-viewer-body table thead')),
       washed: [...document.querySelectorAll('.primary .md-comment-target-active')].map((el) => `${el.tagName}:${el.textContent.trim()}`),
       hint: hint.classList.contains('on') ? hint.textContent : '',
@@ -244,9 +257,15 @@ try {
       box: getComputedStyle(el).boxShadow,
     };
   }, [row, col]);
-  // Beside its cell, level with its top: where a spreadsheet opens a comment.
-  const beside = (card, cell, side = 'right') => !!card && Math.abs(card.top - cell.top) <= 1
-    && (side === 'right' ? Math.abs(card.left - (cell.right + 6)) <= 1 : Math.abs(card.right - (cell.left - 6)) <= 1);
+  // In the gap under its cell's row: inside the row's own box (the row is
+  // padded by the gap), below the cell's words, and from the cell's left
+  // edge; `flipped`, to the cell's right edge instead, less the gutter its
+  // close sits in.
+  const GUTTER = 26;
+  const under = (card, cell, { flipped = false } = {}) => !!card && card.top > cell.top + 20 && card.bottom <= cell.bottom
+    && (flipped ? Math.abs(card.right + GUTTER - cell.right) <= 1 && card.left < cell.left : Math.abs(card.left - cell.left) <= 1);
+  const rowTop = (row) => page.evaluate((row) => Math.round(document.querySelector('.primary .md-viewer-body table')
+    .querySelectorAll('tr')[row].getBoundingClientRect().top), row);
   await click(5, 4);
   v = await view();
   assert.deepEqual(v.washed, ['TD:45 ms']);
@@ -259,8 +278,11 @@ try {
   let cell = await cellBox(5, 4);
   assert.equal(v.cardText, 'check this note');
   assert.equal(v.activeIn, 'composer');
-  assert.ok(beside(v.card, cell), `the composer opens beside its cell (${JSON.stringify(v.card)} by ${JSON.stringify(cell)})`);
-  assert.ok(v.card.right - v.card.left <= 440, 'as a box, not a page-wide card');
+  assert.ok(under(v.card, cell), `the composer opens under its cell's row, from the cell's column (${JSON.stringify(v.card)} by ${JSON.stringify(cell)})`);
+  assert.ok(v.card.right - v.card.left <= 480, 'as a box, not a page-wide card');
+  assert.deepEqual(v.parted, [5], 'the row parts from the next one');
+  assert.ok(await rowTop(6) >= v.card.bottom, 'so the box covers no row: the next one starts under it');
+  assert.equal(v.closes, 1, 'and the gap has a close of its own');
   assert.deepEqual(v.washed, ['TD:45 ms'], 'the cell keeps its wash');
   // It belongs to the cell: the table scrolls, and it goes along.
   const over = await point(3, 1);
@@ -271,21 +293,24 @@ try {
   cell = await cellBox(5, 4);
   assert.ok(scrolled.scroll.top > 100, 'the wheel scrolls the table');
   assert.equal(scrolled.cardText, 'check this note', 'scrolling does not put the composer away');
-  assert.ok(beside(scrolled.card, cell), 'and it stays with its cell');
+  assert.ok(under(scrolled.card, cell), 'and it stays with its cell');
   await page.mouse.wheel(0, -2000);
   await page.waitForTimeout(400);
-  // What it covers cannot be scrolled out from under it: the grip pulls it off.
-  const grip = await page.locator('.md-comment-card .md-card-grip').boundingBox();
-  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(grip.x + grip.width / 2 - 300, grip.y + grip.height / 2 + 150, { steps: 4 });
-  await page.mouse.up();
-  await page.waitForTimeout(200);
-  const pulled = await view();
-  assert.deepEqual([pulled.card.left - v.card.left, pulled.card.top - v.card.top], [-300, 150], 'the grip moves it');
-  assert.equal(pulled.cardText, 'check this note');
-  assert.equal(pulled.activeIn, 'composer', 'and the keyboard stays in it');
-  console.log('PASS a letter comments on the clicked cell in a box beside the cell, which the grip moves');
+  // The gap is as tall as what is typed: a second line moves the rows below.
+  const nextTop = await rowTop(6);
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('and this one');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('and a third line');
+  await page.waitForTimeout(400);
+  const grown = await view();
+  assert.ok(grown.card.bottom > v.card.bottom, 'the box grows with its text');
+  assert.ok(await rowTop(6) > nextTop && await rowTop(6) >= grown.card.bottom, 'and the rows below move with it');
+  assert.equal(grown.activeIn, 'composer', 'the keyboard stays in it');
+  assert.equal(await page.locator('.md-comment-card .md-card-grip').isVisible(), false, 'a box that covers nothing has no grip');
+  for (let i = 0; i < '\nand this one\nand a third line'.length; i++) await page.keyboard.press('Backspace');
+  await page.waitForTimeout(300);
+  console.log('PASS a letter comments on the clicked cell in a gap under the cell\'s row, which grows with what is typed');
 
   // --- a click elsewhere queues it; the cell is marked; the mark and the bar open it again ---
   await click(3, 2);
@@ -294,7 +319,8 @@ try {
   assert.equal(v.card, null);
   assert.deepEqual(v.left.queued, ['check this note']);
   assert.deepEqual(v.washed, ['TD:us-east-0']);
-  assert.equal(v.waitingLabel, '1 comment', 'the bar counts what waits: its row is under the table\'s last');
+  assert.deepEqual([v.shownBlocks, v.gap, v.parted], [['table'], [], []], 'at rest nothing of it shows but its cell\'s mark: the table is whole, and nothing is under it');
+  assert.equal(v.waitingLabel, '1 comment', 'the bar counts what waits');
   assert.deepEqual([cell.marked, cell.says], [true, 'check this note'], 'its cell wears the mark, and says the comment');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
@@ -304,37 +330,37 @@ try {
   await click(5, 4);
   v = await view();
   assert.equal(v.cardText, 'check this note', 'a click on the marked cell opens its comment again');
-  assert.ok(beside(v.card, cell), 'beside the cell');
+  assert.ok(under(v.card, await cellBox(5, 4)), 'under its row');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
   await page.locator('.md-table-focus-count').click();
   await page.waitForTimeout(300);
   v = await view();
   assert.equal(v.cardText, 'check this note', 'and so does the bar\'s count');
-  assert.ok(beside(v.card, cell));
+  assert.ok(under(v.card, await cellBox(5, 4)));
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
   v = await view();
   assert.deepEqual(v.left.queued, ['check this note']);
   console.log('PASS a queued comment marks its cell, and the cell and the bar\'s count open it again');
 
-  // --- where the screen has no room on the right, or below ---
+  // --- where the table ends too soon on the right, and at the foot of the screen ---
   await click(5, 8); // the last column
   await page.keyboard.type('edge');
   await page.waitForTimeout(300);
   v = await view();
   cell = await cellBox(5, 8);
-  await shot('composer-left');
-  assert.ok(beside(v.card, cell, 'left'), `no room on the right: on the left (${JSON.stringify(v.card)} by ${JSON.stringify(cell)})`);
+  await shot('composer-flipped');
+  assert.ok(under(v.card, cell, { flipped: true }), `no room to the right: from the cell's right edge leftward (${JSON.stringify(v.card)} by ${JSON.stringify(cell)})`);
   await page.locator('.md-comment-card').getByRole('button', { name: 'Discard' }).click();
   await page.waitForTimeout(200);
-  // A row resting on the foot of the screen: the box cannot start level with it.
+  assert.deepEqual((await view()).parted, [], 'a discarded comment closes its gap');
+  // A row resting on the foot of the screen: its gap opens below the screen's edge.
   const low = 10;
-  const lowTop = await page.evaluate((low) => {
+  await page.evaluate((low) => {
     const pane = document.querySelector('.primary .md-page-viewport');
     const row = document.querySelector('.primary .md-viewer-body table').querySelectorAll('tr')[low];
     pane.scrollTop += row.getBoundingClientRect().bottom - (pane.getBoundingClientRect().top + pane.clientHeight - 8);
-    return pane.scrollTop;
   }, low);
   await page.waitForTimeout(200);
   await click(low, 2);
@@ -343,13 +369,13 @@ try {
   v = await view();
   cell = await cellBox(low, 2);
   await shot('composer-low');
-  assert.ok(Math.abs(v.card.left - (cell.right + 6)) <= 1 && v.card.top < cell.top && v.card.bottom <= v.viewport.bottom,
-    `at the foot of the screen it starts higher, and is whole (${JSON.stringify(v.card)} by ${JSON.stringify(cell)})`);
-  assert.ok(Math.abs(v.scroll.top - lowTop) < 1, 'and the table does not move to make room');
+  assert.ok(under(v.card, cell), `under its row (${JSON.stringify(v.card)} by ${JSON.stringify(cell)})`);
+  assert.ok(v.card.bottom <= v.viewport.bottom && cell.top >= v.head.bottom,
+    `the table scrolls to show the box whole, with its cell (${JSON.stringify(v.card)} by ${JSON.stringify(cell)})`);
   await page.locator('.md-comment-card').getByRole('button', { name: 'Discard' }).click();
   await page.evaluate(() => { document.querySelector('.primary .md-page-viewport').scrollTop = 0; });
   await page.waitForTimeout(200);
-  console.log('PASS the box goes to the cell\'s left at the right edge, and up at the foot of the screen');
+  console.log('PASS the box runs leftward from the last column, and the table scrolls to show one opened at the foot of the screen');
 
   // --- a gap opens the edit in place; its note is docked; Esc reverts ---
   await click(4, 1, 'after');
@@ -404,15 +430,15 @@ try {
   assert.equal(v.left.notes, 1);
   assert.deepEqual(v.left.inserted, [' lead']);
   assert.deepEqual(v.washed, []);
-  // The queued row rests under the table's last row; a click reopens it, docked.
-  await page.locator('.primary .md-queued-comment-mark').scrollIntoViewIfNeeded();
-  await page.locator('.primary .md-queued-comment-mark').click();
-  await page.waitForTimeout(300);
+  // On the page they rest under the table; here only as their cells' marks.
+  assert.deepEqual([v.shownBlocks, v.gap], [['table'], []], 'and nothing rests under it');
+  assert.deepEqual([(await cellBox(5, 4)).marked, (await cellBox(4, 1)).marked], [true, true]);
+  await click(5, 4);
   v = await view();
   cell = await cellBox(5, 4);
   assert.equal(v.cardText, 'check this note');
   assert.deepEqual(v.left.queued, []);
-  assert.ok(beside(v.card, cell), `its row is under the table, its composer at its cell (${JSON.stringify(v.card)} by ${JSON.stringify(cell)})`);
+  assert.ok(under(v.card, cell), `a click on its cell opens it there (${JSON.stringify(v.card)} by ${JSON.stringify(cell)})`);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(300);
   v = await view();
@@ -449,7 +475,7 @@ try {
   assert.equal(v.editing, true, 'a press on another cell ends this cell\'s edit and opens that cell\'s');
   assert.deepEqual(await editing(), { where: 'Owner · svc-7', note: '', caret: '7,1' }, 'with a note of its own');
   assert.deepEqual(v.left.inserted, [' lead', ' ops'], 'the first cell\'s words rest in it');
-  assert.equal(v.left.notes, 2, 'each edited cell has its row under the table');
+  assert.equal(v.left.notes, 2, 'each edited cell has a note of its own');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(300);
   v = await view();
@@ -558,7 +584,7 @@ try {
     assert.equal(sentCell.box, 'none', 'and no box is drawn round the cell');
   }
   assert.equal((await cellBox(7, 1)).corner, '', 'a cell with nothing waiting has no mark');
-  assert.ok(v.waiting >= 1, 'the sent threads rest under it');
+  assert.deepEqual([v.waiting, v.shownBlocks, v.gap], [0, ['table'], []], 'the sent threads rest as their cells\' marks: nothing is under the table');
   assert.equal(v.toast, 'Sent 2 edits and 2 comments', 'the Send is said in the view: the window\'s toasts are under it');
   assert.equal(v.waitingLabel, '', 'and nothing waits');
   // The table's other cells still take an edit while those two wait.
@@ -569,10 +595,72 @@ try {
   const sealedAt = await point(4, 1, 'after');
   await page.mouse.click(sealedAt.x, sealedAt.y);
   await page.waitForTimeout(300);
-  assert.equal((await view()).editing, false, 'the sealed cell does not');
-  await page.keyboard.press('Escape');
+  v = await view();
+  assert.equal(v.editing, false, 'the sealed cell does not');
+  assert.deepEqual(v.gap.map((note) => `${note.kind}@${note.cell}`), ['thread-card@4,1'], 'the click opens what waits on it instead');
+  await page.keyboard.press('Escape'); // disarms
   await page.waitForTimeout(300);
+  await page.keyboard.press('Escape'); // closes the cell
+  await page.waitForTimeout(300);
+  assert.deepEqual((await view()).gap, []);
   console.log('PASS a Send from full screen hands off each cell\'s edit and both comments');
+
+  // --- a sent cell opens its thread under its row; what the agent asks back stands there ---
+  await click(5, 4);
+  v = await view();
+  cell = await cellBox(5, 4);
+  await shot('sent-thread-open');
+  assert.deepEqual(v.gap.map((note) => `${note.kind}@${note.cell}`), ['thread-card@5,4'], 'a click on a sent cell opens its thread as a card');
+  assert.ok(under(v.gap[0], cell), `under its row (${JSON.stringify(v.gap[0])} by ${JSON.stringify(cell)})`);
+  assert.deepEqual(v.washed, ['TD:45 ms'], 'and arms the cell, as a click on any cell does');
+  await windowKey('Escape'); // disarms
+  await page.waitForTimeout(300);
+  await windowKey('Escape'); // closes the cell opened by hand
+  await page.waitForTimeout(400);
+  v = await view();
+  assert.deepEqual([v.gap, v.parted, v.fullscreen], [[], [], true], 'Esc closes a cell opened by hand before it closes the table');
+  // A cell with an edit and no words of its own to click: its note opens under the row.
+  await click(6, 1);
+  v = await view();
+  assert.deepEqual(v.gap.map((note) => `${note.kind}@${note.cell}`), ['thread-card@6,1'], 'a sent edit\'s cell opens its thread too');
+  await page.locator('.primary .md-cell-gap-close').click();
+  await page.waitForTimeout(300);
+  assert.deepEqual((await view()).gap, [], 'the gap\'s own close shuts it');
+  await app.evaluate(() => {
+    const s = globalThis.__store;
+    const asked = s.threads.find((thread) => thread.messages[0].body === 'second');
+    asked.messages.push({ author: 'agent', body: 'Is that the error budget or the observed rate?', ts: Date.now(), turn: s.turn + 1 });
+    asked.status = 'open';
+    globalThis.__store = { ...s, turn: s.turn + 1 };
+  });
+  await page.waitForFunction(() => !!document.querySelector('.primary .md-thread-card.md-in-gap'), null, { timeout: 15_000 });
+  await page.waitForTimeout(400);
+  v = await view();
+  cell = await cellBox(6, 5);
+  await shot('agent-asks');
+  assert.deepEqual(v.gap.map((note) => `${note.kind}@${note.cell}`), ['thread-card@6,5'], 'what the agent asks back stands open, without a click');
+  assert.ok(under(v.gap[0], cell), `under the row of the cell it is about (${JSON.stringify(v.gap[0])} by ${JSON.stringify(cell)})`);
+  assert.equal(cell.corner, 'rgb(217, 119, 6)', 'whose corner is the yellowish one again: the move is the user\'s');
+  assert.deepEqual([v.waitingLabel, v.sendShown], ['1 needs you', false], 'and the bar counts it, with nothing to send');
+  // A reply is typed in the card, and the gap is as tall as the card.
+  await page.locator('.primary .md-thread-card.md-in-gap').getByRole('button', { name: 'Reply' }).click();
+  await page.keyboard.type('the observed rate');
+  await page.waitForTimeout(400);
+  v = await view();
+  assert.ok(await rowTop(7) >= v.gap[0].bottom, 'the rows below make room for the reply being typed');
+  await windowKey('Escape');
+  await page.waitForTimeout(300);
+  await page.locator('.primary .md-cell-gap-close').click();
+  await page.waitForTimeout(300);
+  v = await view();
+  assert.deepEqual([v.gap, v.waitingLabel], [[], '1 needs you'], 'folded by hand, it is its cell\'s corner and the bar\'s count');
+  await page.locator('.md-table-focus-count').click();
+  await page.waitForTimeout(400);
+  v = await view();
+  assert.deepEqual(v.gap.map((note) => `${note.kind}@${note.cell}`), ['thread-card@6,5'], 'and the count opens it again');
+  await page.locator('.primary .md-cell-gap-close').click();
+  await page.waitForTimeout(300);
+  console.log('PASS a sent cell opens its thread under its row, and what the agent asks back stands open there');
 
   // --- the agent's write lands in the table, which keeps its place in the document ---
   const anchorBefore = await page.evaluate(() => document.querySelector('.primary .md-viewer-body table').getAttribute('data-md-anchor-id'));

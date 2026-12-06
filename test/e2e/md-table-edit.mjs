@@ -132,8 +132,10 @@ try {
   console.log('PASS a word typed over a cell\'s word stays in the cell');
 
   await page.keyboard.press(`${MOD}+Enter`);
-  await page.waitForSelector('.md-thread-waiting-line');
+  // Its thread waits as the cell's mark: its row is not shown until the cell is clicked.
+  await page.waitForSelector('.md-thread-waiting-line', { state: 'attached' });
   await page.waitForTimeout(300);
+  assert.equal(await page.locator('.md-thread-waiting-line:visible').count(), 0, 'nothing rests under the table');
   const sent = await table();
   assert.ok(sent, 'the table is still on the page');
   assert.equal(await page.locator('.md-pending-diff.sent').count(), 0, 'no box of the table\'s text stands in for it');

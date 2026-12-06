@@ -12,7 +12,7 @@ Typing also reaches past the session: type a name and nearby files are searched 
 
 ## Find your way around
 
-Markdown opens as a rendered document, with two pages side by side that turn rather than scroll. Embedded images and tables can open full-screen. Images support zoom and panning. Tables fit the available width, keep their headers visible, and scroll sideways when needed; a table open full-screen takes comments and edits cell by cell, as a spreadsheet does, and what you have not sent yet stays with it when you go back to the page. A curated review has its own navigation for moving among the agent's explanation and the files it wants you to inspect.
+Markdown opens as a rendered document, with two pages side by side that turn rather than scroll. Embedded images and tables can open full-screen. Images support zoom and panning. Tables fit the available width, keep their headers visible, and scroll sideways when needed. A table takes comments and edits cell by cell, as a spreadsheet does, on the page or full-screen: a note and the agent's answer to it stay at the cell they are about, however long the table, and what you have not sent yet is there in either view. A curated review has its own navigation for moving among the agent's explanation and the files it wants you to inspect.
 
 Both support the [shared commenting workflow](comment.md), alongside commenting on terminal output. See [planning](plan.md) for writing in rendered markdown and [the curated review](review.md) for reviewing the agent's changes.
 

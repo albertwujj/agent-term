@@ -529,6 +529,13 @@ function ensureStyles() {
     .md-spread-pane.secondary .md-viewer-body {
       will-change: transform;
     }
+    /* What a cell's notes are laid from (syncCellGaps): the right page's
+       article holds them by its transform, the left page's by this, so they
+       scroll and clip with the page. contentOffsetTop keeps a block's
+       offsetTop counting from the pane, as it did before. */
+    .md-spread-pane.primary .md-viewer-body {
+      position: relative;
+    }
     .md-spread-pane .md-viewer-body {
       min-height: 100%;
     }
@@ -978,22 +985,77 @@ function ensureStyles() {
        that shows, where a block's is a border. While the agent works the gray
        breathes over the range the waiting rows do. */
     @property --md-cell-mark { syntax: '<color>'; inherits: false; initial-value: transparent; }
-    .md-viewer-body :is(td, th):is(.md-cell-waiting, .md-cell-sent) {
+    .md-viewer-body :is(td, th):is(.md-cell-waiting, .md-cell-sent, .md-cell-asks) {
       background-image: linear-gradient(to bottom left, var(--md-cell-mark) 50%, transparent 50%);
       background-position: top right;
       background-size: 10px 10px;
       background-repeat: no-repeat;
     }
     .md-viewer-body :is(td, th).md-cell-sent { --md-cell-mark: #64748b; }
-    /* Declared after: a cell with both shows what is still yours to send. */
-    .md-viewer-body :is(td, th).md-cell-waiting { --md-cell-mark: #d97706; }
+    /* Declared after: a cell with both shows what is yours to act on, which
+       is what is still to send and what the agent has asked back. */
+    .md-viewer-body :is(td, th):is(.md-cell-waiting, .md-cell-asks) { --md-cell-mark: #d97706; }
     @keyframes md-cell-sent-working {
       0%, 100% { --md-cell-mark: #94a3b8; }
       50%      { --md-cell-mark: #1e293b; }
     }
-    body.agent-working .md-viewer-body :is(td, th).md-cell-sent.md-await-agent:not(.md-cell-waiting) {
+    body.agent-working .md-viewer-body :is(td, th).md-cell-sent.md-await-agent:not(.md-cell-waiting, .md-cell-asks) {
       animation: md-cell-sent-working 1.6s ease-in-out infinite;
     }
+    /* What is said about a cell opens under the cell's row (syncCellGaps):
+       the row's cells are padded by its height, a band covers that padding
+       from edge to edge so the row reads as opened up, and the notes are laid
+       over the band from the cell's column. Shut, they are not shown at all:
+       the cell's corner is their collapsed form. */
+    .md-viewer-body tr.md-row-gap > :is(td, th) { padding-bottom: calc(6px + var(--md-row-gap, 0px)); }
+    .md-viewer-body .md-gap-shut { display: none !important; }
+    .md-viewer-body .md-in-gap {
+      position: absolute;
+      z-index: 2;
+      margin: 0 !important;
+      box-sizing: border-box;
+    }
+    .md-viewer-body :is(.md-thread-resolved-line, .md-thread-waiting-line, .md-pending-note-mark, .md-queued-comment-mark).md-in-gap {
+      background-color: #fff;
+    }
+    /* Under its own cell, a row has no need to say which cell it is about. */
+    .md-viewer-body .md-in-gap .md-anno-cell { display: none; }
+    .md-cell-gap-band {
+      position: absolute;
+      z-index: 1;
+      box-sizing: border-box;
+      border-top: 1px solid #d8dee6;
+      background-color: var(--md-gap-band, #eef1f5);
+    }
+    /* Which cell the notes under a row are about. */
+    .md-cell-gap-notch {
+      position: absolute;
+      z-index: 2;
+      width: 9px;
+      height: 9px;
+      box-sizing: border-box;
+      border: 1px solid #b6c0cc;
+      border-right: 0;
+      border-bottom: 0;
+      background-color: #fff;
+      transform: rotate(45deg);
+      pointer-events: none;
+    }
+    .md-cell-gap-close {
+      position: absolute;
+      z-index: 2;
+      width: 20px;
+      height: 20px;
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+      background: none;
+      color: #64748b;
+      font: 15px/20px system-ui, sans-serif;
+      text-align: center;
+      cursor: pointer;
+    }
+    .md-cell-gap-close:hover { background-color: rgba(100, 116, 139, 0.18); color: #1e293b; }
     /* Editing core: amber pending-edit bars (same gutter idiom as change bars,
        declared after them so pending wins on a block carrying both), and the
        batch pill. */
@@ -1326,6 +1388,7 @@ function createMarkdownViewer({
     resolvedExpanded: new Set(), // block anchorIds whose resolved history is unfolded to lines
     expandedThreads: new Set(), // thread ids opened from a resolved/waiting line into a full card
     foldedThreads: new Map(), // thread id → the agent's word (threadAgentWord) its card was folded under by hand
+    cellGaps: new Set(), // table cells (editKey) whose notes were opened under their row by hand
     remindingThreads: new Set(), // open-token + thread id; shared by both article copies
     editing: null, // open block-editor session
     // A user edit is a comment: strike-in-place marks (<del>/<ins>) over the
@@ -1959,6 +2022,7 @@ function createMarkdownViewer({
   function syncSecondaryPane() {
     if (!state.primaryPane || !state.secondaryPane || !state.secondaryArticle) return;
     if (state.tableFocus) { syncTableFocus(); return; } // no pages to align
+    syncCellGaps(); // each open cell's notes, under its row, before the pages are measured
     state.primaryPane.style.height = '';
     state.secondaryPane.style.height = '';
     // Cards and rows first: any that would straddle a page top from here down
@@ -2049,9 +2113,18 @@ function createMarkdownViewer({
     return prev && prev.classList.contains('md-keep-spacer') ? prev : null;
   }
 
+  // A cell's note lies in the gap under its row, not in the flow: a spacer
+  // before it would stand under the table. What moves it onto the next page
+  // is a lead inside the gap, which the gap pass reads from the same record
+  // (cellGapLead), so both copies take it at once.
+  function isCellNote(box) {
+    return !!box && box.hasAttribute('data-md-cell');
+  }
+
   function setKeepSpacer(box, height) {
     if (!box) return;
     let spacer = keepSpacerOf(box);
+    if (isCellNote(box)) height = 0;
     if (!(height > 0.5)) { if (spacer) spacer.remove(); return; }
     if (!spacer) {
       spacer = document.createElement('div');
@@ -2130,9 +2203,35 @@ function createMarkdownViewer({
       const marginTop = parseFloat(window.getComputedStyle(box).marginTop) || 0;
       return { top: rect.top - articleTop, bottom: rect.bottom - articleTop, height: rect.height, marginTop };
     };
-    for (const box of state.article.querySelectorAll(KEEP_SELECTOR)) {
+    const boxes = Array.from(state.article.querySelectorAll(KEEP_SELECTOR));
+    // A cell's notes are on the page at their rows, not where the document
+    // has them: every box is taken in the order it is seen, since seating one
+    // moves all that are below it.
+    if (boxes.some(isCellNote)) {
+      const tops = new Map(boxes.map((box) => [box, box.getBoundingClientRect().top]));
+      boxes.sort((a, b) => tops.get(a) - tops.get(b));
+    }
+    for (const box of boxes) {
       const key = keepKeyOf(box);
       if (!key || key === replyKey) continue;
+      if (isCellNote(box)) {
+        if (!box.classList.contains('md-in-gap')) { state.keepSpacerByKey.delete(key); continue; } // shut
+        const lead = state.keepSpacerByKey.get(key) || 0;
+        const at = measure(box);
+        if (at.bottom <= seatFloor + 0.5) continue;
+        const naturalTop = at.top - lead;
+        let led = 0;
+        if (at.height > 0 && at.height <= maxKeep) {
+          const pageTop = gridTop + (Math.floor((naturalTop - gridTop) / advance) + 1) * advance;
+          if (pageTop > naturalTop + 0.5 && pageTop < naturalTop + at.height - 0.5) led = pageTop - naturalTop + CELL_GAP.top;
+        }
+        if (Math.abs(led - lead) >= 0.5) {
+          if (led > 0.5) state.keepSpacerByKey.set(key, led);
+          else state.keepSpacerByKey.delete(key);
+          relayCellGaps();
+        }
+        continue;
+      }
       let m = measure(box);
       if (m.bottom <= seatFloor + 0.5) continue; // above the page top (or the fitted card): left as last seated
       const spacer = keepSpacerOf(box);
@@ -2351,6 +2450,7 @@ function createMarkdownViewer({
     const previousTop = state.primaryPane?.scrollTop || 0;
     const marks = captureSpreadTopMarks(keepLine);
     mutate();
+    syncCellGaps(); // the rows are where their cells' notes put them before anything is measured
     let shifted = false;
     if (marks && state.primaryPane && state.article) {
       const articleTop = state.article.getBoundingClientRect().top;
@@ -3191,7 +3291,7 @@ function createMarkdownViewer({
 
     for (let i = 0; i < matches.length; i++) {
       const anchor = getArticleAnchorById(state.article, matches[i].anchorId);
-      const top = anchor ? anchor.offsetTop : 0;
+      const top = anchor ? contentOffsetTop(anchor) : 0;
       const distance = Math.abs(top - center);
       if (distance < bestDistance) {
         bestDistance = distance;
@@ -4469,17 +4569,26 @@ function createMarkdownViewer({
     return !!point;
   }
 
+  // offsetTop of an element of the left page, from the pane's padding edge:
+  // the article holds the cell notes laid over it (position: relative), so it
+  // is its children's offsetParent, and its own offset is added back.
+  function contentOffsetTop(element) {
+    if (!element) return 0;
+    const top = element.offsetTop || 0;
+    return state.article && element.offsetParent === state.article ? top + (state.article.offsetTop || 0) : top;
+  }
+
   function getProjectedOffsetTop(element) {
     if (!element) return 0;
     if (state.secondaryArticle && state.secondaryArticle.contains(element)) {
       const primary = element.getAttribute && element.getAttribute('data-md-anchor-id')
         ? getAnchorElement({ id: element.getAttribute('data-md-anchor-id') })
         : null;
-      if (primary) return primary.offsetTop;
+      if (primary) return contentOffsetTop(primary);
       const secondaryTop = element.offsetTop || 0;
       return secondaryTop;
     }
-    return element.offsetTop || 0;
+    return contentOffsetTop(element);
   }
 
   // Off-grid fit: nudge the shared scrollTop the minimum needed so the span
@@ -4531,10 +4640,14 @@ function createMarkdownViewer({
   function fitActiveCommentCard({ opening = false } = {}) {
     if (!state.activeCard || !state.primaryPane) return;
     if (state.tableFocus) {
-      seatCardInTableFocus({ opening, reveal: true });
+      // A cell's composer lies in the gap under its row, which grows with it.
+      syncCellGaps();
+      if (state.activeCard.card.classList.contains('md-in-gap')) revealCellGapInTableFocus(state.activeCard.card);
+      else seatCardInTableFocus({ opening, reveal: true });
       return;
     }
     updateBottomSpacer();
+    syncCellGaps(); // a cell's composer is measured where it lies, under its row
     // The editor height is intentionally capped, so normal panes can fit the
     // active card. Tiny/pathological panes rely on textarea internal scroll.
     const { card, pane } = state.activeCard;
@@ -4913,6 +5026,7 @@ function createMarkdownViewer({
     unseen.reset();
     state.threadRenderPending = false;
     state.resolvedExpanded = new Set();
+    state.cellGaps = new Set();
     state.editing = null;
     state.blockOverlays = new Map();
   }
@@ -6858,6 +6972,7 @@ function createMarkdownViewer({
         el.classList.add('md-pending-block');
         el.dataset.mdHunkKey = ov.anchorId;
         const row = buildEditNoteRow(key, ov, ov.cell ? cellLabel(el, ov.cell) : '');
+        if (ov.cell) stampCell(row, el, seat);
         (lastRow.get(el) || el).insertAdjacentElement('afterend', row);
         lastRow.set(el, row);
       }
@@ -7818,8 +7933,8 @@ function createMarkdownViewer({
       if (!article) continue;
       for (const el of article.querySelectorAll(`${THREAD_FLOW_SELECTOR}, .md-keep-spacer`)) el.remove();
       for (const el of article.querySelectorAll('.md-sealed')) el.classList.remove('md-sealed');
-      for (const el of article.querySelectorAll('.md-cell-sent')) {
-        el.classList.remove('md-cell-sent', 'md-await-agent');
+      for (const el of article.querySelectorAll('.md-cell-sent, .md-cell-asks')) {
+        el.classList.remove('md-cell-sent', 'md-cell-asks', 'md-await-agent');
         delete el.dataset.mdSentSays;
       }
     }
@@ -7865,8 +7980,9 @@ function createMarkdownViewer({
               // envelope — the sealed block above IS that message — and carries
               // the note itself, so no separate note row either.
               if ((thread.messages || []).some((m) => m.author === 'agent')) {
-                insertCommentFlowElementAfterTarget(target,
-                  stampKeepKey(buildOpenThreadElement(thread, false, { skipEnvelope: true }), `thread:${thread.id}`));
+                insertCommentFlowElementAfterTarget(target, stampThreadCell(
+                  stampKeepKey(buildOpenThreadElement(thread, false, { skipEnvelope: true }), `thread:${thread.id}`),
+                  thread, target, sealed));
                 continue;
               }
               // Awaiting the agent: the seal alone represents the edit. A note is
@@ -7876,8 +7992,9 @@ function createMarkdownViewer({
               // seal pulse together while the agent works. Even without a note,
               // the row gives access to Reply and Remind agent.
               sealed.classList.add('md-await-agent');
-              insertCommentFlowElementAfterTarget(target,
-                stampKeepKey(nameRowCell(buildOpenThreadElement(thread, false, { skipEnvelope: true }), target, sealed), `thread:${thread.id}`));
+              insertCommentFlowElementAfterTarget(target, stampThreadCell(
+                stampKeepKey(nameRowCell(buildOpenThreadElement(thread, false, { skipEnvelope: true }), target, sealed), `thread:${thread.id}`),
+                thread, target, sealed));
               continue;
             }
             // Marks can't sit in the live text (structural hunk / conflict lead),
@@ -7908,9 +8025,12 @@ function createMarkdownViewer({
             resolvedByBlock.get(key).threads.push(thread);
             continue;
           }
-          // In a table, the cell an open thread is about wears the sent mark.
-          if (target) markSentCell(tableAnchorScope(target, thread.anchor), thread, !threadNeedsUser(thread));
-          const el = stampKeepKey(buildOpenThreadElement(thread, !target), `thread:${thread.id}`);
+          // In a table, the cell an open thread is about wears the sent mark,
+          // and the thread opens under that cell's row.
+          const about = target ? threadCellIn(target, thread) : null;
+          if (target) markSentCell(about, thread, !threadNeedsUser(thread));
+          const el = stampThreadCell(stampKeepKey(buildOpenThreadElement(thread, !target), `thread:${thread.id}`),
+            thread, target, about);
           // Card-on-show is buildOpenThreadElement's own condition: the
           // readback highlight exists exactly when a full card does.
           if (target && openThreadShowsCard(thread)) {
@@ -7972,6 +8092,9 @@ function createMarkdownViewer({
     if (!cell || !/^T[DH]$/.test(cell.tagName)) return;
     cell.classList.add('md-cell-sent');
     if (awaiting) cell.classList.add('md-await-agent');
+    // The agent has asked back: the move is yours again, as with what is
+    // still to send, and the mark says so.
+    if (threadNeedsUser(thread)) cell.classList.add('md-cell-asks');
     const msgs = Array.isArray(thread.messages) ? thread.messages : [];
     const first = (msgs[0] && msgs[0].body) || '';
     const note = msgs.find((m, i) => i > 0 && m.author === 'user');
@@ -8226,7 +8349,7 @@ function createMarkdownViewer({
     const hit = resolution === 'exact' || resolution === 'nearest' || resolution === 'text';
     if (hit) for (const el of landedEls) el.classList.add('md-landing-target');
 
-    const targetTop = target.offsetTop;
+    const targetTop = contentOffsetTop(target);
     const desiredTop = Math.max(0, targetTop - state.primaryPane.clientHeight * 0.35);
     state.primaryPane.scrollTop = desiredTop;
     state.spreadGridTop = desiredTop; // landing jump re-bases the grid
@@ -8338,6 +8461,7 @@ function createMarkdownViewer({
     unseen.reset();
     state.threadRenderPending = false;
     state.resolvedExpanded = new Set();
+    state.cellGaps = new Set();
     state.editing = null;
     state.blockOverlays = new Map();
     state.imageVersions = new Map();
@@ -8561,6 +8685,7 @@ function createMarkdownViewer({
     state.primaryPane.style.height = '';
     state.secondaryPane.style.height = '';
     tableFocusView.setColumns(table.rows[0] ? table.rows[0].cells.length : 1);
+    syncCellGaps(); // each open cell's notes, under its row
     seatCardInTableFocus(); // the table reflowed under it
     syncTableFocusPending();
     syncWaitingCellMarks();
@@ -8629,19 +8754,19 @@ function createMarkdownViewer({
     return el && el.closest ? el.closest('td, th') : null;
   }
 
-  // A spreadsheet's comment box: beside its cell, level with its top, on the
-  // right where the screen has the room and on the left where it has not,
-  // so the cell's own column, where the next cell to comment on usually is,
-  // stays clear. Where neither side has room (a narrow window, a cell as
-  // wide as it) it goes under the row, or over it. The side is chosen once,
-  // as it opens, so typing never moves it across; it is laid in the table's
-  // own scrolling content, and goes where its cell goes. reveal: bring it on
-  // screen (it opened, or is being typed in).
+  // The composer of a comment on the whole table, which has no row to open
+  // under: a floating box at the top of what is on screen, with a grip. (The
+  // sides are for a box beside a cell, which this placed until a cell's
+  // composer went into the gap under its row; a selection across cells goes
+  // under the row of its first.) It is laid in the table's own scrolling
+  // content, and goes where the table goes. reveal: bring it on screen (it
+  // opened, or is being typed in).
   const TABLE_FOCUS_CARD_GAP = 6;
   function seatCardInTableFocus({ opening = false, reveal = false, dragging = false } = {}) {
     const active = state.activeCard;
     if (!active || !state.tableFocus || !state.article || !active.card.isConnected) return;
     const { card } = active;
+    if (card.classList.contains('md-in-gap')) return; // a cell's: laid under its row (syncCellGaps)
     const pane = state.primaryPane;
     const vp = viewportRectOf(pane);
     if (!vp) return;
@@ -8709,11 +8834,12 @@ function createMarkdownViewer({
 
   // In a table, a cell with something of yours waiting on it wears a
   // spreadsheet's mark in its corner, on the page and full screen: yellowish
-  // for what is still queued (a comment on the cell, an edit of it), gray
-  // once that is sent (markSentCell). It says the comment, or the edit's
-  // note, to a resting pointer. Full screen, a click on a queued comment's
-  // cell opens the comment again (handleArticleClick): its row is under the
-  // table's last, which may be screens away.
+  // for what is yours to act on (a queued comment on the cell, an unsent
+  // edit of it, a thread the agent has asked back on), gray for what is sent
+  // and the agent's to answer (markSentCell). It says the comment, or the
+  // edit's note, to a resting pointer. The mark is all that shows of it at
+  // rest, and a click on the cell opens it under the cell's row
+  // (syncCellGaps).
   function syncWaitingCellMarks() {
     if (!state.scroll) return;
     for (const cell of state.scroll.querySelectorAll('.md-cell-waiting, [data-md-cell-says]')) {
@@ -8758,16 +8884,451 @@ function createMarkdownViewer({
     return cellOfOffset(table, drawn ? drawn.start : comment.selectionStart);
   }
 
-  // The queued comment a click on `cell` opens: the first waiting on it.
-  function waitingCommentAt(cell) {
-    const table = cell && focusedTable();
-    if (!table || !table.contains(cell)) return null;
-    return state.queuedComments.find((comment) => waitingCellOf(comment, table) === cell) || null;
+  // The queued comment a click on `cell` opens for typing: the one waiting
+  // on it, when nothing else is on the cell.
+  function soleWaitingCommentAt(table, cell) {
+    if (!table || table.tagName !== 'TABLE' || !cell || !table.contains(cell)) return null;
+    const notes = cellNotes(table, cell);
+    if (notes.length !== 1 || !notes[0].classList.contains('md-queued-comment-mark')) return null;
+    return state.queuedComments.find((comment) => comment.card === notes[0] || comment.cardCounterpart === notes[0]) || null;
   }
 
-  function openWaitingComment(comment) {
-    const mark = [comment.card, comment.cardCounterpart].find((el) => el && state.article.contains(el)) || null;
+  // Its composer opens in the copy of the table that was clicked.
+  function openWaitingComment(comment, table) {
+    const article = table.closest('.md-viewer-body');
+    const mark = [comment.card, comment.cardCounterpart].find((el) => el && article && article.contains(el)) || null;
     return openQueuedMarkdownCommentForEdit(comment, mark);
+  }
+
+  // ── A cell's notes open under its row ──────────────────────────────────
+  // A table is one block, and what is said about a block rests after it. In
+  // a table that is after its last row, screens from the cell it is about,
+  // and no arrangement of a list down there puts it any nearer. So what is
+  // about one cell (a queued comment, an edit's note, a sent thread, the
+  // composer) is shown at that cell or not at all. At rest the cell's corner
+  // mark is all there is of it. Opened, the row under the cell parts from the
+  // next one and the notes lie in the gap, from the cell's column: the table
+  // keeps its grid, nothing is covered, and several cells can be open at
+  // once.
+  //
+  // In the document the notes stay where every hand puts them, in the one
+  // chain after the block; each is stamped with its cell (data-md-cell), and
+  // the pass below either hides it or lays it over the gap: the row's cells
+  // are padded by the notes' height (a row of the table's own would put the
+  // notes' words into the table's text, which every offset here counts), a
+  // band covers that padding from edge to edge, and the notes are placed on
+  // the band. A cell is open while it is in state.cellGaps (opened by hand),
+  // while a card on it stands by itself (the agent has asked back), and
+  // while its composer or a reply on it is being typed.
+  //
+  // On the page both copies of a table are laid alike, since the right page
+  // is the other copy a page further on: every open cell is open in both,
+  // and the open composer's blank in the other copy lies in the same gap. A
+  // card in a gap is kept whole on a page as one under a block is, by a lead
+  // inside the gap in place of a spacer in the flow (seatKeepBoxesBelowTop).
+  const CELL_GAP = { top: 10, between: 4, bottom: 10, width: 480, min: 260, gutter: 26 };
+  const CELL_GAP_STALE = '.md-in-gap, .md-gap-shut, tr.md-row-gap, .md-cell-gap-layer';
+  let cellGapObserver = null;
+  let cellGapRaf = 0;
+  let cellGapWait = 0;            // a pass put off (below)
+  let cellGapRun = 0;             // the observer's passes in a row
+  let cellGapIdle = 0;
+  const cellGapSizes = new Map(); // what the last pass laid out, by element
+  let cellGapLaid = [];           // the last pass: each article with its open cells
+  let cellGapWatched = [];
+
+  function stampCell(el, table, cell) {
+    if (!el) return el;
+    const index = table && table.tagName === 'TABLE' && cell && /^T[DH]$/.test(cell.tagName)
+      ? cellIndexOf(table, cell) : null;
+    if (index) el.setAttribute('data-md-cell', `${index.row},${index.col}`);
+    else el.removeAttribute('data-md-cell');
+    return el;
+  }
+
+  // A thread's row or card, stamped with the cell it is about. A card that
+  // stands by itself holds its cell open; one opened by hand does not.
+  function stampThreadCell(el, thread, table, cell) {
+    stampCell(el, table, cell);
+    if (!el || !el.hasAttribute('data-md-cell')) return el;
+    if (el.classList.contains('md-thread-card') && !state.expandedThreads.has(thread.id)) el.setAttribute('data-md-cell-pin', '');
+    if (threadNeedsUser(thread)) el.setAttribute('data-md-cell-asks', '');
+    return el;
+  }
+
+  // The cell a stamped note is about: its table's anchor id, its place, and
+  // the key the open cells are kept by (an edit's own key).
+  function noteCell(note) {
+    const at = /^(\d+),(\d+)$/.exec((note && note.getAttribute && note.getAttribute('data-md-cell')) || '');
+    const anchorId = at ? (note.getAttribute('data-md-comment-anchor-id') || note.dataset.mdHunkKey || '') : '';
+    if (!anchorId) return null;
+    const index = { row: Number(at[1]), col: Number(at[2]) };
+    return { anchorId, ...index, key: editKey(anchorId, index) };
+  }
+
+  // The cell the open composer is about, or null for one on a whole table.
+  function activeCardCell(active) {
+    const { target, targetKind, selectionStart, selectionEnd } = active;
+    if (!target || target.tagName !== 'TABLE' || !isMarkdownSelectionKind(targetKind)) return null;
+    if (!(selectionEnd > selectionStart) || (active.endAnchorId && active.endAnchorId !== active.anchorId)) return null;
+    return cellOfOffset(target, selectionStart);
+  }
+
+  // Queued comments and the composer are put under their block by code that
+  // knows nothing of cells, and words typed into a cell move a comment's
+  // place in the table's text: their stamps are read afresh each pass.
+  function stampWaitingNotes() {
+    for (const comment of state.queuedComments) {
+      for (const mark of [comment.card, comment.cardCounterpart]) {
+        if (!mark || !mark.isConnected) continue;
+        const article = mark.closest('.md-viewer-body');
+        const table = article ? getArticleAnchorById(article, comment.anchorId) : null;
+        stampCell(mark, table, table ? waitingCellOf(comment, table) : null);
+      }
+    }
+    // The composer, and its blank in the other copy, each by its own copy
+    // of the table.
+    const active = state.activeCard;
+    if (active && active.card && active.card.isConnected) {
+      const cell = activeCardCell(active);
+      const index = cell ? cellIndexOf(active.target, cell) : null;
+      for (const el of [active.card, active.placeholder]) {
+        if (!el || !el.isConnected) continue;
+        const article = el.closest('.md-viewer-body');
+        const table = index && article ? getArticleAnchorById(article, getAnchorIdForTarget(active.target)) : null;
+        stampCell(el, table, table ? cellAt(table, index) : null);
+      }
+    }
+  }
+
+  // The tables whose cells' notes open under their rows: full screen, the
+  // table shown; on the page, every table with a note on a cell, in both
+  // copies.
+  function cellGapTablesIn(article) {
+    if (state.tableFocus) {
+      const table = article === state.article ? focusedTable() : null;
+      return table && table.tagName === 'TABLE' ? [table] : [];
+    }
+    const tables = new Set();
+    for (const note of article.querySelectorAll('[data-md-cell]')) {
+      const at = noteCell(note);
+      const table = at ? getArticleAnchorById(article, at.anchorId) : null;
+      if (table && table.tagName === 'TABLE') tables.add(table);
+    }
+    return Array.from(tables);
+  }
+
+  // The room left above a card in its gap so that it begins on the next
+  // page; none full screen, which has no pages.
+  function cellGapLead(note) {
+    if (state.tableFocus || !note.matches(KEEP_SELECTOR)) return 0;
+    return state.keepSpacerByKey.get(keepKeyOf(note)) || 0;
+  }
+
+  function clearGapSeat(note) {
+    for (const name of ['left', 'top', 'width']) note.style.removeProperty(name);
+  }
+
+  function syncCellGaps() {
+    if (!state.scroll || !state.article) return;
+    stampWaitingNotes();
+    // The open composer's own copy first: its blank in the other copy takes
+    // its height from it.
+    const articles = [state.article, state.secondaryArticle].filter(Boolean);
+    const active = state.activeCard;
+    if (active && active.card && articles[1] && articles[1].contains(active.card)) articles.reverse();
+    const tablesIn = new Map(articles.map((article) => [article, cellGapTablesIn(article)]));
+    if (!articles.some((article) => tablesIn.get(article).length) && !state.scroll.querySelector(CELL_GAP_STALE)) {
+      cellGapLaid = [];
+      return;
+    }
+    // A reply being typed holds its card's cell open, in both copies.
+    const replying = state.threadReply && state.threadReply.card ? keepKeyOf(state.threadReply.card) : '';
+    const watched = [];
+    cellGapLaid = [];
+    for (const article of articles) {
+      const managed = new Set();
+      const stacks = [];
+      for (const table of tablesIn.get(article)) {
+        const id = getAnchorIdForTarget(table);
+        const byCell = new Map();
+        for (const note of article.querySelectorAll('[data-md-cell]')) {
+          const at = noteCell(note);
+          if (!at || at.anchorId !== id) continue;
+          if (!byCell.has(at.key)) byCell.set(at.key, { ...at, table, notes: [] });
+          byCell.get(at.key).notes.push(note);
+        }
+        for (const stack of byCell.values()) {
+          stack.cell = cellAt(table, stack);
+          const held = stack.notes.some((note) => note.hasAttribute('data-md-cell-pin')
+            || note.matches('.md-comment-card, .md-comment-card-spacer')
+            || (replying && keepKeyOf(note) === replying));
+          stack.open = !!stack.cell && (held || state.cellGaps.has(stack.key));
+          for (const note of stack.notes) {
+            managed.add(note);
+            note.classList.toggle('md-gap-shut', !stack.open);
+            note.classList.toggle('md-in-gap', stack.open);
+            if (!stack.open) clearGapSeat(note);
+          }
+          if (stack.open) stacks.push(stack);
+        }
+        watched.push(table);
+      }
+      // A note that is no cell's any more (its table left full screen, its
+      // comment now spans cells) goes back under its block.
+      for (const note of article.querySelectorAll('.md-in-gap, .md-gap-shut')) {
+        if (managed.has(note)) continue;
+        note.classList.remove('md-in-gap', 'md-gap-shut');
+        clearGapSeat(note);
+      }
+      layoutCellGaps(article, stacks);
+      cellGapLaid.push({ article, stacks });
+      for (const stack of stacks) watched.push(...stack.notes);
+      // On the page the notes are placed from the article's own top, and
+      // whatever grows above the table moves the table from under them.
+      if (stacks.length && !state.tableFocus) watched.push(article);
+      syncActiveCommentPlaceholder();
+    }
+    cellGapWatched = watched;
+    watchCellGaps(watched);
+  }
+
+  // Lay the open cells again as the last pass found them: a card's lead has
+  // changed.
+  function relayCellGaps() {
+    for (const { article, stacks } of cellGapLaid) layoutCellGaps(article, stacks);
+    watchCellGaps(cellGapWatched);
+  }
+
+  // The box of a cell's notes: from the cell's left edge rightward, its
+  // first word under the cell's first; where the table ends too soon for a
+  // width that reads well, from the cell's right edge leftward; where
+  // neither side has that width, on the side with more. One edge of it is
+  // always an edge of the cell's column.
+  function cellGapSpan(cell, table) {
+    const want = Math.min(CELL_GAP.width, table.width);
+    if (cell.left + want <= table.right + 0.5) return { left: cell.left, width: want, flipped: false };
+    if (cell.right - want >= table.left - 0.5) return { left: cell.right - want, width: want, flipped: true };
+    const right = table.right - cell.left;
+    const left = cell.right - table.left;
+    if (Math.max(right, left) < CELL_GAP.min) {
+      return { left: Math.max(table.left, Math.min(cell.left, table.right - want)), width: want, flipped: false };
+    }
+    return right >= left
+      ? { left: cell.left, width: right, flipped: false }
+      : { left: table.left, width: left, flipped: true };
+  }
+
+  function layoutCellGaps(article, stacks) {
+    for (const layer of article.querySelectorAll(':scope > .md-cell-gap-layer')) layer.remove();
+    stacks.sort((a, b) => a.row - b.row || a.col - b.col);
+    const rows = new Map(); // a row → the open cells in it, left to right
+    for (const stack of stacks) {
+      const tr = stack.cell.parentElement;
+      if (!rows.has(tr)) rows.set(tr, []);
+      rows.get(tr).push(stack);
+    }
+    for (const tr of article.querySelectorAll('tr.md-row-gap')) {
+      if (rows.has(tr)) continue;
+      tr.classList.remove('md-row-gap');
+      tr.style.removeProperty('--md-row-gap');
+    }
+    if (!rows.size) return;
+    // Widths first, since a note's height follows from its width; then each
+    // row's gap from its notes' heights. A gap can bring a scrollbar in or
+    // take it out, which narrows or widens the table and moves its columns:
+    // the second round places the notes by the columns as they then are.
+    let origin = article.getBoundingClientRect();
+    for (let round = 0; round < 2; round += 1) {
+      const widthWas = stacks[0].table.getBoundingClientRect().width;
+      origin = article.getBoundingClientRect();
+      for (const stack of stacks) {
+        const span = cellGapSpan(stack.cell.getBoundingClientRect(), stack.table.getBoundingClientRect());
+        Object.assign(stack, span);
+        for (const note of stack.notes) {
+          note.style.left = `${Math.round(span.left - origin.left - article.clientLeft)}px`;
+          note.style.width = `${Math.max(0, Math.round(span.width - CELL_GAP.gutter))}px`;
+        }
+      }
+      for (const [tr, list] of rows) {
+        let gap = 0;
+        for (const stack of list) {
+          stack.offset = gap + CELL_GAP.top;
+          let height = 0;
+          stack.tops = stack.notes.map((note) => {
+            const top = height + cellGapLead(note);
+            height = top + note.offsetHeight + CELL_GAP.between;
+            return top;
+          });
+          gap = stack.offset + Math.max(0, height - CELL_GAP.between);
+        }
+        gap += CELL_GAP.bottom;
+        tr.classList.add('md-row-gap');
+        tr.style.setProperty('--md-row-gap', `${gap}px`);
+        list.gap = gap;
+      }
+      if (Math.abs(stacks[0].table.getBoundingClientRect().width - widthWas) < 0.5) break;
+    }
+    // The rows are where their gaps put them: now the notes go on the gaps.
+    const layer = document.createElement('div');
+    layer.className = 'md-cell-gap-layer';
+    origin = article.getBoundingClientRect();
+    const x = (value) => Math.round(value - origin.left - article.clientLeft);
+    const y = (value) => Math.round(value - origin.top - article.clientTop);
+    const part = (className, left, top) => {
+      const el = document.createElement(className === 'md-cell-gap-close' ? 'button' : 'div');
+      el.className = className;
+      el.style.left = `${left}px`;
+      el.style.top = `${top}px`;
+      layer.appendChild(el);
+      return el;
+    };
+    for (const [tr, list] of rows) {
+      const row = tr.getBoundingClientRect();
+      const table = list[0].table.getBoundingClientRect();
+      const edge = parseFloat(window.getComputedStyle(list[0].cell).borderBottomWidth) || 0;
+      const bandTop = row.bottom - edge - list.gap;
+      const band = part('md-cell-gap-band', x(table.left), y(bandTop));
+      band.style.width = `${Math.round(table.width)}px`;
+      band.style.height = `${Math.round(list.gap)}px`;
+      for (const stack of list) {
+        stack.notes.forEach((note, i) => { note.style.top = `${y(bandTop + stack.offset + stack.tops[i])}px`; });
+        // The composer's blank in the other copy is room, with nothing to point at or close.
+        if (stack.notes.every((note) => note.classList.contains('md-comment-card-spacer'))) continue;
+        const top = bandTop + stack.offset + stack.tops[0];
+        const cell = stack.cell.getBoundingClientRect();
+        // The notch is the first note's own corner turned up at the cell. A
+        // card led onto the next page is no longer under its cell, and has
+        // none.
+        if (!(stack.tops[0] > 0.5)) {
+          const reach = Math.min(cell.width / 2, 26);
+          const notchAt = stack.flipped ? Math.min(cell.right - reach, stack.left + stack.width - CELL_GAP.gutter - 12) : cell.left + reach;
+          const notch = part('md-cell-gap-notch', x(notchAt) - 4, y(top) - 4);
+          const first = stack.notes[0] ? window.getComputedStyle(stack.notes[0]) : null;
+          if (first && first.backgroundColor && first.backgroundColor !== 'rgba(0, 0, 0, 0)') notch.style.backgroundColor = first.backgroundColor;
+          if (first && first.borderTopColor) notch.style.borderColor = first.borderTopColor;
+        }
+        const close = part('md-cell-gap-close', x(stack.left + stack.width) - 21, y(top) + 1);
+        close.type = 'button';
+        close.textContent = '×';
+        close.title = 'Close (Esc)';
+        close.setAttribute('aria-label', 'Close this cell\'s notes');
+        close.addEventListener('mousedown', (event) => { event.preventDefault(); event.stopPropagation(); });
+        close.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          closeCellNotes([stack.key]);
+        });
+      }
+    }
+    article.appendChild(layer);
+  }
+
+  // A note grows as it is typed in, a card unfolds, the table reflows as a
+  // cell above takes a word: whatever moves a row or resizes a note lays the
+  // gaps again. An observer told of an element reports it once whether or
+  // not it changed, so only a size the last pass did not lay out counts.
+  function watchCellGaps(elements) {
+    cellGapSizes.clear();
+    const size = (el) => `${el.offsetWidth}x${el.offsetHeight}`;
+    for (const el of elements) cellGapSizes.set(el, size(el));
+    if (typeof ResizeObserver !== 'function') return;
+    if (!cellGapObserver) {
+      cellGapObserver = new ResizeObserver((entries) => {
+        if (cellGapRaf || cellGapWait
+          || !entries.some(({ target }) => cellGapSizes.has(target) && cellGapSizes.get(target) !== size(target))) return;
+        const pass = () => {
+          cellGapRaf = 0;
+          cellGapWait = 0;
+          // On the page a gap that grew moves the page's end: the pages are aligned again.
+          if (state.tableFocus) syncCellGaps();
+          else syncSecondaryPane();
+        };
+        // Two passes that undo each other (a fit and a seat that move one
+        // another) would otherwise take every frame: past a few in a row,
+        // the next one waits.
+        cellGapRun += 1;
+        clearTimeout(cellGapIdle);
+        cellGapIdle = setTimeout(() => { cellGapRun = 0; }, 400);
+        if (cellGapRun > 6) cellGapWait = setTimeout(pass, 250);
+        else cellGapRaf = requestAnimationFrame(pass);
+      });
+    }
+    cellGapObserver.disconnect();
+    for (const el of elements) cellGapObserver.observe(el);
+  }
+
+  // Where the cell under `node` is on screen now; the function returned
+  // scrolls it back there after rows above it have moved.
+  function holdCellInTableFocus(node) {
+    const table = focusedTable();
+    const at = table ? cellIndexOf(table, cellOf(node, table)) : null;
+    if (!at) return null;
+    const top = cellAt(table, at).getBoundingClientRect().top;
+    return () => {
+      const now = state.tableFocus ? cellAt(focusedTable(), at) : null;
+      const moved = now ? now.getBoundingClientRect().top - top : 0;
+      if (Math.abs(moved) > 0.5) state.primaryPane.scrollTop += moved;
+    };
+  }
+
+  // The notes stamped with a cell, in its table's own article.
+  function cellNotes(table, cell) {
+    const index = cellIndexOf(table, cell);
+    const article = table && table.closest ? table.closest('.md-viewer-body') : null;
+    if (!index || !article) return [];
+    const id = getAnchorIdForTarget(table);
+    return Array.from(article.querySelectorAll(`[data-md-cell="${index.row},${index.col}"]:not(.md-comment-card-spacer)`))
+      .filter((note) => { const at = noteCell(note); return !!at && at.anchorId === id; });
+  }
+
+  function threadOfNote(note) {
+    const key = keepKeyOf(note);
+    const threads = state.threadStore && Array.isArray(state.threadStore.threads) ? state.threadStore.threads : [];
+    return key.startsWith('thread:') ? threads.find((thread) => thread && `thread:${thread.id}` === key) || null : null;
+  }
+
+  // Open what is on a cell under its row; false when nothing is on it. One
+  // sent thread alone opens as its card, since a row of one line would only
+  // have to be clicked again; with several, each rests as its line.
+  function openCellNotes(table, cell) {
+    const index = cellIndexOf(table, cell);
+    const notes = cellNotes(table, cell).filter((note) => !note.classList.contains('md-comment-card'));
+    if (!index || !notes.length) return false;
+    state.cellGaps.add(editKey(getAnchorIdForTarget(table), index));
+    const lone = notes.length === 1 ? threadOfNote(notes[0]) : null;
+    if (lone && !openThreadShowsCard(lone)) {
+      applyThreadFold(() => setThreadCardOpen(lone, true));
+    } else {
+      syncSecondaryPane();
+    }
+    return true;
+  }
+
+  // Close cells' notes: the cells opened by hand, and on them the cards that
+  // stood by themselves, folded as a click on each would fold it. What is
+  // being typed on one rests first, as a click elsewhere would leave it.
+  function closeCellNotes(keys) {
+    const closing = new Set(keys);
+    if (!closing.size) return false;
+    const notes = Array.from(state.scroll.querySelectorAll('[data-md-cell]'))
+      .filter((note) => { const at = noteCell(note); return !!at && closing.has(at.key); });
+    if (state.activeCard && notes.includes(state.activeCard.card)) settleActiveCardForClick();
+    applyThreadFold(() => {
+      for (const key of closing) state.cellGaps.delete(key);
+      for (const note of notes) {
+        const thread = note.classList.contains('md-thread-card') ? threadOfNote(note) : null;
+        if (thread) setThreadCardOpen(thread, false);
+      }
+    });
+    if (state.tableFocus) focusViewer();
+    return true;
+  }
+
+  // The cells opened by hand on the table that is full screen.
+  function openCellKeysInTableFocus() {
+    const focus = state.tableFocus;
+    return focus ? Array.from(state.cellGaps).filter((key) => key.startsWith(`${focus.anchorId}#`)) : [];
   }
 
   // What the bubble covers cannot be scrolled out from under it, since it
@@ -8801,39 +9362,58 @@ function createMarkdownViewer({
     return grip;
   }
 
-  // The bar's count of what a Send would take: the rows it rests in are under
-  // the table's last row, out of sight of most of the table.
+  // The bar's count of what is yours to act on: the threads on this table
+  // the agent has asked back on, and what a Send would take. At rest each is
+  // a corner mark on its cell, and most of a long table is off screen.
   function syncTableFocusPending() {
-    if (!state.tableFocus || !tableFocusView) return;
-    const parts = [
+    const focus = state.tableFocus;
+    if (!focus || !tableFocusView) return;
+    const asks = new Set(Array.from(state.article.querySelectorAll('[data-md-cell-asks]'))
+      .filter((note) => { const at = noteCell(note); return !!at && at.anchorId === focus.anchorId; })
+      .map(keepKeyOf)).size;
+    const unsent = [
       [state.queuedComments.length, 'comment', 'comments'],
       [state.blockOverlays.size, 'edit', 'edits'],
       [restingReplyDrafts().length, 'reply', 'replies'],
-    ].filter(([count]) => count > 0).map(([count, one, many]) => `${count} ${count === 1 ? one : many}`);
-    tableFocusView.setPending(parts.join(' · '));
+    ];
+    const parts = [[asks, 'needs you', 'need you']].concat(unsent)
+      .filter(([count]) => count > 0).map(([count, one, many]) => `${count} ${count === 1 ? one : many}`);
+    tableFocusView.setPending(parts.join(' · '), { send: unsent.some(([count]) => count > 0) });
   }
 
-  // The count's press: the next queued comment on this table opens at its
-  // cell, round and round; with none, the first edit's marks, or the rows
-  // under the table, come on screen.
+  // The count's press: the next cell with something yours to act on (the
+  // yellowish corners) opens as a click on it would, in the table's order
+  // from the cell last opened, round and round.
   function openNextWaitingInTableFocus() {
     const focus = state.tableFocus;
     if (!focus) return;
-    const here = (comment) => comment.anchorId === focus.anchorId
-      && (comment.endAnchorId || comment.anchorId) === focus.anchorId;
     const active = state.activeCard;
-    // The one open left the queue when it opened: its place is the next one's.
-    const from = active && active.queueMode && Number.isInteger(active.queueIndex) ? active.queueIndex : 0;
-    const queue = state.queuedComments;
-    const next = queue.find((comment, index) => index >= from && here(comment)) || queue.find(here);
-    if (next) {
-      openWaitingComment(next);
-      return;
-    }
+    const selection = state.activeSelection;
     const table = focusedTable();
-    const edit = table && table.querySelector('ins.md-pending-ins, del.md-pending-del');
-    if (edit) revealInTableFocus(edit.getBoundingClientRect());
-    else state.primaryPane.scrollTop = state.primaryPane.scrollHeight;
+    const from = (active && table && active.target === table && cellIndexOf(table, activeCardCell(active)))
+      || (selection && selection.cell && state.activeTarget === table ? selection.cell : null)
+      || focus.stepped || null;
+    // What is being typed rests first, as a click on the next cell would leave it.
+    if (state.editing) commitBlockEditor();
+    settleActiveCardForClick();
+    const now = focusedTable();
+    if (!now || now.tagName !== 'TABLE') return;
+    const cells = Array.from(now.querySelectorAll('.md-cell-waiting, .md-cell-asks'));
+    if (!cells.length) return;
+    const last = from ? cells.indexOf(cellAt(now, from)) : -1;
+    const next = cells[(last + 1) % cells.length];
+    const at = cellIndexOf(now, next);
+    focus.stepped = at;
+    clearActiveTarget();
+    const waiting = soleWaitingCommentAt(now, next);
+    if (waiting && openWaitingComment(waiting, now)) return;
+    if (openCellNotes(now, next)) {
+      const again = cellAt(focusedTable(), at);
+      const first = again ? cellNotes(focusedTable(), again)[0] : null;
+      if (first) { revealCellGapInTableFocus(first); return; }
+    }
+    const shown = cellAt(focusedTable(), at);
+    if (shown) revealInTableFocus(shown.getBoundingClientRect());
   }
 
   // The bar's Send is the page-wide one (the chord's): everything waiting,
@@ -8868,6 +9448,37 @@ function createMarkdownViewer({
     const right = vp.left + pane.clientWidth - 6;
     if (rect.right > right) pane.scrollLeft += Math.min(rect.right - right, rect.left - left);
     else if (rect.left < left) pane.scrollLeft -= left - rect.left;
+  }
+
+  // Show a cell just opened with what is under its row. Full screen the
+  // table scrolls to them. On the page they are fitted as a composer is: the
+  // least scroll that has the row and its notes on the page the cell is on,
+  // measured without the lead a card was given to clear a page top, which
+  // the fit makes needless.
+  function revealCellNotes(table, cell) {
+    const notes = cellNotes(table, cell).filter((note) => note.classList.contains('md-in-gap'));
+    if (!notes.length) return;
+    if (state.tableFocus) { revealCellGapInTableFocus(notes[0]); return; }
+    const first = notes[0].getBoundingClientRect();
+    const leads = notes.reduce((sum, note) => sum + cellGapLead(note), 0);
+    const base = getProjectedOffsetTop(notes[0]) - cellGapLead(notes[0]);
+    const top = base - (first.top - cellGapLead(notes[0]) - cell.getBoundingClientRect().top);
+    const bottom = base + (Math.max(...notes.map((note) => note.getBoundingClientRect().bottom)) - leads - (first.top - cellGapLead(notes[0])));
+    fitSpanOnPane(top, bottom + CELL_GAP.bottom, isInSecondaryPane(table) ? 'right' : 'left');
+  }
+
+  // Bring a note under a row on screen, with the cell it is about.
+  function revealCellGapInTableFocus(note) {
+    const at = noteCell(note);
+    const table = focusedTable();
+    const cell = at && table ? cellAt(table, at) : null;
+    const rects = [note, cell].filter(Boolean).map((el) => el.getBoundingClientRect()).filter((rect) => rect.height > 0);
+    if (!rects.length) return;
+    const top = Math.min(...rects.map((rect) => rect.top));
+    const bottom = Math.max(...rects.map((rect) => rect.bottom));
+    const left = Math.min(...rects.map((rect) => rect.left));
+    const right = Math.max(...rects.map((rect) => rect.right));
+    revealInTableFocus({ top, bottom, left, right, height: bottom - top });
   }
 
   // The keys that turn a page scroll the full-screen table instead: a line
@@ -8969,13 +9580,34 @@ function createMarkdownViewer({
     const gap = !image && !ownMark && event.detail <= 1
       ? gapOffsetAt(target, event.clientX, event.clientY)
       : null;
+    // Full screen, what the click settles may close a gap above it (a
+    // composer resting, a reply folding): the clicked cell stays under the
+    // pointer.
+    const hold = state.tableFocus ? holdCellInTableFocus(event.target) : null;
     settleActiveCardForClick();
+    if (hold) hold();
     if ((ownMark || gap != null) && openEditorAt(target, gap != null ? gap : caret, { gap: gap != null })) return;
-    // Full screen, a cell that already has a comment waiting shows it again,
-    // as a spreadsheet's marked cell does; the click arms any other.
-    const waiting = !image && !link && state.tableFocus ? waitingCommentAt(cellOf(event.target, target)) : null;
-    if (waiting && openWaitingComment(waiting)) return;
-    armBlock(target, { link, image, cell: cellOf(event.target, target) });
+    // A cell that has something on it shows it, as a spreadsheet's marked
+    // cell does: one queued comment alone opens for typing again, anything
+    // else opens under the cell's row, and the cell is armed as any clicked
+    // cell is.
+    const cell = cellOf(event.target, target);
+    if (cell && !image && !link) {
+      const at = cellIndexOf(target, cell);
+      const article = target.closest('.md-viewer-body');
+      const anchorId = getAnchorIdForTarget(target);
+      const waiting = soleWaitingCommentAt(target, cell);
+      if (waiting && openWaitingComment(waiting, target)) return;
+      if (at && openCellNotes(target, cell)) {
+        // Opening one thread as its card draws the page again.
+        const table = article ? getArticleAnchorById(article, anchorId) : null;
+        const again = table && table.tagName === 'TABLE' ? cellAt(table, at) : null;
+        if (again) armBlock(table, { cell: again });
+        if (again) revealCellNotes(table, again);
+        return;
+      }
+    }
+    armBlock(target, { link, image, cell });
   }
 
   // A click elsewhere settles an open comment card: text queues, empty
@@ -9235,6 +9867,22 @@ function createMarkdownViewer({
     return (col >= 0 && row.children[col]) || row;
   }
 
+  // The cell an open thread on a table is about: the one its anchor names
+  // or, for a quote the anchor gives no column for (a header cell's, one
+  // that runs across cells), the cell the quote begins in, where its queued
+  // comment was marked before it was sent. Null for a thread on the whole
+  // table.
+  function threadCellIn(target, thread) {
+    if (!target || target.tagName !== 'TABLE') return null;
+    const scope = tableAnchorScope(target, thread.anchor);
+    if (scope && /^T[DH]$/.test(scope.tagName)) return scope;
+    const range = createThreadAnchorRanges(target, thread)[0];
+    const node = range ? range.startContainer : null;
+    const el = node && (node.nodeType === 1 ? node : node.parentElement);
+    const cell = el && el.closest ? el.closest('td, th') : null;
+    return cell && target.contains(cell) ? cell : null;
+  }
+
   // A sent edit of one cell, drawn back in that cell. scope is where its
   // anchor points (tableAnchorScope): the cell, or its row when the anchor
   // names no column, as a header cell's does. Returns the cell, or null when
@@ -9399,6 +10047,8 @@ function createMarkdownViewer({
       ],
     });
     composer.textarea.spellcheck = true;
+    // For a comment on the whole table, which floats over it; a cell's lies
+    // in the gap under its row, covers nothing, and shows no grip.
     if (state.tableFocus) card.appendChild(buildCardGrip(card));
     card.appendChild(composer.root);
 
@@ -9613,6 +10263,11 @@ function createMarkdownViewer({
     if (event.key === 'Escape' && state.editing) {
       event.preventDefault();
       revertBlockEditor();
+      return;
+    }
+    // Esc backs out of the cells opened by hand before it closes the table.
+    if (event.key === 'Escape' && state.tableFocus && closeCellNotes(openCellKeysInTableFocus())) {
+      event.preventDefault();
       return;
     }
     // With nothing left to back out of, Esc closes a table shown full screen

@@ -1422,6 +1422,119 @@ rows and what is sent; `test/markdown-table-edit.test.js` the sent cells'
 marks and seals beside the older whole-table threads; the three table
 end-to-end tests run it in the app.
 
+## A cell's notes open under its row (2026-12-06)
+
+Amends the two sections above: the box beside the cell, the rows under the
+table, and "the page's own tables keep the page's model".
+
+A table is one block, and what is said about a block rests after it. In a
+table that is after its last row. With the cell as the unit that put every
+queued comment, edit note, waiting thread and agent's reply in one list
+below the table, screens or pages from the cells they were about, and the
+open question the full-screen section left ("a sheet would show them at the
+cell") was the whole problem once a table had more than a screenful of rows.
+Three arrangements were weighed:
+
+- **The list under the table, each row set in its cell's column.** Ties a
+  row to its column and nothing to its row; in a long table the list is
+  still out of sight.
+- **A sheet's floating box at the cell**, for threads as for the composer.
+  It covers the neighbouring cells, so it needs a grip to pull it aside,
+  only one can usefully be open, and a question the agent has asked back
+  cannot stand open over the table without hiding it.
+- **The row opens up.** The row under the cell parts from the next one and
+  the cell's notes lie in the gap, from the cell's column. Nothing is
+  covered, several cells can be open at once, and a standing card costs
+  only the rows it pushes down. This is what is built, on the page and full
+  screen alike.
+
+**At rest a cell's corner mark is all that shows**, in the two colours it
+already had, read as whose move it is: yellowish for the user's (an unsent
+comment or edit, and now a thread the agent has asked back on,
+`md-cell-asks`), gray for the agent's. A resolved thread leaves no mark; its
+folded history is the one thing of a cell's that still rests under the
+table, with whatever is about the whole table.
+
+**Open, the notes lie under the cell's row** (`syncCellGaps`). A cell is
+open while it was opened by hand (`state.cellGaps`: a click on a marked
+cell, closed by the gap's own close), while a card on it stands by itself
+(the agent asked back, or is explaining: the same rule that stands a card
+under a block), and while its composer or a reply on it is being typed. A
+click on a cell whose only note is a queued comment opens that comment for
+typing; one sent thread alone opens as its card; several notes stack, one
+line each. The clicked cell is armed as any clicked cell is. A quote whose
+anchor names no column (a header cell's, one that runs across cells) goes
+with the cell it begins in, queued and sent alike (`waitingCellOf`,
+`threadCellIn`).
+
+**The box runs from the cell's left edge rightward**, so its first word is
+under the cell's first; where the table ends too soon for a width that
+reads well it runs leftward from the cell's right edge; where neither side
+has that width it takes the side with more (`cellGapSpan`). One edge of it
+is always an edge of the cell's column, and a notch on that side points at
+the cell. Centred on the cell was the third candidate: it has no edge in
+common with the column, so in a table of narrow columns it reads as being
+under the neighbours.
+
+**The notes are not put in the table.** A row of the table's own would put
+their words into the table's text, which every offset, every quote and the
+edit code count. They stay where every hand puts them, siblings after the
+block, each stamped with its cell (`data-md-cell`), and the pass either
+hides one (`md-gap-shut`) or lays it over the gap (`md-in-gap`, absolutely
+placed): the row's cells are padded by the notes' height
+(`tr.md-row-gap`, `--md-row-gap`), a band covers the padding from edge to
+edge, and the notch and the close are laid with it
+(`.md-cell-gap-layer`). A gap can bring a scrollbar in or take one out, so
+the columns are measured again after the gaps are set. An observer lays
+them again when a note or the table changes size.
+
+**Full screen** the bar counts what is the user's to act on (the threads
+that need an answer, then what a Send would take, with Send shown only for
+the latter) and steps through the yellowish cells in the table's order. Esc
+closes the cells opened by hand before it closes the table. A row clicked
+while a gap above it closes stays under the pointer. A comment on the whole
+table, which has no row, still floats with its grip.
+
+**On the page** the same pass runs on both copies of every table, which
+must lay out alike because the right page is the other copy a page further
+on:
+
+- every open cell is open in both, and the open composer's blank in the
+  other copy is stamped with the same cell and lies in the same gap;
+- the left page's article is made the notes' containing block
+  (`position: relative`; the right page's already is, by its transform), so
+  they scroll and clip with the page. That makes it its blocks'
+  `offsetParent`, and `contentOffsetTop` keeps their offsets counting from
+  the pane as before;
+- a card in a gap is kept whole on a page as a card under a block is. A
+  spacer in the flow would stand under the table, so the room goes inside
+  the gap, above the card: the seating pass records it under the card's key
+  where a spacer's height is recorded, and the gap pass reads it
+  (`cellGapLead`). Cards are seated in the order they are seen on the page,
+  which for a cell's is not the document's;
+- a cell opened by hand, like a composer, is fitted onto its page by the
+  least scroll (`revealCellNotes`); a card that stands by itself is never
+  scrolled to, as under a block;
+- every relayout that holds the page's top to its content lays the gaps
+  before it measures (`preserveSpreadTopAcross`).
+
+On the page Esc is left as it was (it disarms, then rolls the band up): a
+cell opened by hand is reading state there, like a card opened under a
+paragraph, and is closed by its own close.
+
+What this costs. A card led onto the next page leaves its row's gap blank
+to the page's foot. A comment across several cells is shown at the first
+only. The cells opened by hand are kept by the table's block id, so a refresh that
+renumbers the block shuts them; a card that stands by itself opens again on
+its own.
+
+`test/markdown-table-fullscreen.test.js` covers the rules in both views
+(what is shut, what opens, what the count steps through, both copies
+alike); `test/e2e/md-table-fullscreen.mjs` where a note lies full screen;
+`test/e2e/md-table-page-notes.mjs` the page: the gap in both copies, the
+composer at a page's foot, a card led onto the next page, a reply typed in
+it.
+
 ## Open questions
 
 - Default wording of the instruction template (tune against real agent behavior).
