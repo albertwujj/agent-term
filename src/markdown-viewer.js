@@ -1808,7 +1808,9 @@ function createMarkdownViewer({
     state.scroll = scroll;
     fullView = createFullView(scroll, {
       onClose: () => exitFullView(),
-      onExit: () => exitFullView(),
+      // The screen was taken away (the window left full screen): all the way
+      // out, where the bar's Close and Esc go back a view at a time.
+      onExit: () => exitFullView({ all: true }),
       onReattached: () => redrawAfterFullView(),
       onNext: () => { if (state.tableFocus) openNextWaitingInTableFocus(); else goToNextWaitingInColumn(); },
       onSend: () => sendFromFullView(),
@@ -9020,9 +9022,11 @@ function createMarkdownViewer({
       else enterColumnFocus(beside);
       return;
     }
-    if (state.columnFocus) return;
     const image = event.target.closest?.('.md-viewer-body img');
     if (image) {
+      // Its viewer is another element that would take the screen from the
+      // column, which has it.
+      if (state.columnFocus) return;
       const target = image.closest('[data-md-anchor-id]');
       if (!target) return;
       event.preventDefault();
@@ -9055,8 +9059,11 @@ function createMarkdownViewer({
     return state.tableFocus ? getAnchorElement({ id: state.tableFocus.anchorId }) : null;
   }
 
+  // From a page the table takes the screen. From the column, whose measure
+  // is a paragraph's and too narrow for a table of many columns, it takes
+  // the column's place on the screen the column has, and gives it back.
   function enterTableFocus(table) {
-    if (!band.isOpen() || fullViewState() || !fullView || fullscreenViewer.isOpen()) return false;
+    if (!band.isOpen() || state.tableFocus || !fullView || fullscreenViewer.isOpen()) return false;
     if (!table || table.tagName !== 'TABLE' || !table.isConnected) return false;
     const anchorId = getAnchorIdForTarget(table);
     if (!anchorId || !getAnchorElement({ id: anchorId })) return false;
@@ -9069,16 +9076,30 @@ function createMarkdownViewer({
     const focusBefore = document.activeElement;
     settleForViewChange();
     closeSearchForViewChange();
-    if (!getAnchorElement({ id: anchorId })) return false;
+    const shown = getAnchorElement({ id: anchorId });
+    if (!shown) return false;
+    // The column, put by: where its table is on the screen is where the
+    // column is found again, whatever is written above it meanwhile.
+    const column = state.columnFocus;
+    const vp = column ? viewportRectOf(state.primaryPane) : null;
     state.tableFocus = {
       anchorId,
       nextAnchorId: null,
       armed,
       pane,
-      focusBefore,
-      page: { top: state.primaryPane.scrollTop, gridTop: state.spreadGridTop, token: state.openToken },
+      focusBefore: column ? column.focusBefore : focusBefore,
+      // The pages under either view, for when the screen is given up.
+      page: column ? column.page : { top: state.primaryPane.scrollTop, gridTop: state.spreadGridTop, token: state.openToken },
+      column: column ? { focus: column, at: vp ? shown.getBoundingClientRect().top - vp.top : COLUMN_HEAD } : null,
     };
-    fullView.enter(anchorId);
+    if (column) {
+      column.hold = null;
+      column.stepped = null;
+      state.columnFocus = null;
+      fullView.swap(anchorId);
+    } else {
+      fullView.enter(anchorId);
+    }
     // The key guide moves with the keyboard: the band's bar is under the table.
     if (state.barHint && fullView.bar) fullView.bar.insertBefore(state.barHint, fullView.bar.firstChild);
     syncTableFocus();
@@ -9120,8 +9141,9 @@ function createMarkdownViewer({
 
   // restore: false when the document itself is going (the band closes, or
   // another doc takes it). rearm: false when the band is rolling up, which
-  // drops the armed target anyway.
-  function exitTableFocus({ restore = true, rearm = true } = {}) {
+  // drops the armed target anyway. all: the screen itself is gone, so a
+  // table opened from the column does not go back to it.
+  function exitTableFocus({ restore = true, rearm = true, all = false } = {}) {
     const focus = state.tableFocus;
     if (!focus || !fullView) return false;
     // A close asked for while the window is still animating into full screen
@@ -9130,7 +9152,7 @@ function createMarkdownViewer({
     if (restore && rearm && fullView.settling()) {
       if (!focus.closing) {
         focus.closing = true;
-        fullView.whenStill(() => { if (state.tableFocus === focus) exitTableFocus(); });
+        fullView.whenStill(() => { if (state.tableFocus === focus) exitTableFocus({ all }); });
       }
       return true;
     }
@@ -9150,6 +9172,20 @@ function createMarkdownViewer({
       else if (!state.activeTarget && focus.armed) cell = focus.armed.cell;
     }
     settleForViewChange();
+    // Opened from the column: the column again, on the screen it still has,
+    // with its table where it was.
+    if (focus.column && rearm && !all) {
+      state.tableFocus = null;
+      state.columnFocus = focus.column.focus;
+      fullView.swap(null);
+      state.primaryPane.scrollLeft = 0;
+      syncSecondaryPane();
+      putColumnPlace({ id: focus.anchorId, at: focus.column.at });
+      const table = cell !== undefined ? getAnchorElement({ id: focus.anchorId }) : null;
+      if (table) armBlock(table, { cell: cellAt(table, cell) });
+      focusViewer();
+      return true;
+    }
     state.tableFocus = null;
     if (state.barHint && band.barRight) band.barRight.insertBefore(state.barHint, band.barRight.firstChild);
     fullView.leave();

@@ -85,7 +85,9 @@ Object.defineProperty(dom.window.HTMLElement.prototype, 'clientHeight', {
 
 const { createMarkdownViewer } = require('../src/markdown-viewer');
 
-const source = ({ lead = [] } = {}) => ['# Column', ...lead, ...Array.from({ length: 20 }, (_, k) => `Paragraph ${k + 1} has a few words.`)].join('\n\n');
+// A heading, twenty paragraphs, and a table at the end to open over the column.
+const source = ({ lead = [] } = {}) => ['# Column', ...lead, ...Array.from({ length: 20 }, (_, k) => `Paragraph ${k + 1} has a few words.`),
+  '| Service | Owner |\n| --- | --- |\n| svc-1 | team-a |\n| svc-2 | team-b |'].join('\n\n');
 let disk = source();
 let mtime = 1;
 // The window's search bar, as the renderer keeps it: open or not, and the
@@ -276,6 +278,41 @@ async function run() {
   await sleep(20);
   check('Close leaves the column', !inColumn());
   check('and closes the search with it', !searchBar.isOpen && copy(0).querySelectorAll('mark.md-search-match').length === 0);
+
+  // --- a table opens over the column, and gives it back ---
+  {
+    const inTable = () => host().classList.contains('md-table-focus');
+    const header = () => copy(0).querySelector('table th');
+    const open = async () => { mouse(header(), 'dblclick', { clientX: 450, clientY: 5, detail: 2 }); await sleep(20); };
+    mouse(document.querySelector('.md-single-column'), 'click', {});
+    await sleep(20);
+    const bar = document.querySelector('.md-full-view-bar');
+    await open();
+    check('a double click on a table\'s header row, in the column, opens the table full screen', inTable() && !inColumn());
+    check('in the view the column was in: its bar is the same bar', host().classList.contains('md-full-view')
+      && document.querySelector('.md-full-view-bar') === bar && host().getAttribute('aria-label') === 'Expanded table');
+    key(host(), { key: 'Escape' });
+    await sleep(20);
+    check('Esc gives the screen back to the column', inColumn() && !inTable() && host().classList.contains('md-full-view'), host().className);
+    check('which is the document\'s again', host().getAttribute('aria-label') === 'Document in one column'
+      && document.querySelector('.md-full-view-bar') === bar);
+    check('with its table armed, as a page has it back', hint().includes('type to comment'), hint());
+    key(host(), { key: 'Escape' });
+    await sleep(10);
+    check('whose Esc disarms it and leaves the column up', inColumn() && !hint());
+    await open();
+    mouse(document.querySelector('.md-full-view-close'), 'click', {});
+    await sleep(20);
+    check('the bar\'s Close goes back one view too', inColumn() && !inTable());
+    await open();
+    check('the table again', inTable());
+    viewer.close();
+    await sleep(20);
+    check('closing the viewer from the table leaves both views', !inTable() && !inColumn() && !host().classList.contains('md-full-view'));
+    await viewer.open({ filePath: '/fake/column.md' });
+    await sleep(60);
+    check('and the document opens on its pages after', !inColumn() && !inTable());
+  }
 
   // --- the band going takes the column with it ---
   mouse(document.querySelector('.md-single-column'), 'click', {});

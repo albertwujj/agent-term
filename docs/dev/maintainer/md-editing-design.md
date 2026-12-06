@@ -1689,15 +1689,29 @@ The screen is asked for behind the file's read, not in the click's own
 handler. Electron grants it all the same: a request the page made itself,
 six seconds after the last input, was granted too.
 
-Costs. An image or a table does not expand from inside it: one element has
-the screen at a time. Nothing turns to an agent's change while it is up; the
+**A table opens over it.** The column's measure is a paragraph's, and a
+table of many columns is cramped in it, which is what a table full screen
+is for. A double click on a table's header row is the same gesture in the
+column as on a page, and the table takes the column's place on the screen
+the column has (`fullView.swap`): the host changes its class, its
+stylesheet and what its bar's buttons say, and never gives the screen up,
+so the window does not move. The column is put by inside the table's own
+state with where its table was on the screen (`tableFocus.column`), and
+Esc or the bar's Close goes back one view, to the column with its table
+where it was (`exitTableFocus`). What takes the document away (the band
+rolling up or closing, another document) or the screen (`onExit`, `all`)
+leaves both for the pages the column was opened from.
+
+Costs. An image does not open from inside it: its viewer is another
+element, and one element has the screen at a time. Nothing turns to an agent's change while it is up; the
 change pulses where it is. The right page's copy of every block is still
 in the document, laid out and unseen.
 
 `test/markdown-column-view.test.js` drives entering, the keys, the
-comment, the refresh, leaving and the jump in jsdom, on stand-in boxes;
-`test/e2e/md-column-view.mjs` runs it in the app: where the block lands,
-the wheel, an edit, the count, Send, and the pages it comes back to;
+comment, the refresh, leaving, the jump and the table over the column in
+jsdom, on stand-in boxes; `test/e2e/md-column-view.mjs` runs it in the
+app: where the block lands, the wheel, an edit, the count, Send, the pages
+it comes back to, and a table opened over it and closed again;
 `test/e2e/diff-row-click.mjs` clicks each row of a diff in the terminal
 and finds the column up on its line, and the terminal's keyboard after.
 

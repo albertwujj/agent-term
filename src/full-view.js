@@ -325,6 +325,32 @@ function createFullView(host, { onClose, onExit, onReattached, onNext, onSend } 
     }
   });
 
+  // What a view says of itself: its name, and what its bar's buttons do.
+  function name(entry) {
+    const column = entry.anchorId == null;
+    host.setAttribute('aria-label', column ? 'Document in one column' : 'Expanded table');
+    entry.count.title = column ? 'Go to the next one waiting' : 'Open the next one waiting';
+    entry.close.title = column ? 'Back to the pages (Esc)' : 'Close table (Esc)';
+  }
+
+  // One view for the other on the screen this one already has: a table
+  // opened from the column, and the column it goes back to. The screen is
+  // not given up between them, so the window does not move.
+  function swap(anchorId) {
+    if (!current) return false;
+    const column = anchorId == null;
+    const kind = column ? COLUMN_CLASS : FOCUS_CLASS;
+    host.classList.remove(current.kind);
+    host.classList.add(kind);
+    current.kind = kind;
+    current.anchorId = anchorId;
+    current.style.textContent = column ? '' : tableFocusRules(anchorId);
+    if (column) host.style.removeProperty('--md-table-columns');
+    for (const toast of host.querySelectorAll('.md-full-view-toast')) toast.remove();
+    name(current);
+    return true;
+  }
+
   // anchorId: the table to show alone; none for the column, which shows the
   // document.
   function enter(anchorId) {
@@ -356,15 +382,16 @@ function createFullView(host, { onClose, onExit, onReattached, onNext, onSend } 
     const pending = document.createElement('span');
     pending.className = 'md-full-view-pending';
     pending.hidden = true;
-    const count = button('', 'md-full-view-count', column ? 'Go to the next one waiting' : 'Open the next one waiting', onNext);
+    const count = button('', 'md-full-view-count', '', onNext);
     const send = button('Send', 'md-full-view-send', 'Send everything waiting', onSend);
+    const close = button('Close', 'md-full-view-close', '', onClose);
     pending.append(count, send);
-    bar.append(space, pending, button('Close', 'md-full-view-close', column ? 'Back to the pages (Esc)' : 'Close table (Esc)', onClose));
+    bar.append(space, pending, close);
     const kind = column ? COLUMN_CLASS : FOCUS_CLASS;
-    current = { anchorId, kind, style, bar, pending, count, send, asked: false, entered: false };
+    current = { anchorId, kind, style, bar, pending, count, send, close, asked: false, entered: false };
     host.classList.add(VIEW_CLASS, kind, SURFACE_CLASS);
     host.setAttribute('role', 'region');
-    host.setAttribute('aria-label', column ? 'Document in one column' : 'Expanded table');
+    name(current);
     host.setAttribute('tabindex', '-1'); // the viewer's keys rest here (focusViewer)
     host.appendChild(bar);
     // A window still on its way back from the last view is asked when it
@@ -446,6 +473,7 @@ function createFullView(host, { onClose, onExit, onReattached, onNext, onSend } 
   return {
     enter,
     enterColumn: () => enter(null),
+    swap,
     leave,
     settling,
     whenStill,

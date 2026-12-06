@@ -6,7 +6,9 @@
 // beside a block opens it with that block in the middle of the screen, the
 // wheel scrolls it where it turned the pages, a comment and an edit are made
 // as on a page, the agent's write keeps the reader's place by its block, and
-// leaving puts the spread on the block the reader was at.
+// leaving puts the spread on the block the reader was at. A table, which the
+// column's measure is too narrow for, opens over the column on the screen
+// the column has, and gives it back.
 import assert from 'node:assert/strict';
 import { launchElectron } from './electron.mjs';
 import * as path from 'node:path';
@@ -32,6 +34,10 @@ const sourceWith = ({ lead = [], edit = {} } = {}) => [
     return lines;
   }).flat(),
   'The end.',
+  '',
+  // A table, for opening over the column.
+  '| Service | Owner | Status |', '| --- | --- | --- |',
+  ...Array.from({ length: 8 }, (_, r) => `| svc-${r + 1} | team-${r % 3} | ${r % 2 ? 'Ready' : 'Planned'} |`),
 ].join('\n');
 
 const app = await launchElectron({ executablePath: ELECTRON_BIN, args: ['--no-sandbox', APP_DIR], timeout: 45_000 });
@@ -340,6 +346,93 @@ try {
   await settle();
   v = await view();
   assert.ok(!v.column && v.secondaryShown, 'Close puts the pages back');
+
+  // --- a table opens over the column, on the screen it has, and gives it back ---
+  let screenChanges = 0;
+  await page.exposeFunction('__screenChanged', () => { screenChanges += 1; });
+  await page.evaluate(() => document.addEventListener('fullscreenchange', () => window.__screenChanged()));
+  const tableView = () => page.evaluate(() => {
+    const scroll = document.querySelector('.md-viewer-scroll');
+    const pane = document.querySelector('.primary .md-page-viewport');
+    const vp = pane.getBoundingClientRect();
+    const t = document.querySelector('.primary .md-viewer-body table').getBoundingClientRect();
+    return {
+      column: scroll.classList.contains('md-column-focus'), table: scroll.classList.contains('md-table-focus'),
+      fullscreen: document.fullscreenElement === scroll,
+      tableTop: Math.round(t.top - vp.top), tableWidth: Math.round(t.width), width: window.innerWidth,
+      paragraphs: [...document.querySelectorAll('.primary .md-viewer-body > p')].filter((el) => el.getClientRects().length).length,
+      marks: [...document.querySelectorAll('.primary .md-cell-waiting')].map((el) => el.textContent.trim()),
+      focusInView: scroll.contains(document.activeElement),
+    };
+  });
+  const headerPoint = () => page.evaluate(() => {
+    const r = document.querySelector('.primary .md-viewer-body table th').getBoundingClientRect();
+    return { x: r.left + r.width - 14, y: r.top + r.height / 2 };
+  });
+  await page.locator('.md-single-column').click();
+  await entered();
+  await settle();
+  await page.mouse.move(750, 400);
+  await page.mouse.wheel(0, 100000); // the end of the document, where the table is
+  await page.waitForTimeout(400);
+  const inColumn = await tableView();
+  assert.ok(inColumn.column && inColumn.tableWidth < 700 && inColumn.tableTop > 0, `in the column the table is as narrow as the text (${JSON.stringify(inColumn)})`);
+  screenChanges = 0;
+  let h = await headerPoint();
+  await page.mouse.dblclick(h.x, h.y);
+  await page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-table-focus'));
+  await page.waitForTimeout(500);
+  let t = await tableView();
+  await shot('table-over-column');
+  assert.ok(t.table && !t.column && t.fullscreen, `a double click on its header row opens the table full screen (${JSON.stringify(t)})`);
+  assert.ok(t.tableWidth > t.width - 80 && t.paragraphs === 0, `alone and as wide as the screen (${JSON.stringify(t)})`);
+  assert.equal(screenChanges, 0, 'on the screen the column had: the window does not move');
+  assert.ok(t.focusInView, 'with the keyboard');
+  // A comment on a cell there is the column's too.
+  const cellPoint = (row, col) => page.evaluate(([row, col]) => {
+    const r = document.querySelector('.primary .md-viewer-body table').rows[row].cells[col].getBoundingClientRect();
+    return { x: r.left + 20, y: r.top + r.height / 2 };
+  }, [row, col]);
+  let c = await cellPoint(2, 2);
+  await page.mouse.click(c.x, c.y);
+  await page.waitForTimeout(250);
+  await page.keyboard.type('why ready');
+  await page.waitForTimeout(300);
+  c = await cellPoint(5, 0);
+  await page.mouse.click(c.x, c.y);
+  await page.waitForTimeout(300);
+  assert.deepEqual((await tableView()).marks, ['Ready'], 'a comment typed on a cell rests as the cell\'s mark');
+  await page.keyboard.press('Escape'); // the cell armed by the click
+  await page.waitForTimeout(250);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus'));
+  await page.waitForTimeout(500);
+  t = await tableView();
+  await shot('column-after-table');
+  assert.ok(t.column && !t.table && t.fullscreen, `Esc gives the screen back to the column (${JSON.stringify(t)})`);
+  assert.ok(Math.abs(t.tableTop - inColumn.tableTop) <= 2 && t.tableWidth === inColumn.tableWidth, `with its table where it was (${JSON.stringify([inColumn, t])})`);
+  assert.deepEqual(t.marks, ['Ready'], 'and the comment made in the table is on it');
+  assert.equal(screenChanges, 0, 'still on the same screen');
+  // The bar's Close goes back the same one view.
+  h = await headerPoint();
+  await page.mouse.dblclick(h.x, h.y);
+  await page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-table-focus'));
+  await page.waitForTimeout(400);
+  await page.locator('.md-full-view-close').click();
+  await page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus'));
+  await page.waitForTimeout(400);
+  t = await tableView();
+  assert.ok(t.column && t.fullscreen && Math.abs(t.tableTop - inColumn.tableTop) <= 2, `the bar's Close gives it back too (${JSON.stringify(t)})`);
+  // The screen itself taken away, from the table: all the way out to the pages.
+  h = await headerPoint();
+  await page.mouse.dblclick(h.x, h.y);
+  await page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-table-focus'));
+  await page.waitForTimeout(400);
+  await page.evaluate(() => { document.exitFullscreen().catch(() => {}); });
+  await page.waitForFunction(() => !document.querySelector('.md-full-view') && !document.fullscreenElement, null, { timeout: 10_000 });
+  await settle();
+  v = await view();
+  assert.ok(!v.column && !v.table && v.secondaryShown, `the screen taken from the table leaves both views for the pages (${JSON.stringify(v)})`);
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('ALL PASS');
