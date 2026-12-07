@@ -164,6 +164,19 @@ try {
   // the window: as it is drawn over the pages here, so over the column, a
   // table alone and the terminal.
   const barOverPages = await page.evaluate(() => [getComputedStyle(document.querySelector('.at-chrome')).backgroundColor, getComputedStyle(document.querySelector('.at-chrome-text')).color].join(' / '));
+  // The band's button for the single column wears the view's sign where it
+  // wore its name: drawn inside the button, before any view has been opened.
+  const bandSign = await page.evaluate(() => {
+    const button = document.querySelector('.vb-bar .md-single-column');
+    const sign = button.querySelector('svg.at-view-sign');
+    const r = sign.getBoundingClientRect();
+    const box = button.getBoundingClientRect();
+    return {
+      name: button.getAttribute('aria-label'), words: button.textContent, size: `${Math.round(r.width)}x${Math.round(r.height)}`,
+      inside: r.top >= box.top + 1 && r.bottom <= box.bottom - 1 && r.left >= box.left + 1 && r.right <= box.right - 1,
+    };
+  });
+  assert.deepEqual(bandSign, { name: 'Single column', words: '', size: '14x14', inside: true }, 'the band\'s button for the single column is the view\'s sign, inside the button');
   const onRight = await page.evaluate(() => {
     const article = document.querySelector('.secondary .md-viewer-body');
     const vp = article.parentElement.getBoundingClientRect();
@@ -369,7 +382,14 @@ try {
     const box = title.getBoundingClientRect();
     return {
       buttons: [...el.querySelectorAll('button')].filter((b) => !b.hidden && b.getClientRects().length)
-        .map((b) => (b.classList.contains('md-copy-body') ? 'copy' : b.textContent)),
+        .map((b) => (b.classList.contains('md-copy-body') ? 'copy' : (b.querySelector('svg.at-view-sign') ? `sign of ${b.getAttribute('aria-label')}` : b.textContent))),
+      // A button that goes to a view wears its sign, drawn in the button's ink and inside it.
+      signs: [...el.querySelectorAll('button svg.at-view-sign')].filter((s) => s.getClientRects().length).map((s) => {
+        const r = s.getBoundingClientRect();
+        const b = s.parentElement.getBoundingClientRect();
+        return `${Math.round(r.width)}x${Math.round(r.height)} ${r.top >= b.top + 2 && r.bottom <= b.bottom - 2 && r.left >= b.left + 2 && r.right <= b.right - 2 ? 'inside' : 'outside'} ${
+          getComputedStyle(s).stroke === getComputedStyle(s.parentElement).color ? 'in its ink' : getComputedStyle(s).stroke}`;
+      }),
       title: title.title, titleShown: box.width > 40 && box.height > 8,
       // Every button in the bar is one size of button: as tall, in one font.
       sizes: [...new Set([...el.querySelectorAll('button')].filter((b) => !b.hidden && b.getClientRects().length)
@@ -380,8 +400,9 @@ try {
       })(),
     };
   });
-  assert.deepEqual(bar.buttons, ['copy', 'Two columns', '\u2190 Terminal only', '\u2715'],
+  assert.deepEqual(bar.buttons, ['copy', 'sign of Two columns', 'sign of Terminal only', '\u2715'],
     'the column\'s bar holds the copy button, the two columns, the terminal as its way out, and the document\'s close');
+  assert.deepEqual(bar.signs, ['15x15 inside in its ink', '15x15 inside in its ink'], 'the two views\' signs are drawn inside their buttons');
   assert.ok(bar.title === DOC && bar.titleShown && !bar.overlap, `and the document's name (${JSON.stringify(bar)})`);
   assert.equal(bar.sizes.length, 1, `the band's buttons there are the bar's size of button: ${bar.sizes}`);
   await app.evaluate(({ clipboard }) => clipboard.writeText('nothing copied'));
@@ -478,7 +499,7 @@ try {
       fullscreen: (document.fullscreenElement === scroll || scroll.matches(':popover-open')),
       tableTop: Math.round(t.top - vp.top), tableWidth: Math.round(t.width), width: window.innerWidth,
       paragraphs: [...document.querySelectorAll('.primary .md-viewer-body > p')].filter((el) => el.getClientRects().length).length,
-      out: (document.querySelector('.md-full-view-close') || {}).textContent || '',
+      out: ((out) => (out ? `${out.textContent}${out.getAttribute('aria-label')}` : ''))(document.querySelector('.md-full-view-close')),
       marks: [...document.querySelectorAll('.primary .md-cell-waiting')].map((el) => el.textContent.trim()),
       focusInView: scroll.contains(document.activeElement),
     };
@@ -500,7 +521,7 @@ try {
   await page.waitForTimeout(400);
   const inColumn = await tableView();
   assert.ok(inColumn.column && inColumn.tableWidth < 700 && inColumn.tableTop > 0, `in the column the table is as narrow as the text (${JSON.stringify(inColumn)})`);
-  assert.equal(inColumn.out, '\u2190 Terminal only', 'the column\'s button out names where it goes: the terminal');
+  assert.equal(inColumn.out, 'Terminal only', 'the column\'s button out names where it goes: the terminal');
   screenChanges = 0;
   let h = await headerPoint();
   await page.mouse.dblclick(h.x, h.y);
@@ -511,7 +532,7 @@ try {
   assert.ok(t.table && !t.column && t.fullscreen, `a double click on its header row opens the table full screen (${JSON.stringify(t)})`);
   assert.ok(t.tableWidth > t.width - 80 && t.paragraphs === 0, `alone and as wide as the screen (${JSON.stringify(t)})`);
   assert.equal(screenChanges, 0, 'on the screen the column had: the window does not move');
-  assert.equal(t.out, '\u2190 Single column', 'its button out names the column it goes back to');
+  assert.equal(t.out, '\u2190Single column', 'its button out names the column it goes back to, behind an arrow');
   under = await underBar();
   assert.ok(under.barSeen && under.top === under.bandTop && under.toTheBottom && under.across,
     `a table alone is under the session's bar too (${JSON.stringify(under)})`);
@@ -541,7 +562,7 @@ try {
   assert.ok(t.column && !t.table && t.fullscreen, `Esc gives the screen back to the column (${JSON.stringify(t)})`);
   assert.ok(Math.abs(t.tableTop - inColumn.tableTop) <= 2 && t.tableWidth === inColumn.tableWidth, `with its table where it was (${JSON.stringify([inColumn, t])})`);
   assert.deepEqual(t.marks, ['Ready'], 'and the comment made in the table is on it');
-  assert.equal(t.out, '\u2190 Terminal only', 'and the button out names the terminal again');
+  assert.equal(t.out, 'Terminal only', 'and the button out names the terminal again');
   assert.equal(screenChanges, 0, 'still on the same screen');
   // The bar's Close goes back the same one view.
   h = await headerPoint();

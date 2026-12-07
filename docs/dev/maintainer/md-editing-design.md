@@ -1681,7 +1681,8 @@ neither what closes (the view, or the document?) nor where they would be
 after, and a table opened from the column made that two places. The
 column's own way out has since become the terminal, "← Terminal only",
 with "Two columns" a button beside it ("The column leaves for the
-terminal", below).
+terminal", below). The names are since drawn as signs, and are the
+buttons' names still ("A button wears its view's sign", below).
 
 **A place is a block, not an offset.** The agent's write renumbers the
 blocks and moves everything under what it added. The column keeps the first
@@ -2185,8 +2186,8 @@ they are now one step apart.
 
 **Esc and the bar's button out roll the band up** (`band.hide()` from
 `backFromFullView`): the terminal is home at its own size with the
-keyboard. The button says where that is, "← Terminal only", the fourth of
-the views' names. The pages are a button beside it, "Two columns"
+keyboard. The button says where that is, "← Terminal only" (since the
+terminal's sign alone), the fourth of the views' names. The pages are a button beside it, "Two columns"
 (`showPagesFromColumn`), and a table opened over the column still goes
 back to the column.
 
@@ -2296,6 +2297,44 @@ the terminal and back and presses the bar's buttons;
 and presses a link in the drawn rows, and opens a notice, the selector
 and the picker over the column; `test/e2e/click-vs-comment.mjs` opens a
 bare path in the view last used.
+
+## A button wears its view's sign (2026-12-07)
+
+A button that goes to a view carried the view's name in words: "Single
+column" and "Table only" in the band's bar, "Two columns" and "← Terminal
+only" in the column's. Four names in two rows of buttons were a line to
+read at each glance, beside a copy button that is a sign and one word.
+
+**Each view has a sign, and its button wears it** (`VIEW_SIGNS`,
+`signViewButton` in `src/full-view.js`): a prompt in a window for the
+terminal, an open book for the two pages that turn, one page for the
+single column, a grid for a table alone. They are drawn in the button's
+ink on a 16 by 16 grid, 15px in a view's bar and 14px in the band's
+smaller buttons. The single page has two lines of text, not three: at
+14px three ran together.
+
+**The name is still the button's.** It is the button's accessible name
+and the first words of its hint ("Single column: the document in one
+column, …"), so a sign not yet learned is named by resting on it, and the
+tests and a screen reader find the button by the name it had.
+
+**The arrow is kept where a view goes back.** A table alone is opened
+over a view and its button out goes back to that one: an arrow, then that
+view's sign. The column's way out is not a way back: the terminal is a
+place of its own, as the two columns beside it are, so both wear their
+signs alone.
+
+**The buttons are where they were, and as many.** One control of the
+three views with the one on screen lit, the same in both bars, was drawn
+and not built: it would add a button for the terminal to the band's bar
+and a lit one that does nothing to each. A sign with a short word beside
+it was drawn too, and gave back the width the words took.
+
+Tests: `test/markdown-column-view.test.js` and
+`test/markdown-table-fullscreen.test.js` read each button's name, sign
+and hint; `test/e2e/md-column-view.mjs` measures the signs inside their
+buttons, in the band's bar before any view has been opened and in the
+column's.
 
 ## Open questions
 

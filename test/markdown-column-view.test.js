@@ -185,6 +185,10 @@ const key = (el, init) => el.dispatchEvent(new dom.window.KeyboardEvent('keydown
 // The band rolled up to its handle: the terminal alone.
 const rolledUp = () => document.querySelector('.vb-shell.vb-md').classList.contains('hidden');
 // The column's button to the two pages.
+// What a button that goes to a view says of it: an arrow if it is drawn
+// with one, its name, and the view whose sign it wears.
+const goesTo = (el) => (!el ? 'no button' : `${el.querySelector('.at-view-back') ? '\u2190 ' : ''}${el.getAttribute('aria-label')}: ${
+  el.querySelector('svg.at-view-sign') ? el.dataset.view : 'no sign'}`);
 const toPages = async () => { mouse(document.querySelector('.md-full-view-pages'), 'click', {}); await sleep(20); };
 async function click(el) {
   aimed = { node: el.firstChild, offset: 2 };
@@ -231,11 +235,14 @@ async function run() {
   check('which is not a table\'s view', !host().classList.contains('md-table-focus'));
   check('on the block it was beside, in the middle of the screen', offMiddle(paragraph(6)) === 0, offMiddle(paragraph(6)));
   check('the key guide is in the column\'s bar', !!document.querySelector('.md-full-view-bar .md-bar-hint'));
-  check('and a button out, named for where it goes: the terminal',
-    (document.querySelector('.md-full-view-bar .md-full-view-close') || {}).textContent === '\u2190 Terminal only');
+  check('and a button out, wearing the sign of where it goes and named for it: the terminal',
+    goesTo(document.querySelector('.md-full-view-bar .md-full-view-close')) === 'Terminal only: terminal',
+    goesTo(document.querySelector('.md-full-view-bar .md-full-view-close')));
+  check('whose hint says the name, the sign having no words', document.querySelector('.md-full-view-close').title === 'Terminal only (Esc)'
+    && document.querySelector('.md-full-view-close').textContent === '');
   check('beside one for the document\'s other view', (() => {
     const pages = document.querySelector('.md-full-view-bar .md-full-view-pages');
-    return !!pages && !pages.hidden && pages.textContent === 'Two columns';
+    return !!pages && !pages.hidden && goesTo(pages) === 'Two columns: pages' && pages.title.startsWith('Two columns: ');
   })());
   // The band's bar is under the column: what it holds is in the column's.
   {
@@ -251,7 +258,10 @@ async function run() {
       === 'md-full-view-title,md-bar-hint,md-full-view-space,md-full-view-pending,md-expand-table,md-copy-body,md-full-view-pages,md-full-view-close,md-full-view-shut',
       Array.from(bar.children).map((el) => el.className));
   }
-  check('as the band\'s own button names this one', document.querySelector('.md-single-column').textContent === 'Single column');
+  check('as the band\'s own button names this one, under its sign', goesTo(document.querySelector('.md-single-column')) === 'Single column: column'
+    && document.querySelector('.md-single-column').title.startsWith('Single column: '), goesTo(document.querySelector('.md-single-column')));
+  check('and its button for a table alone that one', goesTo(document.querySelector('.md-expand-table')) === 'Table only: table'
+    && document.querySelector('.md-expand-table').title.startsWith('Table only: '), goesTo(document.querySelector('.md-expand-table')));
 
   // --- it scrolls where the pages turned ---
   let top = scroller().scrollTop;
@@ -384,15 +394,17 @@ async function run() {
     check('a double click on a table\'s header row, in the column, opens the table full screen', inTable() && !inColumn());
     check('in the view the column was in: its bar is the same bar', host().classList.contains('md-full-view')
       && document.querySelector('.md-full-view-bar') === bar && host().getAttribute('aria-label') === 'Table only');
-    check('whose button out names the column it goes back to', document.querySelector('.md-full-view-close').textContent === '\u2190 Single column'
-      && document.querySelector('.md-full-view-pages').hidden);
+    check('whose button out names the column it goes back to, with an arrow before its sign',
+      goesTo(document.querySelector('.md-full-view-close')) === '\u2190 Single column: column'
+      && document.querySelector('.md-full-view-close').title === 'Back to Single column (Esc)'
+      && document.querySelector('.md-full-view-pages').hidden, goesTo(document.querySelector('.md-full-view-close')));
     key(host(), { key: 'Escape' });
     await sleep(20);
     check('Esc gives the screen back to the column', inColumn() && !inTable() && host().classList.contains('md-full-view'), host().className);
     check('which is the document\'s again', host().getAttribute('aria-label') === 'Single column'
       && document.querySelector('.md-full-view-bar') === bar);
-    check('and its button out names the terminal again', document.querySelector('.md-full-view-close').textContent === '\u2190 Terminal only'
-      && !document.querySelector('.md-full-view-pages').hidden);
+    check('and its button out names the terminal again', goesTo(document.querySelector('.md-full-view-close')) === 'Terminal only: terminal'
+      && !document.querySelector('.md-full-view-pages').hidden, goesTo(document.querySelector('.md-full-view-close')));
     check('with its table armed, as a page has it back', hint().includes('type to comment'), hint());
     key(host(), { key: 'Escape' });
     await sleep(10);

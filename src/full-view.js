@@ -46,6 +46,33 @@ const { raiseAll } = require('./top-layer');
 // screen, one table alone full screen, and the terminal with no document
 // over it (the band rolled up).
 const VIEW_NAMES = { pages: 'Two columns', column: 'Single column', table: 'Table only', terminal: 'Terminal only' };
+// A button that goes to a view wears the view's sign, where it wore its
+// name (until 2026-12-07): a prompt for the terminal, an open book for the
+// two pages that turn, one page for the single column, a grid for a table
+// alone. Four words in a row of buttons were a line to read at each
+// glance; a sign is found where it was last time. The name is still the
+// button's (aria-label) and the first words of its hint. Drawn on a 16 by
+// 16 grid in the ink of the button they are on.
+const VIEW_SIGNS = {
+  terminal: '<rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M4.5 6l2.5 2-2.5 2M8.5 10.5h3"/>',
+  pages: '<path d="M8 4.2C6.6 3.2 4.6 2.8 1.8 3v9.6c2.8-.2 4.8.2 6.2 1.2 1.4-1 3.4-1.4 6.2-1.2V3c-2.8-.2-4.8.2-6.2 1.2zM8 4.2v9.6"/>',
+  column: '<rect x="3.5" y="1.5" width="9" height="13" rx="1.5"/><path d="M6 6h4M6 10h4"/>',
+  table: '<rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M1.5 6.5h13M6 2.5v11"/>',
+};
+function viewSign(view) {
+  return '<svg class="at-view-sign" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" '
+    + `stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${VIEW_SIGNS[view] || ''}</svg>`;
+}
+// button, as one that goes to `view`: its sign, after an arrow where it
+// goes back to the view this one was opened over, and its name.
+function signViewButton(button, view, { back = false } = {}) {
+  // The band's own bar wears signs before any view has been opened.
+  ensureStyles();
+  button.innerHTML = (back ? '<span class="at-view-back" aria-hidden="true">\u2190</span>' : '') + viewSign(view);
+  button.setAttribute('aria-label', VIEW_NAMES[view]);
+  button.dataset.view = view;
+  return button;
+}
 // macOS animates a window into and out of full screen, and Chromium can be
 // asked for one of the two at a time. Told to leave while the window is still
 // animating in, it lets the window go back but never tells the page, which
@@ -295,6 +322,12 @@ function ensureStyles() {
     }
     .md-full-view-bar button:hover { background: #565e6a; }
     .md-full-view-bar button[hidden] { display: none; }
+    /* A view's sign on a button that goes to it (viewSign): as tall as the
+       button's line here, a size smaller in the band's own bar. */
+    .at-view-sign { display: block; flex: 0 0 auto; width: 15px; height: 15px; }
+    .vb-bar .at-view-sign { width: 14px; height: 14px; }
+    .md-full-view-bar button:has(> .at-view-sign):not([hidden]) { display: inline-flex; align-items: center; gap: 5px; }
+    .md-full-view-bar button:has(> .at-view-sign):not(:has(> .at-view-back)) { padding: 4px 8px; }
     /* The band's own buttons, here while the view is over its bar: at this
        bar's size, over the band's rules for each of them. */
     .md-full-view-bar button.vb-btn {
@@ -485,7 +518,8 @@ function createFullView(host, { onClose, onPages, onShut, onExit, onReattached, 
 
   // What a view says of itself: its name, and what its bar's buttons do.
   // The views are named for what is on the screen (VIEW_NAMES), and a
-  // button carries the name of the view it goes to. So the button that
+  // button carries the name of the view it goes to, under that view's
+  // sign (signViewButton). So the button that
   // leaves this one names where that is: "Close" said neither what closes
   // nor where that leaves the reader. A table goes back to what it was
   // opened from, the two columns or the single column. The column is left
@@ -497,17 +531,15 @@ function createFullView(host, { onClose, onPages, onShut, onExit, onReattached, 
     host.setAttribute('aria-label', column ? VIEW_NAMES.column : VIEW_NAMES.table);
     entry.count.title = column ? 'Go to the next one waiting' : 'Open the next one waiting';
     const to = column ? 'terminal' : entry.back;
-    // An arrow before the name: over a table, "Single column" alone could
-    // be about the table's own columns. It is drawn, not read out, so the
-    // button's name is the view's.
-    const arrow = document.createElement('span');
-    arrow.setAttribute('aria-hidden', 'true');
-    arrow.textContent = '\u2190 ';
-    entry.close.replaceChildren(arrow, VIEW_NAMES[to]);
+    // An arrow before the sign of the view a table goes back to: the table
+    // was opened over it. The column's way out is a place of its own, the
+    // terminal, and wears its sign alone. The arrow is drawn, not read out,
+    // so the button's name is the view's.
+    signViewButton(entry.close, to, { back: !column });
     entry.close.title = {
-      terminal: 'Back to the terminal alone (Esc)',
-      column: 'Back to the single column (Esc)',
-      pages: 'Back to two columns (Esc)',
+      terminal: 'Terminal only (Esc)',
+      column: 'Back to Single column (Esc)',
+      pages: 'Back to Two columns (Esc)',
     }[to];
     entry.pages.hidden = !column;
     entry.shut.hidden = !column;
@@ -571,7 +603,7 @@ function createFullView(host, { onClose, onPages, onShut, onExit, onReattached, 
     pending.hidden = true;
     const count = button('', 'md-full-view-count', '', onNext);
     const send = button('Send', 'md-full-view-send', 'Send everything waiting', onSend);
-    const pages = button(VIEW_NAMES.pages, 'md-full-view-pages', 'The document as two pages side by side', onPages);
+    const pages = signViewButton(button('', 'md-full-view-pages', 'Two columns: the document as two pages side by side', onPages), 'pages');
     const close = button('', 'md-full-view-close', '', onClose);
     // The column is where a document is read, so it is closed from there
     // too, as the band's own bar closes it.
@@ -697,4 +729,4 @@ function createFullView(host, { onClose, onPages, onShut, onExit, onReattached, 
   };
 }
 
-module.exports = { createFullView, tableFocusRules, SURFACE_CLASS, VIEW_NAMES };
+module.exports = { createFullView, tableFocusRules, SURFACE_CLASS, VIEW_NAMES, signViewButton };

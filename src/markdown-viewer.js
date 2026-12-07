@@ -20,7 +20,7 @@ const { createWheelTurns, wheelDeltaPx } = require('./wheel-turns');
 const { copyImageToClipboard } = require('./image-clipboard');
 const { createFullscreenViewer } = require('./fullscreen-viewer');
 const { openImageInspector } = require('./image-inspector');
-const { createFullView, VIEW_NAMES } = require('./full-view');
+const { createFullView, signViewButton } = require('./full-view');
 const { createViewerBand } = require('./viewer-band');
 const { createUnseenTracker, elementIsShown } = require('./viewer-updates');
 const { createComposer, toPromptAction, shiftModEnterLabel, modKeyLabel, isModKey, isMac, isPasteCommentShortcut } = require('./comment-ui');
@@ -716,7 +716,6 @@ function ensureStyles() {
        12px text) while the resting state stays quiet. Re-arming with the guide
        already up changes no computed style across a frame, so the settle plays
        only when the guide newly appears. */
-    .vb-btn:is(.md-expand-table, .md-single-column) { width: auto; padding: 0 8px; white-space: nowrap; }
     .md-bar-hint {
       display: none;
       color: #dadee3;
@@ -1765,15 +1764,15 @@ function createMarkdownViewer({
       // key events below also update a pointer already resting on the button.
       copyBtn.button.addEventListener('pointerenter', handleCopyModifier);
       copyBtn.button.addEventListener('pointermove', handleCopyModifier);
-      const expandTableBtn = band.makeBtn(VIEW_NAMES.table, 'This table alone, filling the window (or double-click its header)', () => {
+      const expandTableBtn = signViewButton(band.makeBtn('', 'Table only: this table alone, filling the window (or double-click its header)', () => {
         enterTableFocus(state.activeTarget);
-      });
+      }), 'table');
       expandTableBtn.classList.add('md-expand-table');
       // The document in one column, full screen: on the armed block, or where
       // the left page is.
-      const columnBtn = band.makeBtn(VIEW_NAMES.column, 'The document in a single column, with the terminal beside it (or double-click beside a paragraph)', () => {
+      const columnBtn = signViewButton(band.makeBtn('', 'Single column: the document in one column, with the terminal beside it (or double-click beside a paragraph)', () => {
         enterColumnFocus(state.activeTarget);
-      });
+      }), 'column');
       columnBtn.classList.add('md-single-column');
       band.barRight.append(columnBtn, expandTableBtn, copyBtn.button);
       state.expandTableBtn = expandTableBtn;
