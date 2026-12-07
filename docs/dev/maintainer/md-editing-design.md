@@ -1822,12 +1822,41 @@ tuned for: while the keyboard is in the document the terminal's ink is
 eased toward its ground by `--vb-term-dim`, and is itself while the
 keyboard is in the terminal.
 
-**Each side has a strip that says what it is and where its rows are.** The
-left is named Scrollback and says how many lines are above its first; the
-right is named Terminal and, scrolled back, offers the way to where the CLI
-is writing. With the keyboard in the terminal the strip carries the
-session's hue, as the band's divider does. A side's edge against the
-document is a hairline.
+**Each side says what it is and where its rows are**, in a line of words
+at its top on its own surface. The left is named Scrollback and says how
+many lines are above its first; the right is named Terminal and, scrolled
+back, offers the way to where the CLI is writing. With the keyboard in the
+terminal the line carries the session's hue under it, as the band's divider
+does. A side's edge against the document is a hairline.
+
+**The sides are kept quiet.** A page beside two terminals is a page between
+two walls of type: the terminal's letters are set tighter than the page's
+and its bold is heavy, and at first the rows ran from a toned title strip
+to the bar and from the side's edge to the document's. What quiets them, in
+the order of what it does:
+
+- *Air.* The rows keep 32 pixels clear under the side's words and 24 over
+  the bar, with what whole rows leave of the height added at the top, and
+  20 at their left (`PAD_TOP`, `PAD_BOTTOM`, `PAD_LEFT`). This costs two or
+  three rows a side and at most a column; the rows are then a block of text
+  in the side, as the document's are on its page.
+- *The scrollback fades with age.* Its oldest rows, at the top of the left,
+  are the faintest, and its newest meet the terminal's ink where the right
+  takes over: the side's ground laid over its rows, thinning downward. The
+  left carries a third less ink at rest, and what the fade says is true of
+  the rows. The right is not faded: it is the terminal.
+- *A side pointed at is all there.* The pointer over a side, or the
+  keyboard in the terminal, brings its ink to full and lifts the fade, so
+  the quiet is for reading the document and costs nothing when reading the
+  terminal.
+- *Fewer lines and tones.* The words at a side's top had a strip of their
+  own tone with a rule under it, which made four bands across the screen's
+  top with the page's; they are on the side's surface now. The rule xterm
+  draws down its scrollbar's strip is not shown.
+
+A lighter bold was not to be had: the terminal's face here is Menlo, which
+has a regular and a bold and nothing between, so a weight of 600 is drawn
+as the bold.
 
 **Every size is counted in the terminal's cells against the view.** The
 user runs a 27-inch display at 1600 by 900 points and a larger text size on
@@ -1838,8 +1867,8 @@ terminal's 16-pixel face, a cell 9.63 by 19):
 | what | rule | 1024×665 | 1280×720 | 1440×900 | 1600×900 | 1920×1080 | 2560×1440 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | sides | both when each holds 36 columns beside a column in the middle; else the right alone, the column at the left | right | right | right | both | both | both |
-| columns | what a side holds, to 100 (`MAX_COLS`) | 36 | 57 | 73 | 43 | 60 | 93 |
-| rows a side | what fits between its strip and the bar | 30 | 33 | 43 | 43 | 52 | 71 |
+| columns | what a side holds, to 100 (`MAX_COLS`) | 36 | 56 | 73 | 43 | 59 | 92 |
+| rows a side | what fits between its words and the bar, with their air | 28 | 31 | 40 | 40 | 50 | 69 |
 
 The document's own measure is not touched where the screen allows: the
 column is the width it is on the pages (about 77 characters of its

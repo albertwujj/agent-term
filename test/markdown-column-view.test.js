@@ -411,7 +411,7 @@ async function run() {
     check('the column has the terminal beside it', inColumn() && !!slot() && slot().contains(terminalEl) && terminalDock.isDocked());
     check('a side each side of it', slot().querySelectorAll('.at-terminal-side').length === 2
       && host().style.getPropertyValue('--at-terminal-right') === host().style.getPropertyValue('--at-terminal-left')
-      && host().style.getPropertyValue('--at-terminal-right') === '825px', host().style.getPropertyValue('--at-terminal-right'));
+      && host().style.getPropertyValue('--at-terminal-right') === '833px', host().style.getPropertyValue('--at-terminal-right'));
     check('above the view\'s bar', slot().nextElementSibling === document.querySelector('.md-full-view-bar'));
     let did = asked();
     check('at a reading width, as tall as it was', did[0] === '100x24' && did[1] === 0, did);

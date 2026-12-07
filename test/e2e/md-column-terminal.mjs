@@ -184,8 +184,8 @@ try {
 
 
   const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
-  const STRIP = 27; // a side's strip, and the padding around its rows
-  const PAD = 10;
+  const AIR = { over: 32, under: 24, left: 20 }; // what a side keeps clear around its rows
+  const PAD = AIR.over + AIR.under;
   const toggleChord = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('viewer-shortcut', 'toggle'));
   // The view as it is: the column, the terminal's sides, and where the
   // terminal and the keyboard are. A side's `numbers` are the "line N of the
@@ -204,7 +204,7 @@ try {
       const text = [...el.querySelector('.at-terminal-text').children].map((row) => row.textContent);
       const latest = el.querySelector('.at-terminal-strip button');
       return {
-        box: rect(el), body: rect(el.querySelector('.at-terminal-body')), rows: text.length,
+        box: rect(el), body: rect(el.querySelector('.at-terminal-body')), text: rect(el.querySelector('.at-terminal-text')), rows: text.length,
         numbers: text.map(number).filter((n) => n !== null),
         name: el.querySelector('.at-terminal-strip-name').textContent,
         note: el.querySelector('.at-terminal-strip-note').textContent,
@@ -260,7 +260,16 @@ try {
     assert.ok(Math.abs(v.right.box.right - v.width) <= 1 && v.right.box.top === 0 && Math.abs(v.right.box.bottom - v.bar.top) <= 1,
       `${label}: the right side fills the screen's right, down to the bar: ${JSON.stringify([v.right.box, v.bar.top])}`);
     assert.ok(Math.abs(v.pane.right - v.right.box.left) <= 1, `${label}: from where the document ends: ${v.pane.right} / ${v.right.box.left}`);
-    assert.ok(v.rows.bottom <= v.right.box.bottom && v.right.box.bottom - v.rows.bottom <= 8, `${label}: the terminal is at its bottom: ${v.rows.bottom}`);
+    assert.ok(Math.abs(v.right.box.bottom - v.rows.bottom - AIR.under) <= 1, `${label}: the terminal is at its bottom, with air under it: ${v.right.box.bottom - v.rows.bottom}`);
+    // What whole rows leave of the height is over them, with the air.
+    for (const side of [v.left, v.right]) {
+      if (!side) continue;
+      const first = side === v.right ? Math.min(side.text.top, v.rows.top) : side.text.top;
+      const over = first - side.body.top;
+      assert.ok(over >= AIR.over - 0.5 && over < AIR.over + cell + 0.5, `${label}: air over the ${side.name} rows: ${over}`);
+      assert.ok(Math.abs(side.text.left - side.body.left - AIR.left) <= 0.5, `${label}: and at their left: ${side.text.left - side.body.left}`);
+      if (side === v.left) assert.ok(Math.abs(side.body.bottom - side.text.bottom - AIR.under) <= 1, `${label}: and under them: ${side.body.bottom - side.text.bottom}`);
+    }
     assert.ok(v.rows.left >= v.right.box.left && v.rows.right <= v.right.box.right + 0.5, `${label}: within it: ${JSON.stringify(v.rows)}`);
     assert.ok(Math.abs(v.article.width - 680) <= 1.5 && v.article.left >= v.pane.left && v.article.right <= v.pane.right,
       `${label}: the column keeps its measure: ${JSON.stringify(v.article)}`);
@@ -512,8 +521,9 @@ try {
   assert.deepEqual(await page.evaluate(() => window.__copied), { prevented: false, selection: 'line' }, 'a copy takes the selected text');
   await page.evaluate(() => window.getSelection().removeAllRanges());
 
-  // A press on drawn rows is a press on the terminal.
-  await page.mouse.click(w.left.box.left + w.left.box.width - 40, w.left.box.top + 60);
+  // A press on a side is a press on the terminal, in the air over its rows
+  // as on them.
+  await page.mouse.click(w.left.box.left + w.left.box.width - 40, w.left.body.top + 12);
   await page.waitForTimeout(300);
   w = await dock();
   assert.ok(w.keyboard === 'terminal' && w.left.focused && w.right.focused, 'a press on the left gives the terminal the keyboard, and both sides are marked');
@@ -621,7 +631,7 @@ try {
       const cols = Number(sent[0].split('x')[0]);
       assert.equal(sent[0], `${cols}x${sized.rows}`, `${label}: as tall as it was`);
       assert.ok(cols >= 36 && cols <= 100 && cols < sized.cols, `${label}: at a width a CLI reads at: ${cols}`);
-      assert.ok(Math.abs(w.rows.width - 10 - cols * (w.screen.width / cols)) <= 2 && w.right.box.width - w.rows.width <= 16,
+      assert.ok(Math.abs(w.rows.width - 10 - cols * (w.screen.width / cols)) <= 2 && w.right.box.width - w.rows.width <= 24,
         `${label}: a side is as wide as its columns need: ${JSON.stringify([w.right.box.width, w.rows.width])}`);
     }
     await page.locator('.md-full-view-close').click();

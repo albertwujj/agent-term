@@ -60,11 +60,14 @@ const PAGE_MIN = 600;
 // The document's column with its scrollbar's strips, where it cannot be
 // measured.
 const PAGE_WIDTH = 702;
-// Around a side's rows.
-const PAD_LEFT = 12;
+// Around a side's rows: air between them and the strip, the bar and the
+// side's edges, so the rows are a block of text in the side as the
+// document's are on its page, and not a wall of it from edge to edge. What
+// is left over of the height after whole rows goes to the top.
+const PAD_LEFT = 20;
 const PAD_RIGHT = 2; // past the strip xterm keeps for its scrollbar
-const PAD_TOP = 4;
-const PAD_BOTTOM = 6;
+const PAD_TOP = 32;
+const PAD_BOTTOM = 24;
 const BORDER = 1;
 const STRIP = 27; // the strip over a side's rows
 
@@ -81,18 +84,21 @@ function ensureStyles() {
     .at-terminal-side.right { grid-column: 3; border-left: ${BORDER}px solid var(--at-side-line); }
     .at-terminal-side {
       --at-side-line: rgba(15, 23, 42, 0.16);
-      --at-side-strip: #e1e5eb;
+      /* The surface under it, as the filter and the wash leave it. */
+      --at-side-strip: #e7eaf0;
     }
-    /* What a side is, and where its rows are in the terminal. */
+    /* What a side is, and where its rows are in the terminal: words on the
+       side's own surface, with no rule under them. A side is a quiet thing
+       beside the page, and every line drawn on it is one more to look at. */
     .at-terminal-strip {
       flex: 0 0 auto; display: flex; align-items: center; gap: 10px;
       box-sizing: border-box; height: ${STRIP}px; padding: 0 8px 0 ${PAD_LEFT}px;
-      background: var(--at-side-strip); border-bottom: 1px solid var(--at-side-line);
-      color: #5b6472; font: 12px system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: var(--at-side-strip);
+      color: #6b7280; font: 12px system-ui, -apple-system, "Segoe UI", sans-serif;
       white-space: nowrap; user-select: none; -webkit-user-select: none; cursor: default;
       transition: color 160ms ease, box-shadow 160ms ease;
     }
-    .at-terminal-strip-name { font-weight: 600; color: #3f4753; transition: color 160ms ease; }
+    .at-terminal-strip-name { font-weight: 500; color: #4b5563; transition: color 160ms ease; }
     .at-terminal-strip-note { margin-left: auto; font-variant-numeric: tabular-nums; }
     .at-terminal-strip button {
       margin: 0; padding: 2px 8px; border: 1px solid rgba(15, 23, 42, 0.22); border-radius: 4px;
@@ -117,7 +123,7 @@ function ensureStyles() {
        ::after, outside the filter) brings it to the view's cool ground, a
        step under it, so the page is the lightest thing on the screen. */
     .at-terminal-body {
-      flex: 1 1 auto; min-height: 0; overflow: hidden; box-sizing: border-box;
+      position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; box-sizing: border-box;
       display: flex; flex-direction: column; justify-content: flex-end;
       padding: 0 0 ${PAD_BOTTOM}px ${PAD_LEFT}px;
       background: var(--at-terminal-ground, #0c0c0c); color: var(--at-terminal-ink, #cccccc);
@@ -135,7 +141,23 @@ function ensureStyles() {
       opacity: calc(1 - var(--vb-term-dim, 0.22) * 0.9);
       transition: opacity 200ms ease;
     }
-    .at-terminal-side.focused .at-terminal-body > * { opacity: 1; }
+    .at-terminal-side.focused .at-terminal-body > *,
+    .at-terminal-side:hover .at-terminal-body > * { opacity: 1; }
+    /* The scrollback fades with age: its oldest rows, at the top of the
+       left, are the faintest, and its newest meet the terminal's own ink
+       where the right takes over. The side's ground laid over its rows,
+       thinning downward (inside the filter, so it turns over with them).
+       Pointed at, or with the keyboard in the terminal, it is all there. */
+    .at-terminal-side.left .at-terminal-body::after {
+      content: ''; position: absolute; inset: 0; pointer-events: none;
+      background: linear-gradient(to bottom,
+        color-mix(in srgb, var(--at-terminal-ground, #0c0c0c) 60%, transparent) 0%,
+        color-mix(in srgb, var(--at-terminal-ground, #0c0c0c) 32%, transparent) 38%,
+        transparent 78%);
+      transition: opacity 200ms ease;
+    }
+    .at-terminal-side.left.focused .at-terminal-body::after,
+    .at-terminal-side.left:hover .at-terminal-body::after { opacity: 0; }
     /* Until the terminal is in it, a side is its surface and nothing on it:
        its width is the view's to give, and is known when the view is still. */
     .at-terminal-side:not(.ready) .at-terminal-body > * { visibility: hidden; }
@@ -143,7 +165,7 @@ function ensureStyles() {
     @keyframes at-terminal-dock-in { from { opacity: 0; } }
     @media (prefers-reduced-motion: reduce) {
       .at-terminal-side.ready .at-terminal-body > * { animation: none; }
-      .at-terminal-body > *, .at-terminal-strip, .at-terminal-strip-name { transition: none; }
+      .at-terminal-body > *, .at-terminal-body::after, .at-terminal-strip, .at-terminal-strip-name { transition: none; }
     }
     /* Rows drawn from the buffer: text. */
     .at-terminal-text {
@@ -163,8 +185,10 @@ function ensureStyles() {
       position: absolute; left: 0; bottom: 0; margin: 0; transition: none;
     }
     /* The rule down its scrollbar's strip is a hairline on the terminal's
-       own ground; turned over, it would be the darkest line in the view. */
-    .at-terminal-dock-rows .xterm-decoration-overview-ruler { opacity: 0.3; }
+       own ground; turned over, it would be the darkest line in the view,
+       and what it marks (matches of the terminal's own search) is not made
+       here. */
+    .at-terminal-dock-rows .xterm-decoration-overview-ruler { opacity: 0; }
   `;
   document.head.appendChild(style);
 }
@@ -302,12 +326,15 @@ function createTerminalDock({ terminal, container, fit, covered, measure } = {})
     try { fit(); } catch {}
   }
 
-  // The wheel over drawn rows scrolls the terminal, whose rows they are, by
-  // the distance the wheel turned: what a page under the pointer would do.
+  // The wheel over a side scrolls the terminal, whose rows they are, by the
+  // distance the wheel turned: what a page under the pointer would do. Over
+  // the drawn rows and over the air around them alike, since the side is one
+  // thing to the hand; over the terminal itself the wheel is the terminal's.
   // (Handing the terminal the event instead does not work: its own handler
   // tells a wheel from a trackpad by the events' timing, and reads one made
   // here as neither.)
-  const onTextWheel = (event) => {
+  const onSideWheel = (event) => {
+    if (container.contains(event.target)) return;
     event.preventDefault();
     event.stopPropagation();
     if (!docked || !cell) return;
@@ -317,10 +344,10 @@ function createTerminalDock({ terminal, container, fit, covered, measure } = {})
     wheel -= lines * cell.height;
     try { terminal.scrollLines(lines); } catch {}
   };
-  // A press on them is a press on the terminal: the keyboard goes to it,
+  // A press on a side is a press on the terminal: the keyboard goes to it,
   // unless the press picked out text to copy.
-  const onTextUp = () => {
-    if (!docked) return;
+  const onSideUp = (event) => {
+    if (!docked || container.contains(event.target)) return;
     const selection = window.getSelection && window.getSelection();
     if (selection && !selection.isCollapsed) return;
     try { terminal.focus(); } catch {}
@@ -343,8 +370,8 @@ function createTerminalDock({ terminal, container, fit, covered, measure } = {})
     if (theme.foreground) body.style.setProperty('--at-terminal-ink', theme.foreground);
     const text = body.appendChild(document.createElement('div'));
     text.className = 'at-terminal-text';
-    text.addEventListener('wheel', onTextWheel, { passive: false });
-    text.addEventListener('mouseup', onTextUp);
+    body.addEventListener('wheel', onSideWheel, { passive: false });
+    body.addEventListener('mouseup', onSideUp);
     const side = { el, strip, note, body, text, lines: [], drawn: [], said: '' };
     if (which === 'left') {
       const empty = el.appendChild(document.createElement('div'));
