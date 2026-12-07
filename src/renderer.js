@@ -1244,7 +1244,7 @@ if (window.pty.platform !== 'darwin') {
 // Fit terminal to container
 fitAddon.fit();
 
-// The terminal under the md viewer's single column, and its size held while
+// The terminal beside the md viewer's single column, and its size held while
 // any full-screen view is up (src/terminal-dock.js).
 const terminalDock = createTerminalDock({
   terminal,
@@ -1488,7 +1488,7 @@ function freezeTerminalOutput(reason = 'unspecified') {
   if (terminalOutputFrozen) return;
   // Commenting on the terminal's own output is for the terminal at home: its
   // pill and composer are drawn on the window, which a full-screen view
-  // covers, so under the single column a selection is only a selection.
+  // covers, so beside the single column a selection is only a selection.
   if (terminalDock.isDocked()) return;
   terminalOutputFrozen = true;
   terminalFrozenAt = performance.now();
@@ -1561,7 +1561,7 @@ function cancelTerminalFreeze(reason = 'cancel') {
 // typed (viewer-band.js withdraw). The band overlays the terminal, so lifting
 // it moves none of the text being typed: the one layout change typing may cause.
 function withdrawViewersOnInput() {
-  // The terminal under the single column is part of that view: using it is
+  // The terminal beside the single column is part of that view: using it is
   // not leaving the document.
   if (terminalDock.isDocked()) return;
   try { webViewer && webViewer.withdraw && webViewer.withdraw(); } catch {}
@@ -2341,7 +2341,7 @@ function showTerminalSelectionCommentHint() {
 }
 
 function scheduleTerminalSelectionCommentHint() {
-  if (terminalDock.isDocked()) return; // no pill under the single column (freezeTerminalOutput)
+  if (terminalDock.isDocked()) return; // no pill beside the single column (freezeTerminalOutput)
   armTerminalFreezeIdleTimer(); // selecting text is engagement — push back the idle thaw
   // Snapshot NOW, not at debounce time: under app mouse capture the selection
   // can be cleared (report → user input → clearSelection) before the debounced

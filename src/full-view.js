@@ -197,12 +197,24 @@ function ensureStyles() {
       position: sticky; bottom: 8px; z-index: 3;
       box-shadow: 0 6px 18px rgba(15, 23, 42, 0.18);
     }
-    /* Where the terminal is shown under the column (src/terminal-dock.js
-       puts it there). A table has the whole screen. */
-    .md-full-view-terminal {
-      display: flex; flex: 0 0 auto; justify-content: center; min-height: 0;
-      position: relative; /* what the margins beside the column count from */
+    /* The column with the terminal beside it (src/terminal-dock.js puts its
+       sides in the slot and says how wide they are): three columns over the
+       bar, the document's between the terminal's. Before the terminal comes,
+       and on a screen with no room for it, the document has all three. The
+       document's keeps its least width while the window is still on its way
+       to the screen the sides were counted for. */
+    .md-viewer-scroll.${VIEW_CLASS}.${COLUMN_CLASS} {
+      display: grid;
+      grid-template-columns:
+        minmax(0, var(--at-terminal-left, 0px))
+        minmax(min(100%, 600px), 1fr)
+        minmax(0, var(--at-terminal-right, 0px));
+      grid-template-rows: minmax(0, 1fr) auto;
     }
+    .${COLUMN_CLASS} > .md-spread-layout { grid-column: 2; grid-row: 1; min-width: 0; }
+    .${COLUMN_CLASS} > .md-full-view-bar { grid-column: 1 / -1; grid-row: 2; }
+    .${COLUMN_CLASS} > .md-full-view-terminal { display: contents; }
+    /* A table has the whole screen. */
     .md-full-view-terminal:empty,
     .${FOCUS_CLASS} > .md-full-view-terminal { display: none; }
     .md-full-view-bar {
@@ -232,9 +244,11 @@ function ensureStyles() {
       content: ''; width: 26px; height: 3px; border-radius: 2px; background: rgba(15, 23, 42, 0.24);
     }
     .${FOCUS_CLASS} .md-card-grip:hover::before { background: rgba(15, 23, 42, 0.5); }
-    /* The app's toasts are drawn on the window, under a full-screen element. */
+    /* The app's toasts are drawn on the window, under a full-screen element.
+       Here one is over the document, wherever the terminal has left it. */
     .md-full-view-toast {
-      position: absolute; top: 16px; left: 50%; transform: translateX(-50%);
+      position: absolute; top: 16px; transform: translateX(-50%);
+      left: calc(50% + (var(--at-terminal-left, 0px) - var(--at-terminal-right, 0px)) / 2);
       z-index: 5; max-width: 60vw; padding: 10px 18px; border-radius: 8px;
       background: #1f2328; color: #fff; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.3);
       font: 500 14px/1.4 system-ui, sans-serif; text-align: center; cursor: default;
@@ -252,7 +266,7 @@ function ensureStyles() {
 // after leave() had returned (see leaveFullscreen), so the viewer redraws
 // what that undid. onNext, onSend: the bar's count of what is waiting (it
 // opens the next of it) and its Send. terminal: the shell's terminal, to
-// show under the column (src/terminal-dock.js); absent, nothing is shown.
+// show beside the column (src/terminal-dock.js); absent, nothing is shown.
 function createFullView(host, { onClose, onExit, onReattached, onNext, onSend, terminal } = {}) {
   let current = null;
   let moving = null; // 'in' | 'out': the window is animating that way for this view
@@ -342,14 +356,17 @@ function createFullView(host, { onClose, onExit, onReattached, onNext, onSend, t
     }
   });
 
-  // The terminal comes into the column once the window has stopped: its
+  // The document's own column, which the terminal is shown beside.
+  const columnOf = () => host.querySelector('.md-spread-pane.primary .md-viewer-body');
+
+  // The terminal comes beside the column once the window has stopped: its
   // width is the screen's to set, and one change of width is all the view
   // asks of it. Its room is there from the start (enter).
   function showTerminal(entry) {
     whenStill(() => {
       if (current !== entry || entry.kind !== COLUMN_CLASS) return;
       if (moving) showTerminal(entry); // a window that began to move again
-      else terminal.dock(entry.slot, { column: host.querySelector('.md-spread-pane.primary .md-viewer-body') });
+      else terminal.dock(entry.slot, { column: columnOf() });
     });
   }
 
@@ -407,7 +424,7 @@ function createFullView(host, { onClose, onExit, onReattached, onNext, onSend, t
     name(current);
     // The terminal is the column's: home while a table has the screen.
     if (terminal && current.slot) {
-      if (column) { terminal.reserve(current.slot); showTerminal(current); }
+      if (column) { terminal.reserve(current.slot, { column: columnOf() }); showTerminal(current); }
       else terminal.undock();
     }
     return true;
@@ -450,7 +467,7 @@ function createFullView(host, { onClose, onExit, onReattached, onNext, onSend, t
     pending.append(count, send);
     bar.append(space, pending, close);
     const kind = column ? COLUMN_CLASS : FOCUS_CLASS;
-    // The column has the terminal under it; a table opened from the pages
+    // The column has the terminal beside it; a table opened from the pages
     // has the screen to itself.
     const slot = column && terminal ? document.createElement('div') : null;
     if (slot) slot.className = 'md-full-view-terminal';
@@ -464,7 +481,7 @@ function createFullView(host, { onClose, onExit, onReattached, onNext, onSend, t
     // Under either view the terminal keeps the size it has: the window is
     // about to change its own.
     if (terminal) terminal.hold();
-    if (slot) terminal.reserve(slot);
+    if (slot) terminal.reserve(slot, { column: columnOf() });
     // A window still on its way back from the last view is asked when it
     // has arrived (still()); until then the view fills the window it has.
     if (moving !== 'out') request(current);

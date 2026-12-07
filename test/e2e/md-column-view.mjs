@@ -48,10 +48,10 @@ try {
   await page.waitForSelector('.xterm-helper-textarea');
   await page.waitForTimeout(1200);
   if (await page.locator('.at-picker-overlay').count()) await page.keyboard.press('Escape');
-  // A screen whose margins beside the column are too narrow for the
-  // terminal's rows (test/e2e/md-column-terminal.mjs has the wider ones):
-  // the blank out there is the document's.
-  await page.setViewportSize({ width: 1400, height: 900 });
+  // A screen with room for the terminal either side of the column
+  // (test/e2e/md-column-terminal.mjs is about the terminal, and has the
+  // narrower ones): the column is in the middle of it.
+  await page.setViewportSize({ width: 1600, height: 900 });
   await app.evaluate(({ ipcMain }, [doc, source]) => {
     globalThis.__doc = { source, mtimeMs: 1 };
     globalThis.__store = { version: 1, turn: 0, threads: [] };
@@ -200,7 +200,7 @@ try {
   await page.keyboard.press('Space');
   await page.waitForTimeout(200);
   const afterSpace = (await view()).scrollTop;
-  // A screen is what the column has of it, above the terminal.
+  // A screen is the column's own window's height.
   const screenful = await page.evaluate(() => document.querySelector('.primary .md-page-viewport').clientHeight);
   assert.ok(afterSpace - afterArrow > screenful * 0.75 && afterSpace - afterArrow <= screenful,
     `Space scrolls a screen (${afterSpace - afterArrow} of ${screenful})`);
@@ -209,8 +209,7 @@ try {
   const lower = await page.evaluate(() => {
     const article = document.querySelector('.primary .md-viewer-body');
     const vp = article.parentElement.getBoundingClientRect();
-    // The lowest paragraph shown whole: the column's window ends where the
-    // terminal under it begins.
+    // The lowest paragraph shown whole.
     const el = [...article.querySelectorAll('p')].filter((p) => {
       const r = p.getBoundingClientRect();
       return r.top > vp.top + vp.height * 0.5 && r.bottom < vp.bottom - 2;
@@ -219,7 +218,8 @@ try {
   });
   at = await beside(lower, 'left');
   assert.ok(Math.abs(at.b.middle) > 80, `it is well off the middle (${at.b.middle})`);
-  await page.mouse.dblclick(at.x - 60, at.y);
+  // In the page's own margin: past it the screen is the terminal's.
+  await page.mouse.dblclick(at.x - 30, at.y);
   await page.waitForTimeout(1200);
   b = await block(lower);
   await shot('column-recentred');
@@ -384,8 +384,8 @@ try {
   await page.mouse.move(750, 400);
   await page.mouse.wheel(0, 100000); // the end of the document, where the table is
   await page.waitForTimeout(400);
-  // The column's window is short of the screen by the terminal under it,
-  // and the table is taller than what is left: back up to its header.
+  // The table may be taller than the column's window: back up to its
+  // header.
   const above = (await tableView()).tableTop;
   if (above < 60) await page.mouse.wheel(0, above - 60);
   await page.waitForTimeout(400);

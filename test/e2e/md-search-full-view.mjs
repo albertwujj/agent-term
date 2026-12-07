@@ -161,10 +161,10 @@ try {
     return {
       shown: bar.style.display !== 'none',
       inView: scroll.contains(bar),
-      // In the window, before the terminal, which under the column is away
+      // In the window, before the terminal, which beside the column is away
       // in the view itself (src/terminal-dock.js).
       home: bar.parentElement === document.body && !bar.previousElementSibling
-        && (bar.nextElementSibling?.id === 'terminal' || !!document.querySelector('.at-terminal-dock #terminal')),
+        && (bar.nextElementSibling?.id === 'terminal' || !!document.querySelector('.at-terminal-side #terminal')),
       reachable: !!hit && bar.contains(hit),
       onScreen: r.width > 0 && r.top >= 0 && r.right <= window.innerWidth,
       count: document.getElementById('search-count').textContent,

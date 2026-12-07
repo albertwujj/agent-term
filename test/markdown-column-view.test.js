@@ -7,7 +7,7 @@
 // the wheel scroll it, a comment queued in it is queued on the page, the
 // agent's write keeps the reader's place by its block, and Esc leaves it
 // once nothing is armed. A jump from the terminal to a line opens it on
-// that line's block. The terminal is under it all the while (the real
+// that line's block. The terminal is beside it all the while (the real
 // src/terminal-dock.js around a terminal that records what is asked of it):
 // its keys are the CLI's, a table sends it home, and its width follows what
 // can be seen of it. jsdom has no layout and no full screen: the boxes
@@ -84,7 +84,9 @@ dom.window.Element.prototype.getClientRects = function getClientRects() {
 };
 Object.defineProperty(dom.window.HTMLElement.prototype, 'clientHeight', {
   configurable: true,
-  get() { return this.classList.contains('md-page-viewport') ? SCREEN : 0; },
+  // A side of the terminal's (src/terminal-dock.js) is 500 high: more rows
+  // than the terminal has.
+  get() { return this.classList.contains('md-page-viewport') ? SCREEN : this.classList.contains('at-terminal-body') ? 500 : 0; },
 });
 
 const { createMarkdownViewer } = require('../src/markdown-viewer');
@@ -125,6 +127,12 @@ const terminalDock = createTerminalDock({
   measure: () => ({ width: 8, height: 16 }),
 });
 const terminalHome = () => terminalEl.parentNode === document.body;
+// The view fills a screen 2400 across: room either side of the column for
+// the reading measure. (A side's height is with the other boxes, above.)
+Object.defineProperty(window.HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get() { return this.classList.contains('md-viewer-scroll') ? 2400 : 0; },
+});
 
 const viewer = createMarkdownViewer({
   terminalDock,
@@ -385,7 +393,7 @@ async function run() {
   await sleep(60);
   check('a line asked for on the pages lands on the pages', !inColumn() && paragraph(6).classList.contains('md-landing-target'));
 
-  // --- the terminal under the column ---
+  // --- the terminal beside the column ---
   {
     const slot = () => host().querySelector('.md-full-view-terminal');
     const inTable = () => host().classList.contains('md-table-focus');
@@ -400,7 +408,10 @@ async function run() {
     const asked = () => { const out = [shell.resizes.slice(resizes).join(), shell.fits - fits]; resizes = shell.resizes.length; fits = shell.fits; return out; };
 
     await column();
-    check('the column has the terminal under it', inColumn() && !!slot() && slot().contains(terminalEl) && terminalDock.isDocked());
+    check('the column has the terminal beside it', inColumn() && !!slot() && slot().contains(terminalEl) && terminalDock.isDocked());
+    check('a side each side of it', slot().querySelectorAll('.at-terminal-side').length === 2
+      && host().style.getPropertyValue('--at-terminal-right') === host().style.getPropertyValue('--at-terminal-left')
+      && host().style.getPropertyValue('--at-terminal-right') === '825px', host().style.getPropertyValue('--at-terminal-right'));
     check('above the view\'s bar', slot().nextElementSibling === document.querySelector('.md-full-view-bar'));
     let did = asked();
     check('at a reading width, as tall as it was', did[0] === '100x24' && did[1] === 0, did);
@@ -430,7 +441,8 @@ async function run() {
     // A table has the screen to itself.
     mouse(header(), 'dblclick', { clientX: 450, clientY: 5, detail: 2 });
     await sleep(20);
-    check('a table over the column sends the terminal home', inTable() && terminalHome() && !terminalDock.isDocked(),
+    check('a table over the column sends the terminal home', inTable() && terminalHome() && !terminalDock.isDocked()
+      && !slot().firstChild && host().style.getPropertyValue('--at-terminal-right') === '',
       [host().className, terminalHome(), terminalDock.isDocked(), !!header(), hint()]);
     did = asked();
     check('as it is, the view still holding its size', terminalDock.isHeld() && did[0] === '' && did[1] === 0, did);
@@ -476,7 +488,7 @@ async function run() {
     await viewer.open({ filePath: '/fake/column.md', line: 15, view: 'column' });
     await sleep(60);
     did = asked();
-    check('a jump made from the column keeps the terminal under it', inColumn() && slot().contains(terminalEl) && did[0] === '' && did[1] === 0, did);
+    check('a jump made from the column keeps the terminal beside it', inColumn() && slot().contains(terminalEl) && did[0] === '' && did[1] === 0, did);
     viewer.close();
     await sleep(20);
     did = asked();

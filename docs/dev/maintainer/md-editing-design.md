@@ -1729,29 +1729,44 @@ it comes back to, and a table opened over it and closed again;
 `test/e2e/diff-row-click.mjs` clicks each row of a diff in the terminal
 and finds the column up on its line, and the terminal's keyboard after.
 
-## The terminal around the column (2026-12-06)
+## The terminal beside the column (2026-12-06)
 
 A passage is discussed with the agent while it is read: a question typed at
 the prompt, its answer read, a comment left on the paragraph, the next
 question. The column takes the whole screen, so each question meant leaving
 it. The column's measure leaves the rest of the screen empty, and the
-terminal is what that space is for (`src/terminal-dock.js`): the bottom
-centre of the view is the terminal's last rows, where the prompt is, and the
-margins beside the column are what has scrolled out of them, the older rows
-on the left and the newer on the right. The three read left, right, bottom
-as one terminal, and the typing is in the middle of the screen, under the
-passage, not in a corner.
+terminal is what that space is for (`src/terminal-dock.js`): the column
+stands in the middle and the terminal fills the screen either side of it,
+from the top to the view's bar. The right side is the live terminal, its
+prompt at the bottom right; the left is what has scrolled out of the right.
+The two read down the left and then down the right as one terminal.
+
+The first build of this, the same day, had three parts: the terminal's last
+sixteen rows under the column at the bottom centre, and what had scrolled
+out of them in two panes beside the column above it. The typing was in the
+middle of the screen, and that was all it had for it: the document lost a
+third of its height, the panes stopped short of the bottom and left two
+empty corners, and three boxes around a page did not read as one terminal.
+Two sides read on from one another with nothing between, and the document
+has the whole height. The prompt is in a corner; comments and notes on the
+document are the usual way to talk about it, and the prompt is for the
+question that is not about a paragraph.
 
 **It is the terminal, not a copy.** A full-screen element is all the window
 shows, so the terminal's own element (`#terminal`) is moved into the view
-and moved back when the view goes (`dock`, `undock`). Its keys, its mouse,
+and moved back when the view goes (`place`, `unplace`). Its keys, its mouse,
 its links and what the CLI draws are what they are at home, and nothing is
-mirrored. The view gives it a slot above its bar
-(`.md-full-view-terminal`), sized from the first frame so the document
-does not move when the terminal arrives; the terminal arrives once the
-window has stopped (`showTerminal`), because its width is the screen's to
-set. A table full screen has the screen to itself: the terminal goes home
-while one is up and comes back with the column (`swap`).
+mirrored. The view is three columns over its bar (a grid on the view's
+host, `full-view.js`): the dock puts its sides in the view's slot
+(`.md-full-view-terminal`) and says how wide they are
+(`--at-terminal-left`, `--at-terminal-right`), and the document's own
+scroller is the column between them, its scrollbar at its own edge. The
+sides are there from the first frame, sized for the screen the view is on
+its way to, so the document does not move when the terminal arrives; the
+terminal arrives once the window has stopped (`showTerminal`), because its
+width is the screen's to set. A table full screen has the screen to itself:
+the terminal goes home while one is up and comes back with the column
+(`swap`).
 
 **Its height is never changed; its width changes once each way.** A CLI
 that draws inline (Claude Code's default renderer, which is the supported
@@ -1768,61 +1783,89 @@ terminal's search before and after each change:
 | narrower (264 to 92 columns) | the same; xterm's re-wrap under 50 ms at 5,000 lines, 100 to 270 ms at 100,000 | one line, or the screen's top rows when it held long lines |
 | wider (92 to 264 columns) | the same | none with short lines, a block with long ones |
 
-So the terminal keeps the rows it had, laid out at its full height inside a
-window that shows the last of them (`.at-terminal-dock-rows`), as the
-viewer's band covers the terminal's top without resizing it. The window is
-kept on the last rows with anything on them (`emptyRowsBelow`, `follow`): a
-CLI's prompt is at the bottom of its screen, a shell that has just started
-has it at the top. Scrolling the terminal back scrolls what the window
-shows. The width is asked for once when the terminal is first shown.
+So the terminal keeps the rows it had, at the bottom of the right side
+(`.at-terminal-dock-rows`). A side is usually taller than that, since the
+window the terminal was in is seldom the whole screen: the rows above the
+terminal's own are then drawn over it, from the buffer, as the left side
+is. A side shorter than the terminal shows the terminal's last rows through
+a window, kept on the last rows with anything on them (`emptyRowsBelow`,
+`follow`): a CLI's prompt is at the bottom of its screen, a shell that has
+just started has it at the top. The width is asked for once when the
+terminal is first shown.
 
-**The margins are drawn from the buffer.** The terminal is one element and
-is at the bottom; the rows above its window are read from its buffer and
-drawn as text in two panes beside the column (`src/terminal-rows.js`,
-`paint`): each cell's characters and colours, held to the terminal's own
-grid so a CLI's boxes and tables line up, and repainted row by row when a
-row's markup changes (`onRender`, `onScroll`). The right pane ends where the
-window begins and the left where the right begins. The wheel over a pane
-scrolls the terminal, and all three move; a press gives the terminal the
-keyboard; the text is selected and copied as text. They are rows to read:
-the terminal's links, its selection and its cursor are not in them. The
-panes and the window share a surface and recede and come forward together.
+**The rest is drawn from the buffer.** The terminal is one element; the
+rows above it and the left side are read from its buffer and drawn as text
+(`src/terminal-rows.js`, `paint`): each cell's characters and colours, held
+to the terminal's own grid so a CLI's boxes and tables line up, and
+repainted row by row when a row's markup changes (`onRender`, `onScroll`).
+The left ends where the right begins. The wheel over drawn rows scrolls the
+terminal, and both sides move; a press gives the terminal the keyboard; the
+text is selected and copied as text. They are rows to read: the terminal's
+links, its selection and its cursor are not in them.
 
-**Every size is counted in the terminal's cells against the screen.** The
+**Beside a page the terminal is light.** A terminal's own surface is the
+darkest thing on the screen and a page the lightest, and the column view
+puts one against the other down two edges. The terminal under an open
+viewer is pulled toward grey for this (`--vb-term-dim`, `viewer-band.js`),
+with a grey bar across the one seam; tried here, at that strength and
+stronger, with frames and title strips in the bar's grey, it left two dark
+slabs either side of the page at every setting. So the sides are the
+terminal's surface turned over (`invert(1) hue-rotate(180deg)` on a side's
+body): its ground becomes a near-white and its ink dark, and every colour a
+CLI names keeps its hue and trades light for dark, the ones it gives as
+numbers included, which a light theme given to the terminal could not do
+for a CLI that was told the terminal is dark. A wash laid over the turned
+surface (`mix-blend-mode: multiply`, outside the filter) brings its neutral
+grey to the view's cool ground, a step under it, so the page stays the
+lightest thing on the screen. The band's measure is kept for what it was
+tuned for: while the keyboard is in the document the terminal's ink is
+eased toward its ground by `--vb-term-dim`, and is itself while the
+keyboard is in the terminal.
+
+**Each side has a strip that says what it is and where its rows are.** The
+left is named Scrollback and says how many lines are above its first; the
+right is named Terminal and, scrolled back, offers the way to where the CLI
+is writing. With the keyboard in the terminal the strip carries the
+session's hue, as the band's divider does. A side's edge against the
+document is a hairline.
+
+**Every size is counted in the terminal's cells against the view.** The
 user runs a 27-inch display at 1600 by 900 points and a larger text size on
 every screen, and the app is used on laptops and under Windows scaling, so
-no size here is a pixel count chosen for one screen:
+no size here is a pixel count chosen for one screen (`planSides`, with the
+terminal's 16-pixel face, a cell 9.63 by 19):
 
-| what | rule | 1280×720 | 1440×900 | 1600×900 | 1920×1080 | 2560×1440 |
-| --- | --- | --- | --- | --- | --- | --- |
-| rows under the column | 36% of the screen's height in whole rows, from 10 to 16 (`chooseRows`) | 13 | 16 | 16 | 16 | 16 |
-| margins | used when each holds 36 columns and 8 rows (`sidesOf`) | no | no (33) | yes | yes | yes |
-| columns | what a margin holds, or without margins what fits under the column, to 100 (`MAX_COLS`) | 100 | 100 | 42 | 58 | 91 |
-| rows in each margin | what fits above the window | | | 26 | 36 | 55 |
+| what | rule | 1024×665 | 1280×720 | 1440×900 | 1600×900 | 1920×1080 | 2560×1440 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| sides | both when each holds 36 columns beside a column in the middle; else the right alone, the column at the left | right | right | right | both | both | both |
+| columns | what a side holds, to 100 (`MAX_COLS`) | 36 | 57 | 73 | 43 | 60 | 93 |
+| rows a side | what fits between its strip and the bar | 30 | 33 | 43 | 43 | 52 | 71 |
 
-The document's own measure is not touched: the column is the width it is on
-the pages (about 77 characters of its 17-pixel face), in its own type, and
-keeps the larger part of the height. The terminal keeps its own type size
-too, margins and window alike. The grid is one width in all three, since
-they are one buffer, so on a screen whose margins are narrow the prompt is
-narrow with them. Thirty-six columns is the least a margin is used at:
-Claude Code lays its transcript out again at the width it is given (a reply
-written at 164 columns reads as wrapped prose at 42, its table as a list,
-and both are a table again at 164), so a narrow margin is a narrow page and
-not a broken one; under that a line holds a few words, and the terminal is
-shown under the column alone at a reading width. The room a margin has is
-measured to the document's scrollbar, not the screen's edge. If the view's
-size changes under the docked terminal (another display, a new resolution),
-the split is laid out again for the size it has (`arrange`). The room kept
-for the terminal is invisible until the terminal is in it, since its width
-is known only when the view is still.
+The document's own measure is not touched where the screen allows: the
+column is the width it is on the pages (about 77 characters of its
+17-pixel face), in its own type, and now the whole height. Only a screen
+that could not give the terminal 36 columns beside it narrows the column,
+down to 600 pixels with its scrollbar (`PAGE_MIN`); a screen with no room
+for both (under about 970 points across) shows the column alone and leaves
+the terminal at home. The terminal keeps its own type size. The grid is one
+width on both sides, since they are one buffer. Thirty-six columns is the
+least a side is used at: Claude Code lays its transcript out again at the
+width it is given (a reply written at 164 columns reads as wrapped prose at
+42, its table as a list, and both are a table again at 164), so a narrow
+side is a narrow page and not a broken one; under that a line holds a few
+words. A side is as wide as its columns need, to the pixel, and the
+document has the rest. If the view's size changes under the docked terminal
+(another display, a new resolution), the sides are laid out again for the
+size it has (`arrange`), which costs the grid a change of width only if its
+columns change.
 
-Measured at 1600 by 900 with a resumed Claude Code session: the change to
-42 columns is answered in 45 to 110 ms with about 20 KB, the change back in
-30 to 55 ms with about 5 KB, no task on the page over 53 ms. Painting the
-margins costs nothing that shows: 20,000 lines printed at once, 3,000
-coloured ones, and 200 arriving a line at a time each ran without a long
-task, at 55 to 60 frames a second with the margins and 60 without.
+Measured at 1600 by 900 with a resumed Claude Code session, on the first
+build's 42 columns: the change of width is answered in 45 to 110 ms with
+about 20 KB, the change back in 30 to 55 ms with about 5 KB, no task on the
+page over 53 ms. Painting the drawn rows costs nothing that shows: 20,000
+lines printed at once, 3,000 coloured ones, and 200 arriving a line at a
+time each ran without a long task, at 55 to 60 frames a second with them
+and 60 without.
 
 **Nothing else resizes it while a view has the screen** (`hold`,
 `release`). Going full screen used to re-fit the terminal to the growing
@@ -1852,34 +1895,36 @@ key in the docked terminal is the CLI's, Esc and Tab included
 still the document's. A click on the document takes the keyboard back, and
 the chord that elsewhere shows the viewer or the terminal
 (`Ctrl/Cmd+Shift+O`) moves it from one to the other, since here both are
-shown (`handleViewerShortcut`). The terminal recedes as it does under an
-open viewer and comes forward, with the session's hue along its top, while
-the keyboard is in it. Typing in it does not roll the viewer up, as typing
-at home does (`withdrawViewersOnInput`): using the terminal there is not
-leaving the document. A batch sent to the prompt puts the keyboard in it.
+shown (`handleViewerShortcut`). Typing in it does not roll the viewer up,
+as typing at home does (`withdrawViewersOnInput`): using the terminal there
+is not leaving the document. A batch sent to the prompt puts the keyboard
+in it.
 
 Costs. Commenting on the terminal's output stands down while it is docked
 (the freeze, the pill and the composer are drawn on the window, under the
-view), as do its hover hints. The column is up to sixteen rows shorter.
-Where the margins show, a double click out there selects a word of the
-terminal's and no longer brings the block at that height to the middle;
-the page's own margin, between its text and its edge, still does. On a
-screen with less than 36 columns beside the column the margins stay empty:
-moving the column to one side there, with the terminal at full height
-beside it, would use them, and is not built. Windows runs the terminal on
-its GPU renderer, whose cell is a device pixel off the font's advance; the
-margins space their letters to the cell for that (`buildMargins`), and
-that path has not been run on Windows.
+view), as do its hover hints. The blank beside a block that a double click
+brings to the middle is now the page's own margin, between its text and its
+edge; past that the screen is the terminal's, and a double click there
+selects a word of it. The prompt is as narrow as a side: 43 columns on a
+display at 1600 points, where the first build's terminal under the column
+could not be wider either. What is turned over is everything on the
+surface: a colour emoji or an image a CLI draws in the terminal is turned
+over with it, and letters drawn light on dark and then turned are a little
+heavier than letters drawn dark. The search bar, a comment's composer and
+the rest of what the view draws are the document's and sit over its column.
+Windows runs the terminal on its GPU renderer, whose cell is a device pixel
+off the font's advance; the drawn rows space their letters to the cell for
+that (`spaceRows`), and that path, like the filter over that renderer, has
+not been run on Windows.
 
 `test/terminal-dock.test.js` holds the dock to its promises about the
-grid's size, the rows and margins a screen gets and what they show, on a
-terminal that records what is asked of it; `test/terminal-rows.test.js`
-holds the drawing of a row to its cells and colours;
-`test/markdown-column-view.test.js` runs the column with that dock under
-it; `test/e2e/md-column-terminal.mjs` types in the docked terminal in the
-app, reads the pty's own resizes and `stty size`, reads the three parts on
-from one another on a wide screen, and lays the view out on four more
-screens from 1280 by 720 up.
+grid's size, the sides a view gets and what they show, on a terminal that
+records what is asked of it; `test/terminal-rows.test.js` holds the drawing
+of a row to its cells and colours; `test/markdown-column-view.test.js` runs
+the column with that dock beside it; `test/e2e/md-column-terminal.mjs`
+types in the docked terminal in the app, reads the pty's own resizes and
+`stty size`, reads the two sides on from one another on a wide screen, and
+lays the view out on five more screens from 940 by 700 up.
 
 ## Search in a full-screen view (2026-12-06)
 

@@ -1447,7 +1447,7 @@ function createMarkdownViewer({
   openDocPath,
   getTerminalMetrics,
   focusTerminal,
-  // The shell's terminal, shown under the single column (src/terminal-dock.js).
+  // The shell's terminal, shown beside the single column (src/terminal-dock.js).
   terminalDock,
   openSearchBar,
   closeSearchBar,
@@ -11030,7 +11030,7 @@ function createMarkdownViewer({
       if (typeof openSearchBar === 'function') openSearchBar('markdown');
       return;
     }
-    // A key typed in the terminal under the column is the terminal's: its
+    // A key typed in the terminal beside the column is the terminal's: its
     // letters are no comment, and its Esc and Tab are the CLI's.
     if (terminalDock && terminalDock.owns(event.target)) return;
     if (fullViewState() && event.key === 'Tab' && !event.metaKey && !event.ctrlKey && !event.altKey

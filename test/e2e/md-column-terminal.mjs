@@ -1,19 +1,21 @@
-// End-to-end: the terminal under the markdown viewer's single column.
+// End-to-end: the terminal beside the markdown viewer's single column.
 //
-// The column leaves the screen's bottom centre to the live terminal
-// (src/terminal-dock.js): the terminal itself, moved into the view, at a
-// reading width and its own height, its last rows showing. What is typed
-// there reaches the shell, whose answer is drawn there, and the column stays
-// up through it; a key in it is the CLI's, Esc included. A table full screen
-// has the screen to itself. The terminal's size is asked to change once on
-// the way in and once when the terminal is next in sight, its height never:
-// read here off the pty's own resizes and off `stty size`.
+// The column stands between the terminal's two sides (src/terminal-dock.js),
+// which fill the screen beside it from its top to the view's bar. At the
+// bottom of the right side is the terminal itself, moved into the view, as
+// tall as it was: what is typed there reaches the shell, whose answer is
+// drawn there, and the column stays up through it; a key in it is the CLI's,
+// Esc included. Over it, and down the left side, is what has scrolled out of
+// it, drawn from its buffer, so the two sides read on from one another. The
+// wheel over the drawn rows scrolls both, a press on them gives the terminal
+// the keyboard, and their text is selected and copied as text.
 //
-// On a screen with room beside the column, what has scrolled out of those
-// last rows is drawn in the margins: the rows just above them on the right,
-// the rows above those on the left, so the three read on from one another.
-// The wheel over a margin scrolls all three, a press on one gives the
-// terminal the keyboard, and its text is selected and copied as text.
+// A screen with too little either side of a column in its middle has the
+// column at its left and the terminal at its right; one with no room for
+// both has the column alone. A table full screen has the screen to itself.
+// The terminal's size is asked to change once on the way in and once when
+// the terminal is next in sight, its height never: read here off the pty's
+// own resizes and off `stty size`.
 import assert from 'node:assert/strict';
 import { launchElectron } from './electron.mjs';
 import * as path from 'node:path';
@@ -55,8 +57,8 @@ try {
   await page.waitForSelector('.xterm-helper-textarea');
   await page.waitForTimeout(1200);
   if (await page.locator('.at-picker-overlay').count()) await page.keyboard.press('Escape');
-  // A screen with too little beside the column for the margins: the terminal
-  // is under the column alone, at a reading width.
+  // A screen with too little either side of a column in its middle: the
+  // column at the left, the terminal at the right.
   await page.setViewportSize({ width: 1360, height: 900 });
   await app.evaluate(({ ipcMain }, [doc, source]) => {
     globalThis.__doc = { source, mtimeMs: 1 };
@@ -182,43 +184,95 @@ try {
 
 
   const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
+  const STRIP = 27; // a side's strip, and the padding around its rows
+  const PAD = 10;
   const toggleChord = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('viewer-shortcut', 'toggle'));
-  const rect = (el) => { const b = el.getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom, width: b.width, height: b.height }; };
-  const dock = () => page.evaluate(`(() => {
-    const rect = ${rect.toString()};
+  // The view as it is: the column, the terminal's sides, and where the
+  // terminal and the keyboard are. A side's `numbers` are the "line N of the
+  // output" its drawn rows show, top to bottom; `window` the ones the
+  // terminal itself shows.
+  const dock = () => page.evaluate(() => {
+    const rect = (el) => { const b = el.getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom, width: b.width, height: b.height }; };
+    const number = (text) => { const m = /^line (\d+) of the output/.exec(text); return m ? Number(m[1]) : null; };
     const scroll = document.querySelector('.md-viewer-scroll');
-    const frame = document.querySelector('.at-terminal-dock');
     const rows = document.querySelector('.at-terminal-dock-rows');
     const terminal = document.getElementById('terminal');
     const active = document.activeElement;
+    const side = (name) => {
+      const el = document.querySelector(`.at-terminal-side.${name}`);
+      if (!el || !el.getClientRects().length) return null;
+      const text = [...el.querySelector('.at-terminal-text').children].map((row) => row.textContent);
+      const latest = el.querySelector('.at-terminal-strip button');
+      return {
+        box: rect(el), body: rect(el.querySelector('.at-terminal-body')), rows: text.length,
+        numbers: text.map(number).filter((n) => n !== null),
+        name: el.querySelector('.at-terminal-strip-name').textContent,
+        note: el.querySelector('.at-terminal-strip-note').textContent,
+        latest: !!latest && !latest.hidden,
+        focused: el.classList.contains('focused'), ready: el.classList.contains('ready'),
+      };
+    };
+    const win = rows && rows.getClientRects().length ? rows.getBoundingClientRect() : null;
     return {
       column: scroll.classList.contains('md-column-focus'),
       table: scroll.classList.contains('md-table-focus'),
       band: (document.querySelector('.vb-shell.vb-md') || {}).className || '',
-      frame: frame && frame.getClientRects().length ? rect(frame) : null,
-      rows: rows && rows.getClientRects().length ? rect(rows) : null,
+      left: side('left'),
+      right: side('right'),
+      sides: document.querySelectorAll('.at-terminal-side').length,
+      rows: win ? rect(rows) : null,
+      window: win ? [...document.querySelectorAll('.xterm-rows > div')].filter((row) => {
+        const b = row.getBoundingClientRect();
+        return b.top >= win.top - 1 && b.bottom <= win.bottom + 1;
+      }).map((row) => number(row.textContent)).filter((n) => n !== null) : [],
       terminal: rect(terminal),
       screen: rect(document.querySelector('.xterm-screen')),
       pane: rect(document.querySelector('.primary .md-page-viewport')),
+      article: rect(document.querySelector('.primary .md-viewer-body')),
       bar: document.querySelector('.md-full-view-bar') ? rect(document.querySelector('.md-full-view-bar')) : null,
-      docked: !!frame && frame.contains(terminal),
+      docked: !!rows && rows.contains(terminal),
       home: terminal.parentNode === document.body,
-      focused: !!frame && frame.classList.contains('focused'),
       keyboard: terminal.contains(active) ? 'terminal' : scroll.contains(active) ? 'view' : 'elsewhere',
       composer: !!document.querySelector('.primary .md-comment-card textarea'),
+      taken: [scroll.style.getPropertyValue('--at-terminal-left'), scroll.style.getPropertyValue('--at-terminal-right')].join(),
       width: window.innerWidth,
       height: window.innerHeight,
     };
-  })()`);
+  });
   const docked = () => page.waitForFunction(() => {
-    const frame = document.querySelector('.at-terminal-dock');
-    return !!frame && frame.contains(document.getElementById('terminal'));
+    const rows = document.querySelector('.at-terminal-dock-rows');
+    return !!rows && rows.contains(document.getElementById('terminal')) && !!document.querySelector('.at-terminal-side.right.ready');
   }, null, { timeout: 15_000 });
   const header = () => page.evaluate(() => {
     const r = document.querySelector('.primary .md-viewer-body thead th').getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   });
   const tableUp = () => page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-table-focus'));
+  // The sides fill the screen beside the column, from its top to the bar,
+  // and hold whole rows of the terminal's cells: the right the terminal's
+  // own at its bottom and the drawn ones over them, the left as many drawn.
+  const laidOut = (v, cell, rows, label) => {
+    const each = Math.floor((v.right.body.height - PAD) / cell);
+    const shown = v.rows.height / cell;
+    assert.ok(Math.abs(shown - Math.round(shown)) < 0.06, `${label}: the terminal shows whole rows: ${shown}`);
+    assert.equal(Math.round(shown), Math.min(rows, each), `${label}: its own rows, or as many as the side holds`);
+    assert.equal(v.right.rows + Math.round(shown), each, `${label}: with the rows above them drawn over it, the side is full`);
+    assert.ok(Math.abs(v.right.box.right - v.width) <= 1 && v.right.box.top === 0 && Math.abs(v.right.box.bottom - v.bar.top) <= 1,
+      `${label}: the right side fills the screen's right, down to the bar: ${JSON.stringify([v.right.box, v.bar.top])}`);
+    assert.ok(Math.abs(v.pane.right - v.right.box.left) <= 1, `${label}: from where the document ends: ${v.pane.right} / ${v.right.box.left}`);
+    assert.ok(v.rows.bottom <= v.right.box.bottom && v.right.box.bottom - v.rows.bottom <= 8, `${label}: the terminal is at its bottom: ${v.rows.bottom}`);
+    assert.ok(v.rows.left >= v.right.box.left && v.rows.right <= v.right.box.right + 0.5, `${label}: within it: ${JSON.stringify(v.rows)}`);
+    assert.ok(Math.abs(v.article.width - 680) <= 1.5 && v.article.left >= v.pane.left && v.article.right <= v.pane.right,
+      `${label}: the column keeps its measure: ${JSON.stringify(v.article)}`);
+    if (v.left) {
+      assert.ok(v.left.box.left === 0 && v.left.box.top === 0 && Math.abs(v.left.box.bottom - v.bar.top) <= 1 && Math.abs(v.left.box.right - v.pane.left) <= 1,
+        `${label}: the left side fills the screen's left: ${JSON.stringify(v.left.box)}`);
+      assert.ok(Math.abs(v.left.box.width - v.right.box.width) <= 1 && v.left.rows === each, `${label}: as wide as the right, and full: ${v.left.rows}`);
+      assert.ok(Math.abs((v.article.left + v.article.right) / 2 - v.width / 2) <= 1.5, `${label}: the column is in the middle of the screen`);
+    } else {
+      assert.ok(v.pane.left === 0, `${label}: the document has the screen's left`);
+    }
+  };
 
   // --- a table full screen never shows the terminal, and asks nothing of it ---
   {
@@ -227,7 +281,7 @@ try {
     await tableUp();
     await settle();
     const d = await dock();
-    assert.ok(d.table && !d.frame && d.home, 'a table from the pages has the screen to itself');
+    assert.ok(d.table && !d.sides && d.home && d.taken === ',', 'a table from the pages has the screen to itself');
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.querySelector('.md-viewer-scroll').classList.contains('md-table-focus'));
     await settle();
@@ -235,7 +289,7 @@ try {
     assert.deepEqual(await resizes(), [], 'and the terminal was not resized for it');
   }
 
-  // --- the column: the terminal under it, at the bottom centre ---
+  // --- the column: the terminal beside it, at the right ---
   let at = await beside('Paragraph 3 ');
   await page.mouse.dblclick(at.x, at.y);
   await entered();
@@ -243,31 +297,35 @@ try {
   await page.waitForTimeout(400);
   let d = await dock();
   await shot('column-with-terminal');
-  assert.ok(d.column && d.docked && !d.home, 'the terminal is in the column');
-  assert.ok(Math.abs((d.frame.left + d.frame.right) / 2 - d.width / 2) <= 2, `in the centre: ${JSON.stringify(d.frame)}`);
-  assert.ok(Math.abs(d.frame.bottom - d.bar.top) <= 1, `on the view's bar: ${d.frame.bottom} / ${d.bar.top}`);
-  assert.ok(d.pane.bottom <= d.frame.top + 1, `the document ends where it begins: ${d.pane.bottom} / ${d.frame.top}`);
+  assert.ok(d.column && d.docked && !d.home, 'the terminal is in the column\'s view');
+  assert.ok(d.sides === 1 && d.right && !d.left, 'too little either side of the column: the right side alone');
+  assert.equal(d.right.name, 'Terminal', 'which says what it is');
   const cell = d.screen.height / home.rows;
-  assert.ok(Math.abs(d.rows.height - 16 * cell) <= 1, `sixteen whole rows of it show: ${d.rows.height} / ${cell}`);
-  assert.ok(d.screen.height > d.rows.height + cell && d.screen.top <= d.rows.top + 1 && d.screen.bottom >= d.rows.bottom - 1,
-    `through a window on a terminal as tall as it was: ${JSON.stringify([d.screen, d.rows])}`);
+  laidOut(d, cell, home.rows, 'at the right');
+  const sideCols = Number((await resizes())[0].split('x')[0]);
+  assert.deepEqual(await resizes(), [`${sideCols}x${home.rows}`], 'one resize: narrower, and as tall');
+  assert.ok(sideCols >= 36 && sideCols <= 100 && sideCols < home.cols, `with what the column leaves: ${sideCols}`);
+  assert.ok(Math.abs(d.screen.height - home.rows * cell) < 1 && d.screen.top <= d.rows.top + 1 && d.screen.bottom >= d.rows.bottom - 1,
+    `a terminal as tall as it was, through its window: ${JSON.stringify([d.screen, d.rows])}`);
   assert.ok(Math.abs(d.screen.top - d.rows.top) <= 1, 'a screen the shell has barely begun shows from its top, where the prompt is');
-  assert.deepEqual(await resizes(), [`100x${home.rows}`], 'one resize: narrower, and as tall');
   {
+    // The document has the screen's whole height now, and a block this near
+    // its start cannot come down to the middle of it.
     const b = await block('Paragraph 3 ');
-    assert.ok(b && Math.abs(b.middle) <= 2, `the block asked for is in the middle of what is left: ${b && b.middle}`);
+    assert.ok(b && (Math.abs(b.middle) <= 2 || (b.middle < 0 && (await view()).scrollTop === 0)),
+      `the block asked for is in the middle of the document, or the document at its top: ${b && b.middle}`);
   }
   assert.equal(d.keyboard, 'view', 'the keyboard is the document\'s');
-  assert.ok(!d.focused, 'and the terminal is not marked');
+  assert.ok(!d.right.focused, 'and the terminal is not marked');
 
   // --- typing in it ---
   await page.mouse.click(d.rows.left + 200, d.rows.bottom - 30);
   await page.waitForTimeout(300);
   d = await dock();
-  assert.ok(d.keyboard === 'terminal' && d.focused, 'a click in the terminal takes the keyboard there');
+  assert.ok(d.keyboard === 'terminal' && d.right.focused, 'a click in the terminal takes the keyboard there');
   assert.ok(d.column && d.band.includes('open'), 'and the column stays up');
   const narrow = await sttySize();
-  assert.deepEqual(narrow, { cols: 100, rows: home.rows }, 'the shell answers there, at the size the column gave it');
+  assert.deepEqual(narrow, { cols: sideCols, rows: home.rows }, 'the shell answers there, at the size the view gave it');
   await page.keyboard.type('echo dock-$((40+2))');
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => window.__out.includes('dock-42'));
@@ -294,7 +352,7 @@ try {
   await toggleChord();
   await page.waitForTimeout(300);
   d = await dock();
-  assert.ok(d.keyboard === 'view' && !d.focused, 'the toggle chord gives the keyboard to the document');
+  assert.ok(d.keyboard === 'view' && !d.right.focused, 'the toggle chord gives the keyboard to the document');
   const before = (await view()).scrollTop;
   await page.keyboard.press('ArrowDown');
   await page.waitForTimeout(300);
@@ -302,7 +360,7 @@ try {
   await toggleChord();
   await page.waitForTimeout(300);
   d = await dock();
-  assert.ok(d.keyboard === 'terminal' && d.focused, 'and back to the terminal');
+  assert.ok(d.keyboard === 'terminal' && d.right.focused, 'and back to the terminal');
   at = await page.evaluate(() => {
     const vp = document.querySelector('.primary .md-page-viewport').getBoundingClientRect();
     const p = [...document.querySelectorAll('.primary .md-viewer-body > p')].find((el) => { const r = el.getBoundingClientRect(); return r.top > vp.top + 20 && r.bottom < vp.bottom - 20; });
@@ -315,7 +373,7 @@ try {
   await page.waitForTimeout(400);
   d = await dock();
   await shot('comment-beside-terminal');
-  assert.ok(d.composer && d.keyboard === 'view' && !d.focused, 'a click on the document takes it back: a letter starts a comment');
+  assert.ok(d.composer && d.keyboard === 'view' && !d.right.focused, 'a click on the document takes it back: a letter starts a comment');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(300);
 
@@ -326,14 +384,16 @@ try {
   await page.waitForTimeout(400);
   d = await dock();
   await shot('table-over-column');
-  assert.ok(d.table && !d.frame && d.home, 'a table over the column has the screen to itself');
+  assert.ok(d.table && !d.sides && d.home && d.taken === ',', 'a table over the column has the screen to itself');
+  assert.ok(Math.abs(d.pane.width - d.width) <= 1, `all of it: ${d.pane.width}`);
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus'));
   await docked();
   await page.waitForTimeout(400);
   d = await dock();
   await shot('column-again');
-  assert.ok(d.column && d.docked && d.frame && Math.abs(d.rows.height - 16 * cell) <= 1, 'and the column has its terminal back');
+  assert.ok(d.column && d.docked && d.sides === 1, 'and the column has its terminal back');
+  laidOut(d, cell, home.rows, 'back from the table');
   await page.keyboard.press('Escape'); // the table it came back to, armed
   await page.waitForTimeout(300);
 
@@ -343,9 +403,9 @@ try {
   await settle();
   d = await dock();
   await shot('pages-after');
-  assert.ok(d.home && !d.frame && d.band.includes('open') && d.band.includes('vb-full'), 'back on the pages, the terminal is home under them');
+  assert.ok(d.home && !d.sides && d.taken === ',' && d.band.includes('open') && d.band.includes('vb-full'), 'back on the pages, the terminal is home under them');
   assert.ok(Math.abs(d.terminal.width - d.width) <= 1 && d.terminal.height > 16 * cell + 1, `in its own box: ${JSON.stringify(d.terminal)}`);
-  assert.deepEqual(await resizes(), [`100x${home.rows}`], 'at the column\'s width still: nobody sees it there');
+  assert.deepEqual(await resizes(), [`${sideCols}x${home.rows}`], 'at the view\'s width still: nobody sees it there');
   at = await beside('Paragraph 3 ');
   await page.mouse.dblclick(at.x, at.y);
   await entered();
@@ -354,19 +414,22 @@ try {
   await page.locator('.md-full-view-close').click();
   await left();
   await settle();
-  assert.deepEqual(await resizes(), [`100x${home.rows}`], 'so the column again, and out again, cost it nothing');
+  assert.deepEqual(await resizes(), [`${sideCols}x${home.rows}`], 'so the column again, and out again, cost it nothing');
 
   // --- the terminal in sight again ---
   await toggleChord();
   await page.waitForFunction(() => !document.querySelector('.vb-shell.vb-md.open'));
   await page.waitForTimeout(800);
   await shot('terminal-at-home');
-  assert.deepEqual(await resizes(), [`100x${home.rows}`, `${home.cols}x${home.rows}`], 'rolled up, the band shows a terminal at its own width again');
+  assert.deepEqual(await resizes(), [`${sideCols}x${home.rows}`, `${home.cols}x${home.rows}`], 'rolled up, the band shows a terminal at its own width again');
   await page.locator('.xterm-helper-textarea').focus();
   assert.deepEqual(await sttySize(), home, 'which the shell agrees with');
 
-  // --- a wide screen: the margins ---
-  await page.setViewportSize({ width: 2400, height: 1300 });
+  // --- a wide screen: a side each side of the column ---
+  // The terminal at home is in a window shorter than the screen the view
+  // will have, as a window that is not full screen is: the sides are taller
+  // than the terminal, and what is above it is drawn over it.
+  await page.setViewportSize({ width: 2400, height: 1000 });
   await page.waitForTimeout(1000);
   const wideHome = await sttySize();
   await page.keyboard.type('for i in $(seq 1 400); do echo "line $i of the output"; done');
@@ -382,71 +445,51 @@ try {
   await entered();
   await docked();
   await page.waitForTimeout(600);
-  // The line numbers each of the three shows, top to bottom.
-  const three = () => page.evaluate(() => {
-    const rect = (el) => { const b = el.getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom, width: b.width, height: b.height }; };
-    const number = (text) => { const m = /^line (\d+) of the output/.exec(text); return m ? Number(m[1]) : null; };
-    const side = (name) => {
-      const pane = document.querySelector(`.at-terminal-margin.${name}`);
-      if (!pane || !pane.getClientRects().length) return null;
-      const rows = [...pane.children].map((row) => row.textContent);
-      return { box: rect(pane), rows: rows.length, numbers: rows.map(number).filter((n) => n !== null), focused: pane.classList.contains('focused') };
-    };
-    const win = document.querySelector('.at-terminal-dock-rows').getBoundingClientRect();
-    const shown = [...document.querySelectorAll('.xterm-rows > div')].filter((row) => {
-      const b = row.getBoundingClientRect();
-      return b.top >= win.top - 1 && b.bottom <= win.bottom + 1;
-    }).map((row) => number(row.textContent)).filter((n) => n !== null);
-    return {
-      left: side('left'), right: side('right'), window: shown,
-      frame: rect(document.querySelector('.at-terminal-dock')),
-      rowsWindow: rect(document.querySelector('.at-terminal-dock-rows')),
-      article: rect(document.querySelector('.primary .md-viewer-body')),
-      width: window.innerWidth,
-    };
-  });
-  let w = await three();
-  await shot('three-way');
-  assert.ok(w.left && w.right, 'beside a column with room on both sides there are two margins');
-  assert.ok(w.left.box.right <= w.article.left - 8 && w.right.box.left >= w.article.right + 8, `clear of the document: ${JSON.stringify([w.left.box, w.article, w.right.box])}`);
-  assert.ok(w.left.box.left >= 0 && w.right.box.right <= w.width, 'and of the screen\'s edges');
-  assert.ok(w.left.box.bottom <= w.frame.top - 8 && w.right.box.bottom <= w.frame.top - 8 && w.left.box.top >= 0, 'above the terminal\'s window');
-  assert.ok(Math.abs(w.left.box.width - w.right.box.width) <= 1 && w.left.rows === w.right.rows && w.left.rows >= 8, `the same size: ${w.left.rows} rows`);
   const wideCols = Number((await resizes())[0].split('x')[0]);
-  assert.deepEqual(await resizes(), [`${wideCols}x${wideHome.rows}`], 'one resize, to the width a margin holds, as tall as it was');
+  await page.setViewportSize({ width: 2400, height: 1300 }); // the screen, taller than that window
+  await page.waitForTimeout(900);
+  let w = await dock();
+  await shot('two-sides');
+  assert.ok(w.sides === 2 && w.left && w.right, 'beside a column with room on both sides there are two');
+  assert.ok(w.left.name === 'Scrollback' && w.right.name === 'Terminal', 'each says what it is');
+  laidOut(w, cell, wideHome.rows, 'either side');
+  assert.ok(w.right.rows >= 8, `the right is taller than the terminal by the rows drawn over it: ${w.right.rows}`);
+  assert.deepEqual(await resizes(), [`${wideCols}x${wideHome.rows}`], 'one resize, to the width a side holds, as tall as it was: a taller view asks nothing more');
   assert.ok(wideCols >= 60 && wideCols <= 100 && wideCols < wideHome.cols, `between a CLI's least and a reading measure: ${wideCols}`);
-  // Each holds the grid's columns: a margin with its padding, the window with the terminal's scrollbar strip.
-  assert.ok(Math.abs((w.left.box.width - 20) - (w.rowsWindow.width - 10)) <= 2, `a margin is as wide as the grid: ${w.left.box.width} / ${w.rowsWindow.width}`);
-  // Reading on: left, right, bottom.
+  // Reading on: down the left, then down the right, the terminal last.
   const follows = (v, label) => {
     assert.ok(v.left.numbers.length > 5 && v.right.numbers.length > 5 && v.window.length > 5, `${label}: all three show the output`);
     for (const part of [v.left.numbers, v.right.numbers, v.window]) {
       assert.ok(part.every((n, i) => i === 0 || n === part[i - 1] + 1), `${label}: each reads down`);
     }
-    assert.equal(v.right.numbers[0], v.left.numbers.at(-1) + 1, `${label}: the right margin goes on from the left`);
-    assert.equal(v.window[0], v.right.numbers.at(-1) + 1, `${label}: the window goes on from the right margin`);
+    assert.equal(v.right.numbers[0], v.left.numbers.at(-1) + 1, `${label}: the right goes on from the left`);
+    assert.equal(v.window[0], v.right.numbers.at(-1) + 1, `${label}: the terminal goes on from what is drawn over it`);
   };
   follows(w, 'at the end');
-  assert.ok(w.window.includes(400), 'the window is on the output\'s last lines');
-  assert.ok(!w.left.focused && !w.right.focused, 'with the keyboard in the document, they recede');
+  assert.ok(w.window.includes(400), 'the terminal is on the output\'s last lines');
+  assert.ok(!w.left.focused && !w.right.focused, 'with the keyboard in the document, neither is marked');
+  assert.ok(/^[\d,]+ lines above$/.test(w.left.note) && w.right.note === '' && !w.right.latest, `the left says how much is above it: ${w.left.note}`);
 
-  // The wheel over a margin scrolls the terminal: all three move.
+  // The wheel over drawn rows scrolls the terminal: both sides move.
   await page.mouse.move(w.left.box.left + 200, w.left.box.top + 200);
   await page.mouse.wheel(0, -200);
   await page.waitForTimeout(600);
-  let back = await three();
+  let back = await dock();
   follows(back, 'scrolled back');
-  assert.ok(back.window.at(-1) < w.window.at(-1) && back.left.numbers[0] < w.left.numbers[0], `the wheel over a margin scrolls all three back: ${back.window.at(-1)} from ${w.window.at(-1)}`);
-  assert.ok((await view()).scrollTop >= 0 && (await dock()).column, 'and not the document');
-  await page.mouse.wheel(0, 100000);
+  assert.ok(back.window.at(-1) < w.window.at(-1) && back.left.numbers[0] < w.left.numbers[0], `the wheel over the left scrolls both back: ${back.window.at(-1)} from ${w.window.at(-1)}`);
+  assert.ok((await view()).scrollTop >= 0 && back.column, 'and not the document');
+  assert.ok(back.right.latest && back.left.note !== w.left.note, `scrolled back, the right offers the latest: ${back.left.note}`);
+  await shot('scrolled-back');
+  await page.locator('.at-terminal-side.right .at-terminal-strip button').click();
   await page.waitForTimeout(600);
-  back = await three();
-  follows(back, 'forward again');
-  assert.ok(back.window.includes(400), 'and forward to the end');
+  back = await dock();
+  follows(back, 'at the latest again');
+  assert.ok(back.window.includes(400) && !back.right.latest && back.left.note === w.left.note, 'which is one press away');
+  assert.equal(back.keyboard, 'view', 'and the press leaves the keyboard where it was');
 
   // Its text is text: a double click selects a word, and a copy takes it.
   const word = await page.evaluate(() => {
-    const row = [...document.querySelectorAll('.at-terminal-margin.right > div')].find((el) => /^line \d+ of the output/.test(el.textContent));
+    const row = [...document.querySelectorAll('.at-terminal-side.left .at-terminal-text > div')].find((el) => /^line \d+ of the output/.test(el.textContent));
     const range = document.createRange();
     range.setStart(row.firstChild, 0);
     range.setEnd(row.firstChild, 4);
@@ -460,34 +503,35 @@ try {
   });
   await page.mouse.dblclick(word.x, word.y);
   await page.waitForTimeout(300);
-  assert.equal(await page.evaluate(() => String(window.getSelection())), 'line', 'a double click on a margin\'s word selects it');
+  assert.equal(await page.evaluate(() => String(window.getSelection())), 'line', 'a double click on a drawn word selects it');
   d = await dock();
   assert.notEqual(d.keyboard, 'terminal', 'and the selection keeps the keyboard out of the terminal');
+  assert.ok(d.column, 'and the view stays');
   await page.keyboard.press(`${MOD}+c`);
   await page.waitForTimeout(300);
   assert.deepEqual(await page.evaluate(() => window.__copied), { prevented: false, selection: 'line' }, 'a copy takes the selected text');
   await page.evaluate(() => window.getSelection().removeAllRanges());
 
-  // A press on a margin is a press on the terminal.
-  await page.mouse.click(w.right.box.left + w.right.box.width - 40, w.right.box.top + 30);
+  // A press on drawn rows is a press on the terminal.
+  await page.mouse.click(w.left.box.left + w.left.box.width - 40, w.left.box.top + 60);
   await page.waitForTimeout(300);
-  d = await dock();
-  w = await three();
-  assert.ok(d.keyboard === 'terminal' && d.focused && w.left.focused && w.right.focused, 'a press on a margin gives the terminal the keyboard, and the three come forward');
+  w = await dock();
+  assert.ok(w.keyboard === 'terminal' && w.left.focused && w.right.focused, 'a press on the left gives the terminal the keyboard, and both sides are marked');
   await page.keyboard.type('echo margin-$((40+2))');
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => window.__out.includes('margin-42'));
   await page.waitForTimeout(400);
-  w = await three();
-  await shot('three-way-typed');
-  assert.ok(w.window.length < 16 && w.right.numbers.at(-1) > 380, `what is typed scrolls the output up into the margins: ${JSON.stringify([w.right.numbers.at(-1), w.window])}`);
+  w = await dock();
+  await shot('two-sides-typed');
+  assert.ok(w.window.at(-1) === 400 && w.window.length < wideHome.rows - 2 && w.left.numbers.at(-1) > 300,
+    `what is typed scrolls the output up the sides: ${JSON.stringify([w.left.numbers.at(-1), w.window.at(-1), w.window.length])}`);
 
-  // The blank beside a block is still the document's where it is the
-  // page's own margin; out where the terminal's rows are, a double click is
-  // theirs and the document stays where it is.
+  // The blank beside a block is the document's where it is the page's own
+  // margin; out on the terminal's rows a double click is theirs, and the
+  // document stays where it is.
   await toggleChord(); // the keyboard, back to the document
   await page.waitForTimeout(300);
-  w = await three();
+  w = await dock();
   await page.mouse.move((w.article.left + w.article.right) / 2, 300);
   await page.mouse.wheel(0, 1900); // past the table, to the paragraphs after it
   await page.waitForTimeout(600);
@@ -505,9 +549,10 @@ try {
   const scrollTop = () => page.evaluate(() => document.querySelector('.primary .md-page-viewport').scrollTop);
   const scrolledTo = await scrollTop();
   assert.ok(scrolledTo > 1000, `the document scrolled under the pointer: ${scrolledTo}`);
-  await page.mouse.dblclick(w.left.box.right - 30, at.y);
+  await page.mouse.dblclick(w.left.box.right - 60, at.y);
   await page.waitForTimeout(700);
   assert.equal(await scrollTop(), scrolledTo, 'a double click on the terminal\'s rows leaves the document where it is');
+  assert.ok((await dock()).column, 'and the view up');
   await page.evaluate(() => window.getSelection().removeAllRanges());
   await page.mouse.dblclick(at.x, at.y);
   await page.waitForTimeout(1200);
@@ -516,40 +561,37 @@ try {
   await page.mouse.move((w.article.left + w.article.right) / 2, 300);
   await page.mouse.wheel(0, -100000);
   await page.waitForTimeout(600);
-  await page.mouse.click(w.frame.left + 100, w.frame.bottom - 30); // the keyboard, in the terminal again
-  await page.waitForTimeout(300);
 
-  // A table has the screen to itself, margins and all.
-  await toggleChord(); // the keyboard, back to the document
-  await page.waitForTimeout(300);
+  // A table has the screen to itself, sides and all.
   at = await header();
   await page.mouse.dblclick(at.x, at.y);
   await tableUp();
   await page.waitForTimeout(400);
-  assert.equal(await page.evaluate(() => document.querySelectorAll('.at-terminal-margin').length), 0, 'a table full screen has no margins');
+  d = await dock();
+  assert.ok(!d.sides && d.home && d.taken === ',' && Math.abs(d.pane.width - d.width) <= 1, 'a table full screen has no sides');
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus'));
   await docked();
   await page.waitForTimeout(400);
-  w = await three();
-  assert.ok(w.left && w.right && w.left.numbers.length > 5, 'and the column has them back');
+  w = await dock();
+  assert.ok(w.sides === 2 && w.left.numbers.length > 5, 'and the column has them back');
   assert.equal((await resizes()).length, 1, 'at no cost to the terminal');
   await page.keyboard.press('Escape'); // the table it came back to, armed
   await page.waitForTimeout(300);
   await page.locator('.md-full-view-close').click();
   await left();
   await settle();
-  assert.equal(await page.evaluate(() => document.querySelectorAll('.at-terminal-margin, .at-terminal-dock').length), 0, 'out of the column nothing of it is left');
+  d = await dock();
+  assert.ok(!d.sides && !d.rows && d.home && d.taken === ',', 'out of the column nothing of it is left');
 
   // --- every screen gets what it holds ---
-  // A laptop's screen at a larger text size, a laptop's own, a display at a
-  // larger text size, and a display. The split is counted in the terminal's
-  // cells against the screen: the rows under the column are a share of its
-  // height, the margins are used where a CLI can be read in them, and each
-  // screen is given the terminal back at the size it had.
+  // A screen too small for both, a laptop's at a larger text size, a
+  // laptop's own, a display at a larger text size, and a display. The sides
+  // are counted in the terminal's cells against the screen, and each screen
+  // is given the terminal back at the size it had.
   await toggleChord();
   await page.waitForFunction(() => !document.querySelector('.vb-shell.vb-md.open'));
-  for (const [width, height, margins] of [[1280, 720, false], [1440, 900, false], [1600, 900, true], [1920, 1080, true]]) {
+  for (const [width, height, sides] of [[940, 700, 0], [1280, 720, 1], [1440, 900, 1], [1600, 900, 2], [1920, 1080, 2]]) {
     const label = `${width}x${height}`;
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(1000);
@@ -562,32 +604,25 @@ try {
     at = await beside('Paragraph 3 ');
     await page.mouse.dblclick(at.x, at.y);
     await entered();
-    await docked();
+    if (sides) await docked();
+    else await page.waitForTimeout(2500);
     await page.waitForTimeout(700);
-    w = await three();
-    d = await dock();
+    w = await dock();
     await shot(`screen-${label}`);
-    assert.ok(Math.abs((w.frame.left + w.frame.right) / 2 - width / 2) <= 1.5 && w.frame.left >= 0 && w.frame.right <= width,
-      `${label}: the terminal is under the column, in the middle: ${JSON.stringify(w.frame)}`);
-    assert.ok(Math.abs(d.frame.bottom - d.bar.top) <= 1, `${label}: on the view's bar`);
-    const shownRows = w.rowsWindow.height / cell;
-    assert.ok(Math.abs(shownRows - Math.round(shownRows)) < 0.06, `${label}: whole rows: ${shownRows}`);
-    assert.equal(Math.round(shownRows), Math.max(10, Math.min(16, Math.floor(height * 0.36 / cell))), `${label}: its share of the screen's height`);
-    assert.ok(d.pane.height >= height * 0.5, `${label}: the document keeps the larger part: ${d.pane.height}`);
     const sent = await resizes();
-    assert.equal(sent.length, 1, `${label}: one resize: ${sent}`);
-    const cols = Number(sent[0].split('x')[0]);
-    assert.equal(sent[0], `${cols}x${sized.rows}`, `${label}: as tall as it was`);
-    if (margins) {
-      assert.ok(w.left && w.right, `${label}: a margin each side`);
-      assert.ok(cols >= 36 && cols <= 100 && cols < sized.cols, `${label}: at a width a CLI reads at: ${cols}`);
-      assert.ok(w.left.box.left >= 0 && w.left.box.right <= w.article.left - 8 && w.right.box.left >= w.article.right + 8 && w.right.box.right <= width,
-        `${label}: between the screen's edge and the document: ${JSON.stringify([w.left.box, w.article, w.right.box])}`);
-      assert.ok(w.left.box.top >= 0 && w.left.box.bottom <= w.frame.top - 8 && w.left.rows === w.right.rows && w.left.rows >= 8, `${label}: above the terminal, in whole rows`);
-      assert.ok(Math.abs((w.left.box.width - 20) - (w.rowsWindow.width - 10)) <= 2, `${label}: as wide as the grid`);
+    if (!sides) {
+      assert.ok(w.column && !w.sides && w.home && w.taken === ',', `${label}: no room for the terminal beside a column: the column alone`);
+      assert.ok(Math.abs(w.pane.width - width) <= 1, `${label}: with the whole screen`);
+      assert.deepEqual(sent, [], `${label}: and nothing asked of the terminal`);
     } else {
-      assert.ok(!w.left && !w.right, `${label}: no margins where a CLI could not be read in them`);
-      assert.equal(cols, 100, `${label}: the terminal at a reading width`);
+      assert.equal(w.sides, sides, `${label}: ${sides === 2 ? 'a side each side of the column' : 'the right side alone'}`);
+      laidOut(w, cell, sized.rows, label);
+      assert.equal(sent.length, 1, `${label}: one resize: ${sent}`);
+      const cols = Number(sent[0].split('x')[0]);
+      assert.equal(sent[0], `${cols}x${sized.rows}`, `${label}: as tall as it was`);
+      assert.ok(cols >= 36 && cols <= 100 && cols < sized.cols, `${label}: at a width a CLI reads at: ${cols}`);
+      assert.ok(Math.abs(w.rows.width - 10 - cols * (w.screen.width / cols)) <= 2 && w.right.box.width - w.rows.width <= 16,
+        `${label}: a side is as wide as its columns need: ${JSON.stringify([w.right.box.width, w.rows.width])}`);
     }
     await page.locator('.md-full-view-close').click();
     await left();
@@ -597,7 +632,7 @@ try {
     await page.waitForTimeout(800);
     // One change of size back, to the very grid it had: a fit counted in
     // the view's cells lands a column short on some widths (1600 is one).
-    assert.deepEqual(await resizes(), [sent[0], `${sized.cols}x${sized.rows}`], `${label}: one resize in, one out`);
+    assert.deepEqual(await resizes(), sides ? [sent[0], `${sized.cols}x${sized.rows}`] : [], `${label}: one resize in, one out`);
     await page.locator('.xterm-helper-textarea').focus();
     assert.deepEqual(await sttySize(), sized, `${label}: at home again, at the size it had`);
   }
