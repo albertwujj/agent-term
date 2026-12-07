@@ -1845,10 +1845,13 @@ the order of what it does:
   takes over: the side's ground laid over its rows, thinning downward. The
   left carries a third less ink at rest, and what the fade says is true of
   the rows. The right is not faded: it is the terminal.
-- *A side pointed at is all there.* The pointer over a side, or the
-  keyboard in the terminal, brings its ink to full and lifts the fade, so
-  the quiet is for reading the document and costs nothing when reading the
-  terminal.
+- *A side pointed at is all there.* A pointer that moves over a side or
+  turns its wheel there, or the keyboard in the terminal, brings its ink to
+  full and lifts the fade, so the quiet is for reading the document and
+  costs nothing when reading the terminal. A pointer the side came up
+  under does not count (`pointed`, not `:hover`): the double click that
+  opens the column is in the page's left margin, where the left side then
+  is.
 - *Fewer lines and tones.* The words at a side's top had a strip of their
   own tone with a rule under it, which made four bands across the screen's
   top with the page's; they are on the side's surface now. The rule xterm

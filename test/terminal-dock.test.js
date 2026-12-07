@@ -465,6 +465,25 @@ async function run() {
       terminal.scrolls.length === turns && !own.defaultPrevented && terminal.focuses === focuses, [terminal.scrolls.length, turns, terminal.focuses, focuses]);
     terminal.scrollToBottom();
     textarea.blur();
+    // A side comes forward for a pointer that moves over it, not for one it
+    // came up under.
+    const leftSide = sideOf(wide, 'left');
+    const move = (movementX) => {
+      const event = new dom.window.Event('pointermove', { bubbles: true });
+      event.movementX = movementX;
+      event.movementY = 0;
+      air.dispatchEvent(event);
+    };
+    for (const el of sidesIn(wide)) el.classList.remove('pointed'); // the wheels above pointed at them
+    move(0);
+    check('a pointer that has not moved leaves a side at rest', !leftSide.classList.contains('pointed'));
+    move(3);
+    check('one that moves over it brings it forward', leftSide.classList.contains('pointed') && !sideOf(wide, 'right').classList.contains('pointed'));
+    leftSide.dispatchEvent(new dom.window.Event('pointerleave'));
+    check('and it rests again when the pointer leaves', !leftSide.classList.contains('pointed'));
+    air.dispatchEvent(new dom.window.WheelEvent('wheel', { deltaY: 0, bubbles: true, cancelable: true }));
+    check('a wheel turned over it points at it too', leftSide.classList.contains('pointed'));
+    leftSide.dispatchEvent(new dom.window.Event('pointerleave'));
 
     dock.undock();
     check('undocked, the sides are gone', sidesIn(wide).length === 0 && !wide.slot.firstChild);

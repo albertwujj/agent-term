@@ -142,7 +142,7 @@ function ensureStyles() {
       transition: opacity 200ms ease;
     }
     .at-terminal-side.focused .at-terminal-body > *,
-    .at-terminal-side:hover .at-terminal-body > * { opacity: 1; }
+    .at-terminal-side.pointed .at-terminal-body > * { opacity: 1; }
     /* The scrollback fades with age: its oldest rows, at the top of the
        left, are the faintest, and its newest meet the terminal's own ink
        where the right takes over. The side's ground laid over its rows,
@@ -157,7 +157,7 @@ function ensureStyles() {
       transition: opacity 200ms ease;
     }
     .at-terminal-side.left.focused .at-terminal-body::after,
-    .at-terminal-side.left:hover .at-terminal-body::after { opacity: 0; }
+    .at-terminal-side.left.pointed .at-terminal-body::after { opacity: 0; }
     /* Until the terminal is in it, a side is its surface and nothing on it:
        its width is the view's to give, and is known when the view is still. */
     .at-terminal-side:not(.ready) .at-terminal-body > * { visibility: hidden; }
@@ -373,6 +373,18 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     text.className = 'at-terminal-text';
     body.addEventListener('wheel', onSideWheel, { passive: false });
     body.addEventListener('mouseup', onSideUp);
+    // Pointed at is a pointer that moved over the side or turned its wheel
+    // there, not one the side came up under: the double click that opens the
+    // column from the pages is in the page's left margin, where the left
+    // side then is, and a side that came forward for it would never be seen
+    // at rest.
+    const point = (event) => {
+      if (event.type === 'pointermove' && !event.movementX && !event.movementY) return;
+      el.classList.add('pointed');
+    };
+    el.addEventListener('pointermove', point);
+    body.addEventListener('wheel', point, { passive: true }); // on the body: its own wheel listener stops the event there
+    el.addEventListener('pointerleave', () => el.classList.remove('pointed'));
     const side = { el, strip, note, body, text, lines: [], drawn: [], said: '' };
     if (which === 'left') {
       const empty = el.appendChild(document.createElement('div'));
