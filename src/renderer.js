@@ -65,6 +65,7 @@ const { isReviewPackagePath } = require('./review-package-path');
 const { isConversationDocPath } = require('./conversation-doc-path');
 const { gitDiffSidePath } = require('./git-diff-header');
 const { userIsTyping, setTypingProbe, setUserAway } = require('./viewer-band');
+const { createTerminalDock } = require('./terminal-dock');
 
 // Custom title-bar / chrome bar — replaces the old session-banner row and
 // the Electron application menu. Mounts once on load and updates in place
@@ -84,7 +85,7 @@ window.pty.onChromeState((payload) => {
   // A CLI is starting here: the launcher strip has done its job.
   if (currentCli) launcherBand.destroy();
   // Re-fit the terminal in case the chrome height was applied (mac fallback path).
-  setTimeout(() => { try { fitAddon.fit(); } catch {} }, 0);
+  setTimeout(() => { fitTerminal(); }, 0);
 });
 
 // Sessions picker — main process pushes the snapshot once on startup.
@@ -120,7 +121,7 @@ function showLauncher() {
       try { window.pty.pickerStartNew(cli, opts); } catch {}
       try { terminal.focus(); } catch {}
     },
-    onResize: () => { try { fitAddon.fit(); } catch {} },
+    onResize: () => { fitTerminal(); },
   });
 }
 window.pty.onShowPicker((payload) => {
@@ -946,7 +947,16 @@ function toggleViewerFullSize() {
 
 // Single entry point for every chord source (main window and webview guest).
 function handleViewerShortcut(action) {
-  if (document.querySelector('.at-fullscreen-surface')) return;
+  if (document.querySelector('.at-fullscreen-surface')) {
+    // The single column has the terminal under the document, both on screen:
+    // the chord that elsewhere shows one or the other moves the keyboard
+    // from one to the other.
+    if (action === 'toggle' && terminalDock.isDocked()) {
+      if (terminalDock.hasFocus()) { try { markdownViewer && markdownViewer.focusFullView(); } catch {} }
+      else terminalDock.focus();
+    }
+    return;
+  }
   if (action === 'selector') { toggleViewerSelector(); return; }
   if (action === 'toggle') { toggleViewerVisibility(); return; }
   if (action === 'size') { toggleViewerFullSize(); return; }
@@ -1234,6 +1244,28 @@ if (window.pty.platform !== 'darwin') {
 // Fit terminal to container
 fitAddon.fit();
 
+// The terminal under the md viewer's single column, and its size held while
+// any full-screen view is up (src/terminal-dock.js).
+const terminalDock = createTerminalDock({
+  terminal,
+  container,
+  fit: () => fitAddon.fit(),
+  // A viewer's band at full height covers the terminal whole.
+  covered: () => !!document.querySelector('.vb-shell.open.vb-full'),
+});
+// The band has moved: the terminal may be in sight again (its classes follow
+// the announcement by a frame).
+document.addEventListener('viewer-band-geometry', () => {
+  setTimeout(() => terminalDock.settle(), 80);
+});
+// The grid follows its container, except under a full-screen view: the window
+// is the view's then, and the grid is given back the container's size when
+// the view has gone (terminalDock.release).
+function fitTerminal() {
+  if (terminalDock.isHeld()) return;
+  try { fitAddon.fit(); } catch {}
+}
+
 // Start PTY with current dimensions
 window.pty.start(terminal.cols, terminal.rows);
 
@@ -1454,6 +1486,10 @@ function armTerminalFreezeIdleTimer() {
 }
 function freezeTerminalOutput(reason = 'unspecified') {
   if (terminalOutputFrozen) return;
+  // Commenting on the terminal's own output is for the terminal at home: its
+  // pill and composer are drawn on the window, which a full-screen view
+  // covers, so under the single column a selection is only a selection.
+  if (terminalDock.isDocked()) return;
   terminalOutputFrozen = true;
   terminalFrozenAt = performance.now();
   terminalFreezeReason = reason;
@@ -1525,6 +1561,9 @@ function cancelTerminalFreeze(reason = 'cancel') {
 // typed (viewer-band.js withdraw). The band overlays the terminal, so lifting
 // it moves none of the text being typed: the one layout change typing may cause.
 function withdrawViewersOnInput() {
+  // The terminal under the single column is part of that view: using it is
+  // not leaving the document.
+  if (terminalDock.isDocked()) return;
   try { webViewer && webViewer.withdraw && webViewer.withdraw(); } catch {}
   try { markdownViewer && markdownViewer.withdraw && markdownViewer.withdraw(); } catch {}
 }
@@ -1536,6 +1575,7 @@ function withdrawViewersOnInput() {
 // wheel scrolls the dimmed terminal without moving the band.
 container.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
+  if (terminalDock.isDocked()) return; // shown with the document, not under it
   try { webViewer && webViewer.hide && webViewer.hide(); } catch {}
   try { markdownViewer && markdownViewer.hide && markdownViewer.hide(); } catch {}
 }, true);
@@ -1618,12 +1658,12 @@ window.pty.onExit((code) => {
 
 // Handle window resize
 window.addEventListener('resize', () => {
-  fitAddon.fit();
+  fitTerminal();
 });
 
 // Also handle resize events from main process
 window.pty.onResize(() => {
-  fitAddon.fit();
+  fitTerminal();
 });
 
 // Sync terminal title (from OSC sequences) to the Electron window title
@@ -2301,6 +2341,7 @@ function showTerminalSelectionCommentHint() {
 }
 
 function scheduleTerminalSelectionCommentHint() {
+  if (terminalDock.isDocked()) return; // no pill under the single column (freezeTerminalOutput)
   armTerminalFreezeIdleTimer(); // selecting text is engagement — push back the idle thaw
   // Snapshot NOW, not at debounce time: under app mouse capture the selection
   // can be cleared (report → user input → clearSelection) before the debounced
@@ -2691,6 +2732,7 @@ function openTerminalCommentEditor({
   // Same live-output gate as the press path: idle output needs no hold. The
   // selection that fed this composer has usually frozen the view already; this
   // covers a composer opened from an idle-output selection that then went live.
+  if (terminalDock.isDocked()) return null; // (freezeTerminalOutput)
   if (Date.now() - lastTerminalOutputAt <= TERMINAL_LIVE_OUTPUT_MS) {
     freezeTerminalOutput('comment-editor-open');
   }
@@ -3723,11 +3765,15 @@ let searchBarHome = null;
 function placeSearchBar(host) {
   const bar = document.getElementById('search-bar');
   if (!bar || !bar.parentNode) return;
-  if (!searchBarHome) searchBarHome = { parent: bar.parentNode, next: bar.nextSibling };
+  if (!searchBarHome) searchBarHome = { parent: bar.parentNode, next: bar.nextSibling, previous: bar.previousSibling };
   const parent = host && host.isConnected ? host : searchBarHome.parent;
   if (bar.parentNode === parent) return;
-  if (parent !== searchBarHome.parent) parent.appendChild(bar);
-  else parent.insertBefore(bar, searchBarHome.next && searchBarHome.next.parentNode === parent ? searchBarHome.next : null);
+  if (parent !== searchBarHome.parent) { parent.appendChild(bar); return; }
+  // Before what followed it; that is the terminal, which may itself be away
+  // in the view (terminal-dock.js), so failing that, after what preceded it.
+  const { next, previous } = searchBarHome;
+  if (next && next.parentNode === parent) parent.insertBefore(bar, next);
+  else parent.insertBefore(bar, previous && previous.parentNode === parent ? previous.nextSibling : parent.firstChild);
 }
 
 // Open the search bar
@@ -4527,6 +4573,7 @@ function getMarkdownViewer() {
     markdownViewer = createMarkdownViewer({
       onOpen: dismissResumeHintOnViewerOpen,
       focusTerminal: () => { try { terminal.focus(); } catch {} },
+      terminalDock,
       readMarkdownFile: (filePath) => window.pty.readMarkdownFile(filePath),
       statMarkdownFile: (filePath, imagePaths) => window.pty.statMarkdownFile(filePath, imagePaths),
       submitMarkdownThreads: (payload) => window.pty.mdAddThreads(payload),
@@ -4550,6 +4597,8 @@ function getMarkdownViewer() {
       },
       platform: window.pty.platform,
       getTerminalMetrics: () => {
+        // Under the single column the terminal is not where the band snaps to.
+        if (terminalDock.isDocked()) return null;
         const rect = screenElement.getBoundingClientRect();
         return {
           top: rect.top,

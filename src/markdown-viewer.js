@@ -1447,6 +1447,8 @@ function createMarkdownViewer({
   openDocPath,
   getTerminalMetrics,
   focusTerminal,
+  // The shell's terminal, shown under the single column (src/terminal-dock.js).
+  terminalDock,
   openSearchBar,
   closeSearchBar,
   getSearchState,
@@ -1814,6 +1816,7 @@ function createMarkdownViewer({
       onReattached: () => redrawAfterFullView(),
       onNext: () => { if (state.tableFocus) openNextWaitingInTableFocus(); else goToNextWaitingInColumn(); },
       onSend: () => sendFromFullView(),
+      terminal: terminalDock || null,
     });
     state.spreadLayout = spreadLayout;
     // The viewports are the scrollers ("panes" to the rest of the code); the
@@ -8948,7 +8951,7 @@ function createMarkdownViewer({
   // retires that doc's poll.
   function resetForNextDoc() {
     fullscreenViewer.close(false);
-    exitFullView({ restore: false });
+    exitFullView({ restore: false, follows: true });
     const token = ++state.openToken;
     reservedArticleImages.clear();
     stopMarkdownAutoRefresh();
@@ -9143,7 +9146,7 @@ function createMarkdownViewer({
   // another doc takes it). rearm: false when the band is rolling up, which
   // drops the armed target anyway. all: the screen itself is gone, so a
   // table opened from the column does not go back to it.
-  function exitTableFocus({ restore = true, rearm = true, all = false } = {}) {
+  function exitTableFocus({ restore = true, rearm = true, all = false, follows = false } = {}) {
     const focus = state.tableFocus;
     if (!focus || !fullView) return false;
     // A close asked for while the window is still animating into full screen
@@ -9160,7 +9163,7 @@ function createMarkdownViewer({
     if (!restore) {
       state.tableFocus = null;
       if (state.barHint && band.barRight) band.barRight.insertBefore(state.barHint, band.barRight.firstChild);
-      fullView.leave();
+      fullView.leave({ follows });
       return true;
     }
     // The armed cell crosses to the page; with none armed here, the page's
@@ -9411,7 +9414,7 @@ function createMarkdownViewer({
 
   // restore: false when the document itself is going (the band closes, or
   // another doc takes it). rearm: false when the band is rolling up.
-  function exitColumnFocus({ restore = true, rearm = true } = {}) {
+  function exitColumnFocus({ restore = true, rearm = true, follows = false } = {}) {
     const focus = state.columnFocus;
     if (!focus || !fullView) return false;
     // A close asked for while the window is still animating into full screen
@@ -9436,7 +9439,7 @@ function createMarkdownViewer({
     }
     state.columnFocus = null;
     if (state.barHint && band.barRight) band.barRight.insertBefore(state.barHint, band.barRight.firstChild);
-    fullView.leave();
+    fullView.leave({ follows });
     if (!restore || focus.page.token !== state.openToken || !state.primaryPane) return true;
     state.spreadGridTop = focus.page.gridTop;
     updateBottomSpacer();
@@ -11027,6 +11030,9 @@ function createMarkdownViewer({
       if (typeof openSearchBar === 'function') openSearchBar('markdown');
       return;
     }
+    // A key typed in the terminal under the column is the terminal's: its
+    // letters are no comment, and its Esc and Tab are the CLI's.
+    if (terminalDock && terminalDock.owns(event.target)) return;
     if (fullViewState() && event.key === 'Tab' && !event.metaKey && !event.ctrlKey && !event.altKey
       && keepTabInFullView(event)) return;
     const searchBarTarget = event.target && event.target.closest
@@ -11291,6 +11297,9 @@ function createMarkdownViewer({
     // Where the window's search bar is drawn for this viewer: inside a
     // full-screen view, which covers the window; null for the window itself.
     getSearchHost: () => (fullViewState() ? state.scroll : null),
+    // The keyboard to the document in a full-screen view, from the terminal
+    // shown under it.
+    focusFullView: () => { if (fullViewState()) focusViewer(); },
     hide: () => band.hide(),
     withdraw: () => band.withdraw(),
     isOpen,

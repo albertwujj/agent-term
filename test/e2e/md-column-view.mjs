@@ -197,20 +197,25 @@ try {
   await page.keyboard.press('Space');
   await page.waitForTimeout(200);
   const afterSpace = (await view()).scrollTop;
-  assert.ok(afterSpace - afterArrow > 500, `Space scrolls a screen (${afterSpace - afterArrow})`);
+  // A screen is what the column has of it, above the terminal.
+  const screenful = await page.evaluate(() => document.querySelector('.primary .md-page-viewport').clientHeight);
+  assert.ok(afterSpace - afterArrow > screenful * 0.75 && afterSpace - afterArrow <= screenful,
+    `Space scrolls a screen (${afterSpace - afterArrow} of ${screenful})`);
 
   // --- a double click beside another block brings it to the middle ---
   const lower = await page.evaluate(() => {
     const article = document.querySelector('.primary .md-viewer-body');
     const vp = article.parentElement.getBoundingClientRect();
+    // The lowest paragraph shown whole: the column's window ends where the
+    // terminal under it begins.
     const el = [...article.querySelectorAll('p')].filter((p) => {
       const r = p.getBoundingClientRect();
-      return r.top > vp.top + vp.height * 0.7 && r.bottom < vp.bottom - 10;
-    })[0];
+      return r.top > vp.top + vp.height * 0.5 && r.bottom < vp.bottom - 2;
+    }).at(-1);
     return el.textContent.trim().split(' ').slice(0, 2).join(' ') + ' ';
   });
   at = await beside(lower, 'left');
-  assert.ok(Math.abs(at.b.middle) > 150, 'it is well off the middle');
+  assert.ok(Math.abs(at.b.middle) > 80, `it is well off the middle (${at.b.middle})`);
   await page.mouse.dblclick(at.x - 60, at.y);
   await page.waitForTimeout(1200);
   b = await block(lower);
@@ -375,6 +380,11 @@ try {
   await settle();
   await page.mouse.move(750, 400);
   await page.mouse.wheel(0, 100000); // the end of the document, where the table is
+  await page.waitForTimeout(400);
+  // The column's window is short of the screen by the terminal under it,
+  // and the table is taller than what is left: back up to its header.
+  const above = (await tableView()).tableTop;
+  if (above < 60) await page.mouse.wheel(0, above - 60);
   await page.waitForTimeout(400);
   const inColumn = await tableView();
   assert.ok(inColumn.column && inColumn.tableWidth < 700 && inColumn.tableTop > 0, `in the column the table is as narrow as the text (${JSON.stringify(inColumn)})`);

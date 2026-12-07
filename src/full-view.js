@@ -34,6 +34,9 @@
 const VIEW_CLASS = 'md-full-view'; // either view
 const FOCUS_CLASS = 'md-table-focus'; // a table alone
 const COLUMN_CLASS = 'md-column-focus'; // the document in one column
+// How long a view left for another document waits for that document's view
+// before the terminal is given its own size back: a file read and a frame.
+const FOLLOWING_VIEW_MS = 1200;
 // The shell's key handlers (viewer chords, the terminal's Esc) stand down
 // while anything owns the screen; the image viewer's panel carries it too.
 const SURFACE_CLASS = 'at-fullscreen-surface';
@@ -194,6 +197,11 @@ function ensureStyles() {
       position: sticky; bottom: 8px; z-index: 3;
       box-shadow: 0 6px 18px rgba(15, 23, 42, 0.18);
     }
+    /* Where the terminal is shown under the column (src/terminal-dock.js
+       puts it there). A table has the whole screen. */
+    .md-full-view-terminal { display: flex; flex: 0 0 auto; justify-content: center; min-height: 0; }
+    .md-full-view-terminal:empty,
+    .${FOCUS_CLASS} > .md-full-view-terminal { display: none; }
     .md-full-view-bar {
       display: flex; align-items: center; flex: 0 0 auto; gap: 10px;
       min-height: 26px; padding: 7px 10px; background: #30343c; color: #f0f2f5;
@@ -240,13 +248,15 @@ function ensureStyles() {
 // to leave the view too. onReattached: the host was taken out of full screen
 // after leave() had returned (see leaveFullscreen), so the viewer redraws
 // what that undid. onNext, onSend: the bar's count of what is waiting (it
-// opens the next of it) and its Send.
-function createFullView(host, { onClose, onExit, onReattached, onNext, onSend } = {}) {
+// opens the next of it) and its Send. terminal: the shell's terminal, to
+// show under the column (src/terminal-dock.js); absent, nothing is shown.
+function createFullView(host, { onClose, onExit, onReattached, onNext, onSend, terminal } = {}) {
   let current = null;
   let moving = null; // 'in' | 'out': the window is animating that way for this view
   let movingTimer = 0;
   let ownsWindow = false; // the window is full screen because this view asked
   let windowFullscreen = null; // main's last word; null where nothing reports
+  let releaseTimer = 0;
   const waiting = [];
 
   function began(direction) {
@@ -329,6 +339,32 @@ function createFullView(host, { onClose, onExit, onReattached, onNext, onSend } 
     }
   });
 
+  // The terminal comes into the column once the window has stopped: its
+  // width is the screen's to set, and one change of width is all the view
+  // asks of it. Its room is there from the start (enter).
+  function showTerminal(entry) {
+    whenStill(() => {
+      if (current !== entry || entry.kind !== COLUMN_CLASS) return;
+      if (moving) showTerminal(entry); // a window that began to move again
+      else terminal.dock(entry.slot);
+    });
+  }
+
+  // The terminal's own size again, once the window is back where it was.
+  // wait: a view may follow this one (another document, opened in the
+  // column this one was in) and takes the hold back, where a release at
+  // once would have the terminal change width twice for nothing.
+  function releaseTerminal(wait = 0) {
+    clearTimeout(releaseTimer);
+    const release = () => whenStill(() => {
+      if (current) return;
+      if (moving) releaseTerminal();
+      else terminal.release();
+    });
+    if (wait) releaseTimer = setTimeout(release, wait);
+    else release();
+  }
+
   // What a view says of itself: its name, and what its bar's buttons do.
   // The three views are named for what is on the screen (VIEW_NAMES), and a
   // button carries the name of the view it goes to. So the button that
@@ -366,6 +402,11 @@ function createFullView(host, { onClose, onExit, onReattached, onNext, onSend } 
     if (column) host.style.removeProperty('--md-table-columns');
     for (const toast of host.querySelectorAll('.md-full-view-toast')) toast.remove();
     name(current);
+    // The terminal is the column's: home while a table has the screen.
+    if (terminal && current.slot) {
+      if (column) { terminal.reserve(current.slot); showTerminal(current); }
+      else terminal.undock();
+    }
     return true;
   }
 
@@ -406,15 +447,25 @@ function createFullView(host, { onClose, onExit, onReattached, onNext, onSend } 
     pending.append(count, send);
     bar.append(space, pending, close);
     const kind = column ? COLUMN_CLASS : FOCUS_CLASS;
-    current = { anchorId, kind, back: 'pages', style, bar, pending, count, send, close, asked: false, entered: false };
+    // The column has the terminal under it; a table opened from the pages
+    // has the screen to itself.
+    const slot = column && terminal ? document.createElement('div') : null;
+    if (slot) slot.className = 'md-full-view-terminal';
+    current = { anchorId, kind, back: 'pages', style, bar, slot, pending, count, send, close, asked: false, entered: false };
     host.classList.add(VIEW_CLASS, kind, SURFACE_CLASS);
     host.setAttribute('role', 'region');
     name(current);
     host.setAttribute('tabindex', '-1'); // the viewer's keys rest here (focusViewer)
+    if (slot) host.appendChild(slot);
     host.appendChild(bar);
+    // Under either view the terminal keeps the size it has: the window is
+    // about to change its own.
+    if (terminal) terminal.hold();
+    if (slot) terminal.reserve(slot);
     // A window still on its way back from the last view is asked when it
     // has arrived (still()); until then the view fills the window it has.
     if (moving !== 'out') request(current);
+    if (slot) showTerminal(current);
     // Full screen takes Esc for itself and leaves; held, it stays the page's
     // key, so Esc backs out of a comment or an edit before it closes the view.
     try {
@@ -432,10 +483,15 @@ function createFullView(host, { onClose, onExit, onReattached, onNext, onSend } 
     current.style.textContent = tableFocusRules(anchorId);
   }
 
-  function leave() {
+  // follows: the viewer is leaving for a document that may open in a view
+  // of its own.
+  function leave({ follows = false } = {}) {
     if (!current) return false;
-    const { style, bar, kind } = current;
+    const { style, bar, kind, slot } = current;
     current = null;
+    // Home first: the host is about to be taken out of the document.
+    if (terminal) terminal.undock();
+    if (slot) slot.remove();
     style.remove();
     bar.remove();
     for (const toast of host.querySelectorAll('.md-full-view-toast')) toast.remove();
@@ -447,6 +503,7 @@ function createFullView(host, { onClose, onExit, onReattached, onNext, onSend } 
     if (!leaveFullscreen()) {
       try { if (navigator.keyboard && navigator.keyboard.unlock) navigator.keyboard.unlock(); } catch {}
     }
+    if (terminal) releaseTerminal(follows ? FOLLOWING_VIEW_MS : 0);
     return true;
   }
 

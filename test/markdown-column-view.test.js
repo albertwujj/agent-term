@@ -7,13 +7,17 @@
 // the wheel scroll it, a comment queued in it is queued on the page, the
 // agent's write keeps the reader's place by its block, and Esc leaves it
 // once nothing is armed. A jump from the terminal to a line opens it on
-// that line's block. jsdom has no layout and no full screen: the boxes
+// that line's block. The terminal is under it all the while (the real
+// src/terminal-dock.js around a terminal that records what is asked of it):
+// its keys are the CLI's, a table sends it home, and its width follows what
+// can be seen of it. jsdom has no layout and no full screen: the boxes
 // below stand in for one (every block 80px tall, 100px apart), and what the
-// screen really shows is test/e2e/md-column-view.mjs.
+// screen really shows is test/e2e/md-column-view.mjs and
+// test/e2e/md-column-terminal.mjs.
 
 const { JSDOM } = require('jsdom');
 
-const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', {
+const dom = new JSDOM('<!doctype html><html><head></head><body><div id="terminal"><textarea class="xterm-helper-textarea"></textarea></div></body></html>', {
   pretendToBeVisual: true,
 });
 global.window = dom.window;
@@ -96,7 +100,34 @@ let searches = 0;
 const searchBar = { isOpen: false, scope: 'markdown' };
 const store = { version: 1, turn: 1, threads: [] };
 const noop = () => {};
+// The shell's terminal: 150 columns by 24 rows at home, cells 8 by 16.
+const { createTerminalDock } = require('../src/terminal-dock');
+const terminalEl = document.getElementById('terminal');
+const typing = terminalEl.querySelector('textarea');
+const shell = {
+  cols: 150,
+  rows: 24,
+  resizes: [],
+  fits: 0,
+  covered: false, // under a viewer's full band
+  options: { overviewRuler: { width: 10 } },
+  resize(cols, rows) { this.resizes.push(`${cols}x${rows}`); this.cols = cols; this.rows = rows; },
+  focus() { typing.focus(); },
+  onRender: () => ({ dispose() {} }),
+  onScroll: () => ({ dispose() {} }),
+  buffer: { active: { baseY: 0, viewportY: 0, cursorY: 0, getLine: () => ({ translateToString: () => '$ ' }) } },
+};
+const terminalDock = createTerminalDock({
+  terminal: shell,
+  container: terminalEl,
+  fit: () => { shell.fits += 1; shell.cols = 150; },
+  covered: () => shell.covered,
+  measure: () => ({ width: 8, height: 16 }),
+});
+const terminalHome = () => terminalEl.parentNode === document.body;
+
 const viewer = createMarkdownViewer({
+  terminalDock,
   readMarkdownFile: async () => ({ success: true, path: '/fake/column.md', content: disk, mtimeMs: mtime, size: disk.length }),
   statMarkdownFile: async () => ({ success: true, mtimeMs: mtime, size: disk.length }),
   submitMarkdownThreads: async () => ({ success: true, data: store }),
@@ -353,6 +384,104 @@ async function run() {
   await viewer.open({ filePath: '/fake/column.md', line: 15 });
   await sleep(60);
   check('a line asked for on the pages lands on the pages', !inColumn() && paragraph(6).classList.contains('md-landing-target'));
+
+  // --- the terminal under the column ---
+  {
+    const slot = () => host().querySelector('.md-full-view-terminal');
+    const inTable = () => host().classList.contains('md-table-focus');
+    const header = () => copy(0).querySelector('table th');
+    const column = async () => { mouse(document.querySelector('.md-single-column'), 'click', {}); await sleep(20); };
+    const esc = async () => { key(host(), { key: 'Escape' }); await sleep(20); };
+    check('through all of the above it went home each time', terminalHome() && !terminalDock.isDocked() && !terminalDock.isHeld() && shell.cols === 150,
+      [terminalHome(), terminalDock.isDocked(), terminalDock.isHeld(), shell.cols]);
+    check('and its height was never asked to change', shell.resizes.every((size) => size.endsWith('x24')), shell.resizes);
+    let resizes = shell.resizes.length;
+    let fits = shell.fits;
+    const asked = () => { const out = [shell.resizes.slice(resizes).join(), shell.fits - fits]; resizes = shell.resizes.length; fits = shell.fits; return out; };
+
+    await column();
+    check('the column has the terminal under it', inColumn() && !!slot() && slot().contains(terminalEl) && terminalDock.isDocked());
+    check('above the view\'s bar', slot().nextElementSibling === document.querySelector('.md-full-view-bar'));
+    let did = asked();
+    check('at a reading width, as tall as it was', did[0] === '100x24' && did[1] === 0, did);
+
+    // Its keys are the CLI's.
+    typing.focus();
+    const top = scroller().scrollTop;
+    key(typing, { key: 'PageDown' });
+    key(typing, { key: 'Escape' });
+    key(typing, { key: 'Tab' });
+    key(typing, { key: 'n' });
+    await sleep(20);
+    check('a key in the terminal is the CLI\'s: the column does not scroll', scroller().scrollTop === top, [top, scroller().scrollTop]);
+    check('nor close, nor take a comment', inColumn() && !card());
+    const found = searches;
+    key(typing, { key: 'f', metaKey: true });
+    check('the find chord there is still the document\'s', searches === found + 1 && searchBar.isOpen);
+    searchBar.isOpen = false;
+    viewer.closeSearch();
+    typing.focus();
+    viewer.focusFullView();
+    check('the viewer can take the keyboard back', !terminalEl.contains(document.activeElement) && host().contains(document.activeElement),
+      document.activeElement && document.activeElement.className);
+    key(host(), { key: 'PageDown' });
+    check('and its keys are the column\'s again', scroller().scrollTop > top, [top, scroller().scrollTop]);
+
+    // A table has the screen to itself.
+    mouse(header(), 'dblclick', { clientX: 450, clientY: 5, detail: 2 });
+    await sleep(20);
+    check('a table over the column sends the terminal home', inTable() && terminalHome() && !terminalDock.isDocked(),
+      [host().className, terminalHome(), terminalDock.isDocked(), !!header(), hint()]);
+    did = asked();
+    check('as it is, the view still holding its size', terminalDock.isHeld() && did[0] === '' && did[1] === 0, did);
+    await esc();
+    check('and the column has it back', inColumn() && slot().contains(terminalEl) && terminalDock.isDocked());
+    did = asked();
+    check('at no cost', did[0] === '' && did[1] === 0, did);
+    await esc(); // the table it came back to, armed
+
+    // Pages that cover the terminal whole: its width waits.
+    shell.covered = true;
+    await esc();
+    check('Esc leaves the column, and the terminal is home', !inColumn() && terminalHome() && !slot());
+    did = asked();
+    check('under the full band it keeps the column\'s width', terminalDock.isHeld() && shell.cols === 100 && did[0] === '' && did[1] === 0, did);
+    await column();
+    did = asked();
+    check('so the column again asks nothing of it', slot().contains(terminalEl) && did[0] === '' && did[1] === 0, did);
+    await esc();
+    shell.covered = false; // the band rolls up
+    terminalDock.settle();
+    did = asked();
+    check('in sight again, it is fitted once', !terminalDock.isHeld() && shell.cols === 150 && did[0] === '' && did[1] === 1, did);
+
+    // Pages that leave the terminal in sight (the band at its golden size).
+    await column();
+    await esc();
+    did = asked();
+    check('left with the terminal in sight: one width in, one fit out', did[0] === '100x24' && did[1] === 1 && !terminalDock.isHeld(), did);
+
+    // A table from the pages never shows it.
+    mouse(header(), 'dblclick', { clientX: 450, clientY: 5, detail: 2 });
+    await sleep(20);
+    check('a table from the pages holds its size and does not show it', inTable() && terminalDock.isHeld() && terminalHome() && !slot());
+    await esc();
+    did = asked();
+    check('and leaves it as it was', !inTable() && !terminalDock.isHeld() && did[0] === '', did);
+    await esc(); // the table, armed on the pages
+
+    // Another document's line, opened while the column is up.
+    await column();
+    asked();
+    await viewer.open({ filePath: '/fake/column.md', line: 15, view: 'column' });
+    await sleep(60);
+    did = asked();
+    check('a jump made from the column keeps the terminal under it', inColumn() && slot().contains(terminalEl) && did[0] === '' && did[1] === 0, did);
+    viewer.close();
+    await sleep(20);
+    did = asked();
+    check('closing the viewer sends it home, fitted', terminalHome() && !terminalDock.isHeld() && did[1] === 1, did);
+  }
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

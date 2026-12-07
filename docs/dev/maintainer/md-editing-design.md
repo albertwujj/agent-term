@@ -1729,6 +1729,88 @@ it comes back to, and a table opened over it and closed again;
 `test/e2e/diff-row-click.mjs` clicks each row of a diff in the terminal
 and finds the column up on its line, and the terminal's keyboard after.
 
+## The terminal under the column (2026-12-06)
+
+A passage is discussed with the agent while it is read: a question typed at
+the prompt, its answer read, a comment left on the paragraph, the next
+question. The column takes the whole screen, so each question meant leaving
+it. The column's measure leaves the rest of a wide screen empty, and the
+prompt is what that space is for: the bottom centre of the view is the
+terminal (`src/terminal-dock.js`).
+
+**It is the terminal, not a copy.** A full-screen element is all the window
+shows, so the terminal's own element (`#terminal`) is moved into the view
+and moved back when the view goes (`dock`, `undock`). Its keys, its mouse,
+its links and what the CLI draws are what they are at home, and nothing is
+mirrored. The view gives it a slot above its bar
+(`.md-full-view-terminal`), sized from the first frame so the document
+does not move when the terminal arrives; the terminal arrives once the
+window has stopped (`showTerminal`), because its width is the screen's to
+set. A table full screen has the screen to itself: the terminal goes home
+while one is up and comes back with the column (`swap`).
+
+**Its height is never changed; its width changes once each way.** A CLI
+that draws inline (Claude Code's default renderer, which is the supported
+one) answers a change of size by repainting its screen, while the terminal
+re-wraps what is above it. Where the two disagree, a stale copy of part of
+the screen is left in the scrollback. Measured in the app with a resumed
+Claude Code session, counting a phrase of the last reply with the
+terminal's search before and after each change:
+
+| change | cost | stale rows left |
+| --- | --- | --- |
+| shorter (65 to 15 rows) | 20 to 60 ms, one screen repainted | none |
+| taller (15 to 65 rows) | the same | every row the taller screen uncovers, about 50 |
+| narrower (264 to 92 columns) | the same; xterm's re-wrap under 50 ms at 5,000 lines, 100 to 270 ms at 100,000 | one line, or the screen's top rows when it held long lines |
+| wider (92 to 264 columns) | the same | none with short lines, a block with long ones |
+
+So the terminal keeps the rows it had, laid out at its full height inside a
+window sixteen rows tall that shows the last of them (`SHOWN_ROWS`,
+`.at-terminal-dock-rows`), as the viewer's band covers the terminal's top
+without resizing it. The window is kept on the last rows with anything on
+them (`emptyRowsBelow`, `follow`): a CLI's prompt is at the bottom of its
+screen, a shell that has just started has it at the top. Scrolling the
+terminal back scrolls what the window shows. The width is a reading measure
+(`MAX_COLS`, a hundred columns, or what fits), asked for once when the
+terminal is first shown.
+
+**Nothing else resizes it while a view has the screen** (`hold`,
+`release`). Going full screen used to re-fit the terminal to the growing
+window and again to the shrinking one, under the view, where nobody saw it
+and the taller screen left its fifty rows; every re-fit now asks the dock
+first (`fitTerminal`). The width goes back when the terminal itself is next
+in sight (`settle`): at once when the column is left for the terminal or
+for pages that leave its bottom showing, and not while the pages' band
+covers it whole, so going between the pages and the column costs nothing
+however often it is done. A document opened from the column leaves one
+view for another, and the release waits for the second (`leave({ follows
+})`). What is left is the cost of one visit: a width in and a width out,
+which with long lines on the screen leaves a few stale rows each way. The
+two-screen redraw that would remove them is the CLI's to do.
+
+**The keyboard is where the last click was, and one chord moves it.** A
+key in the docked terminal is the CLI's, Esc and Tab included
+(`terminalDock.owns` in `handleDocumentKeydown`); the find chord alone is
+still the document's. A click on the document takes the keyboard back, and
+the chord that elsewhere shows the viewer or the terminal
+(`Ctrl/Cmd+Shift+O`) moves it from one to the other, since here both are
+shown (`handleViewerShortcut`). The terminal recedes as it does under an
+open viewer and comes forward, with the session's hue along its top, while
+the keyboard is in it. Typing in it does not roll the viewer up, as typing
+at home does (`withdrawViewersOnInput`): using the terminal there is not
+leaving the document. A batch sent to the prompt puts the keyboard in it.
+
+Costs. Commenting on the terminal's output stands down while it is docked
+(the freeze, the pill and the composer are drawn on the window, under the
+view), as do its hover hints. The column is sixteen rows shorter. The
+margins beside the column are still empty.
+
+`test/terminal-dock.test.js` holds the dock to its promises about the
+grid's size on a terminal that records what is asked of it;
+`test/markdown-column-view.test.js` runs the column with that dock under
+it; `test/e2e/md-column-terminal.mjs` types in the docked terminal in the
+app and reads the pty's own resizes and `stty size`.
+
 ## Search in a full-screen view (2026-12-06)
 
 The search bar is the window's (`#search-bar`, the renderer's), and a
