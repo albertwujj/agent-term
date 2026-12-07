@@ -333,6 +333,25 @@ try {
   const toggleChord = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('viewer-shortcut', 'toggle'));
   const leaving = await block(lower);
   v = await view();
+  // A view fills the window under the session's bar: the pinned prompt and
+  // the hue line under it stay over the document, as over the terminal.
+  const underBar = () => page.evaluate(() => {
+    const view = document.querySelector('.md-viewer-scroll').getBoundingClientRect();
+    const chrome = document.querySelector('.at-chrome').getBoundingClientRect();
+    const line = document.querySelector('.at-chrome-hue-divider').getBoundingClientRect();
+    const band = document.querySelector('.vb-shell.vb-md').getBoundingClientRect();
+    const on = (x, y) => { const el = document.elementFromPoint(x, y); return !!el && !!el.closest('.at-chrome'); };
+    return {
+      barSeen: on(chrome.left + 40, chrome.top + chrome.height / 2) && on(chrome.right - 4, chrome.bottom - 2),
+      top: view.top, bandTop: band.top, barBottom: chrome.bottom, lineBottom: line.bottom,
+      toTheBottom: Math.abs(view.bottom - innerHeight) <= 1, across: Math.abs(view.width - innerWidth) <= 1,
+    };
+  });
+  let under = await underBar();
+  assert.ok(under.barSeen && under.top === under.bandTop && under.top >= under.barBottom && under.top >= under.lineBottom,
+    `the column begins where the band does, under the session's bar and its hue line (${JSON.stringify(under)})`);
+  assert.ok(under.toTheBottom && under.across, `and has the window from there down (${JSON.stringify(under)})`);
+
   // The band's bar is under the column, so what it holds is in the
   // column's: the document's name, the copy button, the two columns, the
   // terminal as the way out, and the document's close.
@@ -484,6 +503,9 @@ try {
   assert.ok(t.tableWidth > t.width - 80 && t.paragraphs === 0, `alone and as wide as the screen (${JSON.stringify(t)})`);
   assert.equal(screenChanges, 0, 'on the screen the column had: the window does not move');
   assert.equal(t.out, '\u2190 Single column', 'its button out names the column it goes back to');
+  under = await underBar();
+  assert.ok(under.barSeen && under.top === under.bandTop && under.toTheBottom && under.across,
+    `a table alone is under the session's bar too (${JSON.stringify(under)})`);
   assert.ok(t.focusInView, 'with the keyboard');
   // A comment on a cell there is the column's too.
   const cellPoint = (row, col) => page.evaluate(([row, col]) => {

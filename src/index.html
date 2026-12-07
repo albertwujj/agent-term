@@ -23,6 +23,14 @@
       color-scheme: dark;
       -webkit-font-smoothing: antialiased;
     }
+    /* Where a view that fills the window begins (src/full-view.js, the
+       image's panel in src/fullscreen-viewer.js): where the terminal and
+       the viewer's band begin, under the session's bar and its hue line.
+       The pinned prompt and the session's colour say whose window this is
+       and what it was asked, over a document as over the terminal. */
+    body {
+      --at-view-top: calc(var(--at-chrome-height, 0px) + var(--at-chrome-bottom-gap, 0px) + var(--at-launcher-height, 0px));
+    }
     #terminal {
       /* On Windows, titleBarOverlay reserves the chrome-bar height above the
          renderer body, so the body starts below the bar — terminal fills
@@ -83,13 +91,13 @@
        bar to clear, and a scrollbar down the right edge of the document,
        which the terminal may be beside (terminal-dock.js). */
     .at-fullscreen-surface > #search-bar {
-      top: 10px;
+      top: calc(var(--at-view-top, 0px) + 10px);
       right: calc(var(--at-terminal-right, 0px) + 28px);
       max-width: calc(100vw - var(--at-terminal-right, 0px) - 56px);
     }
     /* A search of the terminal beside the column is over the terminal. */
     .at-fullscreen-surface > #search-bar.for-terminal {
-      top: 24px;
+      top: calc(var(--at-view-top, 0px) + 24px);
       right: 14px;
       max-width: calc(var(--at-terminal-right, 100vw) - 28px);
     }

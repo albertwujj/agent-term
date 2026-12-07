@@ -57,7 +57,11 @@ try {
   await page.waitForSelector('.xterm-helper-textarea');
   await page.waitForTimeout(1200);
   if (await page.locator('.at-picker-overlay').count()) await page.keyboard.press('Escape');
-  await page.setViewportSize({ width: 1500, height: 900 });
+  // A view has the window under the session's bar and, before a CLI is
+  // started, the launcher's strip: 92 px here. The window is that much
+  // taller than the 900 the view is laid out in below.
+  const WINDOW_H = 992;
+  await page.setViewportSize({ width: 1500, height: WINDOW_H });
   await app.evaluate(({ ipcMain }, [doc, source]) => {
     globalThis.__doc = { source, mtimeMs: 1 };
     globalThis.__store = { version: 1, turn: 0, threads: [] };
@@ -223,7 +227,10 @@ try {
   let v = await view();
   await shot('entered');
   assert.deepEqual(v.shownBlocks, ['table'], 'only the table is on screen');
-  assert.deepEqual([v.viewport.left, v.viewport.top, v.viewport.right], [0, 0, v.window.width]);
+  // The view begins where the band does, under the session's bar.
+  const bandTop = await page.evaluate(() => Math.round(document.querySelector('.vb-shell.vb-md').getBoundingClientRect().top));
+  assert.ok(bandTop > 0, `the session's bar is over the view: ${bandTop}`);
+  assert.deepEqual([v.viewport.left, v.viewport.top, v.viewport.right], [0, bandTop, v.window.width]);
   assert.deepEqual(v.washed, [], 'it opens with nothing armed');
   assert.equal(v.hint, '');
   assert.equal(v.activeIn, 'table view', 'the keyboard is the view\'s: the window under it is inert');
@@ -234,7 +241,7 @@ try {
   await page.waitForTimeout(200);
   v = await view();
   assert.ok(v.scroll.top > 400, `PageDown scrolls a screenful (${v.scroll.top})`);
-  assert.equal(v.head.top, 0, 'the header row stays at the top');
+  assert.equal(v.head.top, bandTop, 'the header row stays at the top of the view');
   const paged = v.scroll.top;
   await page.keyboard.press('ArrowDown');
   await page.waitForTimeout(200);
@@ -752,7 +759,7 @@ try {
   });
   await shot('nested');
   assert.deepEqual(nested.stray, [], 'the quote\'s own paragraph is not shown');
-  assert.deepEqual([nested.top, nested.left], [0, 16], 'the table sits where any table does');
+  assert.deepEqual([nested.top, nested.left], [bandTop, 16], 'the table sits where any table does');
   const nestedCell = await page.evaluate(() => {
     const box = document.querySelector('.primary .md-viewer-body blockquote table').rows[1].cells[1].getBoundingClientRect();
     return { x: box.left + 16, y: box.top + box.height / 2 };

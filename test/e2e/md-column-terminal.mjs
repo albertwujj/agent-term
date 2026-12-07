@@ -252,6 +252,13 @@ try {
       article: rect(document.querySelector('.primary .md-viewer-body')),
       edges: ['::before', '::after'].map((part) => getComputedStyle(document.querySelector('.primary .md-viewer-body'), part).content),
       bar: document.querySelector('.md-full-view-bar') ? rect(document.querySelector('.md-full-view-bar')) : null,
+      // Where a view begins: where the band does, under the session's bar.
+      top: document.querySelector('.vb-shell.vb-md').getBoundingClientRect().top,
+      sessionBar: (() => {
+        const bar = document.querySelector('.at-chrome').getBoundingClientRect();
+        const hit = document.elementFromPoint(bar.left + 40, bar.top + bar.height / 2);
+        return { bottom: bar.bottom, seen: !!hit && !!hit.closest('.at-chrome') };
+      })(),
       ground: getComputedStyle(scroll).backgroundColor,
       docked: !!rows && rows.contains(terminal),
       home: terminal.parentNode === document.body,
@@ -282,8 +289,9 @@ try {
     assert.ok(Math.abs(shown - Math.round(shown)) < 0.06, `${label}: the terminal shows whole rows: ${shown}`);
     assert.equal(Math.round(shown), Math.min(rows, each), `${label}: its own rows, or as many as the side holds`);
     assert.equal(v.right.rows + Math.round(shown), each, `${label}: with the rows above them drawn over it, the side is full`);
-    assert.ok(Math.abs(v.right.box.right - v.width) <= 1 && v.right.box.top === 0 && Math.abs(v.right.box.bottom - v.bar.top) <= 1,
-      `${label}: the right side fills the screen's right, down to the bar: ${JSON.stringify([v.right.box, v.bar.top])}`);
+    assert.ok(v.sessionBar.seen && v.top >= v.sessionBar.bottom, `${label}: the view is under the session's bar, which is seen: ${JSON.stringify([v.top, v.sessionBar])}`);
+    assert.ok(Math.abs(v.right.box.right - v.width) <= 1 && v.right.box.top === v.top && Math.abs(v.right.box.bottom - v.bar.top) <= 1,
+      `${label}: the right side fills the view's right, from its top down to the bar: ${JSON.stringify([v.right.box, v.top, v.bar.top])}`);
     assert.ok(Math.abs(v.pane.right - v.right.box.left) <= 1, `${label}: from where the document ends: ${v.pane.right} / ${v.right.box.left}`);
     // The frame round the three sheets (src/full-view.js) is one ground:
     // the document's sheet starts level with the foot of the strip that
@@ -314,7 +322,7 @@ try {
     assert.ok(Math.abs(v.article.width - 680) <= 1.5 && v.article.left >= v.pane.left && v.article.right <= v.pane.right,
       `${label}: the column keeps its measure: ${JSON.stringify(v.article)}`);
     if (v.left) {
-      assert.ok(v.left.box.left === 0 && v.left.box.top === 0 && Math.abs(v.left.box.bottom - v.bar.top) <= 1 && Math.abs(v.left.box.right - v.pane.left) <= 1,
+      assert.ok(v.left.box.left === 0 && v.left.box.top === v.top && Math.abs(v.left.box.bottom - v.bar.top) <= 1 && Math.abs(v.left.box.right - v.pane.left) <= 1,
         `${label}: the left side fills the screen's left: ${JSON.stringify(v.left.box)}`);
       assert.ok(Math.abs(v.left.box.width - v.right.box.width) <= 1 && v.left.rows === each - LEFT_SHORT, `${label}: as wide as the right, and full: ${v.left.rows}`);
       assert.ok(Math.abs(v.right.body.bottom - v.left.body.bottom - LEFT_SHORT * cell) <= 1,

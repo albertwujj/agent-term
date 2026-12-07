@@ -84,6 +84,9 @@ function ensureStyles() {
       width: auto; height: auto; margin: 0; border: 0; padding: 0; overflow: visible;
       font: 13px system-ui, sans-serif;
     }
+    /* Filling the window, it begins under the session's bar, as a view
+       does (full-view.js). */
+    .at-fullscreen-viewer:popover-open { top: var(--at-view-top, 0px); }
     .at-fullscreen-toolbar {
       display: flex; align-items: center; justify-content: flex-end;
       flex-wrap: wrap; flex: 0 0 auto; gap: 6px; padding: 7px 10px; background: #30343c;

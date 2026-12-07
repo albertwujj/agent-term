@@ -52,6 +52,8 @@
 //   · Before a CLI, the start line is a click target: the picker again
 //     in this window (onSessionsClick; main decides whether it still may).
 
+const { raise } = require('./top-layer');
+
 const BAR_HEIGHT_PX = 42;
 // The text slot before any CLI. The picker is up or was dismissed and the
 // launcher band sits right under the bar, so the line points there.
@@ -318,6 +320,7 @@ function showJobsPopover(kind, html) {
   pop.className = 'at-chrome-jobs-pop';
   pop.innerHTML = html;
   document.body.appendChild(pop);
+  raise(pop); // over a view that fills the window under the bar
   jobsPopover = pop;
   jobsPopoverKind = kind;
   // The opening gesture's mousedown already happened (we open on click),

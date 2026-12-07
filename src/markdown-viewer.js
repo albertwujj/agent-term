@@ -1765,13 +1765,13 @@ function createMarkdownViewer({
       // key events below also update a pointer already resting on the button.
       copyBtn.button.addEventListener('pointerenter', handleCopyModifier);
       copyBtn.button.addEventListener('pointermove', handleCopyModifier);
-      const expandTableBtn = band.makeBtn(VIEW_NAMES.table, 'This table alone, full screen (or double-click its header)', () => {
+      const expandTableBtn = band.makeBtn(VIEW_NAMES.table, 'This table alone, filling the window (or double-click its header)', () => {
         enterTableFocus(state.activeTarget);
       });
       expandTableBtn.classList.add('md-expand-table');
       // The document in one column, full screen: on the armed block, or where
       // the left page is.
-      const columnBtn = band.makeBtn(VIEW_NAMES.column, 'The document in a single column, full screen (or double-click beside a paragraph)', () => {
+      const columnBtn = band.makeBtn(VIEW_NAMES.column, 'The document in a single column, with the terminal beside it (or double-click beside a paragraph)', () => {
         enterColumnFocus(state.activeTarget);
       });
       columnBtn.classList.add('md-single-column');

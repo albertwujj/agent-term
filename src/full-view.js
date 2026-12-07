@@ -186,6 +186,12 @@ function ensureStyles() {
       background-color: #eef1f5; transition: none; outline: none;
     }
     .${VIEW_CLASS}::backdrop { background: #eef1f5; }
+    /* Filling the window, a view begins where the band does, under the
+       session's bar: the pinned prompt and the hue line under it stay over
+       every view (--at-view-top, index.html). Its backdrop would cover
+       them, and has nothing to cover: the view is the window under them. */
+    .md-viewer-scroll.${VIEW_CLASS}:popover-open { top: var(--at-view-top, 0px); }
+    .${VIEW_CLASS}:popover-open::backdrop { background: none; }
     .${VIEW_CLASS} > .md-spread-layout {
       display: block; flex: 1 1 auto; min-height: 0; height: auto; padding: 0;
     }
