@@ -1270,9 +1270,9 @@ words of their own line on each side (`buildEnvelopeChangeNode` in
 shows alone, and changes on different lines are set apart by a dot. A body
 with no marks, or one with a conflict lead, still shows as text.
 
-## A table full screen is commented and edited there (2026-12-05)
+## A table alone is commented and edited there (2026-12-05)
 
-Full screen used to show a copy of the table, to read only. It now shows the
+The view of a table alone used to show a copy of the table, to read only. It now shows the
 page's own table (`src/full-view.js`): the viewer's scroll element
 takes the screen, and a stylesheet keyed to the table's anchor id hides
 everything in the left page's article but the table, the blocks it is nested
@@ -1373,7 +1373,7 @@ now the cell's, as a comment is.
   cell's column and its row's first cell (`cellLabel`), and each edited cell
   rests as a row of its own under the table, captioned the same, in the
   table's order; the row opens that cell's edit again. Revert drops that
-  cell's edit alone. Full screen, a cell whose edit has a note wears the
+  cell's edit alone. In the table's own view, a cell whose edit has a note wears the
   corner mark a queued comment's cell does, and the bar counts cells.
 - **Sent, each cell is a thread.** Its envelope is the cell with its marks
   and its anchor is the one a quote from that cell has: the cell's text, its
@@ -1402,7 +1402,7 @@ now the cell's, as a comment is.
   all of the seal that shows. This amends "the page's own tables keep the
   page's model" above as far as the marks go: the rows and the composers
   are still the page's there, and a click on a marked cell opens its queued
-  comment only full screen, where its row is out of reach.
+  comment only in the table's own view, where its row is out of reach.
 
 What the objections above came to. Rows stacked under a table with nothing
 tying each to its cell: each row names its cell and a click on it goes
@@ -1412,7 +1412,7 @@ costs: a selection dragged across cells and typed over leaves marks in each
 of them, which become an edit each, the note going to the cell the selection
 began in.
 
-The note is not moved to the cell full screen. A comment's box sits beside
+The note is not moved to the cell in the table's own view. A comment's box sits beside
 its cell because nothing else is being done there; an edit is typed in the
 cell, and a box at the caret would cover the cells a reader is comparing
 with. The docked strip names its cell instead.
@@ -1431,7 +1431,7 @@ A table is one block, and what is said about a block rests after it. In a
 table that is after its last row. With the cell as the unit that put every
 queued comment, edit note, waiting thread and agent's reply in one list
 below the table, screens or pages from the cells they were about, and the
-open question the full-screen section left ("a sheet would show them at the
+open question the section on a table alone left ("a sheet would show them at the
 cell") was the whole problem once a table had more than a screenful of rows.
 Three arrangements were weighed:
 
@@ -1488,7 +1488,7 @@ edge, and the notch and the close are laid with it
 the columns are measured again after the gaps are set. An observer lays
 them again when a note or the table changes size.
 
-**Full screen** the bar counts what is the user's to act on (the threads
+**In the table's own view** the bar counts what is the user's to act on (the threads
 that need an answer, then what a Send would take, with Send shown only for
 the latter) and steps through the yellowish cells in the table's order. Esc
 closes the cells opened by hand before it closes the table. A row clicked
@@ -1610,7 +1610,7 @@ before.
 Costs. An outline is four lines where a block's mark is one, so a table
 with many scattered changes carries more ink than the page beside it. Cells
 of different ages in one outline are shaded each by its own. A seam under a
-row whose notes are open is drawn under the gap. Full screen nothing turns
+row whose notes are open is drawn under the gap. In the table's own view nothing turns
 to a change, as on a page being read: it pulses where it is.
 
 `test/markdown-change-diff.test.js` covers the pairing;
@@ -1618,18 +1618,18 @@ to a change, as on a page being read: it pulses where it is.
 change, in both copies, and what is not;
 `test/markdown-viewer-landing.test.js` the row a jump lands on;
 `test/e2e/md-table-change-cells.mjs` how the marks are drawn, the page
-turned to, and the same full screen.
+turned to, and the same in the table's own view.
 
 ## The document in one column (2026-12-06)
 
 The spread is for finding a way around a document: two pages as wide as the
 window makes them, which turn. A passage being read closely, commented on
 and edited wants neither the second page beside it nor a turn under it. So
-the document also opens as one column, full screen: the left page's own
+the document also opens as one column, in a view of its own: the left page's own
 article, at a page's measure in the middle of the screen, scrolling
 (`state.columnFocus`).
 
-**It is the page's article, as a table full screen is the page's table.**
+**It is the page's article, as a table alone is the page's table.**
 `src/full-view.js` (once `table-inspector.js`) now serves both views: the
 scroll element takes the screen, the right page is not shown, and the left
 page's viewport scrolls. `md-full-view` is on the host in either,
@@ -1668,10 +1668,10 @@ beside a Send and the button out.
 
 **Three views, one name each.** The views are named for what is on the
 screen (`VIEW_NAMES`): "Two columns" for the pages side by side, "Single
-column" for this one, "Table only" for a table full screen. A button
+column" for this one, "Table only" for a table alone. A button
 carries the name of the view it goes to, wherever it is: the band's bar
 offers "Single column" and, with a table armed, "Table only" (it said
-"Expand table", a verb among nouns); and the button out of a full-screen
+"Expand table", a verb among nouns); and the button out of a
 view names the view under it after a back arrow, "← Two columns", or
 "← Single column" for a table opened from the column (the arrow because
 "Single column" alone, over a table, could be about the table's own
@@ -1708,7 +1708,7 @@ handler. Electron grants it all the same: a request the page made itself,
 six seconds after the last input, was granted too.
 
 **A table opens over it.** The column's measure is a paragraph's, and a
-table of many columns is cramped in it, which is what a table full screen
+table of many columns is cramped in it, which is what a table alone
 is for. A double click on a table's header row is the same gesture in the
 column as on a page, and the table takes the column's place on the screen
 the column has (`fullView.swap`): the host changes its class, its
@@ -1720,11 +1720,11 @@ where it was (`exitTableFocus`). What takes the document away (the band
 rolling up or closing, another document) or the screen (`onExit`, `all`)
 leaves both for the pages the column was opened from.
 
-Costs. Where a view takes the screen (Windows, Linux) an image does not
-open from inside it: its viewer is another element, and one element has
-the screen at a time. Where a view fills the window it opens over the
-column (below). Nothing turns to an agent's change while it is up; the
-change pulses where it is. The right page's copy of every block is still
+Costs. An image did not open from inside it while a view was an element
+with the screen: its viewer is another element, and one element has the
+screen at a time. Filling the window, it opens over the column (below).
+Nothing turns to an agent's change while it is up; the change pulses
+where it is. The right page's copy of every block is still
 in the document, laid out and unseen.
 
 `test/markdown-column-view.test.js` drives entering, the keys, the
@@ -1770,7 +1770,7 @@ scroller is the column between them, its scrollbar at its own edge. The
 sides are there from the first frame, sized for the screen the view is on
 its way to, so the document does not move when the terminal arrives; the
 terminal arrives once the window has stopped (`showTerminal`), because its
-width is the screen's to set. A table full screen has the screen to itself:
+width is the screen's to set. A table alone has the view to itself:
 the terminal goes home while one is up and comes back with the column
 (`swap`).
 
@@ -1972,11 +1972,11 @@ types in the docked terminal in the app, reads the pty's own resizes and
 `stty size`, reads the two sides on from one another on a wide screen, and
 lays the view out on five more screens from 940 by 700 up.
 
-## Search in a full-screen view (2026-12-06)
+## Search in a view (2026-12-06)
 
 The search bar is the window's (`#search-bar`, the renderer's), and a
-full-screen view covers the window, so the find key did nothing in a table
-full screen or in the column. With a jump from the terminal landing in the
+view covers the window, so the find key did nothing in a table
+alone or in the column. With a jump from the terminal landing in the
 column, that was a reader with no search at the place they read most.
 
 **The bar is drawn in the view.** The renderer asks the viewer where the bar
@@ -1987,7 +1987,7 @@ the same wiring; only its parent changes, and its place, since a view has
 no title bar to clear (`.at-fullscreen-surface > #search-bar`).
 
 **A match is scrolled to.** On the pages the spread turns to a match
-(`bringIntoSpread`, which stands down full screen). In a view a match in
+(`bringIntoSpread`, which stands down in a view). In a view a match in
 sight is left where it is, and one out of sight is brought to the middle of
 what is clear: under a table's header row, which stays at the top
 (`showMatchInFullView`). A search starts at the first match on the screen
@@ -1997,7 +1997,7 @@ another, the table being one block. A page drawn again under an open
 search (the poll, a comment resting) goes to no match in a view, which
 keeps its own place.
 
-**A table full screen searches its table.** The rest of the document is
+**A table alone searches its table.** The rest of the document is
 not on screen there, and a match in it could be counted and never gone to
 (`collectMarkdownSearchMatches`). The column searches the document.
 
@@ -2031,10 +2031,13 @@ own button and gestures. So on macOS a view now fills the window and
 leaves the window as it is (`viewsFillWindow`, `preload.js`): a window in
 the middle of the screen keeps its title bar and what is around it, and a
 window the user made full screen gives the view the whole screen, and
-keeps it when the view is left. This is a trial of how it feels; the
-element's own full screen is still what Windows and Linux use, where the
-title bar is drawn inside the window (`titleBarOverlay`) and a view over
-the whole window would cover it and its buttons.
+keeps it when the view is left. Windows and Linux kept the element's own
+full screen for a few hours longer: their title bar is drawn inside the
+window (`titleBarOverlay`), and a view over the whole window would have
+covered it and its buttons. They fill the window too since a view begins
+under the session's bar (below), and "full screen" in this document now
+means the system's and nothing of ours: a view is the single column, a
+table alone or an expanded image, filling the window.
 
 **The view goes into the page's top layer, as a popover**
 (`request`, `leaveTopLayer` in `src/full-view.js`; the image's panel in
@@ -2065,9 +2068,29 @@ view already has its size. A window narrower than the screen has the
 sides that fit it by the same rules: both from about 1462 points across,
 the right alone under that, none under about 970.
 
-The view covers the whole window, the session's bar at its top included
-(the pinned prompt and the session's colour). Whether those should stay
-in sight over a view, in a window and on a full screen, is open.
+**A view begins under the session's bar** (`--at-view-top`, `index.html`).
+At first it covered the whole window, the bar at its top included, and in
+the place a document is read longest nothing said whose window it was or
+what it had been asked. A view now begins where the viewer's band does:
+under the pinned prompt and the hue line, and under the launcher's strip
+while that is up. The view's backdrop, which would have covered them, is
+taken off, the image's panel begins at the same line, the search bar in a
+view is placed from it, and the bar's own popover is raised over a view
+(`top-layer.js`). It costs a view 48 px of height, which at 900 pt is two
+and a half rows of the terminal beside the column.
+
+With the title bar no longer covered, every platform fills the window
+(`viewsFillWindow` is true everywhere): a view cannot be refused, needs no
+gesture, and never moves the window. The element's own full screen is
+left in the code for a page with no preload (a harness), and has not been
+run on Windows since.
+
+How the bar is drawn over a light view is not settled (2026-12-07). As it
+is at home it is a black bar across the top of a light page, the contrast
+the column's frame was drawn to avoid. Drawn: turned to light as the
+terminal beside the column is, and in the lower bar's grey. In a window
+on macOS the system's own title bar is over it, dark because the app is,
+which is not ours to draw as long as the window has one.
 
 `test/markdown-column-view.test.js` and `test/terminal-dock.test.js` hold
 the top layer and the planned width; the e2e tests read a view as up in
@@ -2225,9 +2248,8 @@ reached them.
   first press of a selection. Nothing is picked out while a button is
   down or text is selected in those rows.
 
-**An image opens over the column where a view fills the window**
-(`imageOpensOverColumn`): its panel is a popover too, and goes over the
-view. The notice a runbook raises is placed on the page that is shown
+**An image opens over the column** (`imageOpensOverColumn`): its panel is
+a popover too, and goes over the view. The notice a runbook raises is placed on the page that is shown
 (`lastShown`).
 
 Costs, and what is still not there.
@@ -2237,16 +2259,13 @@ Costs, and what is still not there.
   the window against xterm's own rows, and most of what is on screen in
   the column is drawn rows, which are the page's. It is a build of its
   own, not a move.
-- The session's bar (the pinned prompt, the jobs, the lock, the session's
-  colour), the launcher's and the resume hint's bands and the notice strip
-  are under a view. They are part of the terminal's place at home, not
-  overlays, and whether they belong over a view is the open question of
-  "A view fills the window".
-- Where a view takes the screen (Windows, Linux), full screen is given
-  only to a user's gesture. The band shown again by a click has one; by
-  the chord, which main hears and sends, or by the agent's content, the
-  page may have none, and a refused column lies in the band's box. Not
-  run there.
+- The resume hint's band and the notice strip are under a view; the
+  session's bar and the launcher's strip are over it ("A view fills the
+  window").
+- Windows and Linux fill the window as macOS does, so the column coming
+  back by the chord or by the agent's content is never refused for want
+  of a gesture, as an element's full screen would have been. None of it
+  has been run there.
 - In drawn rows a link is marked only under the pointer, where xterm's
   rows keep theirs underlined; a copy is the page's (no joining of
   wrapped lines, no trimming); right-click paste of a word and the middle
