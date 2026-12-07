@@ -280,14 +280,22 @@ function ensureStyles() {
     .md-full-view-space { flex: 1 1 auto; }
     .md-full-view-pending { display: flex; align-items: center; gap: 8px; }
     .md-full-view-pending[hidden] { display: none; }
+    /* A line of a set height: a sign from another font (the copy button's,
+       the close's) would make its button taller than the rest by its own
+       font's line. */
     .md-full-view-bar button {
       padding: 4px 9px; border: 1px solid #696f79; border-radius: 4px;
-      background: #454b55; color: inherit; cursor: pointer; font: inherit;
+      background: #454b55; color: inherit; cursor: pointer; font: inherit; line-height: 15px;
     }
     .md-full-view-bar button:hover { background: #565e6a; }
     .md-full-view-bar button[hidden] { display: none; }
-    /* The band's own buttons, here while the view is over its bar. */
-    .md-full-view-bar button.vb-btn { width: auto; height: auto; line-height: inherit; }
+    /* The band's own buttons, here while the view is over its bar: at this
+       bar's size, over the band's rules for each of them. */
+    .md-full-view-bar button.vb-btn {
+      width: auto; height: auto; padding: 4px 9px; font: inherit; line-height: 15px;
+      background: #454b55; border-color: #696f79; color: inherit;
+    }
+    .md-full-view-bar button.vb-btn:hover { background: #565e6a; }
     .md-full-view-bar button.md-full-view-shut { padding: 4px 8px; }
     .md-full-view-bar button.md-full-view-count { border-color: transparent; background: none; }
     .md-full-view-bar button.md-full-view-count:hover { background: #454b55; }

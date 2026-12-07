@@ -344,6 +344,9 @@ try {
       buttons: [...el.querySelectorAll('button')].filter((b) => !b.hidden && b.getClientRects().length)
         .map((b) => (b.classList.contains('md-copy-body') ? 'copy' : b.textContent)),
       title: title.title, titleShown: box.width > 40 && box.height > 8,
+      // Every button in the bar is one size of button: as tall, in one font.
+      sizes: [...new Set([...el.querySelectorAll('button')].filter((b) => !b.hidden && b.getClientRects().length)
+        .map((b) => `${Math.round(b.getBoundingClientRect().height)}px/${getComputedStyle(b).fontSize}/${getComputedStyle(b).backgroundColor}`))],
       overlap: (() => { // nothing in the bar laid over anything else in it
         const boxes = [...el.children].filter((c) => c.getClientRects().length).map((c) => c.getBoundingClientRect());
         return boxes.some((a, i) => boxes.slice(i + 1).some((b) => a.right > b.left + 1 && b.right > a.left + 1));
@@ -353,6 +356,7 @@ try {
   assert.deepEqual(bar.buttons, ['copy', 'Two columns', '\u2190 Terminal only', '\u2715'],
     'the column\'s bar holds the copy button, the two columns, the terminal as its way out, and the document\'s close');
   assert.ok(bar.title === DOC && bar.titleShown && !bar.overlap, `and the document's name (${JSON.stringify(bar)})`);
+  assert.equal(bar.sizes.length, 1, `the band's buttons there are the bar's size of button: ${bar.sizes}`);
   await app.evaluate(({ clipboard }) => clipboard.writeText('nothing copied'));
   await page.locator('.md-full-view-bar .md-copy-body').click();
   await page.waitForTimeout(500);
