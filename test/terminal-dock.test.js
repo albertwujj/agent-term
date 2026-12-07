@@ -78,8 +78,10 @@ const CELL = { width: 10, height: 20 };
 // What a side spends that is not cells: its padding, the terminal's
 // scrollbar strip (10) and its border.
 const CHROME = 33;
-// A side's rows are counted from its height, which the view's layout gives:
-// here, what the view says (data-side-height on its host).
+// A side's rows are counted from its sheet's height, which the view's
+// layout gives: here, what the view says (data-side-height on its host).
+// The left's sheet stops two rows short of the right's, for the line
+// carried over from the right under it.
 Object.defineProperty(dom.window.HTMLElement.prototype, 'clientHeight', {
   configurable: true,
   get() {
@@ -88,10 +90,10 @@ Object.defineProperty(dom.window.HTMLElement.prototype, 'clientHeight', {
     return host ? Number(host.dataset.sideHeight) : 0;
   },
 });
-// A view `width` wide whose sides are `height` high: its host, the slot in
+// A view `width` wide whose sides' sheets are `height` high: its host, the slot in
 // it, and the document's column (680 at its full measure, in a scroller that
 // keeps 11 either side for its scrollbar).
-const viewOf = (width, height = 1050) => {
+const viewOf = (width, height = 1020) => {
   const host = document.createElement('div');
   host.dataset.sideHeight = String(height);
   Object.defineProperty(host, 'clientWidth', { configurable: true, value: width });
@@ -190,14 +192,14 @@ async function run() {
     const rows = windowIn(view);
     check('the terminal itself is in the right side', sideOf(view, 'right').contains(rows) && rows.contains(container) && container.classList.contains('at-docked'));
     check('one resize: narrower, as tall as it was', terminal.resizes.join() === '89x42', terminal.resizes);
-    // A side 1050 high holds 49 rows: the terminal's 42 at the bottom.
+    // A sheet 1020 high holds 49 rows: the terminal's 42 at the bottom.
     check('its window is its own rows, whole', rows.style.height === `${42 * CELL.height}px` && rows.style.width === `${89 * CELL.width + 10}px`,
       [rows.style.height, rows.style.width]);
     check('laid out at its full height', container.style.height === `${42 * CELL.height}px` && container.style.width === rows.style.width,
       [container.style.height, container.style.width]);
     check('with the rows above it drawn over it', sideOf(view, 'right').querySelector('.at-terminal-text').children.length === 7
       && sideOf(view, 'right').querySelector('.at-terminal-text').nextElementSibling === rows);
-    check('and a side\'s worth down the left', sideOf(view, 'left').querySelector('.at-terminal-text').children.length === 49);
+    check('and a side\'s worth down the left, two rows short', sideOf(view, 'left').querySelector('.at-terminal-body .at-terminal-text').children.length === 47);
     check('the sides are filled', sidesIn(view).every((el) => el.classList.contains('ready')));
     check('the keyboard came with it', document.activeElement === textarea && sidesIn(view).every((el) => el.classList.contains('focused')));
     check('a key in it is its own', dock.owns(textarea) && !dock.owns(view.slot) && dock.hasFocus());
@@ -290,16 +292,16 @@ async function run() {
 
   // --- a side shorter than the terminal, a short terminal, and one not laid out ---
   {
-    // 610 high holds 27 rows of the terminal's 42: a window on the last 27.
+    // 580 high holds 27 rows of the terminal's 42: a window on the last 27.
     const terminal = fakeTerminal({ lines: Array.from({ length: 42 }, () => 'text'), cursorY: 41 });
     const dock = createTerminalDock({ terminal, container, fit: () => {}, covered: () => false, measure: () => CELL });
-    const low = viewOf(2560, 610);
+    const low = viewOf(2560, 580);
     dock.dock(low.slot, { column: low.column });
     check('a side shorter than the terminal shows its last rows', windowIn(low).style.height === `${27 * CELL.height}px`
       && container.style.height === `${42 * CELL.height}px` && container.style.bottom === '0px' && terminal.resizes.join() === '89x42',
       [windowIn(low).style.height, container.style.height, terminal.resizes]);
     check('with nothing drawn over them', sideOf(low, 'right').querySelector('.at-terminal-text').children.length === 0
-      && sideOf(low, 'left').querySelector('.at-terminal-text').children.length === 27);
+      && sideOf(low, 'left').querySelector('.at-terminal-text').children.length === 25);
     // What the CLI draws moves the window.
     terminal.lines = ['$ '];
     terminal.cursorY = 0;
@@ -374,7 +376,7 @@ async function run() {
       },
     });
     const dock = createTerminalDock({ terminal, container, fit: () => { terminal.cols = 264; }, covered: () => false, measure: () => CELL });
-    // 2560 wide, sides 1050 high: 89 columns, 49 rows a side.
+    // 2560 wide, sheets 1020 high: 89 columns, 49 rows on the right and 47 on the left.
     const wide = viewOf(2560);
     dock.dock(wide.slot, { column: wide.column });
     const left = () => sideOf(wide, 'left').querySelector('.at-terminal-text');
@@ -386,11 +388,19 @@ async function run() {
     // The terminal's own rows are 500 to 541, at the bottom of the right.
     check('over the terminal, the rows just above it', right().children.length === 7 && text(right(), 0) === 'row 493' && text(right(), -1) === 'row 499',
       [text(right(), 0), text(right(), -1)]);
-    check('down the left, the rows above those', left().children.length === 49 && text(left(), 0) === 'row 444' && text(left(), -1) === 'row 492',
+    check('down the left, the rows above those', left().children.length === 47 && text(left(), 0) === 'row 446' && text(left(), -1) === 'row 492',
       [text(left(), 0), text(left(), -1)]);
     check('on the terminal\'s grid, in its letters', left().style.width === '890px' && left().style.fontSize === '15px'
       && left().style.getPropertyValue('--at-cell-h') === '20px', [left().style.width, left().style.fontSize]);
-    check('the left says how much is above it', note('left') === '444 lines above' && note('right') === '', [note('left'), note('right')]);
+    check('the left says how much is above it', note('left') === '446 lines above' && note('right') === '', [note('left'), note('right')]);
+    // Under the left's sheet, the line the right begins with.
+    const carry = () => sideOf(wide, 'left').querySelector('.at-terminal-carry');
+    check('under the left, the right\'s first line again', carry().parentNode === sideOf(wide, 'left') && carry().children.length === 1
+      && carry().textContent === 'row 493' && carry().innerHTML === `<div>${right().children[0].innerHTML}</div>`, carry().textContent);
+    check('set as the rows are', carry().style.width === left().style.width && carry().style.fontSize === left().style.fontSize
+      && carry().style.letterSpacing === left().style.letterSpacing && carry().style.getPropertyValue('--at-cell-h') === '20px');
+    check('and the right has none', !sideOf(wide, 'right').querySelector('.at-terminal-carry'));
+    check('the sheets\' feet are counted in the terminal\'s rows', sidesIn(wide).every((el) => el.style.getPropertyValue('--at-cell-h') === '20px'));
     check('at the latest there is nowhere to jump to', latest().hidden === true);
 
     // The wheel over drawn rows scrolls the terminal by the distance turned.
@@ -398,18 +408,22 @@ async function run() {
     left().dispatchEvent(wheel);
     await sleep(10);
     check('a wheel over the left scrolls the terminal', terminal.scrolls.join() === '-10' && wheel.defaultPrevented, terminal.scrolls);
-    check('and both sides move together', text(right(), -1) === 'row 489' && text(left(), 0) === 'row 434' && note('left') === '434 lines above',
-      [text(right(), -1), text(left(), 0), note('left')]);
+    check('and both sides move together', text(right(), -1) === 'row 489' && text(left(), 0) === 'row 436' && note('left') === '436 lines above'
+      && carry().textContent === 'row 483', [text(right(), -1), text(left(), 0), note('left'), carry().textContent]);
     check('scrolled back, the right offers the latest', latest().hidden === false && latest().textContent === 'Jump to latest');
     left().dispatchEvent(new dom.window.WheelEvent('wheel', { deltaY: -5, bubbles: true, cancelable: true }));
     left().dispatchEvent(new dom.window.WheelEvent('wheel', { deltaY: -15, bubbles: true, cancelable: true }));
     check('a turn too small for a row is kept for the next', terminal.scrolls.join() === '-10,-1', terminal.scrolls);
     right().dispatchEvent(new dom.window.WheelEvent('wheel', { deltaY: 3, deltaMode: 1, bubbles: true, cancelable: true }));
     check('a wheel that counts in lines scrolls lines', terminal.scrolls.at(-1) === 3, terminal.scrolls);
+    // The frame under a side's sheet is the side's too.
+    const under = new dom.window.WheelEvent('wheel', { deltaY: -40, bubbles: true, cancelable: true });
+    sideOf(wide, 'left').dispatchEvent(under);
+    check('a wheel under a sheet scrolls the terminal too', terminal.scrolls.at(-1) === -2 && under.defaultPrevented, terminal.scrolls);
     latest().click();
     await sleep(10);
-    check('the jump is to where the CLI is writing', terminal.scrolledBack === 0 && latest().hidden === true && text(left(), 0) === 'row 444',
-      [terminal.scrolledBack, text(left(), 0)]);
+    check('the jump is to where the CLI is writing', terminal.scrolledBack === 0 && latest().hidden === true && text(left(), 0) === 'row 446'
+      && carry().textContent === 'row 493', [terminal.scrolledBack, text(left(), 0)]);
 
     // Near the top of the buffer the rows before its first are empty.
     terminal.scrolledBack = BASE - 30; // the viewport begins at row 30
@@ -419,14 +433,16 @@ async function run() {
       && text(left(), -1) === 'row 22' && text(left(), -23) === 'row 0' && text(left(), -24) === '' && text(left(), 0) === '',
       [text(right(), 0), text(left(), -1), text(left(), -24)]);
     check('and nothing is above it', note('left') === '', note('left'));
+    check('and the line under the left is the right\'s first still', carry().textContent === 'row 23', carry().textContent);
     check('with rows on it, the left does not say what it is for', !sideOf(wide, 'left').classList.contains('empty'));
     terminal.scrolledBack = BASE - 5; // the viewport begins at row 5: nothing has scrolled out as far as the left
     terminal.emit('onScroll');
     await sleep(10);
     check('a left with nothing on it yet says what it is for', sideOf(wide, 'left').classList.contains('empty')
       && sideOf(wide, 'left').querySelector('.at-terminal-empty').textContent === 'What scrolls out of the terminal is shown here.'
-      && text(left(), -1) === '' && text(right(), 0) === '' && text(right(), -1) === 'row 4', [text(left(), -1), text(right(), -1)]);
-    terminal.scrolledBack = BASE - 57; // one row above the left's first
+      && text(left(), -1) === '' && text(right(), 0) === '' && text(right(), -1) === 'row 4' && carry().textContent === '',
+      [text(left(), -1), text(right(), -1), carry().textContent]);
+    terminal.scrolledBack = BASE - 55; // one row above the left's first
     terminal.emit('onScroll');
     await sleep(10);
     check('one line above is one line', note('left') === '1 line above', note('left'));
@@ -535,7 +551,7 @@ async function run() {
     window.dispatchEvent(new dom.window.Event('resize'));
     await sleep(320);
     check('a size that changes nothing costs nothing', terminal.resizes.length === 0, terminal.resizes);
-    await resizeTo(1400, 930);
+    await resizeTo(1400, 900);
     check('a shorter view has fewer rows a side, and the grid its own still', terminal.resizes.length === 0
       && sideOf(least, 'right').querySelector('.at-terminal-text').children.length === 1, terminal.resizes);
     await resizeTo(900);

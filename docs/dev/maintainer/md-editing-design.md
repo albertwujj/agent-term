@@ -1816,8 +1816,10 @@ CLI names keeps its hue and trades light for dark, the ones it gives as
 numbers included, which a light theme given to the terminal could not do
 for a CLI that was told the terminal is dark. A wash laid over the turned
 surface (`mix-blend-mode: multiply`, outside the filter) brings its neutral
-grey to the view's cool ground, a step under it, so the page stays the
-lightest thing on the screen. The band's measure is kept for what it was
+near-white to a cool `#eff3f9`, a step over the view's ground and a step
+under the page, which stays the lightest thing on the screen (the surface
+was the ground's own colour until the sides were given sheets; below, The
+column in a frame). The band's measure is kept for what it was
 tuned for: while the keyboard is in the document the terminal's ink is
 eased toward its ground by `--vb-term-dim`, and is itself while the
 keyboard is in the terminal.
@@ -1837,19 +1839,20 @@ and its bold is heavy, and at first the rows ran from a toned title strip
 to the bar and from the side's edge to the document's. What quiets them, in
 the order of what it does:
 
-- *Air.* The rows keep 32 pixels clear under the side's words and 24 over
-  the bar, with what whole rows leave of the height added at the top, and
-  20 at their left (`PAD_TOP`, `PAD_BOTTOM`, `PAD_LEFT`). This costs two or
-  three rows a side and at most a column; the rows are then a block of text
-  in the side, as the document's are on its page.
-- *The scrollback fades with age.* Its oldest rows, at the top of the left,
-  are the faintest, and its newest meet the terminal's ink where the right
-  takes over: the side's ground laid over its rows, thinning downward. The
-  left carries a third less ink at rest, and what the fade says is true of
-  the rows. The right is not faded: it is the terminal.
+- *Air.* On its sheet the rows keep 16 pixels clear at the top, with what
+  whole rows leave of the height added there, 10 at the foot and 20 at
+  their left (`PAD_TOP`, `FOOT`, `PAD_LEFT`); the sheet itself stops a row
+  or more over the bar (below, The column in a frame). The rows are then a
+  block of text on a sheet, as the document's are on its page.
+- *No row is faded.* The scrollback faded with age at first, its oldest
+  rows at the top of the left the faintest (the side's ground laid over
+  its rows, thinning downward). It was taken out on 2026-12-07: the rows
+  it took the ink from are as likely as any to be the ones wanted, and a
+  row that is in sight is there to be read. The count in the left's strip
+  is what says there is more above.
 - *A side pointed at is all there.* A pointer that moves over a side or
   turns its wheel there, or the keyboard in the terminal, brings its ink to
-  full and lifts the fade, so the quiet is for reading the document and
+  full, so the quiet is for reading the document and
   costs nothing when reading the terminal. A pointer the side came up
   under does not count (`pointed`, not `:hover`): the double click that
   opens the column is in the page's left margin, where the left side then
@@ -1873,7 +1876,8 @@ terminal's 16-pixel face, a cell 9.63 by 19):
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | sides | both when each holds 36 columns beside a column in the middle; else the right alone, the column at the left | right | right | right | both | both | both |
 | columns | what a side holds, to 100 (`MAX_COLS`) | 36 | 56 | 73 | 43 | 59 | 92 |
-| rows a side | what fits between its words and the bar, with their air | 28 | 31 | 40 | 40 | 50 | 69 |
+| rows, right | what fits on its sheet, with their air | 28 | 31 | 40 | 40 | 50 | 69 |
+| rows, left | two fewer: its sheet stops short for the line carried under it | | | | 38 | 48 | 67 |
 
 The document's own measure is not touched where the screen allows: the
 column is the width it is on the pages (about 77 characters of its
@@ -2070,42 +2074,66 @@ of words lay against a dark bar and its first against the edge of the
 screen, both hard to read, and the two sides of the terminal stood as
 panels either side of it with a line each.
 
-**The ground round the sheet is the sides' surface, and the sheet stops
-short of it over and under.** The view's ground in the column is the
-colour the terminal's turned-over surface comes to (`FRAME` in
-`src/full-view.js`, `--at-side-strip` in `src/terminal-dock.js`), the
-sides have no line against the document, and the sheet starts as far down
-as the strip that names a side is deep (27 px) and stops where a side's
-rows do (24 px over the bar). So the left side, the ground over the sheet,
-the right side and the ground under it are one frame, the sheet lies in
-it, and the sheet's edges are level with the terminal's. Nothing is drawn:
-the sheet is the lightest thing there and its edge is the step to the
-ground. It costs the column 51 px of its height. The bar under it all
-stays dark, the one base the frame stands on; a light bar was tried and
-left the view with no bottom.
+**Three sheets lie in one ground.** The view's ground in the column is a
+cool grey a step under the terminal's turned-over surface (`FRAME` in
+`src/full-view.js`, `--at-side-strip` in `src/terminal-dock.js`). The
+document's sheet and a sheet for each side of the terminal lie in it, the
+sides have no line against the document, and nothing is drawn: each sheet
+is lighter than the ground and its edge is the step down to it. The three
+start level, 18 px down, which is the strip that names a side. The
+document's stops 22 px over the bar: a little more under it than over it,
+since a sheet set evenly in a frame looks low in it, and under this one is
+a dark bar. (27 and 24 px were built first; 16 to 22 were tried over the
+sheet, and 18 kept.) The bar under it all stays dark, the one base the
+frame stands on; a light bar was tried and left the view with no bottom.
 
-**A line the sheet's edge cuts is let go.** Over the last 14 px at the
-top and 20 px at the bottom the words fade to the sheet's colour, so a
-line the edge runs through is not sliced. The two fades are the article's
-own `::before` and `::after`, sticky to the edges and taking no room, so
-they are the sheet's width whatever the window's and need no measuring;
-where nothing runs under an edge they lie over the sheet's margin and show
-nothing. Fading the sheet itself (a mask on what scrolls) was tried: the
-sheet lost its edge and the frame with it.
+**The terminal's sheets stop higher, and the left's highest.** The right
+is the side read first, since the CLI is writing there, and the left is
+come to second for what went before: the reverse of the two pages, where
+the left is read first and the right opens with the lines repeated from
+it. So the repeat is on the left. The right's sheet stops one row of the
+terminal over the document's, with the terminal's last row 10 px over its
+foot. The left's stops two rows higher still (`LEFT_SHORT`), and under
+it, outside the sheet and level with the right's last row, is the line
+the right begins with, again (`.at-terminal-carry`, drawn from the same
+buffer row as the right's first). A sheet with a line past its foot goes
+on; the right's, with nothing under it, is where the terminal ends. The
+line is not for picking out, and is not shown while the left has nothing
+on it. It costs the left two rows. Tried and left: the line at the very
+bottom of the side (it read as a footer), the line at the top of the
+right (the right is not the side that goes on), and the line directly
+under the left's last row at the row's own spacing (it read as the
+sheet's last line; the gap is what sets it apart).
 
-**A wheel on the frame scrolls the column.** The ground over and under
-the sheet is outside what scrolls; `handleSpreadWheel` gives a wheel
-turned there to the column.
+**A line the sheet's edge cuts is cut.** For a day the words faded into
+the document's sheet over its last 14 px at the top and 20 px at the
+bottom (the article's own sticky `::before` and `::after`), so that a
+line the edge ran through was not sliced. It was taken out with the
+scrollback's fade (2026-12-07): a fade takes the ink from a line that is
+still being read, and a line cut by an edge already says the page goes
+on, as its scrollbar does. Fading the sheet itself (a mask on what
+scrolls) had been tried before that: the sheet lost its edge and the
+frame with it. A mark for more beyond an edge that does not touch the
+words (a shadow the frame casts on the sheet, an arrowhead in the frame)
+was drawn and not built.
+
+**A wheel on the frame scrolls what it is the frame of.** The ground over
+and under the document's sheet is outside what scrolls; `handleSpreadWheel`
+gives a wheel turned there to the column. A side is the terminal's from
+its top to the bar, the ground under its sheet included: a wheel there
+scrolls the terminal, and a press there gives it the keyboard.
 
 The live terminal under the sheet (the three-way split again, as the
 frame's foot) was weighed against this and left for after: it takes about
 a quarter of the column's height at 900 pt, and the terminal is one grid,
 so a prompt there is as narrow as a side (43 columns at 1600 pt).
 
-`test/e2e/md-column-terminal.mjs` holds the frame to the sides (the same
-surface, no line, the sheet's top and bottom level with a side's strip
-and rows) and the wheel on it; `test/markdown-column-view.test.js` the
-wheel in jsdom.
+`test/e2e/md-column-terminal.mjs` holds the frame to the sides (one
+ground, no line, the three sheets' tops level, each foot where it should
+be, the carried line level with the right's last row and the right's
+first line, nothing laid over any words) and the wheels on it;
+`test/terminal-dock.test.js` the left's rows and its carried line, and
+`test/markdown-column-view.test.js` the column's wheel in jsdom.
 
 ## Open questions
 

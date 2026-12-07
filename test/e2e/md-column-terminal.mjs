@@ -184,8 +184,10 @@ try {
 
 
   const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
-  const AIR = { over: 32, under: 24, left: 20 }; // what a side keeps clear around its rows
+  const AIR = { over: 16, under: 10, left: 20 }; // what a side keeps clear around its rows, on its sheet
   const PAD = AIR.over + AIR.under;
+  const FRAME = { over: 18, under: 22 }; // the frame over and under the document's sheet
+  const LEFT_SHORT = 2; // rows the left's sheet stops short of the right's by
   const toggleChord = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('viewer-shortcut', 'toggle'));
   // The view as it is: the column, the terminal's sides, and where the
   // terminal and the keyboard are. A side's `numbers` are the "line N of the
@@ -203,7 +205,11 @@ try {
       if (!el || !el.getClientRects().length) return null;
       const text = [...el.querySelector('.at-terminal-text').children].map((row) => row.textContent);
       const latest = el.querySelector('.at-terminal-strip button');
+      const carry = el.querySelector('.at-terminal-carry');
       return {
+        carry: carry && carry.getClientRects().length ? { ...rect(carry), text: carry.textContent, rows: carry.children.length } : null,
+        lines: text,
+        over: getComputedStyle(el.querySelector('.at-terminal-body'), '::after').content, // what is laid over its rows
         box: rect(el), body: rect(el.querySelector('.at-terminal-body')), text: rect(el.querySelector('.at-terminal-text')), rows: text.length,
         strip: rect(el.querySelector('.at-terminal-strip')), surface: getComputedStyle(el.querySelector('.at-terminal-strip')).backgroundColor,
         line: getComputedStyle(el).getPropertyValue(name === 'left' ? 'border-right-color' : 'border-left-color'),
@@ -227,10 +233,15 @@ try {
         const b = row.getBoundingClientRect();
         return b.top >= win.top - 1 && b.bottom <= win.bottom + 1;
       }).map((row) => number(row.textContent)).filter((n) => n !== null) : [],
+      shown: win ? [...document.querySelectorAll('.xterm-rows > div')].filter((row) => {
+        const b = row.getBoundingClientRect();
+        return b.top >= win.top - 1 && b.bottom <= win.bottom + 1;
+      }).map((row) => row.textContent) : [],
       terminal: rect(terminal),
       screen: rect(document.querySelector('.xterm-screen')),
       pane: rect(document.querySelector('.primary .md-page-viewport')),
       article: rect(document.querySelector('.primary .md-viewer-body')),
+      edges: ['::before', '::after'].map((part) => getComputedStyle(document.querySelector('.primary .md-viewer-body'), part).content),
       bar: document.querySelector('.md-full-view-bar') ? rect(document.querySelector('.md-full-view-bar')) : null,
       ground: getComputedStyle(scroll).backgroundColor,
       docked: !!rows && rows.contains(terminal),
@@ -252,8 +263,10 @@ try {
   });
   const tableUp = () => page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-table-focus'));
   // The sides fill the screen beside the column, from its top to the bar,
-  // and hold whole rows of the terminal's cells: the right the terminal's
-  // own at its bottom and the drawn ones over them, the left as many drawn.
+  // and hold whole rows of the terminal's cells on a sheet each: the right
+  // the terminal's own at its bottom and the drawn ones over them, the left
+  // two rows fewer, drawn, with the right's first line again under its sheet.
+  const plain = (text) => String(text || '').replace(/\u00a0/g, ' ').replace(/\s+$/, '');
   const laidOut = (v, cell, rows, label) => {
     const each = Math.floor((v.right.body.height - PAD) / cell);
     const shown = v.rows.height / cell;
@@ -263,14 +276,17 @@ try {
     assert.ok(Math.abs(v.right.box.right - v.width) <= 1 && v.right.box.top === 0 && Math.abs(v.right.box.bottom - v.bar.top) <= 1,
       `${label}: the right side fills the screen's right, down to the bar: ${JSON.stringify([v.right.box, v.bar.top])}`);
     assert.ok(Math.abs(v.pane.right - v.right.box.left) <= 1, `${label}: from where the document ends: ${v.pane.right} / ${v.right.box.left}`);
-    // The frame round the sheet (src/full-view.js) is the sides' surface and
-    // keeps their measures: the sheet starts level with the foot of the
-    // strip that names a side and stops where a side's rows do.
-    assert.equal(v.ground, v.right.surface, `${label}: the ground round the sheet is the sides' surface`);
+    // The frame round the three sheets (src/full-view.js) is one ground:
+    // the document's sheet starts level with the foot of the strip that
+    // names a side, where the sides' sheets start, and stops over the bar;
+    // the right's stops a row higher, and the left's two rows higher still.
+    assert.equal(v.ground, v.right.surface, `${label}: the ground round the sheet is the sides' own`);
     assert.equal(v.right.line, 'rgba(0, 0, 0, 0)', `${label}: with no line between a side and the sheet`);
-    assert.ok(Math.abs(v.pane.top - v.right.strip.bottom) <= 0.5, `${label}: the sheet starts level with the foot of a side's strip: ${v.pane.top} / ${v.right.strip.bottom}`);
-    assert.ok(Math.abs(v.bar.top - v.pane.bottom - AIR.under) <= 0.5, `${label}: and stops where a side's rows do, over the bar: ${v.bar.top - v.pane.bottom}`);
-    assert.ok(Math.abs(v.right.box.bottom - v.rows.bottom - AIR.under) <= 1, `${label}: the terminal is at its bottom, with air under it: ${v.right.box.bottom - v.rows.bottom}`);
+    assert.ok(Math.abs(v.right.strip.height - FRAME.over) <= 0.5 && Math.abs(v.pane.top - v.right.strip.bottom) <= 0.5 && Math.abs(v.right.body.top - v.pane.top) <= 0.5,
+      `${label}: the sheets start level, under the strip that names a side: ${JSON.stringify([v.right.strip.height, v.pane.top, v.right.body.top])}`);
+    assert.ok(Math.abs(v.bar.top - v.pane.bottom - FRAME.under) <= 0.5, `${label}: the document's stops over the bar: ${v.bar.top - v.pane.bottom}`);
+    assert.ok(Math.abs(v.pane.bottom - v.right.body.bottom - cell) <= 1, `${label}: the right's a row higher: ${v.pane.bottom - v.right.body.bottom}`);
+    assert.ok(Math.abs(v.right.body.bottom - v.rows.bottom - AIR.under) <= 1, `${label}: the terminal is at its foot, with air under it: ${v.right.body.bottom - v.rows.bottom}`);
     // What whole rows leave of the height is over them, with the air.
     for (const side of [v.left, v.right]) {
       if (!side) continue;
@@ -280,13 +296,29 @@ try {
       assert.ok(Math.abs(side.text.left - side.body.left - AIR.left) <= 0.5, `${label}: and at their left: ${side.text.left - side.body.left}`);
       if (side === v.left) assert.ok(Math.abs(side.body.bottom - side.text.bottom - AIR.under) <= 1, `${label}: and under them: ${side.body.bottom - side.text.bottom}`);
     }
+    assert.equal(v.right.carry, null, `${label}: nothing is carried under the right`);
+    // No words are faded: nothing is laid over a side's rows, nor over the
+    // document's at its sheet's edges.
+    for (const side of [v.left, v.right]) if (side) assert.equal(side.over, 'none', `${label}: nothing is laid over the ${side.name} rows`);
+    assert.deepEqual(v.edges, ['none', 'none'], `${label}: nor over the document's words at its sheet's edges`);
     assert.ok(v.rows.left >= v.right.box.left && v.rows.right <= v.right.box.right + 0.5, `${label}: within it: ${JSON.stringify(v.rows)}`);
     assert.ok(Math.abs(v.article.width - 680) <= 1.5 && v.article.left >= v.pane.left && v.article.right <= v.pane.right,
       `${label}: the column keeps its measure: ${JSON.stringify(v.article)}`);
     if (v.left) {
       assert.ok(v.left.box.left === 0 && v.left.box.top === 0 && Math.abs(v.left.box.bottom - v.bar.top) <= 1 && Math.abs(v.left.box.right - v.pane.left) <= 1,
         `${label}: the left side fills the screen's left: ${JSON.stringify(v.left.box)}`);
-      assert.ok(Math.abs(v.left.box.width - v.right.box.width) <= 1 && v.left.rows === each, `${label}: as wide as the right, and full: ${v.left.rows}`);
+      assert.ok(Math.abs(v.left.box.width - v.right.box.width) <= 1 && v.left.rows === each - LEFT_SHORT, `${label}: as wide as the right, and full: ${v.left.rows}`);
+      assert.ok(Math.abs(v.right.body.bottom - v.left.body.bottom - LEFT_SHORT * cell) <= 1,
+        `${label}: its sheet stops ${LEFT_SHORT} rows short of the right's: ${v.right.body.bottom - v.left.body.bottom}`);
+      // Under it, outside the sheet and level with the right's last row,
+      // the line the right begins with.
+      const carry = v.left.carry;
+      assert.ok(carry && carry.rows === 1, `${label}: one line is carried under the left's sheet`);
+      assert.ok(Math.abs(carry.bottom - v.rows.bottom) <= 1 && Math.abs(carry.height - cell) <= 1, `${label}: level with the right's last row: ${carry.bottom} / ${v.rows.bottom}`);
+      assert.ok(carry.top > v.left.body.bottom + 2 && carry.bottom < v.pane.bottom, `${label}: clear of the sheet over it and of the foot of the page: ${JSON.stringify([v.left.body.bottom, carry.top, carry.bottom, v.pane.bottom])}`);
+      assert.ok(Math.abs(carry.left - v.left.text.left) <= 0.5, `${label}: on the left's own margin`);
+      const first = v.right.rows ? v.right.lines[0] : v.shown[0];
+      assert.equal(plain(carry.text), plain(first), `${label}: and it is the right's first line`);
       assert.ok(Math.abs((v.article.left + v.article.right) / 2 - v.width / 2) <= 1.5, `${label}: the column is in the middle of the screen`);
     } else {
       assert.ok(v.pane.left === 0, `${label}: the document has the screen's left`);
@@ -384,7 +416,7 @@ try {
     // The frame under the sheet is outside what scrolls, and the column's
     // for the wheel all the same.
     const from = (await view()).scrollTop;
-    await page.mouse.move((d.pane.left + d.pane.right) / 2, d.pane.bottom + AIR.under / 2);
+    await page.mouse.move((d.pane.left + d.pane.right) / 2, d.pane.bottom + FRAME.under / 2);
     await page.mouse.wheel(0, 60);
     await page.waitForTimeout(300);
     assert.ok((await view()).scrollTop > from, `a wheel on the frame under the sheet scrolls the column: ${(await view()).scrollTop} from ${from}`);
@@ -516,6 +548,31 @@ try {
   follows(back, 'at the latest again');
   assert.ok(back.window.includes(400) && !back.right.latest && back.left.note === w.left.note, 'which is one press away');
   assert.equal(back.keyboard, 'view', 'and the press leaves the keyboard where it was');
+  {
+    // The frame under a side's sheet is the side's: a wheel there is the
+    // terminal's, as over its rows, and not the column's.
+    const from = (await view()).scrollTop;
+    await page.mouse.move(back.left.box.left + 200, back.bar.top - 6);
+    await page.mouse.wheel(0, -200);
+    await page.waitForTimeout(600);
+    const under = await dock();
+    assert.ok(under.window.at(-1) < back.window.at(-1) && (await view()).scrollTop === from,
+      `a wheel under a side's sheet scrolls the terminal, not the column: ${under.window.at(-1)} from ${back.window.at(-1)}`);
+    assert.equal(plain(under.left.carry.text), plain(under.right.lines[0]), 'and the line under the left moves with the right');
+    // Scrolled to the terminal's first row, nothing is above the left.
+    await page.mouse.move(under.left.box.left + 200, under.left.box.top + 200);
+    await page.mouse.wheel(0, -200000);
+    await page.waitForTimeout(700);
+    const top = await dock();
+    await shot('scrollback-from-top');
+    assert.equal(top.left.note, '', 'at the terminal\'s first row nothing is above the left');
+    await page.locator('.at-terminal-side.right .at-terminal-strip button').click();
+    await page.waitForTimeout(600);
+    await page.mouse.move((under.pane.left + under.pane.right) / 2, under.pane.top + 200);
+    await page.waitForTimeout(300);
+    back = await dock();
+    assert.ok(back.window.includes(400) && back.left.note === w.left.note && back.keyboard === 'view', 'and the latest is one press away again');
+  }
 
   // Its text is text: a double click selects a word, and a copy takes it.
   const word = await page.evaluate(() => {

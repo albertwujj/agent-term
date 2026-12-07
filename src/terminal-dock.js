@@ -20,6 +20,14 @@
 // dark terminal either side of a white page is the hardest edge a screen
 // can show, twice.
 //
+// Each side's rows are on a sheet, as the document's are, in the frame the
+// view's ground makes round all three (src/full-view.js). The right is the
+// one read first, since the CLI is writing there, and the left is come to
+// second, for what went before: so the left's sheet stops short, and under
+// it, outside the frame, is the line the right begins with, again. A sheet
+// with a line past its foot goes on; the right's, with nothing under it,
+// is where the terminal ends.
+//
 // What it costs is a change of the grid's size, and a CLI that draws inline
 // answers one by repainting its screen while the terminal re-wraps what is
 // above it. Where the two disagree, a stale copy of part of the screen is
@@ -60,16 +68,26 @@ const PAGE_MIN = 600;
 // The document's column with its scrollbar's strips, where it cannot be
 // measured.
 const PAGE_WIDTH = 702;
-// Around a side's rows: air between them and the strip, the bar and the
-// side's edges, so the rows are a block of text in the side as the
-// document's are on its page, and not a wall of it from edge to edge. What
-// is left over of the height after whole rows goes to the top.
+// Around a side's rows, on its sheet: air between them and the sheet's
+// edges, so the rows are a block of text on it as the document's are on
+// its page, and not a wall of it from edge to edge. What is left over of
+// the height after whole rows goes to the top.
 const PAD_LEFT = 20;
 const PAD_RIGHT = 2; // past the strip xterm keeps for its scrollbar
-const PAD_TOP = 32;
-const PAD_BOTTOM = 24;
+const PAD_TOP = 16;
+const FOOT = 10; // under the last row, to the sheet's foot
 const BORDER = 1;
-const STRIP = 27; // the strip over a side's rows
+// The frame over and under a side's sheet. Over it, the strip that names
+// the side, as deep as the frame over the document's sheet; under it, the
+// frame under the document's and one row of the terminal more, so the
+// terminal ends a line over the page (src/full-view.js, FRAME_OVER and
+// FRAME_UNDER, which these two are).
+const STRIP = 18;
+const FRAME_UNDER = 22;
+// The left's sheet stops this many rows short of the right's: one is the
+// line carried over from the right, set level with the right's last row,
+// and the other is the sheet's foot and the gap that sets that line apart.
+const LEFT_SHORT = 2;
 
 function ensureStyles() {
   if (document.getElementById(STYLE_ID)) return;
@@ -83,14 +101,19 @@ function ensureStyles() {
     .at-terminal-side.left { grid-column: 1; border-right: ${BORDER}px solid var(--at-side-line); }
     .at-terminal-side.right { grid-column: 3; border-left: ${BORDER}px solid var(--at-side-line); }
     .at-terminal-side {
-      /* No line where a side meets the column: the view's ground there is
-         the side's own surface (src/full-view.js, FRAME), one frame round
-         the sheet, and the sheet's edge is what parts them. The pixel is
+      /* No line where a side meets the column: the ground between them is
+         the frame's, and the sheets' edges are what part them. The pixel is
          still the side's, and counted (chrome). */
       --at-side-line: transparent;
-      /* The surface under it, as the filter and the wash leave it. */
+      /* The frame's ground (src/full-view.js, FRAME): under the strip, and
+         under the sheet where the view's own shows. */
       --at-side-strip: #e7eaf0;
+      /* How far over the bar a side's sheet stops. */
+      --at-under: calc(${FRAME_UNDER}px + var(--at-cell-h, 19px));
+      /* What turns the terminal's surface over. */
+      --at-turn: invert(1) hue-rotate(180deg) brightness(1.03);
     }
+    .at-terminal-side.left { --at-under: calc(${FRAME_UNDER}px + ${LEFT_SHORT + 1} * var(--at-cell-h, 19px)); }
     /* What a side is, and where its rows are in the terminal: words on the
        side's own surface, with no rule under them. A side is a quiet thing
        beside the page, and every line drawn on it is one more to look at. */
@@ -105,8 +128,8 @@ function ensureStyles() {
     .at-terminal-strip-name { font-weight: 500; color: #4b5563; transition: color 160ms ease; }
     .at-terminal-strip-note { margin-left: auto; font-variant-numeric: tabular-nums; }
     .at-terminal-strip button {
-      margin: 0; padding: 2px 8px; border: 1px solid rgba(15, 23, 42, 0.22); border-radius: 4px;
-      background: #f6f8fa; color: #1f2937; font: inherit; cursor: pointer;
+      margin: 0; padding: 0 7px; border: 1px solid rgba(15, 23, 42, 0.22); border-radius: 4px;
+      background: #f6f8fa; color: #1f2937; font: inherit; font-size: 11px; line-height: 14px; cursor: pointer;
     }
     .at-terminal-strip button:hover { background: #ffffff; }
     .at-terminal-strip button[hidden] { display: none; }
@@ -122,54 +145,61 @@ function ensureStyles() {
        the band's divider wears it. */
     .at-terminal-side.focused .at-terminal-strip-name { color: #111827; }
     .at-terminal-side.right.focused .at-terminal-strip { box-shadow: inset 0 -2px 0 var(--at-hue, #58a6ff); }
-    /* The terminal's surface, turned over: light, as the page beside it is.
-       Turned over it is a neutral near-white; the wash over it (the side's
-       ::after, outside the filter) brings it to the view's cool ground, a
-       step under it, so the page is the lightest thing on the screen. */
+    /* A side's sheet: the terminal's surface, turned over, light as the
+       page beside it is. Turned over it is a neutral near-white; the wash
+       over it (the side's ::after, outside the filter) brings it to a cool
+       #eff3f9, a step over the frame's ground and a step under the page,
+       which stays the lightest thing on the screen. Under the sheet the
+       side is the frame's. */
     .at-terminal-body {
       position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; box-sizing: border-box;
       display: flex; flex-direction: column; justify-content: flex-end;
-      padding: 0 0 ${PAD_BOTTOM}px ${PAD_LEFT}px;
+      margin-bottom: var(--at-under);
+      padding: 0 0 ${FOOT}px ${PAD_LEFT}px;
       background: var(--at-terminal-ground, #0c0c0c); color: var(--at-terminal-ink, #cccccc);
-      filter: invert(1) hue-rotate(180deg) brightness(1.012);
+      filter: var(--at-turn);
     }
     .at-terminal-side::after {
-      content: ''; position: absolute; left: 0; right: 0; top: ${STRIP}px; bottom: 0;
-      background: #eff3f9; mix-blend-mode: multiply; pointer-events: none;
+      content: ''; position: absolute; left: 0; right: 0; top: ${STRIP}px; bottom: var(--at-under);
+      background: #f4f8fe; mix-blend-mode: multiply; pointer-events: none;
     }
+    /* The line the right begins with, again, under the left's sheet and
+       level with the right's last row: outside the frame, so it is not one
+       of the left's own, and what is read at the top of the right is found
+       where the left leaves off. Not to pick out (it is the right's) and
+       nothing to the pointer, which has the side under it. */
+    .at-terminal-text.at-terminal-carry {
+      position: absolute; left: ${PAD_LEFT}px;
+      bottom: calc(${FRAME_UNDER + FOOT}px + var(--at-cell-h, 19px));
+      color: var(--at-terminal-ink, #cccccc); filter: var(--at-turn);
+      pointer-events: none; cursor: default; user-select: none; -webkit-user-select: none;
+    }
+    .at-terminal-side.empty > .at-terminal-carry { display: none; }
     /* While the keyboard is in the document the terminal's ink is eased
        toward its ground, by the measure the terminal under an open viewer
        recedes by (viewer-band.js, whose knob this is); with the keyboard in
        the terminal it is itself. */
-    .at-terminal-body > * {
+    .at-terminal-body > *, .at-terminal-carry {
       opacity: calc(1 - var(--vb-term-dim, 0.22) * 0.9);
       transition: opacity 200ms ease;
     }
-    .at-terminal-side.focused .at-terminal-body > *,
-    .at-terminal-side.pointed .at-terminal-body > * { opacity: 1; }
-    /* The scrollback fades with age: its oldest rows, at the top of the
-       left, are the faintest, and its newest meet the terminal's own ink
-       where the right takes over. The side's ground laid over its rows,
-       thinning downward (inside the filter, so it turns over with them).
-       Pointed at, or with the keyboard in the terminal, it is all there. */
-    .at-terminal-side.left .at-terminal-body::after {
-      content: ''; position: absolute; inset: 0; pointer-events: none;
-      background: linear-gradient(to bottom,
-        color-mix(in srgb, var(--at-terminal-ground, #0c0c0c) 60%, transparent) 0%,
-        color-mix(in srgb, var(--at-terminal-ground, #0c0c0c) 32%, transparent) 38%,
-        transparent 78%);
-      transition: opacity 200ms ease;
-    }
-    .at-terminal-side.left.focused .at-terminal-body::after,
-    .at-terminal-side.left.pointed .at-terminal-body::after { opacity: 0; }
+    .at-terminal-side.focused .at-terminal-body > *, .at-terminal-side.focused > .at-terminal-carry,
+    .at-terminal-side.pointed .at-terminal-body > *, .at-terminal-side.pointed > .at-terminal-carry { opacity: 1; }
+    /* Every row of the scrollback has the ink the right's have: what is on
+       the left is there to be read. (Its older rows were fainter, a fade
+       down from its top, until 2026-12-07; the rows it took the ink from
+       were as likely as any to be the ones wanted.) What says there is
+       more over it is the count in its strip. */
     /* Until the terminal is in it, a side is its surface and nothing on it:
        its width is the view's to give, and is known when the view is still. */
-    .at-terminal-side:not(.ready) .at-terminal-body > * { visibility: hidden; }
-    .at-terminal-side.ready .at-terminal-body > * { animation: at-terminal-dock-in 180ms ease-out; }
+    .at-terminal-side:not(.ready) .at-terminal-body > *,
+    .at-terminal-side:not(.ready) > .at-terminal-carry { visibility: hidden; }
+    .at-terminal-side.ready .at-terminal-body > *,
+    .at-terminal-side.ready > .at-terminal-carry { animation: at-terminal-dock-in 180ms ease-out; }
     @keyframes at-terminal-dock-in { from { opacity: 0; } }
     @media (prefers-reduced-motion: reduce) {
-      .at-terminal-side.ready .at-terminal-body > * { animation: none; }
-      .at-terminal-body > *, .at-terminal-body::after, .at-terminal-strip, .at-terminal-strip-name { transition: none; }
+      .at-terminal-side.ready .at-terminal-body > *, .at-terminal-side.ready > .at-terminal-carry { animation: none; }
+      .at-terminal-body > *, .at-terminal-carry, .at-terminal-strip, .at-terminal-strip-name { transition: none; }
     }
     /* Rows drawn from the buffer: text. */
     .at-terminal-text {
@@ -254,7 +284,8 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
   let docked = false; // the terminal is in the right side
   let home = null; // where it lives otherwise
   let cell = null;
-  let rowsEach = 0; // rows a side holds
+  let rowsEach = 0; // rows the right side holds
+  let rowsLeft = 0; // and the left, whose sheet stops short (LEFT_SHORT)
   let shown = 0; // of them, the terminal's own, at the bottom of the right
   let wheel = 0;
   let relayout = 0;
@@ -353,6 +384,7 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
   // unless the press picked out text to copy.
   const onSideUp = (event) => {
     if (!docked || container.contains(event.target)) return;
+    if (event.target.closest && event.target.closest('.at-terminal-strip')) return; // its button is its own
     const selection = window.getSelection && window.getSelection();
     if (selection && !selection.isCollapsed) return;
     try { terminal.focus(); } catch {}
@@ -371,12 +403,13 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     const body = el.appendChild(document.createElement('div'));
     body.className = 'at-terminal-body';
     const theme = (terminal.options && terminal.options.theme) || {};
-    if (theme.background) body.style.setProperty('--at-terminal-ground', theme.background);
-    if (theme.foreground) body.style.setProperty('--at-terminal-ink', theme.foreground);
+    if (theme.background) el.style.setProperty('--at-terminal-ground', theme.background);
+    if (theme.foreground) el.style.setProperty('--at-terminal-ink', theme.foreground);
     const text = body.appendChild(document.createElement('div'));
     text.className = 'at-terminal-text';
-    body.addEventListener('wheel', onSideWheel, { passive: false });
-    body.addEventListener('mouseup', onSideUp);
+    // On the side whole: the frame under its sheet is the side's too.
+    el.addEventListener('wheel', onSideWheel, { passive: false });
+    el.addEventListener('mouseup', onSideUp);
     // Pointed at is a pointer that moved over the side or turned its wheel
     // there, not one the side came up under: the double click that opens the
     // column from the pages is in the page's left margin, where the left
@@ -387,10 +420,15 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
       el.classList.add('pointed');
     };
     el.addEventListener('pointermove', point);
-    body.addEventListener('wheel', point, { passive: true }); // on the body: its own wheel listener stops the event there
+    el.addEventListener('wheel', point, { passive: true });
     el.addEventListener('pointerleave', () => el.classList.remove('pointed'));
     const side = { el, strip, note, body, text, lines: [], drawn: [], said: '' };
     if (which === 'left') {
+      // The line carried over from the right, under the sheet.
+      side.carry = el.appendChild(document.createElement('div'));
+      side.carry.className = 'at-terminal-text at-terminal-carry';
+      side.carry.appendChild(document.createElement('div'));
+      side.carried = null;
       const empty = el.appendChild(document.createElement('div'));
       empty.className = 'at-terminal-empty';
       empty.textContent = 'What scrolls out of the terminal is shown here.';
@@ -428,6 +466,7 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     for (const side of [sides.left, sides.right]) {
       if (!side) continue;
       side.el.style.width = `${plan.side}px`;
+      if (cell) side.el.style.setProperty('--at-cell-h', `${cell.height}px`);
       if (side.el.parentNode !== slot) slot.appendChild(side.el);
     }
     if (host) {
@@ -439,11 +478,15 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
   // `count` drawn rows in a side, in the terminal's font and on its grid.
   function setRows(side, count) {
     const options = terminal.options || {};
-    side.text.style.width = `${Math.ceil(plan.cols * cell.width)}px`;
-    side.text.style.fontFamily = options.fontFamily || 'monospace';
-    side.text.style.fontSize = `${options.fontSize || 15}px`;
-    side.text.style.setProperty('--at-cell-w', `${cell.width}px`);
-    side.text.style.setProperty('--at-cell-h', `${cell.height}px`);
+    for (const text of [side.text, side.carry]) {
+      if (!text) continue;
+      text.style.width = `${Math.ceil(plan.cols * cell.width)}px`;
+      text.style.fontFamily = options.fontFamily || 'monospace';
+      text.style.fontSize = `${options.fontSize || 15}px`;
+      text.style.setProperty('--at-cell-w', `${cell.width}px`);
+      text.style.setProperty('--at-cell-h', `${cell.height}px`);
+    }
+    side.carried = null;
     while (side.lines.length > count) side.lines.pop().remove();
     while (side.lines.length < count) side.lines.push(side.text.appendChild(document.createElement('div')));
     side.drawn = new Array(count).fill(null);
@@ -460,7 +503,11 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     const advance = probe.getBoundingClientRect().width / 40;
     probe.remove();
     const spacing = advance > 0 && Math.abs(advance - cell.width) > 0.005 ? `${cell.width - advance}px` : '';
-    for (const each of [sides.left, sides.right]) if (each) each.text.style.letterSpacing = spacing;
+    for (const each of [sides.left, sides.right]) {
+      if (!each) continue;
+      each.text.style.letterSpacing = spacing;
+      if (each.carry) each.carry.style.letterSpacing = spacing;
+    }
   }
 
   // Room for the terminal in `slotEl`, before the view is ready for the
@@ -502,7 +549,7 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     container.style.bottom = `${-Math.round(empty * cell.height)}px`;
     // The buffer row at the top of the window, and of what is drawn above it.
     const top = buffer.viewportY + terminal.rows - empty - shown;
-    const first = top - (rowsEach - shown) - (sides.left ? rowsEach : 0);
+    const first = top - (rowsEach - shown) - (sides.left ? rowsLeft : 0);
     paint(top);
     const said = linesAbove(first);
     const where = sides.left || sides.right;
@@ -510,7 +557,7 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     const back = buffer.viewportY < buffer.baseY;
     if (sides.right.latest.hidden === back) sides.right.latest.hidden = !back;
     // Nothing has scrolled out as far as the left yet.
-    if (sides.left) sides.left.el.classList.toggle('empty', first + rowsEach <= 0);
+    if (sides.left) sides.left.el.classList.toggle('empty', first + rowsLeft <= 0);
   }
 
   // top: the buffer row at the top of the terminal's window. The rows above
@@ -521,7 +568,7 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     const palette = sides.palette || (sides.palette = paletteOf(terminal.options && terminal.options.theme));
     const above = rowsEach - shown;
     const parts = [[sides.right, top - above, above]];
-    if (sides.left) parts.push([sides.left, top - above - rowsEach, rowsEach]);
+    if (sides.left) parts.push([sides.left, top - above - rowsLeft, rowsLeft]);
     for (const [side, from, count] of parts) {
       if (!count) continue;
       const html = rowsHtml(terminal, from, count, palette);
@@ -529,6 +576,14 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
         if (side.drawn[i] === html[i]) continue;
         side.drawn[i] = html[i];
         side.lines[i].innerHTML = html[i];
+      }
+    }
+    if (sides.left) {
+      // The right's first row, again under the left's sheet.
+      const [html] = rowsHtml(terminal, top - above, 1, palette);
+      if (sides.left.carried !== html) {
+        sides.left.carried = html;
+        sides.left.carry.firstChild.innerHTML = html;
       }
     }
   }
@@ -589,9 +644,10 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     const host = slot.parentElement;
     lay(planSides({ width: host ? host.clientWidth : 0, page: pageRoom(), cellWidth: cell.width, chrome: chrome() }));
     if (!plan) return false;
-    const count = Math.floor((sides.right.body.clientHeight - PAD_TOP - PAD_BOTTOM) / cell.height);
+    const count = Math.floor((sides.right.body.clientHeight - PAD_TOP - FOOT) / cell.height);
     if (!(count >= MIN_ROWS)) { lay(null); return false; }
     rowsEach = count;
+    rowsLeft = count - LEFT_SHORT;
     shown = Math.min(held.rows, rowsEach);
     place();
     const width = `${Math.ceil(plan.cols * cell.width) + gutter()}px`;
@@ -601,7 +657,7 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     container.style.height = `${Math.ceil(held.rows * cell.height)}px`;
     if (terminal.cols !== plan.cols || terminal.rows !== held.rows) terminal.resize(plan.cols, held.rows);
     setRows(sides.right, rowsEach - shown);
-    if (sides.left) setRows(sides.left, rowsEach);
+    if (sides.left) setRows(sides.left, rowsLeft);
     spaceRows();
     for (const side of [sides.left, sides.right]) if (side) side.el.classList.add('ready');
     markFocus();
