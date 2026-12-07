@@ -87,6 +87,12 @@
       right: calc(var(--at-terminal-right, 0px) + 28px);
       max-width: calc(100vw - var(--at-terminal-right, 0px) - 56px);
     }
+    /* A search of the terminal beside the column is over the terminal. */
+    .at-fullscreen-surface > #search-bar.for-terminal {
+      top: 24px;
+      right: 14px;
+      max-width: calc(var(--at-terminal-right, 100vw) - 28px);
+    }
     #search-input {
       background: #3c3c3c;
       border: 1px solid #555;

@@ -324,16 +324,78 @@ try {
   assert.equal(sent.length, 2, `Send takes the comment and the edit (${JSON.stringify(sent)})`);
   assert.ok(v.column && v.fullscreen, 'and the column stays up');
 
-  // --- Esc backs out of what is armed, then leaves: the spread is on the block read ---
+  // --- Esc backs out of what is armed, then leaves for the terminal; the band shown again is the column, where it was ---
+  const terminalOnly = () => page.evaluate(() => ({
+    rolledUp: document.querySelector('.vb-shell.vb-md').classList.contains('hidden'),
+    keyboard: document.getElementById('terminal').contains(document.activeElement),
+    home: document.getElementById('terminal').parentNode === document.body,
+  }));
+  const toggleChord = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('viewer-shortcut', 'toggle'));
+  const leaving = await block(lower);
+  v = await view();
+  // The band's bar is under the column, so what it holds is in the
+  // column's: the document's name, the copy button, the two columns, the
+  // terminal as the way out, and the document's close.
+  const bar = await page.evaluate(() => {
+    const el = document.querySelector('.md-full-view-bar');
+    const title = el.querySelector('.md-full-view-title');
+    const box = title.getBoundingClientRect();
+    return {
+      buttons: [...el.querySelectorAll('button')].filter((b) => !b.hidden && b.getClientRects().length)
+        .map((b) => (b.classList.contains('md-copy-body') ? 'copy' : b.textContent)),
+      title: title.title, titleShown: box.width > 40 && box.height > 8,
+      overlap: (() => { // nothing in the bar laid over anything else in it
+        const boxes = [...el.children].filter((c) => c.getClientRects().length).map((c) => c.getBoundingClientRect());
+        return boxes.some((a, i) => boxes.slice(i + 1).some((b) => a.right > b.left + 1 && b.right > a.left + 1));
+      })(),
+    };
+  });
+  assert.deepEqual(bar.buttons, ['copy', 'Two columns', '\u2190 Terminal only', '\u2715'],
+    'the column\'s bar holds the copy button, the two columns, the terminal as its way out, and the document\'s close');
+  assert.ok(bar.title === DOC && bar.titleShown && !bar.overlap, `and the document's name (${JSON.stringify(bar)})`);
+  await app.evaluate(({ clipboard }) => clipboard.writeText('nothing copied'));
+  await page.locator('.md-full-view-bar .md-copy-body').click();
+  await page.waitForTimeout(500);
+  assert.ok((await app.evaluate(({ clipboard }) => clipboard.readText())).includes('Paragraph 1 of the plan'), 'its copy button copies the document');
+  assert.equal(await page.locator('.md-full-view-bar .md-copy-body').textContent(), '\u2713', 'and says so where it was pressed');
+  await page.waitForTimeout(1500); // the tick goes back to the button's name
   await page.keyboard.press('Escape');
+  await left();
+  await settle();
+  v = await view();
+  let alone = await terminalOnly();
+  await shot('terminal-after-column');
+  assert.ok(!v.column && !v.fullscreen && alone.rolledUp && alone.home, `Esc leaves the column for the terminal: the band is rolled up (${JSON.stringify([v, alone])})`);
+  assert.ok(alone.keyboard, 'and the keyboard is the terminal\'s');
+  await toggleChord();
+  await entered();
+  await settle();
+  v = await view();
+  b = await block(lower);
+  await shot('column-resumed');
+  assert.ok(v.column && v.fullscreen, `the band shown again is the column (${JSON.stringify(v)})`);
+  assert.ok(b && leaving && Math.abs((b.top - b.vpTop) - (leaving.top - leaving.vpTop)) <= 2,
+    `where it was left (${JSON.stringify([leaving && leaving.top - leaving.vpTop, b && b.top - b.vpTop])})`);
+  assert.ok(v.focusInView, 'with the keyboard in the document');
+
+  // --- its button to the two columns: the spread is on the block read ---
+  await page.locator('.md-full-view-pages').click();
   await left();
   await settle();
   v = await view();
   b = await block(lower);
   await shot('pages-after');
-  assert.ok(!v.column && !v.fullscreen && v.secondaryShown, `the pages are back (${JSON.stringify(v)})`);
+  assert.ok(!v.column && !v.fullscreen && v.secondaryShown && !(await terminalOnly()).rolledUp, `the pages are back (${JSON.stringify(v)})`);
   assert.ok(b, `on the block the reader was at ("${lower.trim()}"; ${v.spread})`);
   assert.ok(!v.hintInView, 'the key guide is back in the band\'s bar');
+  // The pages are the reader's view now: rolled up and shown, the band is
+  // the pages.
+  await toggleChord();
+  await page.waitForTimeout(400);
+  await toggleChord();
+  await page.waitForTimeout(600);
+  v = await view();
+  assert.ok(!v.column && v.secondaryShown, 'and the band comes back as the pages from then on');
 
   // --- the bar's button opens it where the left page is, and its Close leaves ---
   const topOfPage = await page.evaluate(() => {
@@ -353,7 +415,17 @@ try {
   await left();
   await settle();
   v = await view();
-  assert.ok(!v.column && v.secondaryShown, 'Close puts the pages back');
+  alone = await terminalOnly();
+  assert.ok(!v.column && alone.rolledUp && alone.home, 'the button out leaves the column for the terminal');
+  // The handle of the rolled-up band brings the column back, as the chord does.
+  await toggleChord();
+  await entered();
+  await settle();
+  await page.locator('.md-full-view-pages').click();
+  await left();
+  await settle();
+  v = await view();
+  assert.ok(!v.column && v.secondaryShown, 'and the two columns are one press from it');
 
   // --- a table opens over the column, on the screen it has, and gives it back ---
   let screenChanges = 0;
@@ -396,7 +468,7 @@ try {
   await page.waitForTimeout(400);
   const inColumn = await tableView();
   assert.ok(inColumn.column && inColumn.tableWidth < 700 && inColumn.tableTop > 0, `in the column the table is as narrow as the text (${JSON.stringify(inColumn)})`);
-  assert.equal(inColumn.out, '\u2190 Two columns', 'the column\'s button out names the view it goes back to');
+  assert.equal(inColumn.out, '\u2190 Terminal only', 'the column\'s button out names where it goes: the terminal');
   screenChanges = 0;
   let h = await headerPoint();
   await page.mouse.dblclick(h.x, h.y);
@@ -433,7 +505,7 @@ try {
   assert.ok(t.column && !t.table && t.fullscreen, `Esc gives the screen back to the column (${JSON.stringify(t)})`);
   assert.ok(Math.abs(t.tableTop - inColumn.tableTop) <= 2 && t.tableWidth === inColumn.tableWidth, `with its table where it was (${JSON.stringify([inColumn, t])})`);
   assert.deepEqual(t.marks, ['Ready'], 'and the comment made in the table is on it');
-  assert.equal(t.out, '\u2190 Two columns', 'and the button out names the two columns again');
+  assert.equal(t.out, '\u2190 Terminal only', 'and the button out names the terminal again');
   assert.equal(screenChanges, 0, 'still on the same screen');
   // The bar's Close goes back the same one view.
   h = await headerPoint();
@@ -459,6 +531,25 @@ try {
     v = await view();
     assert.ok(!v.column && !v.table && v.secondaryShown, `the screen taken from the table leaves both views for the pages (${JSON.stringify(v)})`);
   }
+
+  // --- the column's bar closes the document ---
+  v = await view();
+  if (!v.column) {
+    await page.locator('.md-single-column').click();
+    await entered();
+    await settle();
+  }
+  await page.locator('.md-full-view-shut').click();
+  await page.waitForFunction(() => !document.querySelector('.vb-shell.vb-md.open, .vb-shell.vb-md.hidden'), null, { timeout: 8000 });
+  await settle();
+  const shut = await page.evaluate(() => ({
+    view: document.querySelector('.md-viewer-scroll').className,
+    home: document.getElementById('terminal').parentNode === document.body,
+    keyboard: document.getElementById('terminal').contains(document.activeElement),
+    copyHome: !!document.querySelector('.vb-bar .md-copy-body'),
+  }));
+  assert.ok(!shut.view.includes('md-full-view') && shut.home && shut.keyboard && shut.copyHome,
+    `the bar's close closes the document: the terminal is alone, with the keyboard (${JSON.stringify(shut)})`);
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('ALL PASS');

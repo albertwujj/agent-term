@@ -36,6 +36,7 @@
 //   Esc        dismiss → onClose
 
 const { parseLaunch } = require('./cli-detect');
+const { raise } = require('./top-layer');
 const cliIcons = require('./cli-icons');
 const { cleanAiTitle, aiTitleDedupeKey } = require('./ai-title');
 const {
@@ -731,6 +732,7 @@ function createPicker({
   // ---- mount ----
 
   document.body.appendChild(overlay);
+  raise(overlay); // over a view that fills the window (top-layer.js)
   render();
   // Defer focus so the click that triggered the picker doesn't blur us.
   setTimeout(() => input.focus(), 0);

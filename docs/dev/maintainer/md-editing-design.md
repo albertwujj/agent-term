@@ -1678,7 +1678,10 @@ view names the view under it after a back arrow, "← Two columns", or
 columns; it is hidden from the button's accessible name, which is the
 view's). That button said Close, which told a reader
 neither what closes (the view, or the document?) nor where they would be
-after, and a table opened from the column made that two places.
+after, and a table opened from the column made that two places. The
+column's own way out has since become the terminal, "← Terminal only",
+with "Two columns" a button beside it ("The column leaves for the
+terminal", below).
 
 **A place is a block, not an offset.** The agent's write renumbers the
 blocks and moves everything under what it added. The column keeps the first
@@ -1696,7 +1699,8 @@ landed row of a table (`landAt`, `enterColumnFocus`). The pages are landed
 on first all the same, so they are on the line when the column is left.
 The landing's flash and its toasts follow the entry, and so are shown in
 the column. A click on a path alone, or a jump whose target is not found,
-opens the pages as before: there is no passage to put in the middle. The
+names no passage to put in the middle: it opens in the view the reader
+last had, which is the pages until the column has been used. The
 keyboard was the terminal's when the click was made and is again when the
 column is left, as it stays the terminal's when a jump lands on the pages.
 The screen is asked for behind the file's read, not in the click's own
@@ -1716,8 +1720,10 @@ where it was (`exitTableFocus`). What takes the document away (the band
 rolling up or closing, another document) or the screen (`onExit`, `all`)
 leaves both for the pages the column was opened from.
 
-Costs. An image does not open from inside it: its viewer is another
-element, and one element has the screen at a time. Nothing turns to an agent's change while it is up; the
+Costs. Where a view takes the screen (Windows, Linux) an image does not
+open from inside it: its viewer is another element, and one element has
+the screen at a time. Where a view fills the window it opens over the
+column (below). Nothing turns to an agent's change while it is up; the
 change pulses where it is. The right page's copy of every block is still
 in the document, laid out and unseen.
 
@@ -1929,8 +1935,9 @@ the CLI repainted twice.
 
 **The keyboard is where the last click was, and one chord moves it.** A
 key in the docked terminal is the CLI's, Esc and Tab included
-(`terminalDock.owns` in `handleDocumentKeydown`); the find chord alone is
-still the document's. A click on the document takes the keyboard back, and
+(`terminalDock.owns` in `handleDocumentKeydown`); the find chord there
+opens the terminal's own search (it was the document's in the first
+build; below). A click on the document takes the keyboard back, and
 the chord that elsewhere shows the viewer or the terminal
 (`Ctrl/Cmd+Shift+O`) moves it from one to the other, since here both are
 shown (`handleViewerShortcut`). Typing in it does not roll the viewer up,
@@ -1940,7 +1947,7 @@ in it.
 
 Costs. Commenting on the terminal's output stands down while it is docked
 (the freeze, the pill and the composer are drawn on the window, under the
-view), as do its hover hints. The blank beside a block that a double click
+view). The blank beside a block that a double click
 brings to the middle is now the page's own margin, between its text and its
 edge; past that the screen is the terminal's, and a double click there
 selects a word of it. The prompt is as narrow as a side: 43 columns on a
@@ -1948,8 +1955,9 @@ display at 1600 points, where the first build's terminal under the column
 could not be wider either. What is turned over is everything on the
 surface: a colour emoji or an image a CLI draws in the terminal is turned
 over with it, and letters drawn light on dark and then turned are a little
-heavier than letters drawn dark. The search bar, a comment's composer and
-the rest of what the view draws are the document's and sit over its column.
+heavier than letters drawn dark. A comment's composer and the rest of
+what the view draws are the document's and sit over its column; the
+search bar is over whichever of the two it searches.
 Windows runs the terminal on its GPU renderer, whose cell is a device pixel
 off the font's advance; the drawn rows space their letters to the cell for
 that (`spaceRows`), and that path, like the filter over that renderer, has
@@ -2134,6 +2142,133 @@ be, the carried line level with the right's last row and the right's
 first line, nothing laid over any words) and the wheels on it;
 `test/terminal-dock.test.js` the left's rows and its carried line, and
 `test/markdown-column-view.test.js` the column's wheel in jsdom.
+
+## The column leaves for the terminal (2026-12-07)
+
+The column with the terminal beside it is where a document is read,
+commented on and talked over with the agent, and the pages stood between
+it and the terminal: Esc in the column went to the pages, a second Esc to
+the terminal, and the way back was the band, then the column's button.
+The two places a reader goes between are the column and the terminal, so
+they are now one step apart.
+
+**Esc and the bar's button out roll the band up** (`band.hide()` from
+`backFromFullView`): the terminal is home at its own size with the
+keyboard. The button says where that is, "← Terminal only", the fourth of
+the views' names. The pages are a button beside it, "Two columns"
+(`showPagesFromColumn`), and a table opened over the column still goes
+back to the column.
+
+**The view is the reader's until they change it** (`state.layout`, for a
+window's life, not kept across a restart). With the column as the view,
+the band shown again is the column again (`onShow`, `resumeColumn`), on
+the block it was left at, wherever that block is by then
+(`columnPlaceNow` on the way out, carried across a refresh under the
+rolled-up band by `anchorAfterRefresh`); a document opened from anywhere
+opens in it; and the band's bar is seen only on the way through. "Two
+columns" and the screen being taken away (`onExit`) make the pages the
+view again. A place the column was merely put on and has since been
+scrolled from is not where it is left: a hold past its time is not read.
+
+**The chord goes the same way.** With the terminal beside the column it
+moves the keyboard between the two, as before. On a screen with no room
+for a side it rolls the column up for the terminal, and from the terminal
+it brings the column back (`handleViewerShortcut`).
+
+**The agent's content brings the column back, and leaves the keyboard.**
+A band rolled up by a key typed at the terminal comes up again when the
+agent is through; it comes up as the column, with what the agent wrote in
+the middle, and the keyboard stays in the terminal beside it, where the
+user was typing (`onShow({ byAgent })`, `keepKeyboard`). One rolled up by
+Esc or the button is held up until the user acts (`heldUp`), as it was.
+
+**What the window draws on itself is drawn over a view**
+(`src/top-layer.js`). A view is in the page's top layer, over everything
+in the document, so a notice, the hand-off pill, the IDE's notice, the
+chooser of paths, the viewer selector and the sessions picker were under
+it: the selector's chord did nothing in a view, and a notice was never
+seen. Each is now shown as a popover while a view is up (`raise`), and
+shown again when a view comes up over it (`raiseAll`), which is what puts
+a top-layer element in front; the defaults a popover is given are taken
+off in a rule of no weight, so each keeps its own styles. Closed, each
+gives the keyboard back to whichever of the document and the terminal had
+it (`focusAfterModal`); a session launched from the picker is typed at,
+so on a screen with no side the column rolls up for it.
+
+**The band's bar is under the column, so what it holds is in the
+column's** (`barToView`, `barToBand`): the document's path, cut at its
+head when it is long, the copy button, the button for a table alone when
+one is armed, and the document's close. The elements are the band's own,
+moved, so their state and wiring are one.
+
+**The drawn rows are the terminal's rows in what is done to them.** They
+were text to read, select and copy, and nothing else of the terminal's
+reached them.
+
+- *Search.* The find chord with the keyboard in the docked terminal, or
+  again from the bar of such a search, is the terminal's search
+  (`openSearchBar('terminal')`); from the document it is the document's.
+  Its bar is in the view over the terminal's side (`#search-bar.for-terminal`).
+  xterm marks matches only on the rows it shows itself, so the dock is
+  given the matches by buffer row, each on the row its marker is on now
+  (`dockMarksByRow`), and draws them into its rows as `<mark>`s
+  (`rowHtml`'s `marks`), the carried line included. A search of either
+  kind closes on a change of view.
+- *Links.* The pointer's cell in a drawn row is found from the row and the
+  grid (`terminalDock.cellAt`), and from there a drawn row is a row:
+  the same matcher, the same press (`handleTerminalPress`, also bound in
+  the capture phase on the document, since the band stops a press from
+  bubbling out of it), the same wait for a double click. The link under
+  the pointer is picked out by an element laid over its cells
+  (`terminalDock.pick`) and not by drawing the row again: a row drawn
+  again loses the text selected in it, and a double click on a link is the
+  first press of a selection. Nothing is picked out while a button is
+  down or text is selected in those rows.
+
+**An image opens over the column where a view fills the window**
+(`imageOpensOverColumn`): its panel is a popover too, and goes over the
+view. The notice a runbook raises is placed on the page that is shown
+(`lastShown`).
+
+Costs, and what is still not there.
+
+- Commenting on the terminal's output is not available while it is
+  docked. The freeze, the pill, the bubble and the footer are placed on
+  the window against xterm's own rows, and most of what is on screen in
+  the column is drawn rows, which are the page's. It is a build of its
+  own, not a move.
+- The session's bar (the pinned prompt, the jobs, the lock, the session's
+  colour), the launcher's and the resume hint's bands and the notice strip
+  are under a view. They are part of the terminal's place at home, not
+  overlays, and whether they belong over a view is the open question of
+  "A view fills the window".
+- Where a view takes the screen (Windows, Linux), full screen is given
+  only to a user's gesture. The band shown again by a click has one; by
+  the chord, which main hears and sends, or by the agent's content, the
+  page may have none, and a refused column lies in the band's box. Not
+  run there.
+- In drawn rows a link is marked only under the pointer, where xterm's
+  rows keep theirs underlined; a copy is the page's (no joining of
+  wrapped lines, no trimming); right-click paste of a word and the middle
+  button are xterm's only. After a dock's width changes with no change of
+  the window's, a link's cells can be a redraw behind.
+- The band's signals (the unseen hue, the pulse of a refresh) are on a
+  bar the column covers; the column has no count of where the reader is
+  in the document, as the pages' bar has.
+- The pages are reached from the column by the button only.
+
+`test/markdown-column-view.test.js` holds the ways out and back, the
+remembered view, the place across a refresh, the agent's reveal and its
+keyboard, the bar's contents and the find chord's two meanings;
+`test/viewer-band.test.js` the band's side of a reveal;
+`test/top-layer.test.js` the raising; `test/terminal-rows.test.js` and
+`test/terminal-dock.test.js` the marks, the cell under a pointer and the
+picked-out link. In the app, `test/e2e/md-column-view.mjs` goes out to
+the terminal and back and presses the bar's buttons;
+`test/e2e/md-column-terminal.mjs` searches the docked terminal, hovers
+and presses a link in the drawn rows, and opens a notice, the selector
+and the picker over the column; `test/e2e/click-vs-comment.mjs` opens a
+bare path in the view last used.
 
 ## Open questions
 

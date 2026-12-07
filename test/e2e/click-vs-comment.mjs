@@ -323,15 +323,27 @@ async function main() {
     await page.locator('.vb-shell.vb-md .vb-close').click();
     await sleep(500);
 
-    // A path printed without a line names no passage: the pages.
+    // A path printed without a line names no passage: it opens in the view
+    // the reader last had, which is the column here, and the pages once the
+    // reader has gone to them.
     const bare = `read ${path.join(FIXTURES, 'e2e-md-links.md')} whole`;
     await runCmd(`printf '%s\\n' '${bare}'`);
     await sleep(1200);
-    const bareTarget = await wordTarget(bare, 'e2e-md-links.md');
+    let bareTarget = await wordTarget(bare, 'e2e-md-links.md');
     await page.mouse.click(bareTarget.x, bareTarget.y);
     await page.waitForSelector('.vb-shell.vb-md.open .md-viewer-body h1', { timeout: 10_000 });
     await sleep(600);
-    check('a path with no line opens the pages', await page.evaluate(() => !document.querySelector('.md-full-view') && !document.fullscreenElement
+    check('a path with no line opens in the view the reader last had, the column', await inColumn());
+    await page.locator('.md-full-view-pages').click();
+    await page.waitForFunction(() => !document.fullscreenElement && !document.querySelector('.md-full-view'), null, { timeout: 8_000 });
+    await sleep(400);
+    await page.locator('.vb-shell.vb-md .vb-close').click();
+    await sleep(700);
+    bareTarget = await wordTarget(bare, 'e2e-md-links.md');
+    await page.mouse.click(bareTarget.x, bareTarget.y);
+    await page.waitForSelector('.vb-shell.vb-md.open .md-viewer-body h1', { timeout: 10_000 });
+    await sleep(600);
+    check('and the pages once the reader has gone to them', await page.evaluate(() => !document.querySelector('.md-full-view') && !document.fullscreenElement
       && document.querySelector('.md-spread-pane.secondary').getClientRects().length > 0));
     await page.locator('.vb-shell.vb-md .vb-close').click();
     await sleep(500);

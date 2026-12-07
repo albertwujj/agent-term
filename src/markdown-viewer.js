@@ -1556,6 +1556,13 @@ function createMarkdownViewer({
     // null: what the page was at when the view opened, and the block held
     // in place until the reader scrolls.
     columnFocus: null,
+    // The view the document is shown in when the viewer is shown: 'pages'
+    // (the two columns) or 'column'. It is the one the reader last chose,
+    // and outlasts the band rolling up and the document changing: the band
+    // shown again, and the next document opened, are in it. columnResume is
+    // where the column was when the band rolled up from it ({ id, at, token }).
+    layout: 'pages',
+    columnResume: null,
   };
 
   const fullscreenViewer = createFullscreenViewer();
@@ -1577,6 +1584,47 @@ function createMarkdownViewer({
   function focusViewer() {
     const el = fullViewState() ? state.scroll : state.shell;
     try { el.focus({ preventScroll: true }); } catch {}
+  }
+
+  // The band's bar is under a view that covers the window, so what it holds
+  // for the reader goes into the view's bar while the view is up: the key
+  // guide (it moves with the keyboard), the copy button, the button that
+  // opens the armed table alone, and the document's name, written there
+  // again. They come back when the view is left (barToBand).
+  function barToView() {
+    const bar = fullView && fullView.bar;
+    if (!bar) return;
+    if (state.barHint && state.barHint.parentNode !== bar) bar.insertBefore(state.barHint, bar.firstChild);
+    if (!bar.querySelector('.md-full-view-title')) {
+      const title = document.createElement('span');
+      title.className = 'md-full-view-title';
+      bar.insertBefore(title, bar.firstChild);
+    }
+    const before = bar.querySelector('.md-full-view-pages');
+    if (state.expandTableBtn) bar.insertBefore(state.expandTableBtn, before);
+    if (state.copyBtn) bar.insertBefore(state.copyBtn.button, before);
+    syncViewTitle();
+    syncBarActions();
+  }
+  function barToBand() {
+    if (!band.barRight) return;
+    if (state.barHint) band.barRight.insertBefore(state.barHint, band.barRight.firstChild);
+    if (state.expandTableBtn) band.barRight.appendChild(state.expandTableBtn);
+    if (state.copyBtn) band.barRight.appendChild(state.copyBtn.button);
+    syncBarActions();
+  }
+  // The name is cut at its start (full-view.js): the mark keeps a path's
+  // first slash at its start there.
+  function syncViewTitle() {
+    const title = fullView && fullView.bar ? fullView.bar.querySelector('.md-full-view-title') : null;
+    if (!title) return;
+    const text = band.titleEl ? band.titleEl.textContent : '';
+    title.textContent = text ? `\u200e${text}` : '';
+    title.title = text;
+  }
+  function setTitle(text) {
+    band.setTitle(text);
+    syncViewTitle();
   }
 
   // The app's toasts are drawn on the window, which a full-screen element
@@ -1606,11 +1654,18 @@ function createMarkdownViewer({
       if (!m || !Number.isFinite(m.top) || !Number.isFinite(m.height) || !Number.isFinite(m.rows) || m.rows <= 0) return null;
       return { top: m.top, cellHeight: m.height / m.rows };
     },
-    onShow: () => { updateBottomSpacer(); scheduleSpreadLayout(); scheduleArticleImageSettle(); },
+    onShow: ({ byAgent = false } = {}) => {
+      updateBottomSpacer();
+      scheduleSpreadLayout();
+      scheduleArticleImageSettle();
+      resumeColumn({ keepKeyboard: byAgent });
+    },
     // Rolling up takes the doc off screen, so an md-scoped search has nothing to
     // show — close it (clearing its highlights) so Ctrl-F targets the terminal.
     onHide: () => {
       fullscreenViewer.close(false);
+      // Rolled up from the column, the band comes back in it (resumeColumn).
+      state.columnResume = columnPlaceNow();
       exitFullView({ rearm: false });
       // Rolling up abandons the transient target/selection (and clears the bar
       // hint with it). Leaves live edits and open composers untouched.
@@ -1809,10 +1864,12 @@ function createMarkdownViewer({
     state.shell = band.shell;
     state.scroll = scroll;
     fullView = createFullView(scroll, {
-      onClose: () => exitFullView(),
+      onClose: () => backFromFullView(),
+      onPages: () => showPagesFromColumn(),
+      onShut: () => band.close(),
       // The screen was taken away (the window left full screen): all the way
-      // out, where the bar's button and Esc go back a view at a time.
-      onExit: () => exitFullView({ all: true }),
+      // out to the pages, which are then what is shown.
+      onExit: () => { state.layout = 'pages'; exitFullView({ all: true }); },
       onReattached: () => redrawAfterFullView(),
       onNext: () => { if (state.tableFocus) openNextWaitingInTableFocus(); else goToNextWaitingInColumn(); },
       onSend: () => sendFromFullView(),
@@ -2795,6 +2852,14 @@ function createMarkdownViewer({
       if (preserveScroll) columnPlace = columnPlaceAfter(previousDoc, nextDoc, previousSourceText, nextSourceText);
       else exitColumnFocus();
     }
+    // A column rolled up with the band comes back on its block too, which
+    // the refresh has renumbered like the rest.
+    const resume = state.columnResume;
+    if (resume && resume.id) {
+      const id = preserveScroll && resume.token === state.openToken
+        ? anchorAfterRefresh(resume.id, previousDoc, nextDoc, previousSourceText, nextSourceText) : null;
+      state.columnResume = id ? { ...resume, id } : null;
+    }
     const previousScrollTop = preserveScroll && state.primaryPane ? state.primaryPane.scrollTop : 0;
     const previousScrollLeft = state.tableFocus && state.primaryPane ? state.primaryPane.scrollLeft : 0;
     const changeRecords = preserveScroll
@@ -2812,7 +2877,7 @@ function createMarkdownViewer({
     state.fileSignature = getMarkdownReadSignature(result);
     state.fileStatSignature = getMarkdownStatSignature(result);
     state.fileMtimeMs = Number.isFinite(result.mtimeMs) ? result.mtimeMs : null;
-    band.setTitle(state.resolvedPath);
+    setTitle(state.resolvedPath);
     clearActiveTarget();
     if (preserveScroll) recordMarkdownObservedChange(changeRecords);
     else clearMarkdownChangeHighlightState();
@@ -3588,7 +3653,14 @@ function createMarkdownViewer({
   // A search does not cross between the pages and a full-screen view: its
   // matches are the view's (a table full screen searches its table), and
   // its bar is drawn where the view is. It is closed on the way.
+  // The view is changing: an open search closes, the document's and the
+  // terminal's alike, whose bar is where the view it was opened in put it.
   function closeSearchForViewChange() {
+    const current = typeof getSearchState === 'function' ? getSearchState() : null;
+    if (current && current.isOpen && current.scope === 'terminal' && typeof closeSearchBar === 'function') {
+      closeSearchBar({ restoreFocus: false });
+      return;
+    }
     if (!state.search.isOpen) return;
     if (typeof closeSearchBar === 'function') closeSearchBar();
     else closeSearch();
@@ -5549,7 +5621,7 @@ function createMarkdownViewer({
   function showLoading(filePath) {
     ensureMounted();
     band.open();
-    band.setTitle(filePath || 'Markdown');
+    setTitle(filePath || 'Markdown');
     state.article.innerHTML = '<div class="md-viewer-loading">Loading markdown...</div>';
     if (state.secondaryArticle) state.secondaryArticle.innerHTML = '';
   }
@@ -6230,7 +6302,7 @@ function createMarkdownViewer({
   // visible label updates even if a native tooltip has already appeared; a
   // copy confirmation in progress finishes on the current label.
   function syncBarActions() {
-    if (state.expandTableBtn) state.expandTableBtn.hidden = state.activeTarget?.tagName !== 'TABLE';
+    if (state.expandTableBtn) state.expandTableBtn.hidden = state.activeTarget?.tagName !== 'TABLE' || !!state.tableFocus;
     const btn = state.copyBtn;
     if (!btn) return;
     if (state.activeImage && !state.copySourceHint) {
@@ -7567,11 +7639,16 @@ function createMarkdownViewer({
       // composer is the one the user is in, and with none on screen (a
       // page-wide send straight from the editor), the strip sits under the
       // last edit awaiting the send.
-      const composers = state.shell ? state.shell.querySelectorAll('.cu-composer') : [];
-      const pendingBlocks = state.shell ? state.shell.querySelectorAll('.md-pending-block') : [];
+      // The last one on a page that is shown: the single column shows the
+      // left page alone, and a strip under the right page's copy of a block
+      // would wait where nobody sees it.
+      const lastShown = (selector) => {
+        const all = state.shell ? Array.from(state.shell.querySelectorAll(selector)) : [];
+        return all.filter((el) => el.getClientRects().length).pop() || all.pop();
+      };
       let anchor = host && host.isConnected
         ? host
-        : (composers[composers.length - 1] || pendingBlocks[pendingBlocks.length - 1]);
+        : (lastShown('.cu-composer') || lastShown('.md-pending-block'));
       // Full screen shows one table: under a block that is not on screen the
       // choice would wait unseen, so there it sits under the table.
       if (state.tableFocus && !(anchor && anchor.getClientRects().length)) anchor = focusedTable();
@@ -8019,6 +8096,9 @@ function createMarkdownViewer({
       if (!band.isOpen() || state.activeTarget || state.activeCard) return;
       const highest = targets.map((target) => target()).filter(Boolean)
         .sort((a, b) => getElementTopInPrimaryArticle(a) - getElementTopInPrimaryArticle(b))[0];
+      // Revealed into the column (resumeColumn), it comes to the middle of
+      // the screen there.
+      if (state.columnFocus && !state.tableFocus) { if (highest) centreInColumn(highest); return; }
       bringIntoSpread(highest);
     }));
   }
@@ -8876,7 +8956,10 @@ function createMarkdownViewer({
     state.spreadGridTop = desiredTop; // landing jump re-bases the grid
     syncSecondaryPane();
     // Before the flash and the toasts, which are then the column's to show.
+    // A document opened while the column is the reader's view opens in it:
+    // on what the jump found, or from its top.
     if (hit && view === 'column') enterColumnFocus(target, { row, jumped: true });
+    else if (state.layout === 'column') enterColumnFocus(hit ? target : null, { row });
     if (hit) applyLandingPulse(landedEls, landingKind, landing);
     reportLandingResult(resolution, requestedLine);
     if (!hasLine && hasMatchText && resolution !== 'text') {
@@ -8946,7 +9029,7 @@ function createMarkdownViewer({
     state.fileSignature = getMarkdownReadSignature(result);
     state.fileStatSignature = getMarkdownStatSignature(result);
     state.fileMtimeMs = Number.isFinite(result.mtimeMs) ? result.mtimeMs : null;
-    band.setTitle(state.resolvedPath);
+    setTitle(state.resolvedPath);
     band.open();
     requestAnimationFrame(() => {
       layoutSpread();
@@ -9038,15 +9121,17 @@ function createMarkdownViewer({
     const image = event.target.closest?.('.md-viewer-body img');
     if (image) {
       // Its viewer is another element that would take the screen from the
-      // column, which has it.
-      if (state.columnFocus) return;
+      // column, which has it; where a view fills the window the image goes
+      // over the column instead (fullscreen-viewer.js), and the column is
+      // as it was under it.
+      if (state.columnFocus && !imageOpensOverColumn()) return;
       const target = image.closest('[data-md-anchor-id]');
       if (!target) return;
       event.preventDefault();
       if (image !== state.activeImage && !state.activeCard && !state.threadReply) {
         armBlock(target, { image, link: image.closest('a[href]') });
       }
-      openImageInspector(fullscreenViewer, image, restoreSpreadOnClose());
+      openImageInspector(fullscreenViewer, image, state.columnFocus ? () => focusViewer() : restoreSpreadOnClose());
       return;
     }
 
@@ -9113,8 +9198,7 @@ function createMarkdownViewer({
     } else {
       fullView.enter(anchorId);
     }
-    // The key guide moves with the keyboard: the band's bar is under the table.
-    if (state.barHint && fullView.bar) fullView.bar.insertBefore(state.barHint, fullView.bar.firstChild);
+    barToView(); // the band's bar is under the table
     syncTableFocus();
     state.primaryPane.scrollTop = 0;
     state.primaryPane.scrollLeft = 0;
@@ -9172,7 +9256,7 @@ function createMarkdownViewer({
     closeSearchForViewChange();
     if (!restore) {
       state.tableFocus = null;
-      if (state.barHint && band.barRight) band.barRight.insertBefore(state.barHint, band.barRight.firstChild);
+      barToBand();
       fullView.leave({ follows });
       return true;
     }
@@ -9200,7 +9284,7 @@ function createMarkdownViewer({
       return true;
     }
     state.tableFocus = null;
-    if (state.barHint && band.barRight) band.barRight.insertBefore(state.barHint, band.barRight.firstChild);
+    barToBand();
     fullView.leave();
     if (focus.page.token !== state.openToken || !state.primaryPane) return true;
     state.spreadGridTop = focus.page.gridTop;
@@ -9229,6 +9313,57 @@ function createMarkdownViewer({
 
   function exitFullView(options) {
     return state.tableFocus ? exitTableFocus(options) : exitColumnFocus(options);
+  }
+
+  // The bar's button out and Esc: a table goes back to the view it was
+  // opened from; the column is left for the terminal, the band rolled up
+  // with the column to come back to (onHide, resumeColumn). The two pages
+  // are the document's other view and have their own button (onPages).
+  function backFromFullView() {
+    if (state.tableFocus || !state.columnFocus) return exitFullView();
+    // A window still on its way into full screen is left when it has arrived.
+    if (fullView && fullView.settling()) {
+      const focus = state.columnFocus;
+      fullView.whenStill(() => { if (state.columnFocus === focus) backFromFullView(); });
+      return true;
+    }
+    band.hide();
+    return true;
+  }
+
+  // The column's button to the two pages: they are the reader's view from
+  // here on, until the column is asked for again.
+  function showPagesFromColumn() {
+    if (!state.columnFocus || state.tableFocus) return false;
+    state.layout = 'pages';
+    state.columnResume = null;
+    return exitColumnFocus();
+  }
+
+  // Where the column is, to come back to: its first block on the screen and
+  // how far down it is. Under a table opened from the column, the table
+  // where the column had it. Null when the column is not up.
+  function columnPlaceNow() {
+    if (state.tableFocus) {
+      const under = state.tableFocus.column;
+      return under ? { id: state.tableFocus.anchorId, at: under.at, token: state.openToken } : null;
+    }
+    if (!state.columnFocus) return null;
+    // A hold past its time is where the column was put, not where the
+    // reader has it now.
+    const held = state.columnFocus.hold;
+    const place = (held && Date.now() <= held.until ? held : null) || blockAtTop(state.primaryPane);
+    return place ? { id: place.id, row: place.row, at: place.at, token: state.openToken } : { token: state.openToken };
+  }
+
+  // The band is shown again (the chord, a press on its handle, the agent's
+  // content): in the column, if that is the reader's view, where it was.
+  function resumeColumn({ keepKeyboard = false } = {}) {
+    if (state.layout !== 'column' || fullViewState() || !state.doc) return false;
+    const resume = state.columnResume;
+    state.columnResume = null;
+    const place = resume && resume.token === state.openToken && resume.id ? resume : null;
+    return enterColumnFocus(null, { place: place ? { id: place.id, row: place.row, at: place.at } : null, keepKeyboard });
   }
 
   // ── The document in one column, full screen ────────────────────────────
@@ -9299,16 +9434,21 @@ function createMarkdownViewer({
 
   // target: the block to open on, in the middle of the screen (row: the row
   // of it, where it is a table a jump landed in). Without one the column
-  // opens where the left page is. jumped: opened by a click in the terminal,
-  // which had the keyboard and has it back after.
-  function enterColumnFocus(target, { row = null, jumped = false } = {}) {
+  // opens where the left page is, or at `place`, where the column itself
+  // was (resumeColumn). jumped: opened by a click in the terminal, which had
+  // the keyboard and has it back after. The column is the reader's view
+  // from here on (state.layout).
+  function enterColumnFocus(target, { row = null, jumped = false, place: given = null, keepKeyboard = false } = {}) {
     if (!band.isOpen() || fullViewState() || !fullView || fullscreenViewer.isOpen()) return false;
     if (!state.doc || !state.article || !state.primaryPane) return false;
+    state.layout = 'column';
     const anchorId = target && target.isConnected ? getAnchorIdForTarget(target) : '';
-    const place = anchorId
+    const place = given || (anchorId
       ? { id: anchorId, row, at: 'middle' }
-      : (state.primaryPane.scrollTop > 0 ? blockAtTop(state.primaryPane) : null);
+      : (state.primaryPane.scrollTop > 0 ? blockAtTop(state.primaryPane) : null));
     const focusBefore = document.activeElement;
+    // Read now: the terminal is about to come into the view, inside the shell.
+    const keyboardInViewer = !!focusBefore && state.shell.contains(focusBefore);
     settleForViewChange();
     closeSearchForViewChange();
     state.columnFocus = {
@@ -9319,12 +9459,13 @@ function createMarkdownViewer({
       page: { top: state.primaryPane.scrollTop, gridTop: state.spreadGridTop, token: state.openToken },
     };
     fullView.enterColumn();
-    // The key guide moves with the keyboard: the band's bar is under the column.
-    if (state.barHint && fullView.bar) fullView.bar.insertBefore(state.barHint, fullView.bar.firstChild);
+    barToView(); // the band's bar is under the column
     state.primaryPane.scrollTop = 0;
     state.primaryPane.scrollLeft = 0;
     syncColumnFocus();
-    focusViewer();
+    // keepKeyboard: the column came up for the agent's content, and the
+    // keyboard is where the user left it, in the terminal as a rule.
+    if (!keepKeyboard || keyboardInViewer) focusViewer();
     return true;
   }
 
@@ -9448,7 +9589,7 @@ function createMarkdownViewer({
       settleForViewChange();
     }
     state.columnFocus = null;
-    if (state.barHint && band.barRight) band.barRight.insertBefore(state.barHint, band.barRight.firstChild);
+    barToBand();
     fullView.leave({ follows });
     if (!restore || focus.page.token !== state.openToken || !state.primaryPane) return true;
     state.spreadGridTop = focus.page.gridTop;
@@ -10363,6 +10504,13 @@ function createMarkdownViewer({
     return true;
   }
 
+  // An image expands over the column where a view fills the window
+  // (preload.js, viewsFillWindow): both are in the window's top layer, the
+  // image's panel over the column's.
+  function imageOpensOverColumn() {
+    return !!state.columnFocus && !state.tableFocus && !!(window.pty && window.pty.viewsFillWindow);
+  }
+
   function restoreSpreadOnClose() {
     const top = state.primaryPane.scrollTop;
     const gridTop = state.spreadGridTop;
@@ -10809,7 +10957,7 @@ function createMarkdownViewer({
     hideHint();
     if (!state.barHint) return;
     state.barHint.textContent = (selection && !selection.cell ? 'letters and digits comment · other keys edit' : 'type to comment')
-      + (state.activeImage && !fullViewState() ? ' · double-click to expand' : '') + (link ? FOLLOW_HINT : '');
+      + (state.activeImage && (!fullViewState() || imageOpensOverColumn()) ? ' · double-click to expand' : '') + (link ? FOLLOW_HINT : '');
     state.barHint.classList.add('on');
     state.hint = state.barHint;
   }
@@ -11036,8 +11184,14 @@ function createMarkdownViewer({
       event.preventDefault();
       event.stopPropagation();
       if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
-      // Full screen the bar opens inside the view (getSearchHost).
-      if (typeof openSearchBar === 'function') openSearchBar('markdown');
+      // Full screen the bar opens inside the view (getSearchHost). Asked for
+      // from the terminal beside the column, the search is the terminal's;
+      // so is one asked for again from the bar of a search that is.
+      const current = typeof getSearchState === 'function' ? getSearchState() : null;
+      const inBar = !!(event.target && event.target.closest && event.target.closest('#search-bar'));
+      const terminals = !!terminalDock && terminalDock.isDocked() && (terminalDock.owns(event.target)
+        || (inBar && !!current && current.isOpen && current.scope === 'terminal'));
+      if (typeof openSearchBar === 'function') openSearchBar(terminals ? 'terminal' : 'markdown');
       return;
     }
     // A key typed in the terminal beside the column is the terminal's: its
@@ -11133,11 +11287,12 @@ function createMarkdownViewer({
       event.preventDefault();
       return;
     }
-    // With nothing left to back out of, Esc closes a full-screen view and
-    // leaves the band as it was.
+    // With nothing left to back out of, Esc leaves a full-screen view: a
+    // table for the view it was opened from, the column for the terminal,
+    // as Esc on the pages does.
     if (event.key === 'Escape' && fullViewState()) {
       event.preventDefault();
-      exitFullView();
+      backFromFullView();
       return;
     }
     // Nothing else consumed Esc → roll the band up (escToHide:false on the band,
@@ -11310,6 +11465,8 @@ function createMarkdownViewer({
     // The keyboard to the document in a full-screen view, from the terminal
     // shown under it.
     focusFullView: () => { if (fullViewState()) focusViewer(); },
+    // The single column is what is shown (no table over it).
+    isColumnView: () => !!state.columnFocus && !state.tableFocus,
     hide: () => band.hide(),
     withdraw: () => band.withdraw(),
     isOpen,

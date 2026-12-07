@@ -40,10 +40,12 @@ const FOLLOWING_VIEW_MS = 1200;
 // The shell's key handlers (viewer chords, the terminal's Esc) stand down
 // while anything owns the screen; the image viewer's panel carries it too.
 const SURFACE_CLASS = 'at-fullscreen-surface';
+const { raiseAll } = require('./top-layer');
 // What the reader is told each view is, on every button that goes to it:
 // the document's two pages side by side, the document in one column full
-// screen, and one table alone full screen.
-const VIEW_NAMES = { pages: 'Two columns', column: 'Single column', table: 'Table only' };
+// screen, one table alone full screen, and the terminal with no document
+// over it (the band rolled up).
+const VIEW_NAMES = { pages: 'Two columns', column: 'Single column', table: 'Table only', terminal: 'Terminal only' };
 // macOS animates a window into and out of full screen, and Chromium can be
 // asked for one of the two at a time. Told to leave while the window is still
 // animating in, it lets the window go back but never tells the page, which
@@ -268,6 +270,13 @@ function ensureStyles() {
       font: 13px system-ui, sans-serif;
     }
     .md-full-view-bar .md-bar-hint { padding: 0 2px; font-size: 13px; }
+    /* The document's name (the viewer writes it): its end is what tells one
+       document from another, so that is the end kept when it is cut. */
+    .md-full-view-title {
+      flex: 0 1 auto; min-width: 3em; overflow: hidden; white-space: nowrap;
+      text-overflow: ellipsis; direction: rtl; text-align: left;
+      padding: 0 2px; color: #c3c8d0; font-size: 12px;
+    }
     .md-full-view-space { flex: 1 1 auto; }
     .md-full-view-pending { display: flex; align-items: center; gap: 8px; }
     .md-full-view-pending[hidden] { display: none; }
@@ -276,6 +285,10 @@ function ensureStyles() {
       background: #454b55; color: inherit; cursor: pointer; font: inherit;
     }
     .md-full-view-bar button:hover { background: #565e6a; }
+    .md-full-view-bar button[hidden] { display: none; }
+    /* The band's own buttons, here while the view is over its bar. */
+    .md-full-view-bar button.vb-btn { width: auto; height: auto; line-height: inherit; }
+    .md-full-view-bar button.md-full-view-shut { padding: 4px 8px; }
     .md-full-view-bar button.md-full-view-count { border-color: transparent; background: none; }
     .md-full-view-bar button.md-full-view-count:hover { background: #454b55; }
     .md-full-view-bar button.md-full-view-send { border-color: #2c974b; background: #1f883d; }
@@ -305,14 +318,15 @@ function ensureStyles() {
   document.head.appendChild(style);
 }
 
-// host: the viewer's scroll element. onClose: the view's own Close. onExit:
-// full screen ended from outside (the system's own exit), so the viewer has
-// to leave the view too. onReattached: the host was taken out of full screen
+// host: the viewer's scroll element. onClose: the view's own button out.
+// onPages: the column's button to the two pages. onExit: full screen ended
+// from outside (the system's own exit), so the viewer has to leave the view
+// too. onReattached: the host was taken out of full screen
 // after leave() had returned (see leaveFullscreen), so the viewer redraws
 // what that undid. onNext, onSend: the bar's count of what is waiting (it
 // opens the next of it) and its Send. terminal: the shell's terminal, to
 // show beside the column (src/terminal-dock.js); absent, nothing is shown.
-function createFullView(host, { onClose, onExit, onReattached, onNext, onSend, terminal } = {}) {
+function createFullView(host, { onClose, onPages, onShut, onExit, onReattached, onNext, onSend, terminal } = {}) {
   let current = null;
   let moving = null; // 'in' | 'out': the window is animating that way for this view
   let movingTimer = 0;
@@ -351,6 +365,7 @@ function createFullView(host, { onClose, onExit, onReattached, onNext, onSend, t
         host.showPopover();
         entry.entered = true;
       } catch { host.removeAttribute('popover'); }
+      raiseAll(); // what was on the window before the view is over it still
       return;
     }
     // A window the user had already made full screen has nothing to animate.
@@ -417,6 +432,7 @@ function createFullView(host, { onClose, onExit, onReattached, onNext, onSend, t
     }
     if (document.fullscreenElement === host) {
       current.entered = true;
+      raiseAll(); // what was on the window before the view is over it still
     } else if (current.entered) {
       current.entered = false;
       if (ownsWindow) began('out');
@@ -454,23 +470,33 @@ function createFullView(host, { onClose, onExit, onReattached, onNext, onSend, t
   }
 
   // What a view says of itself: its name, and what its bar's buttons do.
-  // The three views are named for what is on the screen (VIEW_NAMES), and a
+  // The views are named for what is on the screen (VIEW_NAMES), and a
   // button carries the name of the view it goes to. So the button that
-  // leaves this one names the view under it, the two columns or the single
-  // column a table was opened from: "Close" said neither what closes nor
-  // where that leaves the reader.
+  // leaves this one names where that is: "Close" said neither what closes
+  // nor where that leaves the reader. A table goes back to what it was
+  // opened from, the two columns or the single column. The column is left
+  // for the terminal, as the two columns are, and has a button beside that
+  // one for the two columns, which are the document's other view and not
+  // the way out of this one.
   function name(entry) {
     const column = entry.anchorId == null;
     host.setAttribute('aria-label', column ? VIEW_NAMES.column : VIEW_NAMES.table);
     entry.count.title = column ? 'Go to the next one waiting' : 'Open the next one waiting';
+    const to = column ? 'terminal' : entry.back;
     // An arrow before the name: over a table, "Single column" alone could
     // be about the table's own columns. It is drawn, not read out, so the
     // button's name is the view's.
     const arrow = document.createElement('span');
     arrow.setAttribute('aria-hidden', 'true');
     arrow.textContent = '\u2190 ';
-    entry.close.replaceChildren(arrow, entry.back === 'column' ? VIEW_NAMES.column : VIEW_NAMES.pages);
-    entry.close.title = entry.back === 'column' ? 'Back to the single column (Esc)' : 'Back to two columns (Esc)';
+    entry.close.replaceChildren(arrow, VIEW_NAMES[to]);
+    entry.close.title = {
+      terminal: 'Back to the terminal alone (Esc)',
+      column: 'Back to the single column (Esc)',
+      pages: 'Back to two columns (Esc)',
+    }[to];
+    entry.pages.hidden = !column;
+    entry.shut.hidden = !column;
   }
 
   // One view for the other on the screen this one already has: a table
@@ -531,15 +557,20 @@ function createFullView(host, { onClose, onExit, onReattached, onNext, onSend, t
     pending.hidden = true;
     const count = button('', 'md-full-view-count', '', onNext);
     const send = button('Send', 'md-full-view-send', 'Send everything waiting', onSend);
+    const pages = button(VIEW_NAMES.pages, 'md-full-view-pages', 'The document as two pages side by side', onPages);
     const close = button('', 'md-full-view-close', '', onClose);
+    // The column is where a document is read, so it is closed from there
+    // too, as the band's own bar closes it.
+    const shut = button('\u2715', 'md-full-view-shut', 'Close the document', onShut);
+    shut.setAttribute('aria-label', 'Close the document');
     pending.append(count, send);
-    bar.append(space, pending, close);
+    bar.append(space, pending, pages, close, shut);
     const kind = column ? COLUMN_CLASS : FOCUS_CLASS;
     // The column has the terminal beside it; a table opened from the pages
     // has the screen to itself.
     const slot = column && terminal ? document.createElement('div') : null;
     if (slot) slot.className = 'md-full-view-terminal';
-    current = { anchorId, kind, back: 'pages', style, bar, slot, pending, count, send, close, asked: false, entered: false };
+    current = { anchorId, kind, back: 'pages', style, bar, slot, pending, count, send, pages, close, shut, asked: false, entered: false };
     host.classList.add(VIEW_CLASS, kind, SURFACE_CLASS);
     host.setAttribute('role', 'region');
     name(current);

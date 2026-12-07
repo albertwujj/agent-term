@@ -99,6 +99,25 @@ check('a row is cut at the grid\'s width', rowHtml(lineOf(['abcdefgh'], 8), 5, p
 check('the look of a run ends with it', html([{ chars: 'a', fg: 1 }, 'b', { chars: 'c', fg: 1 }])
   === '<span style="color:#c50f1f;">a</span>b<span style="color:#c50f1f;">c</span>', html([{ chars: 'a', fg: 1 }, 'b', { chars: 'c', fg: 1 }]));
 
+// --- what is picked out in a row ---
+{
+  const marked = (parts, marks, cols) => rowHtml(lineOf(parts, cols), cols || 20, palette, undefined, marks);
+  check('a mark is drawn round its cells', marked(['see README.md now'], [{ start: 4, end: 13, cls: 'find' }]) === 'see <mark class="find">README.md</mark> now',
+    marked(['see README.md now'], [{ start: 4, end: 13, cls: 'find' }]));
+  check('two in a row, each its own', marked(['a b a'], [{ start: 0, end: 1, cls: 'find' }, { start: 4, end: 5, cls: 'find current' }])
+    === '<mark class="find">a</mark> b <mark class="find current">a</mark>');
+  check('a mark runs over a change of look', marked([{ chars: 'o', fg: 1 }, 'k'], [{ start: 0, end: 2, cls: 'find' }])
+    === '<mark class="find"><span style="color:#c50f1f;">o</span>k</mark>', marked([{ chars: 'o', fg: 1 }, 'k'], [{ start: 0, end: 2, cls: 'find' }]));
+  check('and round a character held to its cell', marked(['a', { chars: '慧', width: 2 }, 'b'], [{ start: 1, end: 3, cls: 'link' }])
+    === 'a<mark class="link"><span class="w2">慧</span></mark>b', marked(['a', { chars: '慧', width: 2 }, 'b'], [{ start: 1, end: 3, cls: 'link' }]));
+  check('where two overlap the cells have both classes', marked(['abcdef'], [{ start: 0, end: 4, cls: 'find' }, { start: 2, end: 6, cls: 'link' }])
+    === '<mark class="find">ab</mark><mark class="find link">cd</mark><mark class="link">ef</mark>',
+    marked(['abcdef'], [{ start: 0, end: 4, cls: 'find' }, { start: 2, end: 6, cls: 'link' }]));
+  check('a mark on the blanks after the text draws them', marked(['ab  '], [{ start: 1, end: 4, cls: 'find' }]) === 'a<mark class="find">b  </mark>',
+    marked(['ab  '], [{ start: 1, end: 4, cls: 'find' }]));
+  check('no marks, no change', marked(['plain'], []) === 'plain' && marked(['plain'], null) === 'plain');
+}
+
 // --- rows of a buffer ---
 {
   const lines = ['zero', 'one', 'two', 'three'].map((text) => lineOf([text], 10));
@@ -106,6 +125,9 @@ check('the look of a run ends with it', html([{ chars: 'a', fg: 1 }, 'b', { char
   const rows = rowsHtml(terminal, -2, 5, palette);
   check('rows before the buffer\'s first are empty', rows.length === 5 && rows[0] === '' && rows[1] === '' && rows[2] === 'zero' && rows[4] === 'two', rows);
   check('and so are rows past its last', rowsHtml(terminal, 3, 3, palette).join('|') === 'three||');
+  const marks = new Map([[1, [{ start: 0, end: 2, cls: 'find' }]]]);
+  check('marks are given by buffer row', rowsHtml(terminal, 0, 3, palette, undefined, marks).join('|') === 'zero|<mark class="find">on</mark>e|two',
+    rowsHtml(terminal, 0, 3, palette, undefined, marks));
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

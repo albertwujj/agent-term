@@ -8,7 +8,12 @@
 // Esc included. Over it, and down the left side, is what has scrolled out of
 // it, drawn from its buffer, so the two sides read on from one another. The
 // wheel over the drawn rows scrolls both, a press on them gives the terminal
-// the keyboard, and their text is selected and copied as text.
+// the keyboard, and their text is selected and copied as text. They are the
+// terminal's rows in what else is done to them: the find chord in the docked
+// terminal searches it and marks its matches in them, and a link in them is
+// picked out under the pointer and opened by a press. What the window draws
+// over itself (a notice, the viewer selector, the sessions picker, a chooser
+// of paths) is drawn over the column.
 //
 // A screen with too little either side of a column in its middle has the
 // column at its left and the terminal at its right; one with no room for
@@ -64,7 +69,11 @@ try {
     globalThis.__doc = { source, mtimeMs: 1 };
     globalThis.__store = { version: 1, turn: 0, threads: [] };
     globalThis.__sent = [];
-    const file = () => ({ success: true, path: doc, content: globalThis.__doc.source, mtimeMs: globalThis.__doc.mtimeMs, size: globalThis.__doc.source.length });
+    globalThis.__asked = []; // the files the viewer asked to read
+    const file = (_event, asked) => {
+      globalThis.__asked.push(String(asked));
+      return { success: true, path: doc, content: globalThis.__doc.source, mtimeMs: globalThis.__doc.mtimeMs, size: globalThis.__doc.source.length };
+    };
     for (const [channel, handler] of [
       ['read-markdown-file', file],
       ['stat-markdown-file', file],
@@ -459,8 +468,35 @@ try {
   await page.keyboard.press('Escape'); // the table it came back to, armed
   await page.waitForTimeout(300);
 
+  // --- out to the terminal itself, and the chord back into the column ---
+  {
+    const place = () => page.evaluate(() => Math.round(document.querySelector('.primary .md-page-viewport').scrollTop));
+    const from = await place();
+    await page.keyboard.press('Escape');
+    await left();
+    await settle();
+    d = await dock();
+    await shot('terminal-only');
+    assert.ok(d.home && !d.sides && d.taken === ',' && d.band.includes('hidden') && !d.band.includes('open'),
+      `Esc leaves the column for the terminal: the band is rolled up (${d.band})`);
+    assert.equal(d.keyboard, 'terminal', 'and the keyboard is the terminal\'s');
+    assert.deepEqual(await resizes(), [`${sideCols}x${home.rows}`, `${home.cols}x${home.rows}`], 'which is at its own width again, in one change');
+    assert.deepEqual(await sttySize(), home, 'as the shell agrees');
+    settled = (await allResizes()).length;
+    await toggleChord();
+    await entered();
+    await docked();
+    await settle();
+    d = await dock();
+    await shot('column-resumed');
+    assert.ok(d.column && d.docked && d.sides === 1 && d.keyboard === 'view', `the chord brings the column back, the terminal beside it (${JSON.stringify([d.column, d.docked, d.sides, d.keyboard])})`);
+    assert.ok(Math.abs((await place()) - from) <= 2, `where it was left: ${await place()} / ${from}`);
+    laidOut(d, cell, home.rows, 'back from the terminal');
+    assert.deepEqual(await resizes(), [`${sideCols}x${home.rows}`], 'for one change of width');
+  }
+
   // --- out to pages that cover the terminal, and in again ---
-  await page.locator('.md-full-view-close').click();
+  await page.locator('.md-full-view-pages').click();
   await left();
   await settle();
   d = await dock();
@@ -473,7 +509,7 @@ try {
   await entered();
   await docked();
   await settle();
-  await page.locator('.md-full-view-close').click();
+  await page.locator('.md-full-view-pages').click();
   await left();
   await settle();
   assert.deepEqual(await resizes(), [`${sideCols}x${home.rows}`], 'so the column again, and out again, cost it nothing');
@@ -614,10 +650,162 @@ try {
   assert.ok(w.window.at(-1) === 400 && w.window.length < wideHome.rows - 2 && w.left.numbers.at(-1) > 300,
     `what is typed scrolls the output up the sides: ${JSON.stringify([w.left.numbers.at(-1), w.window.at(-1), w.window.length])}`);
 
+  // --- the terminal's search, from the terminal beside the column ---
+  const send = (channel, ...args) => app.evaluate(({ BrowserWindow }, [channel, args]) => BrowserWindow.getAllWindows()[0].webContents.send(channel, ...args), [channel, args]);
+  // An element the window draws over itself: in the top layer, and what a
+  // pointer in its middle is on.
+  const onTop = (selector, text) => page.evaluate(([selector, text]) => {
+    const el = [...document.querySelectorAll(selector)].find((each) => !text || each.textContent.includes(text));
+    if (!el) return { there: false };
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 20));
+    return { there: true, open: el.matches(':popover-open'), seen: !!hit && (hit === el || el.contains(hit)), top: r.top, left: r.left, right: r.right };
+  }, [selector, text || '']);
+  {
+    const found = () => page.evaluate(() => {
+      const bar = document.getElementById('search-bar');
+      const r = bar.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + 20, r.top + r.height / 2);
+      const side = document.querySelector('.at-terminal-side.right').getBoundingClientRect();
+      const marks = (selector) => [...document.querySelectorAll(`${selector} mark.find`)];
+      return {
+        shown: bar.style.display !== 'none', seen: !!hit && bar.contains(hit), inView: !!bar.closest('.md-viewer-scroll'),
+        forTerminal: bar.classList.contains('for-terminal'), overTerminal: r.left >= side.left && r.right <= side.right + 1,
+        count: document.getElementById('search-count').textContent,
+        left: marks('.at-terminal-side.left .at-terminal-text').length, right: marks('.at-terminal-side.right .at-terminal-text').length,
+        current: marks('.at-terminal-side .at-terminal-text').filter((m) => m.classList.contains('current')).length,
+        words: [...new Set(marks('.at-terminal-side .at-terminal-text').map((m) => m.textContent))],
+        carried: marks('.at-terminal-carry').length,
+        inDocument: document.querySelectorAll('.md-viewer-body mark.md-search-match').length,
+        keyboard: document.getElementById('terminal').contains(document.activeElement) ? 'terminal'
+          : (bar.contains(document.activeElement) ? 'search' : (document.querySelector('.md-viewer-scroll') === document.activeElement ? 'view' : 'other')),
+      };
+    });
+    await page.keyboard.press(`${MOD}+f`);
+    await page.waitForTimeout(300);
+    await page.keyboard.type('of the output');
+    await page.waitForTimeout(1000);
+    let f = await found();
+    await shot('terminal-search');
+    assert.ok(f.shown && f.seen && f.inView && f.forTerminal && f.keyboard === 'search',
+      `the find chord in the docked terminal opens the terminal's search, its bar in the view (${JSON.stringify(f)})`);
+    assert.ok(f.overTerminal, 'over the terminal\'s own side');
+    assert.ok(/^\d+ of 4\d\d$/.test(f.count), `it finds what the terminal holds: ${f.count}`);
+    assert.ok(f.left > 20 && f.right > 3 && f.carried === 1 && f.words.join() === 'of the output',
+      `and its matches are marked in the rows drawn of the buffer, on both sides (${JSON.stringify([f.left, f.right, f.carried, f.words])})`);
+    assert.equal(f.inDocument, 0, 'the document is not searched');
+    const first = f.count;
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(300);
+    f = await found();
+    assert.notEqual(f.count, first, `Enter steps through them: ${first} then ${f.count}`);
+    await page.keyboard.press(`${MOD}+f`);
+    await page.waitForTimeout(300);
+    f = await found();
+    assert.ok(f.forTerminal && f.keyboard === 'search', 'asked for again from its bar, the search is the terminal\'s still');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(400);
+    f = await found();
+    w = await dock();
+    assert.ok(!f.shown && !f.inView && f.left + f.right === 0 && f.keyboard === 'terminal' && w.column,
+      `Esc closes it, unmarks the rows and gives the keyboard back to the terminal (${JSON.stringify(f)})`);
+    // From the document the chord is the document's search, as before.
+    await toggleChord();
+    await page.waitForTimeout(300);
+    await page.keyboard.press(`${MOD}+f`);
+    await page.waitForTimeout(300);
+    f = await found();
+    assert.ok(f.shown && f.inView && !f.forTerminal && !f.overTerminal, `from the document it is the document's (${JSON.stringify(f)})`);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+    await toggleChord(); // the keyboard, back in the terminal
+    await page.waitForTimeout(300);
+  }
+
+  // --- a link in the drawn rows ---
+  {
+    await page.keyboard.type('echo see README.md and docs/setup.md');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('seq 1 80'); // past the terminal's own rows, into the drawn ones
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => /\n80\r?\n/.test(window.__out), null, { timeout: 10_000 });
+    await page.waitForTimeout(600);
+    const link = () => page.evaluate(() => {
+      const row = [...document.querySelectorAll('.at-terminal-side .at-terminal-text > div')].find((each) => each.textContent.startsWith('see README.md and'));
+      if (!row) return null;
+      const r = row.getBoundingClientRect();
+      const cell = parseFloat(getComputedStyle(row.parentElement).getPropertyValue('--at-cell-w'));
+      const x = r.left + cell * 24.5; // on "docs/setup.md"
+      const y = r.top + r.height / 2;
+      const under = document.elementFromPoint(x, y);
+      const pick = [...document.querySelectorAll('.at-terminal-pick')].find((el) => el.getClientRects().length);
+      const p = pick ? pick.getBoundingClientRect() : null;
+      return {
+        x, y, html: row.innerHTML, cursor: getComputedStyle(under).cursor, plainX: r.left + cell * 1.5,
+        // The cells picked out, counted along the row.
+        picked: p ? [Math.round((p.left - r.left) / cell), Math.round((p.right - r.left) / cell), Math.abs(p.top - r.top) <= 1 && Math.abs(p.bottom - r.bottom) <= 1] : null,
+      };
+    });
+    let l = await link();
+    assert.ok(l && l.html === 'see README.md and docs/setup.md' && !l.picked, `the line has scrolled into the drawn rows: ${l && l.html}`);
+    await page.mouse.move(l.x - 4, l.y);
+    await page.mouse.move(l.x, l.y);
+    await page.waitForTimeout(300);
+    l = await link();
+    await shot('drawn-link');
+    assert.deepEqual(l.picked, [18, 31, true], 'a link under the pointer there is picked out, on its own cells');
+    assert.equal(l.html, 'see README.md and docs/setup.md', 'over a row that is as it was');
+    assert.equal(l.cursor, 'pointer', 'and the pointer says it can be pressed');
+    await page.mouse.move(l.plainX, l.y);
+    await page.waitForTimeout(300);
+    assert.equal((await link()).picked, null, 'off it, nothing is picked out');
+    // A press opens it: this one is a document, which the viewer is asked
+    // for (the test's own file is what it is given), and it opens in the
+    // column the reader is in.
+    await app.evaluate(() => { globalThis.__asked = []; });
+    await page.mouse.click(l.x, l.y);
+    let asked = [];
+    for (let i = 0; i < 40 && !asked.some((file) => /docs\/setup\.md$/.test(file)); i += 1) {
+      await page.waitForTimeout(200);
+      asked = await app.evaluate(() => globalThis.__asked.slice());
+    }
+    assert.ok(asked.some((file) => /docs\/setup\.md$/.test(file)), `a press on it opens what it names (${JSON.stringify([...new Set(asked)])})`);
+    await docked();
+    await page.waitForTimeout(1200);
+    w = await dock();
+    assert.ok(w.column && w.docked && w.sides === 2, 'and a document opened while the column is the view opens in it');
+  }
+
+  // --- what the window draws over itself is over the column ---
+  {
+    await send('wsl-notice', 'A notice of the window\'s, over the column');
+    await page.waitForTimeout(300);
+    let o = await onTop('body > div', 'A notice of the window\'s');
+    await shot('notice-over-column');
+    assert.ok(o.there && o.open && o.seen, `a notice the window shows is over the column (${JSON.stringify(o)})`);
+    await page.evaluate(() => { [...document.querySelectorAll('body > div')].find((el) => el.textContent.includes('A notice of the window')).remove(); });
+    // The viewer selector: its chord works in the column, and Esc gives the
+    // keyboard back to who had it.
+    for (const from of ['view', 'terminal']) {
+      if ((await dock()).keyboard !== from) { await toggleChord(); await page.waitForTimeout(300); }
+      assert.equal((await dock()).keyboard, from, `the keyboard is in the ${from}`);
+      await send('viewer-shortcut', 'selector');
+      await page.waitForSelector('.at-vsel-overlay');
+      await page.waitForTimeout(400);
+      o = await onTop('.at-vsel-overlay');
+      if (from === 'view') await shot('selector-over-column');
+      assert.ok(o.open && o.seen, `the viewer selector opens over the column (${JSON.stringify(o)})`);
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(400);
+      w = await dock();
+      assert.ok(!(await page.locator('.at-vsel-overlay').count()) && w.column && w.keyboard === from,
+        `Esc closes it, and the keyboard is back in the ${from} (${w.keyboard})`);
+    }
+  }
+
   // The blank beside a block is the document's where it is the page's own
   // margin; out on the terminal's rows a double click is theirs, and the
   // document stays where it is.
-  await toggleChord(); // the keyboard, back to the document
   await page.waitForTimeout(300);
   w = await dock();
   await page.mouse.move((w.article.left + w.article.right) / 2, 300);
@@ -666,7 +854,7 @@ try {
   assert.equal((await resizes()).length, 1, 'at no cost to the terminal');
   await page.keyboard.press('Escape'); // the table it came back to, armed
   await page.waitForTimeout(300);
-  await page.locator('.md-full-view-close').click();
+  await page.locator('.md-full-view-pages').click();
   await left();
   await settle();
   d = await dock();
@@ -712,7 +900,7 @@ try {
       assert.ok(Math.abs(w.rows.width - 10 - cols * (w.screen.width / cols)) <= 2 && w.right.box.width - w.rows.width <= 24,
         `${label}: a side is as wide as its columns need: ${JSON.stringify([w.right.box.width, w.rows.width])}`);
     }
-    await page.locator('.md-full-view-close').click();
+    await page.locator('.md-full-view-pages').click();
     await left();
     await settle();
     await toggleChord();
@@ -724,6 +912,30 @@ try {
     await page.locator('.xterm-helper-textarea').focus();
     assert.deepEqual(await sttySize(), sized, `${label}: at home again, at the size it had`);
   }
+
+  // --- the sessions picker, over the column ---
+  // Last: it leaves the launcher's strip over the terminal at home.
+  await toggleChord();
+  await page.waitForSelector('.vb-shell.vb-md.open');
+  await page.waitForTimeout(800);
+  at = await beside('Paragraph 3 ');
+  await page.mouse.dblclick(at.x, at.y);
+  await entered();
+  await docked();
+  await settle();
+  await page.mouse.click(w.rows.right - 40, w.rows.bottom - 8); // the keyboard, to the terminal
+  await page.waitForTimeout(300);
+  await send('show-picker', { sessions: [], activeIds: [], cwd: null });
+  await page.waitForSelector('.at-picker-overlay');
+  await page.waitForTimeout(400);
+  const picker = await onTop('.at-picker-overlay');
+  await shot('picker-over-column');
+  assert.ok(picker.open && picker.seen, `the sessions picker opens over the column (${JSON.stringify(picker)})`);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(500);
+  d = await dock();
+  assert.ok(!(await page.locator('.at-picker-overlay').count()) && d.column && d.docked && d.keyboard === 'terminal',
+    `Esc closes it over a column still up, the keyboard in the terminal beside it (${JSON.stringify([d.column, d.docked, d.keyboard])})`);
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('ALL PASS');

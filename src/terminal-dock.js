@@ -209,6 +209,20 @@ function ensureStyles() {
     .at-terminal-text > div { height: var(--at-cell-h); line-height: var(--at-cell-h); overflow: hidden; }
     /* Picked-out text, in a colour that turns over to the page's own. */
     .at-terminal-text ::selection { background: #0f335c; color: inherit; }
+    /* What is picked out in the rows (terminal-rows.js): a search's
+       matches, in the colours the terminal marks its own rows'. */
+    .at-terminal-text mark { background: none; color: inherit; }
+    .at-terminal-text mark.find { background: rgba(234, 179, 8, 0.18); }
+    .at-terminal-text mark.find.current { background: rgba(234, 179, 8, 0.55); }
+    /* A link under the pointer, underlined as the terminal underlines one
+       in its own rows and filled while its press waits out a double click:
+       an element over the rows (pick), so the rows are not drawn again. */
+    .at-terminal-pick {
+      position: absolute; height: var(--at-cell-h); pointer-events: none;
+      box-shadow: inset 0 -1px 0 currentColor; background: rgba(212, 212, 212, 0.08);
+    }
+    .at-terminal-pick[hidden] { display: none; }
+    .at-terminal-pick.pending { background: rgba(212, 212, 212, 0.22); }
     /* A character that may not be a cell wide in the font, held to its cells. */
     .at-terminal-text .w1, .at-terminal-text .w2 { display: inline-block; letter-spacing: 0; }
     .at-terminal-text .w1 { width: var(--at-cell-w); }
@@ -274,7 +288,10 @@ const linesAbove = (count) => (count > 0
 // measure: the size of one cell, in pixels, or null while the terminal is
 // not laid out. fillsWindow: a view fills the window, which stays as it is
 // (main.js, createWindow), and does not take the screen.
-function createTerminalDock({ terminal, container, fit, covered, measure, fillsWindow = false } = {}) {
+// marks: what a search has found in the buffer, as a Map from a buffer row
+// to its runs of cells (terminal-rows.js), or null; asked for at each
+// painting. onDock: the terminal has gone into a view.
+function createTerminalDock({ terminal, container, fit, covered, measure, fillsWindow = false, marks, onDock } = {}) {
   let held = null; // the grid a view found: { cols, rows }
   let free = false; // no view needs the hold any more
   let slot = null; // the view's element the sides are put in
@@ -457,6 +474,7 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
       unplace();
       if (sides) for (const side of [sides.left, sides.right]) if (side) side.el.remove();
       sides = null;
+      picked = null;
       if (host) for (const name of ['--at-terminal-left', '--at-terminal-right']) host.style.removeProperty(name);
       return;
     }
@@ -569,9 +587,12 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     const above = rowsEach - shown;
     const parts = [[sides.right, top - above, above]];
     if (sides.left) parts.push([sides.left, top - above - rowsLeft, rowsLeft]);
+    let found = null;
+    try { found = typeof marks === 'function' ? marks() : null; } catch {}
     for (const [side, from, count] of parts) {
+      side.from = from; // the buffer row its first drawn row shows (cellAt)
       if (!count) continue;
-      const html = rowsHtml(terminal, from, count, palette);
+      const html = rowsHtml(terminal, from, count, palette, undefined, found);
       for (let i = 0; i < count; i += 1) {
         if (side.drawn[i] === html[i]) continue;
         side.drawn[i] = html[i];
@@ -580,12 +601,65 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     }
     if (sides.left) {
       // The right's first row, again under the left's sheet.
-      const [html] = rowsHtml(terminal, top - above, 1, palette);
+      const [html] = rowsHtml(terminal, top - above, 1, palette, undefined, found);
       if (sides.left.carried !== html) {
         sides.left.carried = html;
         sides.left.carry.firstChild.innerHTML = html;
       }
     }
+    placePick(); // the rows have moved under what is picked out
+  }
+
+  // The link under the pointer in the drawn rows, { row, start, end,
+  // pending }, picked out over them: an element of its own on the cells it
+  // covers, where a mark in the row would have the row drawn again, and a
+  // row drawn again loses the text picked out in it (the page's own
+  // selection: a double click on a link is the first press of one).
+  let picked = null;
+  function pick(next) {
+    picked = next || null;
+    placePick();
+  }
+  function placePick() {
+    if (!sides) return;
+    for (const side of [sides.left, sides.right]) {
+      if (!side) continue;
+      const index = picked ? picked.row - side.from : -1;
+      const on = !!cell && index >= 0 && index < side.lines.length;
+      side.text.style.cursor = on ? 'pointer' : '';
+      if (!on) {
+        if (side.pick) side.pick.hidden = true;
+        continue;
+      }
+      if (!side.pick) {
+        side.pick = side.body.appendChild(document.createElement('div'));
+        side.pick.className = 'at-terminal-pick';
+      }
+      side.pick.hidden = false;
+      side.pick.classList.toggle('pending', !!picked.pending);
+      side.pick.style.left = `${side.text.offsetLeft + picked.start * cell.width}px`;
+      side.pick.style.top = `${side.text.offsetTop + index * cell.height}px`;
+      side.pick.style.width = `${(picked.end - picked.start) * cell.width}px`;
+    }
+  }
+
+  // The cell of the buffer a pointer is over in the drawn rows, { row, col },
+  // or null where it is over the terminal itself or over no row (the line
+  // carried over under the left is nothing to the pointer). A drawn row is
+  // on the terminal's grid (setRows, spaceRows), so the column is the
+  // distance along it in cells.
+  function cellAt(event) {
+    if (!docked || !sides || !cell) return null;
+    const line = event && event.target && event.target.closest ? event.target.closest('.at-terminal-text > div') : null;
+    if (!line) return null;
+    for (const side of [sides.left, sides.right]) {
+      const index = side ? side.lines.indexOf(line) : -1;
+      if (index < 0) continue;
+      const row = side.from + index;
+      const col = Math.floor((event.clientX - line.getBoundingClientRect().left) / cell.width);
+      return row >= 0 && col >= 0 && col < terminal.cols ? { row, col } : null;
+    }
+    return null;
   }
 
   const markFocus = () => {
@@ -615,6 +689,7 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     container.addEventListener('focusin', markFocus);
     container.addEventListener('focusout', markFocus);
     if (hadFocus) { try { terminal.focus(); } catch {} } // moving it dropped the keyboard
+    if (typeof onDock === 'function') { try { onDock(); } catch {} }
   }
 
   // Home again, still at the view's width: the width goes back when the
@@ -709,6 +784,11 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     // A key or a press here is the terminal's, whatever view is around it.
     owns: (target) => docked && !!target && container.contains(target),
     hasFocus: () => docked && container.contains(document.activeElement),
+    // What the drawn rows show has changed without the buffer changing (a
+    // search's matches).
+    repaint: schedule,
+    cellAt,
+    pick,
     focus: () => { if (docked) { try { terminal.focus(); } catch {} } },
   };
 }

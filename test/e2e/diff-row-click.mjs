@@ -203,19 +203,15 @@ async function main() {
         const scroll = document.querySelector('.md-viewer-scroll');
         return !!scroll && !scroll.classList.contains('md-full-view') && !document.fullscreenElement;
       }, null, { timeout: 8_000 }).then(() => true).catch(() => false);
-      check('Esc leaves it for the pages', back);
+      check('Esc leaves it', back);
       await sleep(300);
-      const pages = await page.evaluate(() => {
-        const shown = [...document.querySelectorAll('.vb-shell.vb-md .md-landing-target')].some((el) => {
-          const vp = el.closest('.md-page-viewport')?.getBoundingClientRect();
-          const rect = el.getBoundingClientRect();
-          return !!vp && rect.height > 0 && rect.bottom > vp.top && rect.top < vp.bottom;
-        });
-        return { shown, keyboard: document.activeElement?.className || document.activeElement?.tagName };
-      });
-      check('which are on its line', pages.shown, pages);
-      check('and the keyboard is the terminal\'s again', String(pages.keyboard).includes('xterm-helper-textarea'), pages);
-      if (await page.locator('.vb-shell.vb-md.open').count()) {
+      const after = await page.evaluate(() => ({
+        rolledUp: !!document.querySelector('.vb-shell.vb-md.hidden'),
+        keyboard: document.activeElement?.className || document.activeElement?.tagName,
+      }));
+      check('for the terminal it was clicked in, the band rolled up', after.rolledUp, after);
+      check('and the keyboard is the terminal\'s again', String(after.keyboard).includes('xterm-helper-textarea'), after);
+      if (await page.locator('.vb-shell.vb-md.open, .vb-shell.vb-md.hidden').count()) {
         await page.locator('.vb-shell.vb-md .vb-close').click();
         await page.waitForSelector('.vb-shell.vb-md.open', { state: 'detached', timeout: 5_000 }).catch(() => {});
       }

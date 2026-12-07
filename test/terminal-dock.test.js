@@ -375,10 +375,16 @@ async function run() {
         },
       },
     });
-    const dock = createTerminalDock({ terminal, container, fit: () => { terminal.cols = 264; }, covered: () => false, measure: () => CELL });
+    let found = null; // what a search has picked out, by buffer row
+    let docks = 0;
+    const dock = createTerminalDock({
+      terminal, container, fit: () => { terminal.cols = 264; }, covered: () => false, measure: () => CELL,
+      marks: () => found, onDock: () => { docks += 1; },
+    });
     // 2560 wide, sheets 1020 high: 89 columns, 49 rows on the right and 47 on the left.
     const wide = viewOf(2560);
     dock.dock(wide.slot, { column: wide.column });
+    check('the terminal going into a view is told', docks === 1, docks);
     const left = () => sideOf(wide, 'left').querySelector('.at-terminal-text');
     const right = () => sideOf(wide, 'right').querySelector('.at-terminal-text');
     const note = (which) => sideOf(wide, which).querySelector('.at-terminal-strip-note').textContent;
@@ -449,6 +455,62 @@ async function run() {
     terminal.scrolledBack = 0;
     terminal.emit('onScroll');
     await sleep(10);
+
+    // What a search found in the buffer is picked out in the rows drawn of
+    // it, on both sides and in the line carried over; the terminal marks
+    // its own rows itself.
+    found = new Map([[450, [{ start: 0, end: 3, cls: 'find' }]], [493, [{ start: 4, end: 7, cls: 'find current' }]], [505, [{ start: 0, end: 3, cls: 'find' }]]]);
+    dock.repaint();
+    await sleep(10);
+    check('a search\'s matches are marked in the drawn rows', left().children[4].innerHTML === '<mark class="find">row</mark> 450'
+      && right().children[0].innerHTML === 'row <mark class="find current">493</mark>', [left().children[4].innerHTML, right().children[0].innerHTML]);
+    check('in the line carried over too', carry().firstChild.innerHTML === right().children[0].innerHTML);
+    check('and nowhere else', wide.slot.querySelectorAll('mark').length === 3, wide.slot.querySelectorAll('mark').length);
+    found = null;
+    dock.repaint();
+    await sleep(10);
+    check('and unmarked when the search is over', wide.slot.querySelectorAll('mark').length === 0);
+
+    // The cell of the buffer under a pointer on a drawn row: the row it
+    // shows, and the column along it in the terminal's cells.
+    {
+      const at = (el, clientX) => dock.cellAt({ target: el, clientX });
+      const cell = (found) => (found ? `${found.row}:${found.col}` : 'none');
+      check('a pointer on a drawn row is on a cell of the buffer', cell(at(left().children[4], 25)) === '450:2' && cell(at(right().children[0], 0)) === '493:0',
+        [cell(at(left().children[4], 25)), cell(at(right().children[0], 0))]);
+      check('past the grid\'s last column it is on none', cell(at(left().children[4], 89 * 10 + 5)) === 'none');
+      check('nor is one on the terminal itself, on the air round the rows, or on the line carried over', cell(at(container, 20)) === 'none'
+        && cell(at(sideOf(wide, 'left').querySelector('.at-terminal-body'), 20)) === 'none' && cell(at(carry().firstChild, 61)) === 'none');
+
+      // A link under the pointer is picked out by an element over its
+      // cells: the row itself is not drawn again, which would lose text
+      // picked out in it.
+      const row = left().children[4];
+      const node = row.firstChild;
+      const picks = () => Array.from(wide.slot.querySelectorAll('.at-terminal-pick')).filter((el) => !el.hidden);
+      dock.pick({ row: 450, start: 4, end: 7 });
+      check('a link picked out is an element over its cells', picks().length === 1 && picks()[0].closest('.at-terminal-side') === sideOf(wide, 'left')
+        && picks()[0].style.width === '30px' && picks()[0].style.left.endsWith('40px') && picks()[0].style.top.endsWith('80px')
+        && !picks()[0].classList.contains('pending'), picks().map((el) => el.getAttribute('style')));
+      check('the row under it is the row it was', left().children[4] === row && row.firstChild === node && !row.querySelector('mark'));
+      check('and the pointer says it can be pressed', left().style.cursor === 'pointer' && right().style.cursor === '');
+      dock.pick({ row: 450, start: 4, end: 7, pending: true });
+      check('it shows its press waiting', picks().length === 1 && picks()[0].classList.contains('pending'));
+      terminal.scrolledBack = 2;
+      terminal.emit('onScroll');
+      await sleep(10);
+      check('it stays on its row when the rows move', picks().length === 1 && picks()[0].style.top.endsWith('120px'), picks().map((el) => el.style.top));
+      terminal.scrolledBack = 0;
+      terminal.emit('onScroll');
+      await sleep(10);
+      dock.pick({ row: 495, start: 0, end: 3 });
+      check('one in the rows over the terminal is on the right', picks().length === 1 && picks()[0].closest('.at-terminal-side') === sideOf(wide, 'right')
+        && right().style.cursor === 'pointer' && left().style.cursor === '');
+      dock.pick({ row: 520, start: 0, end: 3 });
+      check('one on a row the terminal shows itself is the terminal\'s to mark', picks().length === 0);
+      dock.pick(null);
+      check('and none is none', picks().length === 0 && left().style.cursor === '' && right().style.cursor === '');
+    }
 
     // A press on drawn rows is a press on the terminal.
     textarea.blur();

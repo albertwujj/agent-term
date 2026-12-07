@@ -99,6 +99,7 @@ let mtime = 1;
 // The window's search bar, as the renderer keeps it: open or not, and the
 // viewer's own search opened and closed with it.
 let searches = 0;
+let searchScope = ''; // what the last search was asked to be of
 const searchBar = { isOpen: false, scope: 'markdown' };
 const store = { version: 1, turn: 1, threads: [] };
 const noop = () => {};
@@ -148,8 +149,14 @@ const viewer = createMarkdownViewer({
   openURL: noop,
   getTerminalMetrics: () => ({ cols: 80, rows: 24, cellWidth: 8, cellHeight: 16 }),
   focusTerminal: noop,
-  openSearchBar: () => { searches += 1; searchBar.isOpen = true; viewer.openSearch(); },
-  closeSearchBar: () => { searchBar.isOpen = false; viewer.closeSearch(); },
+  openSearchBar: (scope) => {
+    searches += 1;
+    searchScope = scope;
+    searchBar.isOpen = true;
+    searchBar.scope = scope;
+    if (scope === 'markdown') viewer.openSearch();
+  },
+  closeSearchBar: () => { searchBar.isOpen = false; searchBar.scope = 'markdown'; viewer.closeSearch(); },
   getSearchState: () => searchBar,
   onClose: noop,
   platform: 'darwin',
@@ -175,6 +182,10 @@ const mouse = (el, type, init) => {
   return event;
 };
 const key = (el, init) => el.dispatchEvent(new dom.window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+// The band rolled up to its handle: the terminal alone.
+const rolledUp = () => document.querySelector('.vb-shell.vb-md').classList.contains('hidden');
+// The column's button to the two pages.
+const toPages = async () => { mouse(document.querySelector('.md-full-view-pages'), 'click', {}); await sleep(20); };
 async function click(el) {
   aimed = { node: el.firstChild, offset: 2 };
   mouse(el, 'click', { clientX: 450, clientY: 5, detail: 1 });
@@ -220,8 +231,26 @@ async function run() {
   check('which is not a table\'s view', !host().classList.contains('md-table-focus'));
   check('on the block it was beside, in the middle of the screen', offMiddle(paragraph(6)) === 0, offMiddle(paragraph(6)));
   check('the key guide is in the column\'s bar', !!document.querySelector('.md-full-view-bar .md-bar-hint'));
-  check('and a button out, named for the view it goes back to',
-    (document.querySelector('.md-full-view-bar .md-full-view-close') || {}).textContent === '\u2190 Two columns');
+  check('and a button out, named for where it goes: the terminal',
+    (document.querySelector('.md-full-view-bar .md-full-view-close') || {}).textContent === '\u2190 Terminal only');
+  check('beside one for the document\'s other view', (() => {
+    const pages = document.querySelector('.md-full-view-bar .md-full-view-pages');
+    return !!pages && !pages.hidden && pages.textContent === 'Two columns';
+  })());
+  // The band's bar is under the column: what it holds is in the column's.
+  {
+    const bar = document.querySelector('.md-full-view-bar');
+    const band = document.querySelector('.vb-bar');
+    check('the document\'s name is in the column\'s bar', (bar.querySelector('.md-full-view-title') || {}).textContent === '\u200e/fake/column.md'
+      && bar.querySelector('.md-full-view-title').title === '/fake/column.md', (bar.querySelector('.md-full-view-title') || {}).textContent);
+    check('with the band\'s copy button, moved there', !!bar.querySelector('.md-copy-body') && !band.querySelector('.md-copy-body'));
+    check('and the button for a table alone, shown when a table is armed', !!bar.querySelector('.md-expand-table') && bar.querySelector('.md-expand-table').hidden);
+    check('and one that closes the document', !!bar.querySelector('.md-full-view-shut') && !bar.querySelector('.md-full-view-shut').hidden);
+    check('in the bar\'s order: name, guide, then the buttons, the ways out last',
+      Array.from(bar.children).map((el) => el.className.split(' ').find((name) => name.startsWith('md-'))).join()
+      === 'md-full-view-title,md-bar-hint,md-full-view-space,md-full-view-pending,md-expand-table,md-copy-body,md-full-view-pages,md-full-view-close,md-full-view-shut',
+      Array.from(bar.children).map((el) => el.className));
+  }
   check('as the band\'s own button names this one', document.querySelector('.md-single-column').textContent === 'Single column');
 
   // --- it scrolls where the pages turned ---
@@ -295,10 +324,27 @@ async function run() {
   key(host(), { key: 'Escape' });
   await sleep(10);
   check('Esc disarms the block first', inColumn() && !hint());
+  scroller().scrollTop = 340; // block 3 cut by the top of the screen, 40px of it gone
+  const leftAt = paragraph(3).getBoundingClientRect().top;
   key(host(), { key: 'Escape' });
   await sleep(20);
-  check('and then leaves the column', !inColumn() && !host().classList.contains('md-full-view'), host().className);
+  check('and then leaves the column for the terminal: the band is rolled up',
+    !inColumn() && !host().classList.contains('md-full-view') && rolledUp(), host().className);
+  viewer.toggle();
+  await sleep(20);
+  check('shown again, the band is the column', inColumn() && !rolledUp(), host().className);
+  check('where it was left', paragraph(3).getBoundingClientRect().top === leftAt, [leftAt, paragraph(3).getBoundingClientRect().top]);
+  await toPages();
+  check('its button to the two columns leaves it for the pages', !inColumn() && !rolledUp() && !host().classList.contains('md-full-view'));
+  check('and the band\'s bar has its buttons back, in their order',
+    Array.from(document.querySelectorAll('.vb-bar-right > button')).map((el) => el.className.split(' ').find((name) => name.startsWith('md-'))).join()
+    === 'md-single-column,md-expand-table,md-copy-body',
+    Array.from(document.querySelectorAll('.vb-bar-right > button')).map((el) => el.className));
   check('the key guide is back in the band\'s bar', !document.querySelector('.md-full-view-bar') && !!document.querySelector('.md-bar-hint'));
+  viewer.toggle();
+  viewer.toggle();
+  await sleep(20);
+  check('and the pages are what the band comes back as from then on', !inColumn() && !rolledUp());
   check('the comment queued in the column is queued on both pages',
     queued(0).join('|').includes('tighten this') && queued(1).join('|').includes('tighten this'), [queued(0), queued(1)]);
 
@@ -323,7 +369,7 @@ async function run() {
   check('a search is open in the column', searchBar.isOpen && copy(0).querySelectorAll('mark.md-search-match').length > 0);
   mouse(document.querySelector('.md-full-view-close'), 'click', {});
   await sleep(20);
-  check('Close leaves the column', !inColumn());
+  check('the button out leaves the column for the terminal', !inColumn() && rolledUp());
   check('and closes the search with it', !searchBar.isOpen && copy(0).querySelectorAll('mark.md-search-match').length === 0);
 
   // --- a table opens over the column, and gives it back ---
@@ -331,20 +377,22 @@ async function run() {
     const inTable = () => host().classList.contains('md-table-focus');
     const header = () => copy(0).querySelector('table th');
     const open = async () => { mouse(header(), 'dblclick', { clientX: 450, clientY: 5, detail: 2 }); await sleep(20); };
-    mouse(document.querySelector('.md-single-column'), 'click', {});
+    viewer.toggle(); // the band shown again: the column
     await sleep(20);
     const bar = document.querySelector('.md-full-view-bar');
     await open();
     check('a double click on a table\'s header row, in the column, opens the table full screen', inTable() && !inColumn());
     check('in the view the column was in: its bar is the same bar', host().classList.contains('md-full-view')
       && document.querySelector('.md-full-view-bar') === bar && host().getAttribute('aria-label') === 'Table only');
-    check('whose button out names the column it goes back to', document.querySelector('.md-full-view-close').textContent === '\u2190 Single column');
+    check('whose button out names the column it goes back to', document.querySelector('.md-full-view-close').textContent === '\u2190 Single column'
+      && document.querySelector('.md-full-view-pages').hidden);
     key(host(), { key: 'Escape' });
     await sleep(20);
     check('Esc gives the screen back to the column', inColumn() && !inTable() && host().classList.contains('md-full-view'), host().className);
     check('which is the document\'s again', host().getAttribute('aria-label') === 'Single column'
       && document.querySelector('.md-full-view-bar') === bar);
-    check('and its button out names the two columns', document.querySelector('.md-full-view-close').textContent === '\u2190 Two columns');
+    check('and its button out names the terminal again', document.querySelector('.md-full-view-close').textContent === '\u2190 Terminal only'
+      && !document.querySelector('.md-full-view-pages').hidden);
     check('with its table armed, as a page has it back', hint().includes('type to comment'), hint());
     key(host(), { key: 'Escape' });
     await sleep(10);
@@ -360,12 +408,83 @@ async function run() {
     check('closing the viewer from the table leaves both views', !inTable() && !inColumn() && !host().classList.contains('md-full-view'));
     await viewer.open({ filePath: '/fake/column.md' });
     await sleep(60);
-    check('and the document opens on its pages after', !inColumn() && !inTable());
+    check('and the document opens in the column after, which is the reader\'s view still', inColumn() && !inTable());
+    // Rolled up from a table over the column, the band comes back as the
+    // column, on its table.
+    await open();
+    viewer.toggle();
+    await sleep(20);
+    check('a table over the column rolls up with it', !inTable() && !inColumn() && rolledUp());
+    viewer.toggle();
+    await sleep(20);
+    check('and the band comes back as the column', inColumn() && !inTable());
+  }
+
+  // --- rolled up, the agent writes: the column comes back on its block ---
+  {
+    check('up again', inColumn());
+    const lead = ['A paragraph the agent wrote above.'];
+    // The reader scrolls: the column lets go of the block it came up on.
+    scroller().dispatchEvent(new dom.window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 120 }));
+    scroller().scrollTop = 0;
+    scroller().scrollTop = paragraph(7).getBoundingClientRect().top + 40; // block 7 cut by the top of the screen
+    const leftAt = paragraph(7).getBoundingClientRect().top;
+    key(host(), { key: 'Escape' });
+    await sleep(20);
+    if (!rolledUp()) { key(host(), { key: 'Escape' }); await sleep(20); } // the table it came back to, armed
+    check('rolled up by hand', rolledUp() && !inColumn());
+    lead.push('And another, while the band was rolled up.');
+    disk = source({ lead });
+    mtime += 1;
+    await sleep(3400); // the poll, and the band's wait for the agent to be through
+    check('the agent\'s write does not bring back a band rolled up by hand', rolledUp() && copy(0).textContent.includes('while the band was rolled up'));
+    viewer.toggle();
+    await sleep(20);
+    check('shown again it is the column, on the block it was left at, which the write renumbered',
+      inColumn() && paragraph(7).getBoundingClientRect().top === leftAt, [leftAt, paragraph(7).getBoundingClientRect().top]);
+
+    // Rolled up by a key in the terminal, the band comes back with the
+    // agent's content: as the column, with the terminal beside it and the
+    // keyboard where the user left it.
+    viewer.withdraw();
+    await sleep(20);
+    typing.focus();
+    lead.push('A third, which answers what was typed.');
+    disk = source({ lead });
+    mtime += 1;
+    await sleep(3400);
+    check('the agent\'s content brings the band back as the column', inColumn() && !rolledUp(), host().className);
+    check('with the keyboard left in the terminal', document.activeElement === typing && terminalEl.closest('.md-full-view-terminal') !== null,
+      document.activeElement && document.activeElement.className);
+    const wrote = Array.from(copy(0).querySelectorAll('p')).find((p) => p.textContent.startsWith('A third'));
+    check('and what the agent wrote in the middle of the screen, or the document at its top',
+      !!wrote && (offMiddle(wrote) === 0 || scroller().scrollTop === 0), [wrote && offMiddle(wrote), scroller().scrollTop]);
+    viewer.focusFullView();
+  }
+
+  // --- the column's bar closes the document ---
+  {
+    mouse(copy(0).querySelector('table th'), 'dblclick', { clientX: 450, clientY: 5, detail: 2 });
+    await sleep(20);
+    check('a table alone has no button to close the document', host().classList.contains('md-table-focus')
+      && document.querySelector('.md-full-view-shut').hidden && document.querySelector('.md-expand-table').hidden);
+    key(host(), { key: 'Escape' });
+    await sleep(20);
+    if (!inColumn()) { key(host(), { key: 'Escape' }); await sleep(20); }
+    check('the column it goes back to has', inColumn() && !document.querySelector('.md-full-view-shut').hidden);
+    mouse(document.querySelector('.md-full-view-shut'), 'click', {});
+    await sleep(20);
+    const band = document.querySelector('.vb-shell.vb-md');
+    check('its press closes the viewer', !inColumn() && !band.classList.contains('open') && !band.classList.contains('hidden'), band.className);
+    check('and the band\'s buttons are in its bar again', !!document.querySelector('.vb-bar .md-copy-body') && !!document.querySelector('.vb-bar .md-expand-table'));
+    disk = source({ lead: ['A paragraph the agent wrote above.'] }); // the file as it was before the last section
+    mtime += 1;
+    await viewer.open({ filePath: '/fake/column.md' });
+    await sleep(60);
+    check('opened again, the document is in the column, which is the reader\'s view', inColumn());
   }
 
   // --- the band going takes the column with it ---
-  mouse(document.querySelector('.md-single-column'), 'click', {});
-  await sleep(20);
   check('up again', inColumn());
   viewer.close();
   await sleep(20);
@@ -380,18 +499,23 @@ async function run() {
   check('on the block of that line', paragraph(6).classList.contains('md-landing-target'),
     Array.from(copy(0).querySelectorAll('.md-landing-target')).map((el) => el.textContent.slice(0, 14)));
   check('in the middle of the screen', offMiddle(paragraph(6)) === 0, offMiddle(paragraph(6)));
-  key(host(), { key: 'Escape' });
-  await sleep(20);
-  check('Esc leaves it for the pages', !inColumn());
-  check('which are on the line too', paragraph(6).classList.contains('md-landing-target') && paragraph(6, 1).classList.contains('md-landing-target'));
+  await toPages();
+  check('the pages it is left for are on the line too', !inColumn()
+    && paragraph(6).classList.contains('md-landing-target') && paragraph(6, 1).classList.contains('md-landing-target'));
   await viewer.open({ filePath: '/fake/column.md', matchText: 'Paragraph 12 has', view: 'column' });
   await sleep(60);
   check('a jump by quoted text opens it on the block quoted', inColumn() && offMiddle(paragraph(12)) === 0, offMiddle(paragraph(12)));
+  // The column is the reader's view now: a document opened with nothing to
+  // land on opens in it, from its top.
+  await viewer.open({ filePath: '/fake/column.md' });
+  await sleep(60);
+  check('a document opened while the column is the view opens in it', inColumn() && scroller().scrollTop === 0, scroller().scrollTop);
+  await toPages();
   viewer.close();
   await sleep(20);
   await viewer.open({ filePath: '/fake/column.md', view: 'column' });
   await sleep(60);
-  check('a jump that names no line opens the pages', !inColumn());
+  check('with the pages the view, a jump that names no line opens the pages', !inColumn());
   await viewer.open({ filePath: '/fake/column.md', matchText: 'words the file does not hold', view: 'column' });
   await sleep(60);
   check('and so does one whose text is not found', !inColumn());
@@ -434,8 +558,18 @@ async function run() {
     check('nor close, nor take a comment', inColumn() && !card());
     const found = searches;
     key(typing, { key: 'f', metaKey: true });
-    check('the find chord there is still the document\'s', searches === found + 1 && searchBar.isOpen);
+    check('the find chord there searches the terminal', searches === found + 1 && searchBar.isOpen && searchScope === 'terminal', [searches - found, searchScope]);
+    const field = document.getElementById('search-bar') || host().appendChild(Object.assign(document.createElement('div'), { id: 'search-bar' }));
+    key(field, { key: 'f', metaKey: true });
+    check('asked for again from that search\'s bar, it is the terminal\'s still', searches === found + 2 && searchScope === 'terminal', searchScope);
+    key(field, { key: 'Escape' });
+    check('and Esc in its bar is the bar\'s, not the column\'s', inColumn());
+    typing.focus();
+    viewer.focusFullView();
+    key(host(), { key: 'f', metaKey: true });
+    check('from the document it is the document\'s', searches === found + 3 && searchScope === 'markdown', searchScope);
     searchBar.isOpen = false;
+    searchBar.scope = 'markdown';
     viewer.closeSearch();
     typing.focus();
     viewer.focusFullView();
@@ -460,14 +594,14 @@ async function run() {
 
     // Pages that cover the terminal whole: its width waits.
     shell.covered = true;
-    await esc();
-    check('Esc leaves the column, and the terminal is home', !inColumn() && terminalHome() && !slot());
+    await toPages();
+    check('left for the pages, the terminal is home', !inColumn() && terminalHome() && !slot());
     did = asked();
     check('under the full band it keeps the column\'s width', terminalDock.isHeld() && shell.cols === 100 && did[0] === '' && did[1] === 0, did);
     await column();
     did = asked();
     check('so the column again asks nothing of it', slot().contains(terminalEl) && did[0] === '' && did[1] === 0, did);
-    await esc();
+    await toPages();
     shell.covered = false; // the band rolls up
     terminalDock.settle();
     did = asked();
@@ -475,9 +609,26 @@ async function run() {
 
     // Pages that leave the terminal in sight (the band at its golden size).
     await column();
-    await esc();
+    await toPages();
     did = asked();
     check('left with the terminal in sight: one width in, one width out', did[0] === '100x24,150x24' && did[1] === 1 && !terminalDock.isHeld(), did);
+
+    // Esc: the column is left for the terminal itself, at home at its own
+    // width, and the chord brings the column back with the terminal in it.
+    await column();
+    asked();
+    typing.focus();
+    viewer.focusFullView();
+    await esc();
+    did = asked();
+    check('Esc leaves the column for the terminal, home at its own width', !inColumn() && rolledUp() && terminalHome() && !terminalDock.isHeld()
+      && did[0] === '150x24' && did[1] === 1, did);
+    viewer.toggle();
+    await sleep(20);
+    did = asked();
+    check('the band shown again is the column, the terminal beside it', inColumn() && slot().contains(terminalEl) && did[0] === '100x24', did);
+    await toPages();
+    asked();
 
     // A table from the pages never shows it.
     mouse(header(), 'dblclick', { clientX: 450, clientY: 5, detail: 2 });
@@ -504,6 +655,7 @@ async function run() {
     // goes into the window's top layer, and nothing is asked of the window.
     await viewer.open({ filePath: '/fake/column.md' });
     await sleep(60);
+    await toPages(); // it opened in the column, the view it was closed from
     dom.window.pty = { ...(dom.window.pty || {}), viewsFillWindow: true };
     let shown = 0;
     let screens = 0;

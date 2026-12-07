@@ -69,6 +69,7 @@ const {
   findAllTermRanges,
 } = require('./search-terms');
 const { diskAge, diskLabel } = require('./viewer-disk-search');
+const { raise } = require('./top-layer');
 const { bandViewableKind } = require('./band-viewable');
 const { viewerFileUrlToPath } = require('./viewer-history');
 const { isReviewPackagePath } = require('./review-package-path');
@@ -422,6 +423,7 @@ function createViewerSelector({
   // ---- mount ----
 
   document.body.appendChild(overlay);
+  raise(overlay); // over a view that fills the window (top-layer.js)
   render();
   // Defer focus so the event that triggered the selector doesn't blur us.
   setTimeout(() => input.focus(), 0);

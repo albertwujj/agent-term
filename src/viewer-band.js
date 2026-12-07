@@ -595,7 +595,19 @@ function createViewerBand({
     releaseFocus();
     emitGeometryChange();
     if (typeof onHide === 'function') onHide();
+    // The viewer's hook may have put the terminal back where the handle
+    // snaps to (a view over the window, left with the band): the handle is
+    // on the grid that is there now.
+    const snapped = collapsedHeight() + 'px';
+    if (state === 'hidden' && shell.style.getPropertyValue('--vb-collapsed-h') !== snapped) {
+      shell.style.setProperty('--vb-collapsed-h', snapped);
+      emitGeometryChange();
+    }
   }
+  // byAgent: shown for the agent's content (contentArrived), not by the
+  // user's hand; the viewer's hook is told, since the keyboard is where the
+  // user left it.
+  let showingForAgent = false;
   function show() {
     if (state !== 'hidden') return;
     heldUp = false;
@@ -608,7 +620,7 @@ function createViewerBand({
     state = 'open';
     syncBarTargets();
     emitGeometryChange();
-    if (typeof onShow === 'function') onShow();
+    if (typeof onShow === 'function') onShow({ byAgent: showingForAgent });
   }
   function toggle() {
     dropAgentWait();
@@ -661,7 +673,8 @@ function createViewerBand({
     if (guestWriting || userIsTyping()) return null;
     if (userAway && state === 'open') return null;
     const from = state;
-    applySize(userAway ? 'golden' : 'full');
+    showingForAgent = true;
+    try { applySize(userAway ? 'golden' : 'full'); } finally { showingForAgent = false; }
     return from === 'hidden' ? 'revealed' : 'grown';
   }
   function setWriting(on) { guestWriting = !!on; }

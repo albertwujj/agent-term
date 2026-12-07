@@ -474,6 +474,36 @@ fullBand.close();
   away.close();
 }
 
+// The viewer is told when a band comes up for the agent's content and not by
+// the user's hand: the keyboard is where the user left it then. And a
+// viewer that gives the terminal its place back as the band rolls up (a
+// view over the window, left with the band) has the handle snapped to the
+// grid that is there after, not to none.
+{
+  const shows = [];
+  let grid = null; // the terminal is out of its place: nothing to snap to
+  const hooked = createViewerBand({
+    name: 'hooks',
+    escToHide: false,
+    getTerminalGrid: () => grid,
+    onShow: (how) => shows.push(how && how.byAgent),
+    onHide: () => { grid = { top: 0, cellHeight: 19 }; }, // the view goes, the terminal is home
+  });
+  hooked.open();
+  hooked.withdraw();
+  assert.equal(hooked.shell.style.getPropertyValue('--vb-collapsed-h'), '19px',
+    'the handle is snapped once the viewer has put the terminal back');
+  hooked.contentArrived();
+  assert.deepEqual(shows, [true], "a band brought up by the agent's content says so");
+  hooked.hide();
+  hooked.show();
+  hooked.hide();
+  hooked.toggle();
+  assert.deepEqual(shows, [true, false, false], 'one shown by hand does not');
+  grid = null;
+  hooked.close();
+}
+
 console.log('viewer-band test passed');
 })().catch((err) => { console.error(err); process.exit(1); });
 

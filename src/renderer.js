@@ -66,6 +66,7 @@ const { isConversationDocPath } = require('./conversation-doc-path');
 const { gitDiffSidePath } = require('./git-diff-header');
 const { userIsTyping, setTypingProbe, setUserAway } = require('./viewer-band');
 const { createTerminalDock } = require('./terminal-dock');
+const { raise } = require('./top-layer');
 
 // Custom title-bar / chrome bar — replaces the old session-banner row and
 // the Electron application menu. Mounts once on load and updates in place
@@ -90,7 +91,8 @@ window.pty.onChromeState((payload) => {
 
 // Sessions picker — main process pushes the snapshot once on startup.
 let activePicker = null;
-function closeActivePicker() {
+// launched: a session was picked or started, which plays out in the terminal.
+function closeActivePicker({ launched = false } = {}) {
   if (activePicker) {
     try { activePicker.destroy(); } catch {}
     activePicker = null;
@@ -98,8 +100,12 @@ function closeActivePicker() {
     try { hideTerminalSelectionCommentHint(); } catch {}
     // Hand keyboard focus back to the terminal so the user can interact with
     // whatever the CLI launches (prompts, "do you trust this dir?", etc.)
-    // without having to click first.
-    try { terminal.focus(); } catch {}
+    // without having to click first. Under a view with no terminal beside
+    // it, what was launched is out of sight: the view goes for the terminal.
+    if (launched && markdownViewer && document.querySelector('.at-fullscreen-surface') && !terminalDock.isDocked()) {
+      try { markdownViewer.withdraw(); } catch {}
+      try { terminal.focus(); } catch {}
+    } else focusAfterModal(null);
   }
 }
 // The launcher strip: the picker's chooser kept in view once the picker
@@ -153,13 +159,13 @@ window.pty.onShowPicker((payload) => {
           title: picked.title,
         });
       }
-      closeActivePicker();
+      closeActivePicker({ launched: true });
     },
     onStartNew: (command, opts) => {
       // A launch takes the strip with it; a shell command leaves it up.
       if (parseLaunch(command)) launcherBand.destroy();
       window.pty.pickerStartNew(command, opts);
-      closeActivePicker();
+      closeActivePicker({ launched: true });
     },
     onClose: () => { window.pty.pickerClose(); closeActivePicker(); },
   });
@@ -858,11 +864,27 @@ function closeViewerSelector() {
   try { if (activeViewerSelector) activeViewerSelector.destroy(); } catch {}
   activeViewerSelector = null;
   // Hand keyboard focus back to the terminal, matching the sessions picker.
+  focusAfterModal(viewerSelectorFocusBefore);
+  viewerSelectorFocusBefore = null;
+}
+
+// A modal drawn over the window has closed: the keyboard is the terminal's.
+// Over a view that fills the window (the single column) it goes back to
+// whichever of the two had it, the terminal beside the column or the
+// document; the terminal at home is under the view.
+let viewerSelectorFocusBefore = null;
+function focusAfterModal(before) {
+  if (document.querySelector('.at-fullscreen-surface') && markdownViewer
+      && !(terminalDock.isDocked() && (!before || terminalDock.owns(before)))) {
+    try { markdownViewer.focusFullView(); } catch {}
+    return;
+  }
   try { terminal.focus(); } catch {}
 }
 
 async function toggleViewerSelector() {
   if (activeViewerSelector || viewerSelectorOpening) { closeViewerSelector(); return; }
+  viewerSelectorFocusBefore = document.activeElement;
   viewerSelectorOpening = true;
   const request = ++viewerSelectorRequest;
   const discovered = await collectDiscoveredViewerCandidates();
@@ -948,12 +970,21 @@ function toggleViewerFullSize() {
 // Single entry point for every chord source (main window and webview guest).
 function handleViewerShortcut(action) {
   if (document.querySelector('.at-fullscreen-surface')) {
-    // The single column has the terminal under the document, both on screen:
-    // the chord that elsewhere shows one or the other moves the keyboard
-    // from one to the other.
+    // The single column has the terminal beside the document, both on
+    // screen: the chord that elsewhere shows one or the other moves the
+    // keyboard from one to the other. On a screen with no room for the
+    // terminal beside it the column is all there is, and the chord goes to
+    // the terminal as it does from the pages; the next one comes back to
+    // the column (markdown-viewer.js, resumeColumn).
     if (action === 'toggle' && terminalDock.isDocked()) {
       if (terminalDock.hasFocus()) { try { markdownViewer && markdownViewer.focusFullView(); } catch {} }
       else terminalDock.focus();
+    } else if (action === 'toggle' && markdownViewer && markdownViewer.isColumnView()) {
+      try { markdownViewer.toggle(); } catch {}
+    } else if (action === 'selector' && markdownViewer && markdownViewer.isColumnView()) {
+      // The selector is drawn over the column (top-layer.js), and what is
+      // picked opens in it.
+      toggleViewerSelector();
     }
     return;
   }
@@ -1253,6 +1284,9 @@ const terminalDock = createTerminalDock({
   // A viewer's band at full height covers the terminal whole.
   covered: () => !!document.querySelector('.vb-shell.open.vb-full'),
   fillsWindow: !!window.pty.viewsFillWindow,
+  marks: () => dockMarksByRow(),
+  // A pill armed on a selection at home has no place beside the column.
+  onDock: () => { try { hideTerminalSelectionCommentHint(); } catch {} },
 });
 // The band has moved: the terminal may be in sight again (its classes follow
 // the announcement by a frame).
@@ -2298,6 +2332,10 @@ function positionTerminalSelectionCommentHint(hint, range) {
 }
 
 function showTerminalSelectionCommentHint() {
+  if (terminalDock.isDocked()) { // no pill beside the single column (freezeTerminalOutput)
+    hideTerminalSelectionCommentHint();
+    return;
+  }
   if (activePicker || document.querySelector('.at-picker-overlay')) {
     hideTerminalSelectionCommentHint();
     return;
@@ -3242,7 +3280,7 @@ const decorationPress = createDecorationPressController({
   onPending: (match, ms) => setPendingMatch(match, ms),
   getDoubleClickMs: () => window.pty.getDoubleClickInterval(),
   holdMs: TERMINAL_FREEZE_HOLD_MS,
-  canNavigate: (match) => !terminal.hasSelection() && !activeTerminalComment
+  canNavigate: (match) => !terminal.hasSelection() && !drawnRowsSelection() && !activeTerminalComment
     && !terminalCommentSelectionHint
     && match.pressBuffer === terminal.buffer.active
     && match.pressRowText === getRowText(match.bufferRow).text
@@ -3284,7 +3322,7 @@ document.addEventListener('mousemove', (event) => {
   decorationPress.move({ x: event.clientX, y: event.clientY });
 }, true);
 
-screenElement.addEventListener('mousedown', (event) => {
+function handleTerminalPress(event) {
   // Only a fresh sequence clears the OSC 8 guard. xterm activates a hyperlink on
   // every mouseup, so on a double click over a URL that is both a visible match
   // and an OSC 8 link, the second release would re-open what the first press
@@ -3323,6 +3361,59 @@ screenElement.addEventListener('mousedown', (event) => {
     detail: event.detail,
     delayed,
   });
+}
+screenElement.addEventListener('mousedown', handleTerminalPress);
+
+// The rows the dock draws beside the single column are rows of the terminal
+// too, out of its window: a press on a link in one is a press on the link,
+// and the link under the pointer is picked out as the terminal picks out its
+// own (terminalDock.pick). Nothing is picked out while a button is down or
+// while text is picked out in those rows: the pointer is selecting then.
+let drawnLink = null; // { key, row, start, end }
+function showDrawnLink() {
+  terminalDock.pick(drawnLink
+    ? { ...drawnLink, pending: !!pendingMatchMark && pendingMatchMark.key === drawnLink.key }
+    : null);
+}
+function setDrawnLink(next) {
+  const same = (a, b) => (!a && !b) || (!!a && !!b && a.key === b.key && a.row === b.row && a.start === b.start && a.end === b.end);
+  if (same(drawnLink, next)) return;
+  drawnLink = next;
+  showDrawnLink();
+}
+function drawnRowsSelection() {
+  const selection = window.getSelection && window.getSelection();
+  if (!selection || selection.isCollapsed || !selection.anchorNode) return false;
+  const el = selection.anchorNode.nodeType === 1 ? selection.anchorNode : selection.anchorNode.parentElement;
+  return !!(el && el.closest && el.closest('.at-terminal-text'));
+}
+// The cells of buffer row `row` a match covers: a match on a fragment of a
+// wrapped target has its cells on its own row, any other its offsets in the
+// logical line the row is part of.
+function matchCellsOnRow(match, row) {
+  const cols = terminal.cols;
+  if (match.joinRow != null || match.patternName === 'image_attachment') {
+    return match.bufferRow === row ? { start: match.start, end: Math.min(cols, match.end) } : null;
+  }
+  const offset = getLogicalLineOffset(terminal.buffer.active, match.bufferRow, row, 0);
+  const start = Math.max(0, match.start - offset);
+  const end = Math.min(cols, match.end - offset);
+  return end > start ? { start, end } : null;
+}
+// On the way down: the viewer's band keeps a press inside it to itself. The
+// press controller's own cancel on a new press is on the way down too, and
+// was added first.
+document.addEventListener('mousedown', (event) => {
+  if (terminalDock.cellAt(event)) handleTerminalPress(event);
+}, true);
+document.addEventListener('mousemove', (event) => {
+  if (!terminalDock.isDocked()) return;
+  const position = terminalDock.cellAt(event);
+  if (!position) { setDrawnLink(null); return; }
+  if (event.buttons || drawnRowsSelection()) { setDrawnLink(null); return; }
+  const match = matchForPress(getClickableMatchAtMouseEvent(event), event);
+  const cells = match ? matchCellsOnRow(match, position.row) : null;
+  setDrawnLink(cells ? { key: getMatchKey(match), row: position.row, ...cells } : null);
 });
 
 // Resolve before xterm's own mouseup link activation. Let the event continue so
@@ -3650,6 +3741,7 @@ function createSearchDecorations() {
 
     searchState.decorations.push({ marker, decoration, matchIndex: i });
   }
+  terminalDock.repaint();
 }
 
 // Update the highlight of current vs other matches without recreating all decorations
@@ -3664,6 +3756,7 @@ function updateCurrentHighlight() {
       element.style.backgroundColor = bgColor;
     });
   }
+  terminalDock.repaint();
 }
 
 // Clear all search decorations
@@ -3673,6 +3766,25 @@ function clearSearchDecorations() {
     entry.marker.dispose();
   }
   searchState.decorations = [];
+  terminalDock.repaint();
+}
+
+// A search's matches by the buffer row each is on now (its marker's), for
+// the rows of the buffer the dock draws beside the single column
+// (terminal-dock.js): the terminal's decorations mark only the rows it
+// shows itself.
+function dockMarksByRow() {
+  if (!searchState.decorations.length || isAltScreenSearchMode()) return null;
+  const rows = new Map();
+  for (const entry of searchState.decorations) {
+    const match = searchState.matches[entry.matchIndex];
+    const row = entry.marker.line;
+    if (!match || !(row >= 0)) continue;
+    const marks = rows.get(row) || [];
+    marks.push({ start: match.col, end: match.col + match.length, cls: entry.matchIndex === searchState.currentIndex ? 'find current' : 'find' });
+    rows.set(row, marks);
+  }
+  return rows;
 }
 
 // Scroll viewport to center the current live match
@@ -3798,7 +3910,11 @@ function openSearchBar(scope) {
   }
 
   searchState.isOpen = true;
-  placeSearchBar(markdownSearch && typeof markdownSearch.getSearchHost === 'function' ? markdownSearch.getSearchHost() : null);
+  // A view over the window has the bar inside it, whichever of the two it
+  // searches: the document, or the terminal beside it.
+  const view = markdownSearch || (terminalDock.isDocked() ? getOpenMarkdownViewer() : null);
+  placeSearchBar(view && typeof view.getSearchHost === 'function' ? view.getSearchHost() : null);
+  bar.classList.toggle('for-terminal', nextScope === 'terminal');
   bar.style.display = 'flex';
 
   if (markdownSearch) {
@@ -4502,6 +4618,7 @@ function renderHandoffPill(text) {
     document.head.appendChild(style);
   }
   document.body.appendChild(el);
+  raise(el); // over a view that fills the window (top-layer.js)
   handoffPill = el;
 }
 
@@ -4564,6 +4681,7 @@ function showToast(message, { variant = 'info', sticky = variant === 'error' } =
     setTimeout(() => el.remove(), 2800);
   }
   document.body.appendChild(el);
+  raise(el); // over a view that fills the window (top-layer.js)
   lastToast = el;
   return el;
 }
@@ -4668,6 +4786,7 @@ function showIdeSetupNotice(notice) {
   close.onclick = () => el.remove();
   el.append(text, close);
   document.body.appendChild(el);
+  raise(el);
 }
 
 // An unreachable IDE takes the notice path; anything else renders as before.
@@ -4760,6 +4879,7 @@ function showNavigationFeedback(target, line, result, { explicit = false } = {})
 // selector — app chrome over either backdrop. Resolves to the picked path or null.
 function showPathChooser(choices) {
   return new Promise((resolve) => {
+    const focusBefore = document.activeElement;
     const panel = document.createElement('div');
     // at-modal-overlay: document-level Esc handlers (viewer-band, md viewer)
     // yield to an open modal.
@@ -4864,6 +4984,8 @@ function showPathChooser(choices) {
     function done(picked) {
       window.removeEventListener('mousedown', onOutside, true);
       panel.remove();
+      // Over a view the keyboard goes back to who had it (focusAfterModal).
+      if (document.querySelector('.at-fullscreen-surface')) focusAfterModal(focusBefore);
       resolve(picked);
     }
     function onOutside(e) {
@@ -4878,6 +5000,7 @@ function showPathChooser(choices) {
     });
     window.addEventListener('mousedown', onOutside, true);
     document.body.appendChild(panel);
+    raise(panel); // over a view that fills the window (top-layer.js)
     render();
     // Defer focus so the click that opened the chooser doesn't blur it.
     setTimeout(() => input.focus(), 0);
@@ -5909,6 +6032,7 @@ function setPendingMatch(match, ms) {
   pendingMatchMark = match ? { key: getMatchKey(match), ms } : null;
   if (previousKey) updateRenderedMatchStyle(previousKey);
   if (pendingMatchMark) updateRenderedMatchStyle(pendingMatchMark.key);
+  if (drawnLink) showDrawnLink(); // a link in the dock's rows shows its wait too
 }
 
 function applyDecorationElementStyle(element, { fgColor, isHoverOnly }, isHovered, pendingMs = 0) {
@@ -6090,6 +6214,10 @@ function decorationScanStart(buffer, row) {
 }
 
 function getMouseBufferPosition(event) {
+  // Over a row the dock draws beside the single column (terminal-dock.js),
+  // which is a row of the same buffer.
+  const drawn = terminalDock.cellAt(event);
+  if (drawn) return { buffer: terminal.buffer.active, bufferRow: drawn.row, col: drawn.col };
   const coords = terminal?._core?._mouseService?.getCoords?.(
     event,
     screenElement,

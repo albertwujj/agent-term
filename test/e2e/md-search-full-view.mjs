@@ -254,7 +254,7 @@ try {
   assert.equal(s.count.replace(/^\d+/, 'n'), 'n of 13', 'the column searches the whole document: the table\'s rows and the paragraph under it');
   assert.equal(await page.locator('.md-comment-card textarea').count(), 0, 'and typing a query over an armed block opens no comment');
   // Leaving the view closes the search.
-  await page.locator('.md-full-view-close').click();
+  await page.locator('.md-full-view-pages').click();
   await left();
   await settle();
   s = await search();
