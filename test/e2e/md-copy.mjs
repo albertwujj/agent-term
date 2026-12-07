@@ -160,7 +160,7 @@ try {
   const titleBar = page.locator('.vb-shell.vb-md .vb-title');
   const titleBeforeExpand = await titleBar.textContent();
   await expandTable.click();
-  await page.waitForFunction(() => document.fullscreenElement?.classList.contains('md-table-focus'));
+  await page.waitForFunction(() => !!document.querySelector('.md-table-focus:is(:fullscreen, :popover-open)'));
   // The page's own table is what is shown: of the document, only it is visible.
   const expandedTable = page.getByRole('region', { name: 'Table only' });
   assert.deepEqual(await expandedTable.locator('th:visible').allTextContents(), ['Lab', 'Host', 'Status']);
@@ -186,7 +186,7 @@ try {
   assert.equal(await expandedTable.count(), 0);
 
   await page.locator('.md-viewer-body thead th').filter({ hasText: 'Lab' }).first().dblclick();
-  await page.waitForFunction(() => document.fullscreenElement?.classList.contains('md-table-focus'));
+  await page.waitForFunction(() => !!document.querySelector('.md-table-focus:is(:fullscreen, :popover-open)'));
   await expandedTable.getByRole('button', { name: 'Two columns' }).click();
   await expandedTable.waitFor({ state: 'detached' });
   assert.equal(await expandTable.isVisible(), true);
@@ -276,17 +276,19 @@ try {
   assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), imageBlock);
   console.log('PASS modifier-copy writes the containing block source');
 
-  // A viewer that takes the screen moves the window. On macOS that is an
+  // A viewer that takes the screen moves the window, where it does not fill
+  // the window as it is (preload.js, viewsFillWindow). On macOS that is an
   // animation, whose end lays the page out once more and takes the pointer's
   // capture, so what measures or drags next waits for the window to say it
   // arrived, and for the element to hold its size.
+  const fillsWindow = await page.evaluate(() => !!(window.pty && window.pty.viewsFillWindow));
   await app.evaluate(({ BrowserWindow }) => {
     const win = BrowserWindow.getAllWindows()[0];
     win.on('enter-full-screen', () => { globalThis.__windowFullscreen = true; });
     win.on('leave-full-screen', () => { globalThis.__windowFullscreen = false; });
   });
   const windowArrived = async (fullscreen, selector) => {
-    if (process.platform === 'darwin') {
+    if (process.platform === 'darwin' && !fillsWindow) {
       for (let tries = 0; (await app.evaluate(() => globalThis.__windowFullscreen)) !== fullscreen; tries++) {
         assert.ok(tries < 100, `the window ${fullscreen ? 'enters' : 'leaves'} full screen`);
         await page.waitForTimeout(100);
@@ -304,7 +306,7 @@ try {
   const expanded = page.getByRole('dialog', { name: 'Expanded image' });
   const { x, y } = await imagePoint('Wide diagram');
   await page.mouse.dblclick(x, y);
-  await page.waitForFunction(() => document.fullscreenElement?.classList.contains('md-image-inspector'));
+  await page.waitForFunction(() => !!document.querySelector('.md-image-inspector:is(:fullscreen, :popover-open)'));
   assert.equal(await expanded.locator('img').getAttribute('alt'), 'Wide diagram');
   await windowArrived(true, '.md-image-stage');
   const stage = expanded.locator('.md-image-stage');

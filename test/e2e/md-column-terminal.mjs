@@ -151,7 +151,7 @@ try {
     return {
       column: scroll.classList.contains('md-column-focus'),
       table: scroll.classList.contains('md-table-focus'),
-      fullscreen: document.fullscreenElement === scroll,
+      fullscreen: (document.fullscreenElement === scroll || scroll.matches(':popover-open')),
       scrollTop: Math.round(vp.scrollTop),
       articleLeft: Math.round(a.left), articleRight: Math.round(a.right), width: window.innerWidth,
       secondaryShown: document.querySelector('.secondary .md-page-viewport').getClientRects().length > 0,
@@ -170,7 +170,7 @@ try {
   });
   const entered = () => page.waitForFunction(() => {
     const scroll = document.querySelector('.md-viewer-scroll');
-    return scroll.classList.contains('md-column-focus') && document.fullscreenElement === scroll;
+    return scroll.classList.contains('md-column-focus') && (document.fullscreenElement === scroll || scroll.matches(':popover-open'));
   });
   const left = () => page.waitForFunction(() => !document.fullscreenElement
     && !document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus'));

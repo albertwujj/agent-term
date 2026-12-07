@@ -1252,6 +1252,7 @@ const terminalDock = createTerminalDock({
   fit: () => fitAddon.fit(),
   // A viewer's band at full height covers the terminal whole.
   covered: () => !!document.querySelector('.vb-shell.open.vb-full'),
+  fillsWindow: !!window.pty.viewsFillWindow,
 });
 // The band has moved: the terminal may be in sight again (its classes follow
 // the announcement by a frame).

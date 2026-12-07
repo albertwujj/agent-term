@@ -268,7 +268,7 @@ async function main() {
     // the pages and the band's bar are under.
     const inColumn = () => page.waitForFunction(() => {
       const scroll = document.querySelector('.md-viewer-scroll');
-      return !!scroll && scroll.classList.contains('md-column-focus') && document.fullscreenElement === scroll;
+      return !!scroll && scroll.classList.contains('md-column-focus') && (document.fullscreenElement === scroll || scroll.matches(':popover-open'));
     }, null, { timeout: 5_000 }).then(() => true).catch(() => false);
     const leaveColumn = async () => {
       await page.locator('.md-full-view-close').click();

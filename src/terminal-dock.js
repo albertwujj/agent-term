@@ -238,8 +238,9 @@ const linesAbove = (count) => (count > 0
 // fit: sizes the grid to the container at home. covered: true while the
 // terminal at home is out of sight whole (under a viewer's full band).
 // measure: the size of one cell, in pixels, or null while the terminal is
-// not laid out.
-function createTerminalDock({ terminal, container, fit, covered, measure } = {}) {
+// not laid out. fillsWindow: a view fills the window, which stays as it is
+// (main.js, createWindow), and does not take the screen.
+function createTerminalDock({ terminal, container, fit, covered, measure, fillsWindow = false } = {}) {
   let held = null; // the grid a view found: { cols, rows }
   let free = false; // no view needs the hold any more
   let slot = null; // the view's element the sides are put in
@@ -461,9 +462,11 @@ function createTerminalDock({ terminal, container, fit, covered, measure } = {})
     if (!slot) window.addEventListener('resize', onViewResize);
     slot = slotEl;
     if (!docked) {
-      // The view fills the screen, and is still on its way there.
+      // The view is still on its way to the width it will have: the
+      // window's where a view fills the window, the screen's where the
+      // window goes full screen with it.
       const host = slot.parentElement;
-      const width = (window.screen && window.screen.width) || (host ? host.clientWidth : 0);
+      const width = (fillsWindow ? window.innerWidth : window.screen && window.screen.width) || (host ? host.clientWidth : 0);
       lay(planSides({ width, page: pageRoom(), cellWidth: cell.width, chrome: chrome() }));
     }
     return true;

@@ -493,6 +493,30 @@ async function run() {
     await sleep(20);
     did = asked();
     check('closing the viewer sends it home, fitted', terminalHome() && !terminalDock.isHeld() && did[1] === 1, did);
+
+    // Where a view fills the window (preload.js, viewsFillWindow) the view
+    // goes into the window's top layer, and nothing is asked of the window.
+    await viewer.open({ filePath: '/fake/column.md' });
+    await sleep(60);
+    dom.window.pty = { ...(dom.window.pty || {}), viewsFillWindow: true };
+    let shown = 0;
+    let screens = 0;
+    host().showPopover = () => { shown += 1; };
+    host().hidePopover = () => {};
+    host().requestFullscreen = () => { screens += 1; return Promise.resolve(); };
+    await column();
+    check('a view that fills the window is put in its top layer', inColumn() && host().getAttribute('popover') === 'manual' && shown === 1,
+      [host().getAttribute('popover'), shown]);
+    check('and asks nothing of the window', screens === 0, screens);
+    check('with the terminal beside it at once', !!slot() && slot().contains(terminalEl) && terminalDock.isDocked());
+    await esc();
+    check('left, it is out of the top layer, in the document as it was', !inColumn() && !host().hasAttribute('popover') && host().isConnected);
+    delete dom.window.pty.viewsFillWindow;
+    delete host().showPopover;
+    delete host().hidePopover;
+    delete host().requestFullscreen;
+    viewer.close();
+    await sleep(20);
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);

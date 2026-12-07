@@ -144,8 +144,8 @@ try {
     const hint = document.querySelector('.md-bar-hint');
     return {
       focus: scroll.classList.contains('md-table-focus'),
-      fullscreen: document.fullscreenElement === scroll,
-      anyFullscreen: !!document.fullscreenElement,
+      fullscreen: (document.fullscreenElement === scroll || scroll.matches(':popover-open')),
+      anyFullscreen: !!document.fullscreenElement || !!document.querySelector(':popover-open'),
       window: { width: innerWidth, height: innerHeight },
       viewport: box(vp),
       scroll: { left: vp.scrollLeft, top: vp.scrollTop, width: vp.scrollWidth, clientWidth: vp.clientWidth },
@@ -193,7 +193,7 @@ try {
   });
   const entered = () => page.waitForFunction(() => {
     const scroll = document.querySelector('.md-viewer-scroll');
-    return scroll.classList.contains('md-table-focus') && document.fullscreenElement === scroll;
+    return scroll.classList.contains('md-table-focus') && (document.fullscreenElement === scroll || scroll.matches(':popover-open'));
   });
   const left = () => page.waitForFunction(() => !document.fullscreenElement
     && !document.querySelector('.md-viewer-scroll').classList.contains('md-table-focus'));
@@ -216,8 +216,10 @@ try {
   await entered();
   await page.waitForTimeout(700);
   // The view paces itself by the end of the window's animation, which only
-  // main knows: its word reaches the page.
-  if (process.platform === 'darwin') await page.waitForFunction(() => window.__windowSaid === true, null, { timeout: 5000 });
+  // main knows: its word reaches the page. Where a view fills the window
+  // (preload.js, viewsFillWindow) the window is not moved, and says nothing.
+  const fillsWindow = await page.evaluate(() => !!window.pty.viewsFillWindow);
+  if (process.platform === 'darwin' && !fillsWindow) await page.waitForFunction(() => window.__windowSaid === true, null, { timeout: 5000 });
   let v = await view();
   await shot('entered');
   assert.deepEqual(v.shownBlocks, ['table'], 'only the table is on screen');
@@ -548,7 +550,11 @@ try {
   await page.mouse.dblclick(header.x, header.y);
   await entered();
   await page.waitForTimeout(2500); // both animations, whichever order they ran in
-  await windowIs(true, 'the window itself is full screen for the table opened next');
+  // Where a view fills the window the window is not moved at all: it is as
+  // the user left it, under the table.
+  await windowIs(!fillsWindow, fillsWindow
+    ? 'the window is left as it was under a table that fills it'
+    : 'the window itself is full screen for the table opened next');
   await page.screenshot();
   await page.waitForTimeout(400);
   v = await view();

@@ -55,6 +55,16 @@ const VIEW_NAMES = { pages: 'Two columns', column: 'Single column', table: 'Tabl
 const WINDOW_ANIMATES = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || '');
 const ANIMATION_MS = 900;
 const ANIMATION_UNREPORTED_MS = 3000; // an end main never reported
+// Where a view fills the window and leaves the window as it is (preload.js,
+// viewsFillWindow), none of that is asked of the window: the view's element
+// goes into the page's own top layer, as a popover, over everything in the
+// window as a full-screen element is over everything on the screen. It is
+// there at once, cannot be refused, and comes out without leaving the
+// document. (Electron can keep an element's full screen inside the window,
+// disableHtmlFullscreenWindowResize, but a window made full screen by the
+// user after such a view never grants the next one.)
+const fillsWindow = (el) => typeof window !== 'undefined' && !!(window.pty && window.pty.viewsFillWindow)
+  && typeof el.showPopover === 'function';
 
 function cssString(value) {
   return String(value == null ? '' : value).replace(/["\\]/g, '\\$&');
@@ -150,10 +160,13 @@ function ensureStyles() {
   style.id = 'md-full-view-style';
   style.textContent = `
     /* Fixed, for where full screen is refused: the view then fills the
-       viewer's band. Full screen itself needs none of it. */
+       viewer's band. Full screen itself needs none of it. In the window's
+       top layer (a popover) it is the box that fills the window, and the
+       sizes, edges and ink a popover is given by default are taken off. */
     .md-viewer-scroll.${VIEW_CLASS} {
       position: fixed; inset: 0; z-index: 10001;
       display: flex; flex-direction: column;
+      width: auto; height: auto; margin: 0; border: 0; padding: 0; color: inherit;
       background-color: #eef1f5; transition: none; outline: none;
     }
     .${VIEW_CLASS}::backdrop { background: #eef1f5; }
@@ -299,6 +312,15 @@ function createFullView(host, { onClose, onExit, onReattached, onNext, onSend, t
 
   function request(entry) {
     entry.asked = true;
+    if (fillsWindow(host)) {
+      ownsWindow = false;
+      try {
+        host.setAttribute('popover', 'manual');
+        host.showPopover();
+        entry.entered = true;
+      } catch { host.removeAttribute('popover'); }
+      return;
+    }
     // A window the user had already made full screen has nothing to animate.
     ownsWindow = windowFullscreen !== true;
     if (ownsWindow) began('in');
@@ -333,6 +355,20 @@ function createFullView(host, { onClose, onExit, onReattached, onNext, onSend, t
     try { if (navigator.keyboard && navigator.keyboard.unlock) navigator.keyboard.unlock(); } catch {}
     if (ownsWindow) began('out');
     return true;
+  }
+
+  // Out of the window's top layer, where the view was put there (request).
+  // The element stays in the document, so its scrollers, the keyboard and
+  // the ranges inside it are as they were; a popover on its way out hands
+  // the keyboard to what had it when it opened, and that is undone.
+  function leaveTopLayer() {
+    if (!host.hasAttribute('popover')) return;
+    const active = document.activeElement;
+    try { if (host.matches(':popover-open')) host.hidePopover(); } catch {}
+    host.removeAttribute('popover');
+    if (active && active !== document.activeElement && active.isConnected) {
+      try { active.focus({ preventScroll: true }); } catch {}
+    }
   }
 
   // A full screen that outlived the view: an entry granted after the view
@@ -511,6 +547,9 @@ function createFullView(host, { onClose, onExit, onReattached, onNext, onSend, t
     current = null;
     // Home first: the host is about to be taken out of the document.
     if (terminal) terminal.undock();
+    // While it still has the view's own box: a popover that is not open
+    // has none by default.
+    leaveTopLayer();
     if (slot) slot.remove();
     style.remove();
     bar.remove();

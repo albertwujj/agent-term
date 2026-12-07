@@ -2003,6 +2003,61 @@ leaving. `test/markdown-column-view.test.js` and
 `test/markdown-table-fullscreen.test.js` cover the keys and what is
 searched in jsdom.
 
+## A view fills the window (2026-12-07)
+
+A table alone, the single column and an expanded image took the screen:
+the element went full screen and the window with it. On macOS that is a
+Space of its own and an animation each way, for what is a change of
+layout, and it put the document's first and last lines at the edges of the
+display, where they are hard to read. Full screen is the system's, by its
+own button and gestures. So on macOS a view now fills the window and
+leaves the window as it is (`viewsFillWindow`, `preload.js`): a window in
+the middle of the screen keeps its title bar and what is around it, and a
+window the user made full screen gives the view the whole screen, and
+keeps it when the view is left. This is a trial of how it feels; the
+element's own full screen is still what Windows and Linux use, where the
+title bar is drawn inside the window (`titleBarOverlay`) and a view over
+the whole window would cover it and its buttons.
+
+**The view goes into the page's top layer, as a popover**
+(`request`, `leaveTopLayer` in `src/full-view.js`; the image's panel in
+`src/fullscreen-viewer.js`). A popover shown by hand is over everything in
+the window, as a full-screen element is over everything on the screen, so
+what is drawn into the view because it covers the window (the search bar,
+the toasts, the terminal's sides) needs nothing new. It is there in the
+same task that asks for it, cannot be refused, and comes out without
+leaving the document: none of the waiting on the window's animation
+applies, and the scrollers, the keyboard and the ranges inside the element
+are not lost on the way out, as they are when an element is taken out of
+the document to end its full screen. The defaults a popover is given (a
+size to its content, a margin, a border, padding, the system's ink) are
+taken off in the view's own rule, and a popover on its way out hands the
+keyboard to what had it when it opened, which is undone.
+
+Electron can keep an element's full screen inside the window
+(`disableHtmlFullscreenWindowResize`), which would have been one line. It
+was tried first and dropped: after a view opened that way, a window the
+user then makes full screen never grants the next view (main reports the
+element's full screen entered, the page is never told), and the view is
+left in the band without its terminal.
+
+**The terminal's room is planned by the window's width** (`fillsWindow`
+in `src/terminal-dock.js`), where a view on its way to the screen is
+planned by the screen's, and the terminal is docked at once, since the
+view already has its size. A window narrower than the screen has the
+sides that fit it by the same rules: both from about 1462 points across,
+the right alone under that, none under about 970.
+
+The view covers the whole window, the session's bar at its top included
+(the pinned prompt and the session's colour). Whether those should stay
+in sight over a view, in a window and on a full screen, is open.
+
+`test/markdown-column-view.test.js` and `test/terminal-dock.test.js` hold
+the top layer and the planned width; the e2e tests read a view as up in
+either layer, `test/e2e/md-table-fullscreen.mjs` asks the window itself
+that it did not move, and `test/e2e/md-copy.mjs`, which runs the viewer
+without the app's preload, still drives the element's own full screen.
+
 ## Open questions
 
 - Default wording of the instruction template (tune against real agent behavior).

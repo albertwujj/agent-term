@@ -175,7 +175,7 @@ async function main() {
       // as one column, full screen, with the line in the middle of it.
       const column = await page.waitForFunction(() => {
         const scroll = document.querySelector('.md-viewer-scroll');
-        return !!scroll && scroll.classList.contains('md-column-focus') && document.fullscreenElement === scroll;
+        return !!scroll && scroll.classList.contains('md-column-focus') && (document.fullscreenElement === scroll || scroll.matches(':popover-open'));
       }, null, { timeout: 5_000 }).then(() => true).catch(() => false);
       check('in the single column, full screen', column);
       await sleep(1500); // the window on its way to full screen, where it animates there

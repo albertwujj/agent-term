@@ -48,6 +48,14 @@ contextBridge.exposeInMainWorld('pty', {
   onShowCaretDiagnostics: (callback) => ipcRenderer.on('show-caret-diagnostics', () => callback()),
   // The window's own full screen: where it is now, and the end of each
   // animation into or out of it.
+  // A view that takes the screen (a table, the single column, an image)
+  // fills the window and leaves the window as it is: full screen is the
+  // system's, by its own button and gestures, and a window already there
+  // gives the view the whole screen. Not where the title bar is drawn
+  // inside the window (main.js, customTitleBar): a view over the whole
+  // window would cover it and its buttons, so there the window still goes
+  // full screen with the view.
+  viewsFillWindow: process.platform !== 'win32' && process.platform !== 'linux',
   isWindowFullScreen: () => ipcRenderer.invoke('is-window-full-screen'),
   onWindowFullScreen: (callback) => ipcRenderer.on('window-full-screen', (_event, fullscreen) => callback(fullscreen)),
   // Open the most recent viewer candidate from the terminal scrollback. No chord

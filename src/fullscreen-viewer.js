@@ -56,7 +56,15 @@ function createFullscreenViewer() {
       if (document.fullscreenElement === panel) enteredFullscreen = true;
       else if (enteredFullscreen) close();
     }, { signal });
-    panel.requestFullscreen?.().catch(() => {});
+    // Where a view fills the window (preload.js, viewsFillWindow) the panel
+    // goes into the window's top layer, over a table or a column already
+    // there (src/full-view.js); elsewhere it asks for the screen.
+    if (window.pty?.viewsFillWindow && typeof panel.showPopover === 'function') {
+      panel.setAttribute('popover', 'manual');
+      panel.showPopover();
+    } else {
+      panel.requestFullscreen?.().catch(() => {});
+    }
     return signal;
   }
 
@@ -68,9 +76,12 @@ function ensureStyles() {
   const style = document.createElement('style');
   style.id = 'at-fullscreen-viewer-style';
   style.textContent = `
+    /* The sizes and edges a popover is given by default are taken off:
+       in the window's top layer the panel is the box that fills it. */
     .at-fullscreen-viewer {
       position: fixed; inset: 0; z-index: 10001; display: flex;
       flex-direction: column; background: #15181d; color: #f0f2f5;
+      width: auto; height: auto; margin: 0; border: 0; padding: 0; overflow: visible;
       font: 13px system-ui, sans-serif;
     }
     .at-fullscreen-toolbar {

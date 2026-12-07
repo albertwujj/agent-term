@@ -544,6 +544,24 @@ async function run() {
     dock.release();
   }
 
+  // --- a view that fills the window: its room is planned for the window ---
+  {
+    const terminal = fakeTerminal({ lines: Array.from({ length: 42 }, () => 'text'), cursorY: 41 });
+    // The host is still as wide as it is on the page when the room is made.
+    const view = viewOf(2560);
+    const screen = createTerminalDock({ terminal, container, fit: () => {}, covered: () => false, measure: () => CELL });
+    screen.reserve(view.slot, { column: view.column });
+    check('room for a view on its way to the screen is planned by what there is to go by', widths(view) === '923px,923px', widths(view));
+    screen.undock();
+    screen.release();
+    const inWindow = createTerminalDock({ terminal, container, fit: () => {}, covered: () => false, measure: () => CELL, fillsWindow: true });
+    dom.window.innerWidth = 1500;
+    inWindow.reserve(view.slot, { column: view.column });
+    check('room for a view that fills the window is planned for the window\'s width', widths(view) === '393px,393px', widths(view));
+    inWindow.undock();
+    inWindow.release();
+  }
+
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 }

@@ -118,7 +118,7 @@ try {
     return {
       column: scroll.classList.contains('md-column-focus'),
       table: scroll.classList.contains('md-table-focus'),
-      fullscreen: document.fullscreenElement === scroll,
+      fullscreen: (document.fullscreenElement === scroll || scroll.matches(':popover-open')),
       scrollTop: Math.round(vp.scrollTop),
       articleLeft: Math.round(a.left), articleRight: Math.round(a.right), width: window.innerWidth,
       secondaryShown: document.querySelector('.secondary .md-page-viewport').getClientRects().length > 0,
@@ -137,7 +137,7 @@ try {
   });
   const entered = () => page.waitForFunction(() => {
     const scroll = document.querySelector('.md-viewer-scroll');
-    return scroll.classList.contains('md-column-focus') && document.fullscreenElement === scroll;
+    return scroll.classList.contains('md-column-focus') && (document.fullscreenElement === scroll || scroll.matches(':popover-open'));
   });
   const left = () => page.waitForFunction(() => !document.fullscreenElement
     && !document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus'));
@@ -358,7 +358,12 @@ try {
   // --- a table opens over the column, on the screen it has, and gives it back ---
   let screenChanges = 0;
   await page.exposeFunction('__screenChanged', () => { screenChanges += 1; });
-  await page.evaluate(() => document.addEventListener('fullscreenchange', () => window.__screenChanged()));
+  // The screen changing hands, or the window's top layer where a view fills
+  // the window (preload.js, viewsFillWindow).
+  await page.evaluate(() => {
+    document.addEventListener('fullscreenchange', () => window.__screenChanged());
+    document.querySelector('.md-viewer-scroll').addEventListener('toggle', () => window.__screenChanged());
+  });
   const tableView = () => page.evaluate(() => {
     const scroll = document.querySelector('.md-viewer-scroll');
     const pane = document.querySelector('.primary .md-page-viewport');
@@ -366,7 +371,7 @@ try {
     const t = document.querySelector('.primary .md-viewer-body table').getBoundingClientRect();
     return {
       column: scroll.classList.contains('md-column-focus'), table: scroll.classList.contains('md-table-focus'),
-      fullscreen: document.fullscreenElement === scroll,
+      fullscreen: (document.fullscreenElement === scroll || scroll.matches(':popover-open')),
       tableTop: Math.round(t.top - vp.top), tableWidth: Math.round(t.width), width: window.innerWidth,
       paragraphs: [...document.querySelectorAll('.primary .md-viewer-body > p')].filter((el) => el.getClientRects().length).length,
       out: (document.querySelector('.md-full-view-close') || {}).textContent || '',
@@ -440,16 +445,20 @@ try {
   await page.waitForTimeout(400);
   t = await tableView();
   assert.ok(t.column && t.fullscreen && Math.abs(t.tableTop - inColumn.tableTop) <= 2, `the bar's Close gives it back too (${JSON.stringify(t)})`);
-  // The screen itself taken away, from the table: all the way out to the pages.
-  h = await headerPoint();
-  await page.mouse.dblclick(h.x, h.y);
-  await page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-table-focus'));
-  await page.waitForTimeout(400);
-  await page.evaluate(() => { document.exitFullscreen().catch(() => {}); });
-  await page.waitForFunction(() => !document.querySelector('.md-full-view') && !document.fullscreenElement, null, { timeout: 10_000 });
-  await settle();
-  v = await view();
-  assert.ok(!v.column && !v.table && v.secondaryShown, `the screen taken from the table leaves both views for the pages (${JSON.stringify(v)})`);
+  // The screen itself taken away, from the table: all the way out to the
+  // pages. Nothing takes the window's top layer from a view that fills the
+  // window, so there is nothing of the kind there.
+  if (!(await page.evaluate(() => !!window.pty.viewsFillWindow))) {
+    h = await headerPoint();
+    await page.mouse.dblclick(h.x, h.y);
+    await page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-table-focus'));
+    await page.waitForTimeout(400);
+    await page.evaluate(() => { document.exitFullscreen().catch(() => {}); });
+    await page.waitForFunction(() => !document.querySelector('.md-full-view') && !document.fullscreenElement, null, { timeout: 10_000 });
+    await settle();
+    v = await view();
+    assert.ok(!v.column && !v.table && v.secondaryShown, `the screen taken from the table leaves both views for the pages (${JSON.stringify(v)})`);
+  }
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('ALL PASS');
