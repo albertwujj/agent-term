@@ -20,7 +20,7 @@ const { createWheelTurns, wheelDeltaPx } = require('./wheel-turns');
 const { copyImageToClipboard } = require('./image-clipboard');
 const { createFullscreenViewer } = require('./fullscreen-viewer');
 const { openImageInspector } = require('./image-inspector');
-const { createFullView } = require('./full-view');
+const { createFullView, VIEW_NAMES } = require('./full-view');
 const { createViewerBand } = require('./viewer-band');
 const { createUnseenTracker, elementIsShown } = require('./viewer-updates');
 const { createComposer, toPromptAction, shiftModEnterLabel, modKeyLabel, isModKey, isMac, isPasteCommentShortcut } = require('./comment-ui');
@@ -1708,13 +1708,13 @@ function createMarkdownViewer({
       // key events below also update a pointer already resting on the button.
       copyBtn.button.addEventListener('pointerenter', handleCopyModifier);
       copyBtn.button.addEventListener('pointermove', handleCopyModifier);
-      const expandTableBtn = band.makeBtn('Expand table', 'Expand table (or double-click its header)', () => {
+      const expandTableBtn = band.makeBtn(VIEW_NAMES.table, 'This table alone, full screen (or double-click its header)', () => {
         enterTableFocus(state.activeTarget);
       });
       expandTableBtn.classList.add('md-expand-table');
       // The document in one column, full screen: on the armed block, or where
       // the left page is.
-      const columnBtn = band.makeBtn('Single column', 'Read in a single column, full screen (or double-click beside a paragraph)', () => {
+      const columnBtn = band.makeBtn(VIEW_NAMES.column, 'The document in a single column, full screen (or double-click beside a paragraph)', () => {
         enterColumnFocus(state.activeTarget);
       });
       columnBtn.classList.add('md-single-column');
@@ -1809,7 +1809,7 @@ function createMarkdownViewer({
     fullView = createFullView(scroll, {
       onClose: () => exitFullView(),
       // The screen was taken away (the window left full screen): all the way
-      // out, where the bar's Close and Esc go back a view at a time.
+      // out, where the bar's button and Esc go back a view at a time.
       onExit: () => exitFullView({ all: true }),
       onReattached: () => redrawAfterFullView(),
       onNext: () => { if (state.tableFocus) openNextWaitingInTableFocus(); else goToNextWaitingInColumn(); },
@@ -9205,7 +9205,7 @@ function createMarkdownViewer({
       if (onPage) armBlock(onPage, { cell: cellAt(onPage, cell) });
     }
     if (rearm) {
-      // Back where the keyboard was (the Expand table button, a page's block).
+      // Back where the keyboard was (the Table only button, a page's block).
       const back = focus.focusBefore && focus.focusBefore.isConnected && state.shell.contains(focus.focusBefore)
         ? focus.focusBefore : state.shell;
       try { back.focus({ preventScroll: true }); } catch {}

@@ -204,7 +204,7 @@ try {
     contents.sendInputEvent({ type: 'keyDown', keyCode });
     contents.sendInputEvent({ type: 'keyUp', keyCode });
   }, keyCode);
-  const expand = page.getByRole('button', { name: 'Expand table', exact: true });
+  const expand = page.getByRole('button', { name: 'Table only', exact: true });
 
   // --- the page's own table, alone, with nothing armed ---
   await click(2, 0);
@@ -403,7 +403,7 @@ try {
   await click(4, 1, 'after');
   await page.keyboard.type(' lead');
   await page.waitForTimeout(200);
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Two columns', exact: true }).click();
   await left();
   await page.waitForTimeout(500);
   v = await view();

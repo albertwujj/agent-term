@@ -37,6 +37,10 @@ const COLUMN_CLASS = 'md-column-focus'; // the document in one column
 // The shell's key handlers (viewer chords, the terminal's Esc) stand down
 // while anything owns the screen; the image viewer's panel carries it too.
 const SURFACE_CLASS = 'at-fullscreen-surface';
+// What the reader is told each view is, on every button that goes to it:
+// the document's two pages side by side, the document in one column full
+// screen, and one table alone full screen.
+const VIEW_NAMES = { pages: 'Two columns', column: 'Single column', table: 'Table only' };
 // macOS animates a window into and out of full screen, and Chromium can be
 // asked for one of the two at a time. Told to leave while the window is still
 // animating in, it lets the window go back but never tells the page, which
@@ -326,11 +330,23 @@ function createFullView(host, { onClose, onExit, onReattached, onNext, onSend } 
   });
 
   // What a view says of itself: its name, and what its bar's buttons do.
+  // The three views are named for what is on the screen (VIEW_NAMES), and a
+  // button carries the name of the view it goes to. So the button that
+  // leaves this one names the view under it, the two columns or the single
+  // column a table was opened from: "Close" said neither what closes nor
+  // where that leaves the reader.
   function name(entry) {
     const column = entry.anchorId == null;
-    host.setAttribute('aria-label', column ? 'Document in one column' : 'Expanded table');
+    host.setAttribute('aria-label', column ? VIEW_NAMES.column : VIEW_NAMES.table);
     entry.count.title = column ? 'Go to the next one waiting' : 'Open the next one waiting';
-    entry.close.title = column ? 'Back to the pages (Esc)' : 'Close table (Esc)';
+    // An arrow before the name: over a table, "Single column" alone could
+    // be about the table's own columns. It is drawn, not read out, so the
+    // button's name is the view's.
+    const arrow = document.createElement('span');
+    arrow.setAttribute('aria-hidden', 'true');
+    arrow.textContent = '\u2190 ';
+    entry.close.replaceChildren(arrow, entry.back === 'column' ? VIEW_NAMES.column : VIEW_NAMES.pages);
+    entry.close.title = entry.back === 'column' ? 'Back to the single column (Esc)' : 'Back to two columns (Esc)';
   }
 
   // One view for the other on the screen this one already has: a table
@@ -344,6 +360,8 @@ function createFullView(host, { onClose, onExit, onReattached, onNext, onSend } 
     host.classList.add(kind);
     current.kind = kind;
     current.anchorId = anchorId;
+    // A table is swapped to from the column, and goes back to it.
+    current.back = column ? 'pages' : 'column';
     current.style.textContent = column ? '' : tableFocusRules(anchorId);
     if (column) host.style.removeProperty('--md-table-columns');
     for (const toast of host.querySelectorAll('.md-full-view-toast')) toast.remove();
@@ -384,11 +402,11 @@ function createFullView(host, { onClose, onExit, onReattached, onNext, onSend } 
     pending.hidden = true;
     const count = button('', 'md-full-view-count', '', onNext);
     const send = button('Send', 'md-full-view-send', 'Send everything waiting', onSend);
-    const close = button('Close', 'md-full-view-close', '', onClose);
+    const close = button('', 'md-full-view-close', '', onClose);
     pending.append(count, send);
     bar.append(space, pending, close);
     const kind = column ? COLUMN_CLASS : FOCUS_CLASS;
-    current = { anchorId, kind, style, bar, pending, count, send, close, asked: false, entered: false };
+    current = { anchorId, kind, back: 'pages', style, bar, pending, count, send, close, asked: false, entered: false };
     host.classList.add(VIEW_CLASS, kind, SURFACE_CLASS);
     host.setAttribute('role', 'region');
     name(current);
@@ -486,4 +504,4 @@ function createFullView(host, { onClose, onExit, onReattached, onNext, onSend } 
   };
 }
 
-module.exports = { createFullView, tableFocusRules, SURFACE_CLASS };
+module.exports = { createFullView, tableFocusRules, SURFACE_CLASS, VIEW_NAMES };

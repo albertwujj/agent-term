@@ -145,7 +145,7 @@ try {
 
   // Copying only the table must offer HTML even though no cell contains a link.
   await page.evaluate(() => window.viewer.open({ filePath: '/copy-test.md' }));
-  const expandTable = page.getByRole('button', { name: 'Expand table', exact: true });
+  const expandTable = page.getByRole('button', { name: 'Table only', exact: true });
   assert.equal(await expandTable.count(), 0);
   await page.locator('.md-viewer-body table').first().click();
   // Wait out the preceding copy's success flash before waiting for this copy.
@@ -162,7 +162,7 @@ try {
   await expandTable.click();
   await page.waitForFunction(() => document.fullscreenElement?.classList.contains('md-table-focus'));
   // The page's own table is what is shown: of the document, only it is visible.
-  const expandedTable = page.getByRole('region', { name: 'Expanded table' });
+  const expandedTable = page.getByRole('region', { name: 'Table only' });
   assert.deepEqual(await expandedTable.locator('th:visible').allTextContents(), ['Lab', 'Host', 'Status']);
   assert.equal(await expandedTable.locator('tbody tr:visible').count(), 2);
   assert.equal(await expandedTable.locator('.md-viewer-body :is(h1, h2, p, ol):visible').count(), 0);
@@ -187,7 +187,7 @@ try {
 
   await page.locator('.md-viewer-body thead th').filter({ hasText: 'Lab' }).first().dblclick();
   await page.waitForFunction(() => document.fullscreenElement?.classList.contains('md-table-focus'));
-  await expandedTable.getByRole('button', { name: 'Close' }).click();
+  await expandedTable.getByRole('button', { name: 'Two columns' }).click();
   await expandedTable.waitFor({ state: 'detached' });
   assert.equal(await expandTable.isVisible(), true);
   console.log('PASS double-clicking a table header expands it and body text keeps native selection');

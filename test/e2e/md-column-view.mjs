@@ -361,6 +361,7 @@ try {
       fullscreen: document.fullscreenElement === scroll,
       tableTop: Math.round(t.top - vp.top), tableWidth: Math.round(t.width), width: window.innerWidth,
       paragraphs: [...document.querySelectorAll('.primary .md-viewer-body > p')].filter((el) => el.getClientRects().length).length,
+      out: (document.querySelector('.md-full-view-close') || {}).textContent || '',
       marks: [...document.querySelectorAll('.primary .md-cell-waiting')].map((el) => el.textContent.trim()),
       focusInView: scroll.contains(document.activeElement),
     };
@@ -377,6 +378,7 @@ try {
   await page.waitForTimeout(400);
   const inColumn = await tableView();
   assert.ok(inColumn.column && inColumn.tableWidth < 700 && inColumn.tableTop > 0, `in the column the table is as narrow as the text (${JSON.stringify(inColumn)})`);
+  assert.equal(inColumn.out, '\u2190 Two columns', 'the column\'s button out names the view it goes back to');
   screenChanges = 0;
   let h = await headerPoint();
   await page.mouse.dblclick(h.x, h.y);
@@ -387,6 +389,7 @@ try {
   assert.ok(t.table && !t.column && t.fullscreen, `a double click on its header row opens the table full screen (${JSON.stringify(t)})`);
   assert.ok(t.tableWidth > t.width - 80 && t.paragraphs === 0, `alone and as wide as the screen (${JSON.stringify(t)})`);
   assert.equal(screenChanges, 0, 'on the screen the column had: the window does not move');
+  assert.equal(t.out, '\u2190 Single column', 'its button out names the column it goes back to');
   assert.ok(t.focusInView, 'with the keyboard');
   // A comment on a cell there is the column's too.
   const cellPoint = (row, col) => page.evaluate(([row, col]) => {
@@ -412,6 +415,7 @@ try {
   assert.ok(t.column && !t.table && t.fullscreen, `Esc gives the screen back to the column (${JSON.stringify(t)})`);
   assert.ok(Math.abs(t.tableTop - inColumn.tableTop) <= 2 && t.tableWidth === inColumn.tableWidth, `with its table where it was (${JSON.stringify([inColumn, t])})`);
   assert.deepEqual(t.marks, ['Ready'], 'and the comment made in the table is on it');
+  assert.equal(t.out, '\u2190 Two columns', 'and the button out names the two columns again');
   assert.equal(screenChanges, 0, 'still on the same screen');
   // The bar's Close goes back the same one view.
   h = await headerPoint();

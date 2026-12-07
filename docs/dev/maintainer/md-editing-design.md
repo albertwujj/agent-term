@@ -1664,7 +1664,21 @@ replies and edits are the page's: a composer opens under its block, a
 cell's notes under its row, an edit's strip keeps to the bottom of the
 screen while its block runs past it. The bar counts what a Send would take
 and its press goes to the next one waiting (`goToNextWaitingInColumn`),
-beside a Send and a Close.
+beside a Send and the button out.
+
+**Three views, one name each.** The views are named for what is on the
+screen (`VIEW_NAMES`): "Two columns" for the pages side by side, "Single
+column" for this one, "Table only" for a table full screen. A button
+carries the name of the view it goes to, wherever it is: the band's bar
+offers "Single column" and, with a table armed, "Table only" (it said
+"Expand table", a verb among nouns); and the button out of a full-screen
+view names the view under it after a back arrow, "← Two columns", or
+"← Single column" for a table opened from the column (the arrow because
+"Single column" alone, over a table, could be about the table's own
+columns; it is hidden from the button's accessible name, which is the
+view's). That button said Close, which told a reader
+neither what closes (the view, or the document?) nor where they would be
+after, and a table opened from the column made that two places.
 
 **A place is a block, not an offset.** The agent's write renumbers the
 blocks and moves everything under what it added. The column keeps the first
@@ -1697,7 +1711,7 @@ the column has (`fullView.swap`): the host changes its class, its
 stylesheet and what its bar's buttons say, and never gives the screen up,
 so the window does not move. The column is put by inside the table's own
 state with where its table was on the screen (`tableFocus.column`), and
-Esc or the bar's Close goes back one view, to the column with its table
+Esc or the bar's button out goes back one view, to the column with its table
 where it was (`exitTableFocus`). What takes the document away (the band
 rolling up or closing, another document) or the screen (`onExit`, `all`)
 leaves both for the pages the column was opened from.

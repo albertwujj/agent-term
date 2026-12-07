@@ -181,7 +181,9 @@ async function run() {
   check('which is not a table\'s view', !host().classList.contains('md-table-focus'));
   check('on the block it was beside, in the middle of the screen', offMiddle(paragraph(6)) === 0, offMiddle(paragraph(6)));
   check('the key guide is in the column\'s bar', !!document.querySelector('.md-full-view-bar .md-bar-hint'));
-  check('with a Close', !!document.querySelector('.md-full-view-bar .md-full-view-close'));
+  check('and a button out, named for the view it goes back to',
+    (document.querySelector('.md-full-view-bar .md-full-view-close') || {}).textContent === '\u2190 Two columns');
+  check('as the band\'s own button names this one', document.querySelector('.md-single-column').textContent === 'Single column');
 
   // --- it scrolls where the pages turned ---
   let top = scroller().scrollTop;
@@ -290,12 +292,14 @@ async function run() {
     await open();
     check('a double click on a table\'s header row, in the column, opens the table full screen', inTable() && !inColumn());
     check('in the view the column was in: its bar is the same bar', host().classList.contains('md-full-view')
-      && document.querySelector('.md-full-view-bar') === bar && host().getAttribute('aria-label') === 'Expanded table');
+      && document.querySelector('.md-full-view-bar') === bar && host().getAttribute('aria-label') === 'Table only');
+    check('whose button out names the column it goes back to', document.querySelector('.md-full-view-close').textContent === '\u2190 Single column');
     key(host(), { key: 'Escape' });
     await sleep(20);
     check('Esc gives the screen back to the column', inColumn() && !inTable() && host().classList.contains('md-full-view'), host().className);
-    check('which is the document\'s again', host().getAttribute('aria-label') === 'Document in one column'
+    check('which is the document\'s again', host().getAttribute('aria-label') === 'Single column'
       && document.querySelector('.md-full-view-bar') === bar);
+    check('and its button out names the two columns', document.querySelector('.md-full-view-close').textContent === '\u2190 Two columns');
     check('with its table armed, as a page has it back', hint().includes('type to comment'), hint());
     key(host(), { key: 'Escape' });
     await sleep(10);

@@ -244,6 +244,7 @@ async function run() {
     check('and the mark is all that shows of it: no row rests under the table',
       shut().join() === 'comment@1,3,comment@2,1' && inGap().length === 0 && parted().length === 0, [shut(), inGap(), parted()]);
     check('the key guide is in the view\'s bar', !!document.querySelector('.md-full-view-bar .md-bar-hint'));
+    check('the button out names the view it goes back to', document.querySelector('.md-full-view-close').textContent === '\u2190 Two columns');
     // A search full screen is of the table shown, and its bar is the view's.
     check('full screen a search is of the table alone', viewer.runSearch('paragraph').matchCount === 0
       && viewer.runSearch('Yes').matchCount === 2, [viewer.runSearch('paragraph'), viewer.runSearch('Yes')]);

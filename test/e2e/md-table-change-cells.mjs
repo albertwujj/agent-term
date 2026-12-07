@@ -213,7 +213,7 @@ try {
   // --- full screen shows the same marks on the same cells ---
   await page.mouse.click(p.x, p.y);
   await page.waitForTimeout(300);
-  await page.getByRole('button', { name: 'Expand table', exact: true }).click();
+  await page.getByRole('button', { name: 'Table only', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-table-focus') && document.fullscreenElement);
   await page.waitForTimeout(1200);
   m = await marks();
@@ -231,7 +231,7 @@ try {
   assert.ok(await page.evaluate(() => !!document.fullscreenElement), 'the table stays full screen through the change');
   assert.equal(m.left.pulse, 'svc-3:4', 'a change full screen pulses its cell');
   assert.ok(cell.shown && cell.animation === 'md-cell-change-pulse-kf', `in the cell (${JSON.stringify(cell)})`);
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Two columns', exact: true }).click();
   await page.waitForFunction(() => !document.fullscreenElement && !document.querySelector('.md-viewer-scroll').classList.contains('md-table-focus'));
   await page.waitForTimeout(800);
   await page.keyboard.press('Escape'); // the cell clicked to expand the table is armed no longer
