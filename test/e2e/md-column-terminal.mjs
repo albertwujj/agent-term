@@ -205,6 +205,8 @@ try {
       const latest = el.querySelector('.at-terminal-strip button');
       return {
         box: rect(el), body: rect(el.querySelector('.at-terminal-body')), text: rect(el.querySelector('.at-terminal-text')), rows: text.length,
+        strip: rect(el.querySelector('.at-terminal-strip')), surface: getComputedStyle(el.querySelector('.at-terminal-strip')).backgroundColor,
+        line: getComputedStyle(el).getPropertyValue(name === 'left' ? 'border-right-color' : 'border-left-color'),
         numbers: text.map(number).filter((n) => n !== null),
         name: el.querySelector('.at-terminal-strip-name').textContent,
         note: el.querySelector('.at-terminal-strip-note').textContent,
@@ -230,6 +232,7 @@ try {
       pane: rect(document.querySelector('.primary .md-page-viewport')),
       article: rect(document.querySelector('.primary .md-viewer-body')),
       bar: document.querySelector('.md-full-view-bar') ? rect(document.querySelector('.md-full-view-bar')) : null,
+      ground: getComputedStyle(scroll).backgroundColor,
       docked: !!rows && rows.contains(terminal),
       home: terminal.parentNode === document.body,
       keyboard: terminal.contains(active) ? 'terminal' : scroll.contains(active) ? 'view' : 'elsewhere',
@@ -260,6 +263,13 @@ try {
     assert.ok(Math.abs(v.right.box.right - v.width) <= 1 && v.right.box.top === 0 && Math.abs(v.right.box.bottom - v.bar.top) <= 1,
       `${label}: the right side fills the screen's right, down to the bar: ${JSON.stringify([v.right.box, v.bar.top])}`);
     assert.ok(Math.abs(v.pane.right - v.right.box.left) <= 1, `${label}: from where the document ends: ${v.pane.right} / ${v.right.box.left}`);
+    // The frame round the sheet (src/full-view.js) is the sides' surface and
+    // keeps their measures: the sheet starts level with the foot of the
+    // strip that names a side and stops where a side's rows do.
+    assert.equal(v.ground, v.right.surface, `${label}: the ground round the sheet is the sides' surface`);
+    assert.equal(v.right.line, 'rgba(0, 0, 0, 0)', `${label}: with no line between a side and the sheet`);
+    assert.ok(Math.abs(v.pane.top - v.right.strip.bottom) <= 0.5, `${label}: the sheet starts level with the foot of a side's strip: ${v.pane.top} / ${v.right.strip.bottom}`);
+    assert.ok(Math.abs(v.bar.top - v.pane.bottom - AIR.under) <= 0.5, `${label}: and stops where a side's rows do, over the bar: ${v.bar.top - v.pane.bottom}`);
     assert.ok(Math.abs(v.right.box.bottom - v.rows.bottom - AIR.under) <= 1, `${label}: the terminal is at its bottom, with air under it: ${v.right.box.bottom - v.rows.bottom}`);
     // What whole rows leave of the height is over them, with the air.
     for (const side of [v.left, v.right]) {
@@ -370,6 +380,17 @@ try {
   await page.waitForTimeout(300);
   d = await dock();
   assert.ok(d.keyboard === 'terminal' && d.right.focused, 'and back to the terminal');
+  {
+    // The frame under the sheet is outside what scrolls, and the column's
+    // for the wheel all the same.
+    const from = (await view()).scrollTop;
+    await page.mouse.move((d.pane.left + d.pane.right) / 2, d.pane.bottom + AIR.under / 2);
+    await page.mouse.wheel(0, 60);
+    await page.waitForTimeout(300);
+    assert.ok((await view()).scrollTop > from, `a wheel on the frame under the sheet scrolls the column: ${(await view()).scrollTop} from ${from}`);
+    await page.evaluate((top) => { document.querySelector('.primary .md-page-viewport').scrollTop = top; }, from);
+    await page.waitForTimeout(200);
+  }
   at = await page.evaluate(() => {
     const vp = document.querySelector('.primary .md-page-viewport').getBoundingClientRect();
     const p = [...document.querySelectorAll('.primary .md-viewer-body > p')].find((el) => { const r = el.getBoundingClientRect(); return r.top > vp.top + 20 && r.bottom < vp.bottom - 20; });

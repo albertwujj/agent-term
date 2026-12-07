@@ -1827,7 +1827,9 @@ at its top on its own surface. The left is named Scrollback and says how
 many lines are above its first; the right is named Terminal and, scrolled
 back, offers the way to where the CLI is writing. With the keyboard in the
 terminal the line carries the session's hue under it, as the band's divider
-does. A side's edge against the document is a hairline.
+does. A side's edge against the document was a hairline, and is no line
+now that the sides and the ground are one frame (below, The column in a
+frame).
 
 **The sides are kept quiet.** A page beside two terminals is a page between
 two walls of type: the terminal's letters are set tighter than the page's
@@ -2060,6 +2062,50 @@ the top layer and the planned width; the e2e tests read a view as up in
 either layer, `test/e2e/md-table-fullscreen.mjs` asks the window itself
 that it did not move, and `test/e2e/md-copy.mjs`, which runs the viewer
 without the app's preload, still drives the element's own full screen.
+
+## The column in a frame (2026-12-07)
+
+The column's sheet ran from the top of the view to the bar: its last line
+of words lay against a dark bar and its first against the edge of the
+screen, both hard to read, and the two sides of the terminal stood as
+panels either side of it with a line each.
+
+**The ground round the sheet is the sides' surface, and the sheet stops
+short of it over and under.** The view's ground in the column is the
+colour the terminal's turned-over surface comes to (`FRAME` in
+`src/full-view.js`, `--at-side-strip` in `src/terminal-dock.js`), the
+sides have no line against the document, and the sheet starts as far down
+as the strip that names a side is deep (27 px) and stops where a side's
+rows do (24 px over the bar). So the left side, the ground over the sheet,
+the right side and the ground under it are one frame, the sheet lies in
+it, and the sheet's edges are level with the terminal's. Nothing is drawn:
+the sheet is the lightest thing there and its edge is the step to the
+ground. It costs the column 51 px of its height. The bar under it all
+stays dark, the one base the frame stands on; a light bar was tried and
+left the view with no bottom.
+
+**A line the sheet's edge cuts is let go.** Over the last 14 px at the
+top and 20 px at the bottom the words fade to the sheet's colour, so a
+line the edge runs through is not sliced. The two fades are the article's
+own `::before` and `::after`, sticky to the edges and taking no room, so
+they are the sheet's width whatever the window's and need no measuring;
+where nothing runs under an edge they lie over the sheet's margin and show
+nothing. Fading the sheet itself (a mask on what scrolls) was tried: the
+sheet lost its edge and the frame with it.
+
+**A wheel on the frame scrolls the column.** The ground over and under
+the sheet is outside what scrolls; `handleSpreadWheel` gives a wheel
+turned there to the column.
+
+The live terminal under the sheet (the three-way split again, as the
+frame's foot) was weighed against this and left for after: it takes about
+a quarter of the column's height at 900 pt, and the terminal is one grid,
+so a prompt there is as narrow as a side (43 columns at 1600 pt).
+
+`test/e2e/md-column-terminal.mjs` holds the frame to the sides (the same
+surface, no line, the sheet's top and bottom level with a side's strip
+and rows) and the wheel on it; `test/markdown-column-view.test.js` the
+wheel in jsdom.
 
 ## Open questions
 

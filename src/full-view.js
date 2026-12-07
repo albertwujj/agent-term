@@ -154,6 +154,21 @@ function tableFocusRules(anchorId) {
   `;
 }
 
+// The column's frame and sheet. FRAME is the terminal sides' surface, and
+// FRAME_OVER and FRAME_UNDER its strip and the air under its rows
+// (src/terminal-dock.js: --at-side-strip, STRIP, PAD_BOTTOM), so the frame
+// and the sides are one thing round the sheet; test/e2e/md-column-terminal.mjs
+// holds the two files to each other.
+const FRAME = '#e7eaf0';
+const FRAME_OVER = 27;
+const FRAME_UNDER = 24;
+const SHEET = '#f9fafb';
+const SHEET_CLEAR = 'rgba(249, 250, 251, 0)';
+const SHEET_PAD_TOP = 36;
+const SHEET_PAD_SIDE = 48;
+const FADE_OVER = 14;
+const FADE_UNDER = 20;
+
 function ensureStyles() {
   if (document.getElementById('md-full-view-style')) return;
   const style = document.createElement('style');
@@ -198,9 +213,40 @@ function ensureStyles() {
        the middle, where one asked for is put. */
     .${COLUMN_CLASS} .md-spread-pane.primary .md-viewer-body {
       max-width: calc(66ch + 56px); min-height: 100%;
-      padding: 36px 48px 45vh;
-      background: rgba(255, 255, 255, 0.62);
-      border: solid rgba(15, 23, 42, 0.07); border-width: 0 1px;
+      padding: ${SHEET_PAD_TOP}px ${SHEET_PAD_SIDE}px 45vh;
+      background: ${SHEET};
+    }
+    /* The frame round the column: the ground is the surface the terminal's
+       sides are on (src/terminal-dock.js, --at-side-strip), and the sheet
+       stops short of the top and of the bar, so the two sides are joined
+       over it and under it and the sheet lies in one frame. Over it the
+       frame is as deep as the strip that names a side, under it as the air
+       a side keeps under its rows: the sheet's edges are level with the
+       terminal's. No line is drawn anywhere: the sheet is the lightest
+       thing there, and its edge is the step to the ground. */
+    .md-viewer-scroll.${VIEW_CLASS}.${COLUMN_CLASS} { background-color: ${FRAME}; }
+    .${COLUMN_CLASS}::backdrop { background: ${FRAME}; }
+    .${COLUMN_CLASS} > .md-spread-layout {
+      box-sizing: border-box; padding: ${FRAME_OVER}px 0 ${FRAME_UNDER}px;
+    }
+    /* A line the sheet's edge cuts through is let go into the sheet, not
+       sliced: over the last of the sheet at each edge the words fade to its
+       colour. Both stay with the edge (sticky) and take no room in the
+       article; where nothing runs under an edge (the start, the end, a
+       short document) they lie over the sheet's own margin and show
+       nothing. Under what is laid over the text (a note, a composer, the
+       edit's strip), which the edge cuts clean. */
+    .${COLUMN_CLASS} .md-spread-pane.primary .md-viewer-body::before,
+    .${COLUMN_CLASS} .md-spread-pane.primary .md-viewer-body::after {
+      content: ''; display: block; position: sticky; z-index: 1; pointer-events: none;
+    }
+    .${COLUMN_CLASS} .md-spread-pane.primary .md-viewer-body::before {
+      top: 0; height: ${SHEET_PAD_TOP}px; margin: -${SHEET_PAD_TOP}px -${SHEET_PAD_SIDE}px 0;
+      background: linear-gradient(to bottom, ${SHEET}, ${SHEET_CLEAR} ${FADE_OVER}px);
+    }
+    .${COLUMN_CLASS} .md-spread-pane.primary .md-viewer-body::after {
+      bottom: 0; height: ${FADE_UNDER}px; margin: 0 -${SHEET_PAD_SIDE}px -${FADE_UNDER}px;
+      background: linear-gradient(to top, ${SHEET}, ${SHEET_CLEAR});
     }
     /* Room for the scrollbar on both sides, so the column's middle is the
        screen's. */

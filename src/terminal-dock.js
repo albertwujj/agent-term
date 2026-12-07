@@ -83,7 +83,11 @@ function ensureStyles() {
     .at-terminal-side.left { grid-column: 1; border-right: ${BORDER}px solid var(--at-side-line); }
     .at-terminal-side.right { grid-column: 3; border-left: ${BORDER}px solid var(--at-side-line); }
     .at-terminal-side {
-      --at-side-line: rgba(15, 23, 42, 0.16);
+      /* No line where a side meets the column: the view's ground there is
+         the side's own surface (src/full-view.js, FRAME), one frame round
+         the sheet, and the sheet's edge is what parts them. The pixel is
+         still the side's, and counted (chrome). */
+      --at-side-line: transparent;
       /* The surface under it, as the filter and the wash leave it. */
       --at-side-strip: #e7eaf0;
     }

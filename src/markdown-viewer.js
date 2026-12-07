@@ -1943,7 +1943,17 @@ function createMarkdownViewer({
   const wheelTurns = createWheelTurns({ turn: (direction) => flipSpread(direction) });
   function handleSpreadWheel(event) {
     // A full-screen view scrolls, by the wheel's own measure; nothing turns.
-    if (fullViewState()) { if (state.columnFocus) state.columnFocus.hold = null; return; }
+    if (fullViewState()) {
+      if (state.columnFocus) state.columnFocus.hold = null;
+      // The frame over and under the column is not the column's to scroll,
+      // and a wheel turned there means the column all the same.
+      const viewport = state.primaryPane; // the page's viewport, which scrolls
+      if (state.columnFocus && viewport && !viewport.contains(event.target)) {
+        event.preventDefault();
+        viewport.scrollTop += wheelDeltaPx(event, getRenderedLineHeight(), viewport.clientHeight);
+      }
+      return;
+    }
     handlePaneWheelIntent(event);
     event.preventDefault();
     const pageHeight = state.primaryPane ? state.primaryPane.clientHeight : 0;

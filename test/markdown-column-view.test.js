@@ -227,8 +227,14 @@ async function run() {
   // --- it scrolls where the pages turned ---
   let top = scroller().scrollTop;
   wheel = new dom.window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 120 });
+  paragraph(6).dispatchEvent(wheel);
+  check('the wheel is left to scroll it', !wheel.defaultPrevented && scroller().scrollTop === top, scroller().scrollTop - top);
+  // The frame over and under the sheet is the layout's own, outside what
+  // scrolls: a wheel turned there scrolls the column all the same.
+  wheel = new dom.window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 120 });
   document.querySelector('.md-spread-layout').dispatchEvent(wheel);
-  check('the wheel is left to scroll it', !wheel.defaultPrevented);
+  check('a wheel on the frame round the sheet scrolls it too', wheel.defaultPrevented && scroller().scrollTop - top === 120, scroller().scrollTop - top);
+  scroller().scrollTop = top;
   key(host(), { key: 'ArrowDown' });
   check('an arrow scrolls a line', scroller().scrollTop - top === 56, scroller().scrollTop - top);
   top = scroller().scrollTop;
