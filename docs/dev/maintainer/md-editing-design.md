@@ -2085,12 +2085,20 @@ gesture, and never moves the window. The element's own full screen is
 left in the code for a page with no preload (a harness), and has not been
 run on Windows since.
 
-How the bar is drawn over a light view is not settled (2026-12-07). As it
-is at home it is a black bar across the top of a light page, the contrast
-the column's frame was drawn to avoid. Drawn: turned to light as the
-terminal beside the column is, and in the lower bar's grey. In a window
-on macOS the system's own title bar is over it, dark because the app is,
-which is not ours to draw as long as the window has one.
+**The bar is the same in every view.** Over a light view it is a black
+bar across the top of a light page, the contrast the column's frame was
+drawn to avoid, and two other ways were built or drawn and looked at:
+turned to light as the terminal beside the column is, and in the lower
+bar's grey. Both were left. The bar is the one thing in the window that
+does not change between the terminal, the pages, the column, a table and
+an image, and going between them is the commonest move there is: a bar
+that changed with the view would flash at each one, and one that stays
+is what says the window is the same window. A light bar would also have
+pulled after it the lower bar and, in a window on macOS, the system's
+own title bar over it, which is dark because the app is and is not ours
+to draw while the window has one (it could be: by turning the window's
+whole appearance with the view, or by drawing the title bar ourselves as
+Windows does; neither was tried).
 
 `test/markdown-column-view.test.js` and `test/terminal-dock.test.js` hold
 the top layer and the planned width; the e2e tests read a view as up in

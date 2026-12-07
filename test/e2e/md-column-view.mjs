@@ -160,6 +160,10 @@ try {
 
   // --- a double click beside a block of the right page opens the column on it ---
   await shot('pages');
+  // The session's bar is the one thing that is the same in every view of
+  // the window: as it is drawn over the pages here, so over the column, a
+  // table alone and the terminal.
+  const barOverPages = await page.evaluate(() => [getComputedStyle(document.querySelector('.at-chrome')).backgroundColor, getComputedStyle(document.querySelector('.at-chrome-text')).color].join(' / '));
   const onRight = await page.evaluate(() => {
     const article = document.querySelector('.secondary .md-viewer-body');
     const vp = article.parentElement.getBoundingClientRect();
@@ -345,12 +349,16 @@ try {
       barSeen: on(chrome.left + 40, chrome.top + chrome.height / 2) && on(chrome.right - 4, chrome.bottom - 2),
       top: view.top, bandTop: band.top, barBottom: chrome.bottom, lineBottom: line.bottom,
       toTheBottom: Math.abs(view.bottom - innerHeight) <= 1, across: Math.abs(view.width - innerWidth) <= 1,
+      // What the bar is drawn in: its ground and its words.
+      drawn: [getComputedStyle(document.querySelector('.at-chrome')).backgroundColor, getComputedStyle(document.querySelector('.at-chrome-text')).color].join(' / '),
     };
   });
+
   let under = await underBar();
   assert.ok(under.barSeen && under.top === under.bandTop && under.top >= under.barBottom && under.top >= under.lineBottom,
     `the column begins where the band does, under the session's bar and its hue line (${JSON.stringify(under)})`);
   assert.ok(under.toTheBottom && under.across, `and has the window from there down (${JSON.stringify(under)})`);
+  assert.equal(under.drawn, barOverPages, 'the bar over the column is drawn as it is over the pages');
 
   // The band's bar is under the column, so what it holds is in the
   // column's: the document's name, the copy button, the two columns, the
@@ -390,6 +398,7 @@ try {
   await shot('terminal-after-column');
   assert.ok(!v.column && !v.fullscreen && alone.rolledUp && alone.home, `Esc leaves the column for the terminal: the band is rolled up (${JSON.stringify([v, alone])})`);
   assert.ok(alone.keyboard, 'and the keyboard is the terminal\'s');
+  assert.equal((await underBar()).drawn, barOverPages, 'and the bar is as it was, over the terminal too');
   await toggleChord();
   await entered();
   await settle();
@@ -506,6 +515,7 @@ try {
   under = await underBar();
   assert.ok(under.barSeen && under.top === under.bandTop && under.toTheBottom && under.across,
     `a table alone is under the session's bar too (${JSON.stringify(under)})`);
+  assert.equal(under.drawn, barOverPages, 'the same bar');
   assert.ok(t.focusInView, 'with the keyboard');
   // A comment on a cell there is the column's too.
   const cellPoint = (row, col) => page.evaluate(([row, col]) => {
