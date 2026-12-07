@@ -48,7 +48,10 @@ try {
   await page.waitForSelector('.xterm-helper-textarea');
   await page.waitForTimeout(1200);
   if (await page.locator('.at-picker-overlay').count()) await page.keyboard.press('Escape');
-  await page.setViewportSize({ width: 1500, height: 900 });
+  // A screen whose margins beside the column are too narrow for the
+  // terminal's rows (test/e2e/md-column-terminal.mjs has the wider ones):
+  // the blank out there is the document's.
+  await page.setViewportSize({ width: 1400, height: 900 });
   await app.evaluate(({ ipcMain }, [doc, source]) => {
     globalThis.__doc = { source, mtimeMs: 1 };
     globalThis.__store = { version: 1, turn: 0, threads: [] };

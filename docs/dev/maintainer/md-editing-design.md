@@ -1729,14 +1729,18 @@ it comes back to, and a table opened over it and closed again;
 `test/e2e/diff-row-click.mjs` clicks each row of a diff in the terminal
 and finds the column up on its line, and the terminal's keyboard after.
 
-## The terminal under the column (2026-12-06)
+## The terminal around the column (2026-12-06)
 
 A passage is discussed with the agent while it is read: a question typed at
 the prompt, its answer read, a comment left on the paragraph, the next
 question. The column takes the whole screen, so each question meant leaving
-it. The column's measure leaves the rest of a wide screen empty, and the
-prompt is what that space is for: the bottom centre of the view is the
-terminal (`src/terminal-dock.js`).
+it. The column's measure leaves the rest of the screen empty, and the
+terminal is what that space is for (`src/terminal-dock.js`): the bottom
+centre of the view is the terminal's last rows, where the prompt is, and the
+margins beside the column are what has scrolled out of them, the older rows
+on the left and the newer on the right. The three read left, right, bottom
+as one terminal, and the typing is in the middle of the screen, under the
+passage, not in a corner.
 
 **It is the terminal, not a copy.** A full-screen element is all the window
 shows, so the terminal's own element (`#terminal`) is moved into the view
@@ -1765,14 +1769,60 @@ terminal's search before and after each change:
 | wider (92 to 264 columns) | the same | none with short lines, a block with long ones |
 
 So the terminal keeps the rows it had, laid out at its full height inside a
-window sixteen rows tall that shows the last of them (`SHOWN_ROWS`,
-`.at-terminal-dock-rows`), as the viewer's band covers the terminal's top
-without resizing it. The window is kept on the last rows with anything on
-them (`emptyRowsBelow`, `follow`): a CLI's prompt is at the bottom of its
-screen, a shell that has just started has it at the top. Scrolling the
-terminal back scrolls what the window shows. The width is a reading measure
-(`MAX_COLS`, a hundred columns, or what fits), asked for once when the
-terminal is first shown.
+window that shows the last of them (`.at-terminal-dock-rows`), as the
+viewer's band covers the terminal's top without resizing it. The window is
+kept on the last rows with anything on them (`emptyRowsBelow`, `follow`): a
+CLI's prompt is at the bottom of its screen, a shell that has just started
+has it at the top. Scrolling the terminal back scrolls what the window
+shows. The width is asked for once when the terminal is first shown.
+
+**The margins are drawn from the buffer.** The terminal is one element and
+is at the bottom; the rows above its window are read from its buffer and
+drawn as text in two panes beside the column (`src/terminal-rows.js`,
+`paint`): each cell's characters and colours, held to the terminal's own
+grid so a CLI's boxes and tables line up, and repainted row by row when a
+row's markup changes (`onRender`, `onScroll`). The right pane ends where the
+window begins and the left where the right begins. The wheel over a pane
+scrolls the terminal, and all three move; a press gives the terminal the
+keyboard; the text is selected and copied as text. They are rows to read:
+the terminal's links, its selection and its cursor are not in them. The
+panes and the window share a surface and recede and come forward together.
+
+**Every size is counted in the terminal's cells against the screen.** The
+user runs a 27-inch display at 1600 by 900 points and a larger text size on
+every screen, and the app is used on laptops and under Windows scaling, so
+no size here is a pixel count chosen for one screen:
+
+| what | rule | 1280×720 | 1440×900 | 1600×900 | 1920×1080 | 2560×1440 |
+| --- | --- | --- | --- | --- | --- | --- |
+| rows under the column | 36% of the screen's height in whole rows, from 10 to 16 (`chooseRows`) | 13 | 16 | 16 | 16 | 16 |
+| margins | used when each holds 36 columns and 8 rows (`sidesOf`) | no | no (33) | yes | yes | yes |
+| columns | what a margin holds, or without margins what fits under the column, to 100 (`MAX_COLS`) | 100 | 100 | 42 | 58 | 91 |
+| rows in each margin | what fits above the window | | | 26 | 36 | 55 |
+
+The document's own measure is not touched: the column is the width it is on
+the pages (about 77 characters of its 17-pixel face), in its own type, and
+keeps the larger part of the height. The terminal keeps its own type size
+too, margins and window alike. The grid is one width in all three, since
+they are one buffer, so on a screen whose margins are narrow the prompt is
+narrow with them. Thirty-six columns is the least a margin is used at:
+Claude Code lays its transcript out again at the width it is given (a reply
+written at 164 columns reads as wrapped prose at 42, its table as a list,
+and both are a table again at 164), so a narrow margin is a narrow page and
+not a broken one; under that a line holds a few words, and the terminal is
+shown under the column alone at a reading width. The room a margin has is
+measured to the document's scrollbar, not the screen's edge. If the view's
+size changes under the docked terminal (another display, a new resolution),
+the split is laid out again for the size it has (`arrange`). The room kept
+for the terminal is invisible until the terminal is in it, since its width
+is known only when the view is still.
+
+Measured at 1600 by 900 with a resumed Claude Code session: the change to
+42 columns is answered in 45 to 110 ms with about 20 KB, the change back in
+30 to 55 ms with about 5 KB, no task on the page over 53 ms. Painting the
+margins costs nothing that shows: 20,000 lines printed at once, 3,000
+coloured ones, and 200 arriving a line at a time each ran without a long
+task, at 55 to 60 frames a second with the margins and 60 without.
 
 **Nothing else resizes it while a view has the screen** (`hold`,
 `release`). Going full screen used to re-fit the terminal to the growing
@@ -1788,6 +1838,14 @@ view for another, and the release waits for the second (`leave({ follows
 which with long lines on the screen leaves a few stale rows each way. The
 two-screen redraw that would remove them is the CLI's to do.
 
+The width out is the grid the view found, asked for as that when the
+terminal's box at home is the size it was (`settle`). A fit alone counts
+the room in the cells of the grid it has, and the renderer rounds a cell to
+that grid (its whole-pixel width over its columns): 9.643 pixels at 42
+columns, 9.630 at 165. At 1600 pixels across the count falls within a tenth
+of a column, so the fit from 42 columns gave 164 and the next fit 165, and
+the CLI repainted twice.
+
 **The keyboard is where the last click was, and one chord moves it.** A
 key in the docked terminal is the CLI's, Esc and Tab included
 (`terminalDock.owns` in `handleDocumentKeydown`); the find chord alone is
@@ -1802,14 +1860,26 @@ leaving the document. A batch sent to the prompt puts the keyboard in it.
 
 Costs. Commenting on the terminal's output stands down while it is docked
 (the freeze, the pill and the composer are drawn on the window, under the
-view), as do its hover hints. The column is sixteen rows shorter. The
-margins beside the column are still empty.
+view), as do its hover hints. The column is up to sixteen rows shorter.
+Where the margins show, a double click out there selects a word of the
+terminal's and no longer brings the block at that height to the middle;
+the page's own margin, between its text and its edge, still does. On a
+screen with less than 36 columns beside the column the margins stay empty:
+moving the column to one side there, with the terminal at full height
+beside it, would use them, and is not built. Windows runs the terminal on
+its GPU renderer, whose cell is a device pixel off the font's advance; the
+margins space their letters to the cell for that (`buildMargins`), and
+that path has not been run on Windows.
 
 `test/terminal-dock.test.js` holds the dock to its promises about the
-grid's size on a terminal that records what is asked of it;
+grid's size, the rows and margins a screen gets and what they show, on a
+terminal that records what is asked of it; `test/terminal-rows.test.js`
+holds the drawing of a row to its cells and colours;
 `test/markdown-column-view.test.js` runs the column with that dock under
 it; `test/e2e/md-column-terminal.mjs` types in the docked terminal in the
-app and reads the pty's own resizes and `stty size`.
+app, reads the pty's own resizes and `stty size`, reads the three parts on
+from one another on a wide screen, and lays the view out on four more
+screens from 1280 by 720 up.
 
 ## Search in a full-screen view (2026-12-06)
 

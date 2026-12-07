@@ -199,7 +199,10 @@ function ensureStyles() {
     }
     /* Where the terminal is shown under the column (src/terminal-dock.js
        puts it there). A table has the whole screen. */
-    .md-full-view-terminal { display: flex; flex: 0 0 auto; justify-content: center; min-height: 0; }
+    .md-full-view-terminal {
+      display: flex; flex: 0 0 auto; justify-content: center; min-height: 0;
+      position: relative; /* what the margins beside the column count from */
+    }
     .md-full-view-terminal:empty,
     .${FOCUS_CLASS} > .md-full-view-terminal { display: none; }
     .md-full-view-bar {
@@ -346,7 +349,7 @@ function createFullView(host, { onClose, onExit, onReattached, onNext, onSend, t
     whenStill(() => {
       if (current !== entry || entry.kind !== COLUMN_CLASS) return;
       if (moving) showTerminal(entry); // a window that began to move again
-      else terminal.dock(entry.slot);
+      else terminal.dock(entry.slot, { column: host.querySelector('.md-spread-pane.primary .md-viewer-body') });
     });
   }
 

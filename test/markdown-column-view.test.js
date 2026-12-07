@@ -453,13 +453,13 @@ async function run() {
     shell.covered = false; // the band rolls up
     terminalDock.settle();
     did = asked();
-    check('in sight again, it is fitted once', !terminalDock.isHeld() && shell.cols === 150 && did[0] === '' && did[1] === 1, did);
+    check('in sight again, it has the grid it had and is fitted once', !terminalDock.isHeld() && shell.cols === 150 && did[0] === '150x24' && did[1] === 1, did);
 
     // Pages that leave the terminal in sight (the band at its golden size).
     await column();
     await esc();
     did = asked();
-    check('left with the terminal in sight: one width in, one fit out', did[0] === '100x24' && did[1] === 1 && !terminalDock.isHeld(), did);
+    check('left with the terminal in sight: one width in, one width out', did[0] === '100x24,150x24' && did[1] === 1 && !terminalDock.isHeld(), did);
 
     // A table from the pages never shows it.
     mouse(header(), 'dblclick', { clientX: 450, clientY: 5, detail: 2 });
