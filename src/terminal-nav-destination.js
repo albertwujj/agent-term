@@ -33,7 +33,8 @@ const { BAND_FILE_TARGET } = require('./band-viewable');
 // `image_attachment` is classified by name rather than by text: the renderer
 // stitches a path split across rows, so a match's text is one fragment of it and
 // the extension may live in the other. It is an image by construction anyway.
-const PLAIN_CLICK_PATTERN_NAMES = new Set(['url', 'image_attachment']);
+// `thread_ref` names a thread in a document (thread-ref.js): the md viewer.
+const PLAIN_CLICK_PATTERN_NAMES = new Set(['url', 'image_attachment', 'thread_ref']);
 
 // Patterns whose match text IS the path, so a document extension inside it names
 // the destination. Everywhere else the path comes from context — a diff header

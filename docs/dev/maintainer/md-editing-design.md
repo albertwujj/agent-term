@@ -1896,11 +1896,13 @@ down to 600 pixels with its scrollbar (`PAGE_MIN`); a screen with no room
 for both (under about 970 points across) shows the column alone and leaves
 the terminal at home. The terminal keeps its own type size. The grid is one
 width on both sides, since they are one buffer. Thirty-six columns is the
-least a side is used at: Claude Code lays its transcript out again at the
-width it is given (a reply written at 164 columns reads as wrapped prose at
-42, its table as a list, and both are a table again at 164), so a narrow
-side is a narrow page and not a broken one; under that a line holds a few
-words. A side is as wide as its columns need, to the pixel, and the
+least a side is used at: Claude Code lays the last screen of its
+transcript out again at the width it is given (a reply written at 164
+columns reads as wrapped prose at 42, its table as a list, and both are a
+table again at 164), so what is being read on a narrow side is a narrow
+page and not a broken one; under that a line holds a few words. What has
+scrolled above that screen stays as it was printed ("A thread is talked
+over in the terminal" has the measurement). A side is as wide as its columns need, to the pixel, and the
 document has the rest. If the view's size changes under the docked terminal
 (another display, a new resolution), the sides are laid out again for the
 size it has (`arrange`), which costs the grid a change of width only if its
@@ -2555,6 +2557,120 @@ from the bar and from the terminal's composer, leaves for the terminal
 alone and comes back, and comments under a table;
 `test/e2e/md-column-terminal.mjs` copies a word picked out of a drawn row
 with the terminal's chord.
+
+## A thread is talked over in the terminal (2026-12-08)
+
+A thread is a narrow place beside its passage, in plain text, and it
+stays with the document: right for the agent's reason in a sentence or
+two, and wrong for a question with its options, a set of proposals, or a
+diff. The terminal is beside the column and is where the user and the
+agent talk. So what a thread needs from the user is asked in the
+terminal, the thread says only that it was, and each side leads to the
+other. Nothing is written twice: a question copied into the thread would
+be a second text to read and compare, shown a hand's width from the
+first.
+
+**A thread has a number, and `anchor:14` is its name in the terminal**
+(`src/thread-ref.js`). The number is given when the thread is sent
+(`numberThreads`, from `md-add-threads` and `md-add-message` in
+`src/main.js`) and written on the thread in its store as `ref`, where the
+agent's tool reads it. There is one counter for the app, on disk, so a
+number names one thread across documents, windows and restarts: a record
+per number in `thread-refs/` in the app's data folder, holding the
+document and the thread, claimed by creating the file exclusively as a
+session's id is (`claimThreadRef` in `src/thread-ref-index.js`). Windows
+are separate processes and the claim is what keeps two of them from the
+same number. A store read puts back a record that is missing and repoints
+one whose document has moved (`keepThreadRefs`); a number that another
+thread holds, as in a store brought from another machine, is left with
+that thread. A thread sent before this, or by another host, has no number
+and nothing below is offered for it.
+
+**The agent says it asked with one event**, in place of a reply:
+`{"thread": …, "via": "terminal", "status": "open"}`
+(`src/agent-journal.js`). It is merged as a message of the agent's with
+no body, so the thread waits on the user by the rule it always did, and
+no reminder is sent for it.
+
+**In the document the thread shows one row** under the user's comment,
+which leads to the question (`buildViaTerminal` in
+`src/markdown-viewer.js`). A press scrolls the terminal to the reference
+and marks it for a moment (`revealThreadRefInTerminal` in
+`src/renderer.js`): beside the column the terminal is in sight and only
+scrolls; from the two pages the document rolls up for it. The passage is
+found by reading the buffer from its end for the reference, so neither
+side keeps a record of the other, and the latest mention is the one
+shown. A reference that is not there (the agent's event came before its
+words, or the output has left the buffer) is said. The view's bar counts
+these threads before what is unsent ("1 asked in the terminal"), and the
+count's press stops at each.
+
+**In the terminal the reference is a link** (`thread_ref` in `patterns`),
+on the terminal's own rows and on the rows the dock draws, in the live
+output and in the scrollback. It has the shape of a file and a line, and
+is listed before them. A plain press acts at once, as a web link's does
+(`PLAIN_CLICK_PATTERN_NAMES`): it asks main for the number's document and
+thread (`md-thread-ref`), opens the document in the column if it is not
+there, shows it if it was rolled up, opens the thread's card (a resolved
+one out of its fold), brings it to the middle of the column and marks it
+(`showThread`). The keyboard stays in the terminal, since the press was in
+a conversation there. The mark is put back by each render while it lasts
+(`markShownThread`): the thread rows are built again when the band comes
+up.
+
+**A terminal moved while it has the keyboard keeps it.** Docking moves
+the terminal's element, which drops the keyboard, and it was handed back
+at once, while the side's rows were still hidden, where a focus does
+nothing. The viewer then found the keyboard nowhere and took it. The dock
+now hands it back when the sides are shown (`owedKeyboard` in
+`src/terminal-dock.js`). This also held for a document opened from the
+terminal by any other route with the keyboard meant to stay.
+
+**The bar's buttons keep their width.** The count is longer with these
+threads in it, and in a window 1,000 points wide the document's name is
+cut to make room. A button that could give way then gave a fraction of a
+pixel, which folded the copy button's two words onto two lines and made
+the bar taller. Buttons in a view's bar no longer shrink or wrap
+(`src/full-view.js`); the name is what gives way.
+
+**What Claude Code redraws**, measured for this (2.1.339, its inline
+renderer, in a bare pty of 40 rows): on a change of width it repaints its
+last screen only, in 2 to 5 KB, without clearing the scrollback. A table
+that is still its latest output is drawn again for the new width, as a
+table at 164 columns and as a list of records at 43. A table first
+printed at 43 columns is, by its content, a list of records or a grid
+with cells cut inside words. A table above the last screen is never
+drawn again, and its redraw key repaints the screen only. So a table
+asked for in a 43-column side is not reliably readable there, and
+widening the terminal mends only one that is still on the last screen.
+The agent's guide says nothing about tables in the terminal yet; this is
+what there is to decide it with.
+
+Costs and what is not built. A thread has no action that starts a talk
+about it in the terminal (its reference put in the prompt); the user
+writes the reference, or answers a question the agent began. The row and
+the link work from the two pages, and nothing more was designed for
+them. A full-screen CLI's alternate screen is not searched. Two copies of
+one document carry the same threads and numbers, and a number then leads
+to the copy read last. The agent's side is a draft: the
+`terminal-discussions` branch of the agent-threads checkout holds the
+guide, and until it is on that repo's main no agent prints a reference.
+None of this has been run on Windows or Linux.
+
+Tests: `test/thread-ref.test.js` (what is and is not a reference, the
+claim, the records kept), `test/agent-journal.test.js` (the event),
+`test/markdown-terminal-thread.test.js` (the row, its press, the notice,
+a thread shown from its reference), `test/markdown-column-view.test.js`
+(the bar's count and its step), `test/patterns.test.js` (the reference
+against a file and a line), `test/terminal-dock.test.js` (the keyboard
+handed back once the rows are shown). In the app,
+`test/e2e/md-terminal-thread.mjs` sends a comment for real and reads its
+number in the store and its record on disk, prints the reference in the
+shell and writes the agent's event, reads the row and the count, goes
+from the row to the reference in sight and scrolled away, from the
+reference to the thread with the column up and with the terminal alone,
+and reads what is said for a number nobody sent and for output that is
+gone.
 
 ## Open questions
 

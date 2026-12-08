@@ -352,8 +352,11 @@ function ensureStyles() {
     }
     /* A line of a set height: a sign from another font (the copy button's,
        the close's) would make its button taller than the rest by its own
-       font's line. */
+       font's line. A button keeps its width while the name is cut: one
+       that could give way gives a fraction of a pixel, which is enough to
+       fold a label of two words onto two lines and make the bar taller. */
     .md-full-view-bar button {
+      flex: 0 0 auto; white-space: nowrap;
       padding: 4px 9px; border: 1px solid #696f79; border-radius: 4px;
       background: #454b55; color: inherit; cursor: pointer; font: inherit; line-height: 15px;
     }

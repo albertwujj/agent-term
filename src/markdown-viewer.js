@@ -26,6 +26,7 @@ const { createUnseenTracker, elementIsShown } = require('./viewer-updates');
 const { createComposer, toPromptAction, shiftModEnterLabel, modKeyLabel, isModKey, isMac, isPasteCommentShortcut } = require('./comment-ui');
 const { AGENT_THREADS_CLONE_PROMPT } = require('./loop-install');
 const { threadAwaitsAgent, threadHasBeenResolved } = require('./agent-journal');
+const { threadRefText, threadRefNumber } = require('./thread-ref');
 const {
   isPlainCommentKey,
   isCommentEntryKey,
@@ -925,6 +926,34 @@ function ensureStyles() {
       font-weight: 600;
       margin-right: 6px;
     }
+    /* The agent took the thread to the terminal: the way to that passage,
+       in place of words it would otherwise say twice. */
+    .md-thread-via {
+      font: inherit;
+      color: #1d4ed8;
+      background: none;
+      border: 0;
+      padding: 0;
+      cursor: pointer;
+      text-decoration: underline;
+      text-decoration-color: rgba(29, 78, 216, 0.35);
+      text-underline-offset: 2px;
+    }
+    .md-thread-via:hover { text-decoration-color: currentColor; }
+    span.md-thread-via {
+      color: #64748b;
+      text-decoration: none;
+      cursor: default;
+    }
+    /* A thread shown from its reference in the terminal. */
+    @keyframes md-thread-shown-kf {
+      0%, 55% { background-color: rgba(29, 78, 216, 0.14); }
+      100% { background-color: transparent; }
+    }
+    .md-thread-shown { animation: md-thread-shown-kf 1.6s ease-out; }
+    @media (prefers-reduced-motion: reduce) {
+      .md-thread-shown { animation: none; outline: 2px solid rgba(29, 78, 216, 0.4); }
+    }
     .md-thread-actions {
       margin-top: 6px;
       display: flex;
@@ -1446,6 +1475,7 @@ function createMarkdownViewer({
   // next() opens the next comment waiting on it, send() sends them when
   // nothing of the document's goes with them, resume() lets held output go.
   terminalComments,
+  terminalRefs,
   showToast: showAppToast,
   openURL,
   openDocPath,
@@ -1663,7 +1693,7 @@ function createMarkdownViewer({
       updateBottomSpacer();
       scheduleSpreadLayout();
       scheduleArticleImageSettle();
-      resumeColumn({ keepKeyboard: byAgent });
+      resumeColumn({ keepKeyboard: byAgent || !!state.showKeepsKeyboard });
     },
     // Rolling up takes the doc off screen, so an md-scoped search has nothing to
     // show — close it (clearing its highlights) so Ctrl-F targets the terminal.
@@ -3270,6 +3300,9 @@ function createMarkdownViewer({
         state.refreshDebounceTimer = null;
       }
       if (!applyPendingMarkdownRefreshIfReady()) scheduleThreadLayerRender();
+      // A view's bar counts from the store, so a thread the agent has taken
+      // to the terminal is counted even while its row waits on a held render.
+      syncFullViewPending();
       const status = answered.some((t) => t.status);
       for (const t of answered) {
         const messages = t.messages || [];
@@ -8339,7 +8372,7 @@ function createMarkdownViewer({
   function buildWaitingThreadLine(thread) {
     const needsUser = threadNeedsUser(thread);
     const line = document.createElement('div');
-    line.className = `md-thread-waiting-line${needsUser ? ' needs-user' : ''}`;
+    line.className = `md-thread-waiting-line${needsUser ? ' needs-user' : ''}${threadAskedInTerminal(thread) ? ' via-terminal' : ''}`;
     fillThreadHook(line, thread);
     line.title = needsUser ? 'Needs your reply — click to open' : 'Waiting for the agent — click to open';
     line.addEventListener('mousedown', (event) => event.stopPropagation());
@@ -8446,15 +8479,129 @@ function createMarkdownViewer({
         }
         row.appendChild(buildEnvelopeDiffNode(parsed));
       } else {
-        const body = document.createElement('span');
-        body.textContent = msg.body || '';
-        row.appendChild(body);
+        if (msg.body || msg.via !== 'terminal') {
+          const body = document.createElement('span');
+          body.textContent = msg.body || '';
+          row.appendChild(body);
+        }
+        if (msg.via === 'terminal') {
+          if (msg.body) row.appendChild(document.createTextNode(' '));
+          row.appendChild(buildViaTerminal(thread, threadNeedsUser(thread) && i === msgs.length - 1));
+        }
       }
       card.appendChild(row);
     }
 
     card.appendChild(buildThreadFoot(card, thread));
     return card;
+  }
+
+  // The agent's message that it has taken a thread to the terminal (an
+  // event with `via`, agent-journal.js): the question, the options and the
+  // back and forth are there, and are not said again here. The row is the
+  // way to that passage, found by the thread's reference (thread-ref.js)
+  // in what the terminal still holds. A thread with no number, or a page
+  // with no terminal to ask, has the words alone.
+  // waiting: the thread waits on the user there (the bar counts it).
+  function buildViaTerminal(thread, waiting) {
+    const number = threadRefNumber(thread.ref);
+    const can = !!number && !!terminalRefs && typeof terminalRefs.reveal === 'function';
+    const el = document.createElement(can ? 'button' : 'span');
+    el.className = `md-thread-via${waiting ? ' waiting' : ''}`;
+    el.textContent = 'Asked in the terminal';
+    if (!can) return el;
+    el.type = 'button';
+    el.title = `Show ${threadRefText(number)} in the terminal`;
+    el.addEventListener('mousedown', (event) => event.stopPropagation());
+    el.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      let found = false;
+      try { found = !!terminalRefs.reveal(number); } catch {}
+      if (!found) showToast(`${threadRefText(number)} is not in the terminal's output`);
+    });
+    return el;
+  }
+
+  // Threads the agent is asking about in the terminal: blocked on the
+  // user, its last word the way there.
+  function threadAskedInTerminal(thread) {
+    const msgs = Array.isArray(thread && thread.messages) ? thread.messages : [];
+    const last = msgs[msgs.length - 1];
+    return threadNeedsUser(thread) && !!last && last.author === 'agent' && last.via === 'terminal';
+  }
+
+  // A thread's reference was pressed in the terminal (renderer.js,
+  // openThreadRef): its card opens and comes to the middle of the column,
+  // which is where the terminal is beside it. The keyboard stays where it
+  // is with keepKeyboard: the press was in a conversation there.
+  function showThread(threadId, { keepKeyboard = false } = {}) {
+    const threads = (state.threadStore && Array.isArray(state.threadStore.threads)) ? state.threadStore.threads : [];
+    const thread = threads.find((t) => t && t.id === threadId);
+    if (!thread || !state.article || !band.isOpen()) return false;
+    const target = resolveThreadTarget(state.article, thread);
+    if (!fullViewState()) enterColumnFocus(target, { keepKeyboard });
+    applyThreadFold(() => {
+      if (isThreadResolved(thread)) {
+        state.resolvedExpanded.add((target && getAnchorIdForTarget(target)) || ORPHAN_THREAD_KEY);
+        state.expandedThreads.add(thread.id);
+      } else {
+        setThreadCardOpen(thread, true);
+      }
+    });
+    const row = state.article.querySelector(`[data-md-keep-key="${escapeSelectorValue(`thread:${thread.id}`)}"]`);
+    const at = (row && row.getClientRects().length ? row : null) || resolveThreadTarget(state.article, thread);
+    if (!at) return true;
+    const pane = state.primaryPane;
+    const vp = viewportRectOf(pane);
+    const rect = at.getBoundingClientRect();
+    if (state.columnFocus && !state.tableFocus && vp) {
+      state.columnFocus.hold = null;
+      pane.scrollTop += rect.top - vp.top - Math.max(COLUMN_HEAD, (pane.clientHeight - rect.height) / 2);
+    } else if (state.tableFocus) {
+      revealInFullView(rect);
+    } else {
+      bringIntoSpread(at);
+    }
+    if (row) {
+      row.classList.remove('md-thread-shown');
+      void row.offsetWidth; // the same row shown twice is marked twice
+    }
+    clearTimeout(state.shownThread && state.shownThread.timer);
+    state.shownThread = {
+      id: thread.id,
+      timer: setTimeout(() => {
+        state.shownThread = null;
+        for (const el of document.querySelectorAll('.md-thread-shown')) el.classList.remove('md-thread-shown');
+      }, THREAD_SHOWN_MS),
+    };
+    markShownThread();
+    return true;
+  }
+
+  // The thread shown from its reference is marked for a moment. Its row is
+  // built again by every render of the threads (the band coming up is one),
+  // so the mark is the render's to put back.
+  const THREAD_SHOWN_MS = 1700;
+  function markShownThread() {
+    const shown = state.shownThread;
+    if (!shown || !state.article) return;
+    const row = state.article.querySelector(`[data-md-keep-key="${escapeSelectorValue(`thread:${shown.id}`)}"]`);
+    if (row) row.classList.add('md-thread-shown');
+  }
+
+  // The document a reference names, and the thread in it: this one when it
+  // is the one open (rolled up, it comes back up), or it is opened.
+  async function showThreadAt({ filePath, threadId, keepKeyboard = true } = {}) {
+    const here = isOpen() && !!state.doc && (state.filePath === filePath || state.resolvedPath === filePath);
+    if (!here) return open({ filePath, thread: threadId, keepKeyboard });
+    if (!band.isOpen()) {
+      state.showKeepsKeyboard = keepKeyboard;
+      try { band.show(); } finally { state.showKeepsKeyboard = false; }
+    }
+    if (showThread(threadId, { keepKeyboard })) return true;
+    showToast('That comment is no longer with this document');
+    return false;
   }
 
   // The card's foot: the Reply button, or — when a reply was typed and clicked
@@ -8727,6 +8874,7 @@ function createMarkdownViewer({
         else window.CSS.highlights.delete('md-thread-anchor');
       } catch { /* decoration only — never block the thread render */ }
     }
+    markShownThread(); // a thread shown from its reference, while its mark lasts
     // Blanks above the page top come back exactly as they were, so the
     // top-preserving relayout around this render sees the top line unmoved;
     // everything from the page top down re-seats in syncSecondaryPane.
@@ -8953,7 +9101,7 @@ function createMarkdownViewer({
   // view 'column': a jump that finds its target opens the document in one
   // column on it (enterColumnFocus). The pages are landed on first all the
   // same, so they are there, on the target, when the column is left.
-  function landAt({ line, matchText, landingKind, view } = {}) {
+  function landAt({ line, matchText, landingKind, view, keepKeyboard = false } = {}) {
     clearLandingTarget();
     if (!state.doc || !state.article || !state.primaryPane) return;
 
@@ -9018,8 +9166,8 @@ function createMarkdownViewer({
     // Before the flash and the toasts, which are then the column's to show.
     // A document opened while the column is the reader's view opens in it:
     // on what the jump found, or from its top.
-    if (hit && view === 'column') enterColumnFocus(target, { row, jumped: true });
-    else if (state.layout === 'column') enterColumnFocus(hit ? target : null, { row });
+    if (hit && view === 'column') enterColumnFocus(target, { row, jumped: true, keepKeyboard });
+    else if (state.layout === 'column') enterColumnFocus(hit ? target : null, { row, keepKeyboard });
     if (hit) applyLandingPulse(landedEls, landingKind, landing);
     reportLandingResult(resolution, requestedLine);
     if (!hasLine && hasMatchText && resolution !== 'text') {
@@ -9053,7 +9201,7 @@ function createMarkdownViewer({
   // next one has loaded, so a link to a file that is not there costs a toast,
   // never the doc being read. A cold open has nothing to keep: the band shows
   // the load and, on a miss, the error.
-  async function open({ filePath, line, matchText, landingKind, view } = {}) {
+  async function open({ filePath, line, matchText, landingKind, view, thread, keepKeyboard = false } = {}) {
     if (!filePath || typeof readMarkdownFile !== 'function') return false;
     const request = ++state.openRequest;
     const replacing = isOpen() && !!state.doc;
@@ -9093,9 +9241,15 @@ function createMarkdownViewer({
     band.open();
     requestAnimationFrame(() => {
       layoutSpread();
-      landAt({ line, matchText, landingKind, view });
+      landAt({ line, matchText, landingKind, view, keepKeyboard });
       startMarkdownAutoRefresh(token);
-      readPolledThreadStore(token).then((update) => { if (update) adoptPolledThreadStore(update); });
+      readPolledThreadStore(token).then((update) => {
+        if (update) adoptPolledThreadStore(update);
+        // Opened from a thread's reference: on that thread, once its store is read.
+        if (thread && token === state.openToken && !showThread(thread, { keepKeyboard })) {
+          showToast('That comment is no longer with this document');
+        }
+      });
     });
     return true;
   }
@@ -9705,7 +9859,7 @@ function createMarkdownViewer({
     const focus = state.columnFocus;
     if (!focus || !state.article) return -1;
     const stops = Array.from(state.article.querySelectorAll(
-      '.md-cell-waiting, .md-cell-asks, .md-queued-comment-mark:not([data-md-cell]), .md-pending-note-mark:not([data-md-cell])',
+      '.md-cell-waiting, .md-cell-asks, .md-queued-comment-mark:not([data-md-cell]), .md-pending-note-mark:not([data-md-cell]), .md-thread-via.waiting, .md-thread-waiting-line.via-terminal',
     )).filter((el) => el.getClientRects().length > 0);
     if (!stops.length) return -1;
     const vp = viewportRectOf(state.primaryPane);
@@ -10460,7 +10614,11 @@ function createMarkdownViewer({
       [restingReplyDrafts().length, 'reply', 'replies'],
       [terminal.comments, 'on the terminal', 'on the terminal'],
     ];
-    const parts = [[asks, 'needs you', 'need you']].concat(unsent)
+    // And the threads the agent is asking about in the terminal beside the
+    // column: each is a row under its block, the way to its passage there.
+    const threads = (state.threadStore && Array.isArray(state.threadStore.threads)) ? state.threadStore.threads : [];
+    const asked = state.tableFocus ? 0 : threads.filter(threadAskedInTerminal).length;
+    const parts = [[asks, 'needs you', 'need you'], [asked, 'asked in the terminal', 'asked in the terminal']].concat(unsent)
       .filter(([count]) => count > 0).map(([count, one, many]) => `${count} ${count === 1 ? one : many}`);
     fullView.setPending(parts.join(' · '), { send: unsent.some(([count]) => count > 0) });
     fullView.setTerminal(terminal);
@@ -11650,6 +11808,8 @@ function createMarkdownViewer({
     isVisible: () => band.isOpen(),
     navigateSearch,
     open,
+    // The thread a reference in the terminal names, in its document.
+    showThread: (target) => showThreadAt(target || {}),
     openSearch,
     runSearch,
     toggle: () => band.toggle(),

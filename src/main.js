@@ -47,6 +47,7 @@ if (!app.isPackaged) {
 
 const { commentHeader } = require('./comment-format');
 const { mdStorePosixPath, uncFromPosix } = require('./md-thread-store');
+const { threadRefDir, readThreadRef, keepThreadRefs, numberThreads } = require('./thread-ref-index');
 const { VOICE_RUNBOOK, voicePromptPrefix } = require('./voice-prompt');
 const { AGENT_THREADS_CLONE_PROMPT } = require('./loop-install');
 const net = require('net');
@@ -6798,9 +6799,12 @@ ipcMain.handle('md-add-threads', async (event, { docPath, threads, followUps, ba
         if (!Array.isArray(t.messages)) t.messages = [];
         t.messages.push({ author: 'user', body: f.body, ts: Date.now(), turn: store.turn });
       });
+      const sent = new Set(repliedTo.map((t) => t.id));
       for (const item of items) {
+        const id = newThreadId();
+        sent.add(id);
         store.threads.push({
-          id: newThreadId(),
+          id,
           title: '',
           anchor: {
             snippet: item.anchor.snippet || '',
@@ -6824,6 +6828,10 @@ ipcMain.handle('md-add-threads', async (event, { docPath, threads, followUps, ba
           ],
         });
       }
+      // Each thread this send hands over has a number the agent can refer
+      // to it by in the terminal (thread-ref-index.js): the new ones, and one
+      // followed up that was sent before threads were numbered.
+      numberThreads(mdThreadRefDir(), doc, store.threads.filter((t) => sent.has(t.id)));
       await saveCommentStore(p, store);
       if (!pasteMdPointer(doc, storePosix, runbook, batchKind, { toPrompt, lead })) {
         return { success: false, error: 'No active terminal process' };
@@ -6859,8 +6867,21 @@ ipcMain.handle('md-read-threads', async (event, { docPath } = {}) => {
     const p = await fsPathFromPosix(mdStorePosixPath(doc));
     // Merged view: store + agent journal — what every thread renderer reads.
     const { merged } = await mergedCommentStore(p);
+    // The numbers its threads are referred to by are recorded at this path.
+    keepThreadRefs(mdThreadRefDir(), doc, merged && merged.threads);
     return { success: true, data: merged };
   } catch (e) { return { success: false, error: e.message }; }
+});
+
+// What a thread's reference in the terminal (`anchor:14`, thread-ref.js)
+// names: its document and its thread.
+function mdThreadRefDir() {
+  return threadRefDir(app.getPath('userData'));
+}
+ipcMain.handle('md-thread-ref', async (_event, { number } = {}) => {
+  const hit = readThreadRef(mdThreadRefDir(), number);
+  if (!hit || !hit.doc.startsWith('/') || !isMarkdownFilePath(hit.doc)) return { success: false };
+  return { success: true, data: { docPath: hit.doc, threadId: hit.thread } };
 });
 
 // A manual retry for a sent document thread, under the same rules as review.
@@ -6903,6 +6924,7 @@ ipcMain.handle('md-add-message', async (event, { docPath, threadId, body, allowM
       // The reopen is derived, never written: this follow-up postdates any
       // journal `resolved`, so the merge's recency rule reopens the thread.
       t.messages.push({ author: 'user', body: text, ts: Date.now(), turn: store.turn });
+      numberThreads(mdThreadRefDir(), doc, [t]);
       await saveCommentStore(p, store);
       if (!pasteMdPointer(doc, storePosix, runbook, undefined, { toPrompt })) {
         return { success: false, error: 'No active terminal process' };

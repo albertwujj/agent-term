@@ -7,6 +7,10 @@
 //
 // Event shape (one line each): { "thread": "<id>", …one or more of:
 //   "body": "…"                     → an agent reply on that thread
+//   "via": "terminal"               → the agent has taken the thread to the
+//                                     terminal: a message of its own with
+//                                     no words needed, which the viewer
+//                                     shows as the way to that passage
 //   "status": "open" | "resolved"   → the thread's disposition
 //   "title": "…"                    → the thread's short intent summary
 //   "anchor": { … }                 → fields merged into the thread's anchor
@@ -39,6 +43,7 @@ function parseJournal(text) {
     try { e = JSON.parse(raw); } catch { continue; } // torn/garbled line
     if (!e || typeof e !== 'object' || typeof e.thread !== 'string' || !e.thread) continue;
     const hasAction = typeof e.body === 'string'
+      || e.via === 'terminal'
       || e.status === 'open' || e.status === 'resolved'
       || typeof e.title === 'string'
       || (e.anchor && typeof e.anchor === 'object')
@@ -74,9 +79,11 @@ function mergeStoreWithJournal(store, events) {
   for (const e of events) {
     const t = byId.get(e.thread);
     if (!t) continue;
-    if (typeof e.body === 'string' && e.body.trim()) {
+    const said = typeof e.body === 'string' && e.body.trim();
+    if (said || e.via === 'terminal') {
       if (!Array.isArray(t.messages)) t.messages = [];
-      const msg = { author: 'agent', body: e.body, ts: Number.isFinite(e.ts) ? e.ts : undefined };
+      const msg = { author: 'agent', body: said ? e.body : '', ts: Number.isFinite(e.ts) ? e.ts : undefined };
+      if (e.via === 'terminal') msg.via = 'terminal';
       if (Number.isFinite(e.turn)) msg.turn = e.turn;
       insertByTs(t.messages, msg);
     }

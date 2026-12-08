@@ -16,6 +16,7 @@ const { NOTICE_DWELL_MS, shouldNoticeAltScreen, altScreenNotice } = require('./a
 // Which AI CLI this window is running, as main last reported it.
 let currentCli = null;
 const { navigationNeedsDelay, opensImmediately, matchForPress, CONTEXT_PATH_PATTERNS } = require('./terminal-nav-destination');
+const { THREAD_REF_SOURCE, threadRefText, findThreadRefs } = require('./thread-ref');
 const { getBorderedContentSpan, parseDiffLineText, diffLineContinuedAt, diffBodyTop, diffMinusTarget } = require('./diff-rows');
 const { snapTerminalSelection } = require('./terminal-word-snap');
 const {
@@ -2124,6 +2125,8 @@ const TERMINAL_MARK_BG = '#26639f';
 // (dockMarksByRow): a decoration is drawn only in the rows the terminal
 // shows itself. A part goes with its marker.
 const terminalMarkParts = new Set(); // { marker, startCol, endCol }
+// A thread's reference being shown from its document (revealThreadRefInTerminal).
+let shownThreadRef = null; // { marker, decoration, startCol, endCol, timer }
 function paintTerminalMarkRow(row, startCol, endCol, { ruler = false } = {}) {
   const buffer = terminal.buffer.active;
   const marker = terminal.registerMarker(row - buffer.baseY - buffer.cursorY);
@@ -4042,7 +4045,128 @@ function dockMarksByRow(first, last) {
     if (!(row >= 0)) { terminalMarkParts.delete(part); continue; }
     add(row, { start: part.startCol, end: part.endCol, cls: 'sel' });
   }
+  // A thread's reference its document has just asked for, in the colour of
+  // a search's current match.
+  if (shownThreadRef && !shownThreadRef.marker.isDisposed && shownThreadRef.marker.line >= 0) {
+    add(shownThreadRef.marker.line, { start: shownThreadRef.startCol, end: shownThreadRef.endCol, cls: 'find current' });
+  }
   return rows.size ? rows : null;
+}
+
+// ---- Thread references: the terminal and a document's threads lead to one another ----
+//
+// An agent that takes a document thread to the terminal starts what it says
+// there with the thread's reference, `anchor:14` (thread-ref.js). In the
+// terminal's rows the reference is a link to the thread (the `thread_ref`
+// pattern), and the thread's row in the document is a link back to it
+// (markdown-viewer.js, buildViaTerminal). Neither side keeps a record of the
+// other: the number names its thread in main's index, and the passage is
+// found by reading the buffer when it is asked for.
+
+// A press on a reference: its thread, in its document, in the column, with
+// the keyboard left where the conversation is.
+async function openThreadRef(ref) {
+  if (!ref) return;
+  let hit = null;
+  try {
+    const result = await window.pty.mdThreadRef({ number: ref.number });
+    hit = result && result.success ? result.data : null;
+  } catch {}
+  if (!hit) {
+    showToast(`${threadRefText(ref.number)} is not a comment sent from this app`);
+    return;
+  }
+  if (searchState.isOpen) closeSearchBar({ restoreFocus: false });
+  const opened = await getMarkdownViewer().showThread({ filePath: hit.docPath, threadId: hit.threadId, keepKeyboard: true });
+  if (opened) { closeWebViewer(); recordViewer('md', hit.docPath); }
+}
+
+// The cell a character of a row's text is in: a wide character is two
+// cells and one character, an empty cell one space.
+function cellOfTextIndex(line, index) {
+  let at = 0;
+  for (let x = 0; x < line.length; x += 1) {
+    const cell = line.getCell(x);
+    if (!cell || cell.getWidth() === 0) continue;
+    if (at >= index) return x;
+    at += (cell.getChars() || ' ').length;
+  }
+  return line.length;
+}
+
+// Where a reference was last written in the terminal: the lowest row that
+// holds it, or null when the output it was in is gone.
+function findThreadRefInTerminal(number) {
+  const buffer = terminal.buffer.active;
+  const want = threadRefText(number);
+  for (let row = buffer.length - 1; row >= 0; row -= 1) {
+    const line = buffer.getLine(row);
+    if (!line) continue;
+    const text = line.translateToString(true);
+    if (!text.includes(want)) continue;
+    const refs = findThreadRefs(text).filter((r) => r.number === number);
+    if (!refs.length) continue;
+    const last = refs[refs.length - 1];
+    return { row, startCol: cellOfTextIndex(line, last.start), endCol: cellOfTextIndex(line, last.end) };
+  }
+  return null;
+}
+
+// The reference being shown: marked for a moment in the terminal's own rows
+// (a decoration) and in the rows the dock draws (dockMarksByRow).
+const THREAD_REF_SHOWN_MS = 1800;
+function clearShownThreadRef() {
+  const shown = shownThreadRef;
+  if (!shown) return;
+  shownThreadRef = null;
+  clearTimeout(shown.timer);
+  try { if (shown.decoration) shown.decoration.dispose(); } catch {}
+  try { shown.marker.dispose(); } catch {}
+  terminalDock.repaint();
+}
+function markShownThreadRef(found) {
+  clearShownThreadRef();
+  const buffer = terminal.buffer.active;
+  const marker = terminal.registerMarker(found.row - buffer.baseY - buffer.cursorY);
+  if (!marker) return;
+  const decoration = terminal.registerDecoration({
+    marker,
+    x: found.startCol,
+    width: Math.max(1, found.endCol - found.startCol),
+    layer: 'top',
+  });
+  if (decoration) {
+    decoration.onRender((element) => {
+      element.classList.add('terminal-thread-ref-shown');
+      element.style.backgroundColor = 'rgba(234, 179, 8, 0.55)';
+      element.style.pointerEvents = 'none';
+    });
+  }
+  shownThreadRef = {
+    marker, decoration, startCol: found.startCol, endCol: found.endCol,
+    timer: setTimeout(clearShownThreadRef, THREAD_REF_SHOWN_MS),
+  };
+  terminalDock.repaint();
+}
+
+// A thread's row in the document asks for its passage: the terminal goes
+// to the row the reference is on and marks it. Beside the document the
+// terminal is in sight and only scrolls; anywhere else the document rolls
+// up for it. False when the reference is no longer in the terminal's
+// output (the row then says so).
+function revealThreadRefInTerminal(number) {
+  if (isAlternateBufferActive()) return false;
+  const found = findThreadRefInTerminal(number);
+  if (!found) return false;
+  if (!terminalDock.isDocked()) {
+    const viewer = getOpenMarkdownViewer();
+    if (viewer && viewer.isVisible()) viewer.hide();
+  }
+  if (!terminalRowBox(found.row)) {
+    terminal.scrollToLine(Math.max(0, found.row - Math.floor(terminal.rows / 2)));
+  }
+  markShownThreadRef(found);
+  return true;
 }
 
 // Scroll viewport to center the current live match
@@ -4962,6 +5086,8 @@ function getMarkdownViewer() {
         send: (options) => submitTerminalCommentBatch(options),
         resume: () => cancelTerminalFreeze('view-bar'),
       },
+      // A thread the agent took to the terminal: the way to its passage.
+      terminalRefs: { reveal: (number) => revealThreadRefInTerminal(number) },
       preflightMarkdownRunbook: (payload) => window.pty.mdRunbookPreflight(payload),
       requestRunbookClone: () => window.pty.mdRunbookClone(),
       readMarkdownThreads: (payload) => window.pty.mdReadThreads(payload),
@@ -5971,6 +6097,14 @@ const patterns = [
       }
       return subMatches;
     },
+  },
+  {
+    name: 'thread_ref',
+    // A document thread's reference (thread-ref.js), which an agent prints
+    // when it takes a thread to the terminal: a press shows the thread in
+    // its document, beside the terminal.
+    regex: new RegExp(THREAD_REF_SOURCE, 'g'),
+    action: async (match) => openThreadRef(findThreadRefs(match.text)[0]),
   },
   {
     name: 'url',

@@ -3,6 +3,7 @@
 // GUI services. Check from the Node test runner, without starting Electron or
 // relying on agent environment variables (which may survive an approved run).
 import fs from 'node:fs';
+import os from 'node:os';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +21,13 @@ process.env.AGENT_TERM_START_CWD = CHECKOUT_DIR;
 // have its viewer band held to the split (src/main.js syncAway). Tests run
 // with that bound out of reach unless they set their own.
 if (!process.env.AGENT_TERM_AWAY_MS) process.env.AGENT_TERM_AWAY_MS = String(24 * 60 * 60 * 1000);
+
+// A comment a test sends is numbered from the app's own counter
+// (src/thread-ref-index.js), which is the user's: tests number theirs in a
+// folder of their own.
+if (!process.env.AGENT_TERM_THREAD_REFS_DIR) {
+  process.env.AGENT_TERM_THREAD_REFS_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-term-thread-refs-'));
+}
 
 // On Linux a run has no window at all. Playwright's input reaches the page over
 // the debugging protocol, so a test needs no screen, and a real window can take

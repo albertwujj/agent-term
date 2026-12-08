@@ -341,6 +341,30 @@ async function run() {
     terminalCalls.length = 0;
   }
 
+  // --- a thread the agent is asking about in the terminal beside the column ---
+  {
+    store.threads.push({
+      id: 't-asked', ref: 14, status: 'open', anchor: { snippet: paragraph(12).textContent }, anchor_status: 'ok',
+      messages: [{ author: 'user', body: 'which one?', ts: 1, turn: 1 }, { author: 'agent', body: '', via: 'terminal', ts: 2, turn: 1 }],
+    });
+    await sleep(1300); // the store's poll
+    check('a thread asked about in the terminal is counted in the bar, before what a Send would take',
+      waiting() === '1 asked in the terminal · 1 comment', waiting());
+    // The block armed above holds the threads' render, as for any reply.
+    check('its row waits while a block is armed', !copy(0).querySelector('.md-thread-via'));
+    key(host(), { key: 'Escape' });
+    await sleep(1300);
+    const way = copy(0).querySelector('.md-thread-via.waiting');
+    check('and then is the way there, under its block', inColumn() && !!way && way.textContent === 'Asked in the terminal', way && way.textContent);
+    store.threads[0].status = 'resolved';
+    store.threads[0].messages.push({ author: 'agent', body: 'The second; applied.', ts: 3, turn: 1 });
+    await sleep(1300);
+    check('settled, it is no longer counted', waiting() === '1 comment', waiting());
+    store.threads.length = 0;
+    await sleep(1300);
+    await click(paragraph(8)); // armed again, as what follows found it
+  }
+
   // --- a search, in the column ---
   key(document, { key: 'f', metaKey: true });
   check('the find key opens the search in the column', searches === 1 && searchBar.isOpen, searches);

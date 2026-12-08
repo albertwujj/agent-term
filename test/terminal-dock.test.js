@@ -188,7 +188,15 @@ async function run() {
       && sideOf(view, 'right').querySelector('.at-terminal-strip-name').textContent === 'Terminal');
 
     textarea.focus();
+    // A side's rows are hidden until they are laid out, and what is hidden
+    // cannot take the keyboard: when the terminal is given it back, they
+    // have to be shown.
+    const giveKeyboard = terminal.focus;
+    const shownAtFocus = [];
+    terminal.focus = function focus() { shownAtFocus.push(sidesIn(view).every((el) => el.classList.contains('ready'))); return giveKeyboard.call(this); };
     check('docked', dock.dock(view.slot, { column: view.column }) === true && dock.isDocked());
+    terminal.focus = giveKeyboard;
+    check('the keyboard is given back once its rows are shown', shownAtFocus.join() === 'true', shownAtFocus);
     const rows = windowIn(view);
     check('the terminal itself is in the right side', sideOf(view, 'right').contains(rows) && rows.contains(container) && container.classList.contains('at-docked'));
     check('one resize: narrower, as tall as it was', terminal.resizes.join() === '89x42', terminal.resizes);

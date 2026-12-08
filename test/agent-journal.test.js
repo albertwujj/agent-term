@@ -207,4 +207,27 @@ check('a thread waits on the agent until it sets a status on the user\'s sent wo
   assert.strictEqual(threadAwaitsAgent({ id: 't2', messages: [{ author: 'user', body: 'draft', ts: 40 }] }), false);
 });
 
+check('a thread taken to the terminal has a message of the agent\'s that says so, with or without words', () => {
+  const sent = { author: 'user', body: 'per request or per session?', ts: 10, turn: 1 };
+  const store = { turn: 1, threads: [{ id: 't1', ref: 14, messages: [sent] }] };
+  const events = parseJournal([
+    JSON.stringify({ thread: 't1', via: 'terminal', status: 'open', ts: 20, turn: 1 }),
+    JSON.stringify({ thread: 't1', via: 'elsewhere', ts: 21 }), // not an action
+  ].join('\n'));
+  assert.strictEqual(events.length, 1);
+  const asked = mergeStoreWithJournal(store, events).threads[0];
+  assert.deepStrictEqual(asked.messages[1], { author: 'agent', body: '', ts: 20, via: 'terminal', turn: 1 });
+  // Blocked on the user, there: the agent's turn on it is over.
+  assert.strictEqual(asked.status, 'open');
+  assert.strictEqual(threadAwaitsAgent(asked), false);
+  assert.strictEqual(asked.ref, 14);
+  // Settled: the outcome is an ordinary reply after it.
+  const settled = mergeStoreWithJournal(store, events.concat([{ thread: 't1', body: 'Per session; applied.', status: 'resolved', ts: 30, turn: 1 }])).threads[0];
+  assert.deepStrictEqual(settled.messages.map((m) => [m.body, m.via || '']), [[sent.body, ''], ['', 'terminal'], ['Per session; applied.', '']]);
+  assert.strictEqual(settled.status, 'resolved');
+  // Words and the way there in one event.
+  const both = mergeStoreWithJournal(store, [{ thread: 't1', body: 'Two readings.', via: 'terminal', status: 'open', ts: 20 }]).threads[0];
+  assert.deepStrictEqual([both.messages[1].body, both.messages[1].via], ['Two readings.', 'terminal']);
+});
+
 console.log(`agent-journal: ${passed} checks passed`);

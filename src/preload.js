@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld('pty', {
   // Thread layer: read the sidecar store; follow-up reply (reopens + points).
   // No resolve on this surface — collapse is derived from the turn clock.
   mdReadThreads: (payload) => ipcRenderer.invoke('md-read-threads', payload),
+  mdThreadRef: (payload) => ipcRenderer.invoke('md-thread-ref', payload),
   mdAddMessage: (payload) => ipcRenderer.invoke('md-add-message', payload),
   mdRemindAgent: (payload) => ipcRenderer.invoke('md-remind-agent', payload),
   // Handoff write: the edited document, atomically (editing core).

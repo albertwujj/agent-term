@@ -747,6 +747,7 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
   };
 
   // The terminal itself, into the right side.
+  let owedKeyboard = false; // it had the keyboard when it was moved
   function place() {
     if (docked) return;
     if (!home) home = { parent: container.parentNode, next: container.nextSibling };
@@ -766,7 +767,9 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     on('onScroll', schedule);
     container.addEventListener('focusin', markFocus);
     container.addEventListener('focusout', markFocus);
-    if (hadFocus) { try { terminal.focus(); } catch {} } // moving it dropped the keyboard
+    // Moving it dropped the keyboard, and it cannot be given back yet: a
+    // side's rows are not shown until they are laid out (arrange).
+    owedKeyboard = hadFocus;
     if (typeof onDock === 'function') { try { onDock(); } catch {} }
   }
 
@@ -814,6 +817,11 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     if (sides.left) setRows(sides.left, rowsLeft);
     spaceRows();
     for (const side of [sides.left, sides.right]) if (side) side.el.classList.add('ready');
+    // In sight now: the keyboard the move took from the terminal (place).
+    if (owedKeyboard) {
+      owedKeyboard = false;
+      if (!container.contains(document.activeElement)) { try { terminal.focus(); } catch {} }
+    }
     // Where the terminal begins under a table, for what is put over it (the
     // bar of a search in it, index.html): beside the column that is the
     // view's own top.

@@ -6,6 +6,7 @@
 // =============================================================================
 
 const { EMAIL_SOURCE } = require('../src/url-open');
+const { THREAD_REF_SOURCE } = require('../src/thread-ref');
 
 // All file extensions - used to prevent filenames from being treated as symbols
 const FILE_EXTENSIONS = /\.(js|ts|jsx|tsx|mjs|cjs|py|pyc|pyi|rb|rs|go|java|class|c|h|cpp|hpp|cc|cs|swift|kt|scala|php|pl|sh|bash|zsh|json|xml|yaml|yml|toml|ini|cfg|md|txt|rst|html|htm|css|scss|sass|less|sql|r|d|f|f90|m|mm|lua|tcl|v|sv|vhd|vhdl|zig|nim|cr|ex|exs|erl|hrl|hs|ml|mli|fs|fsi|clj|cljs|elm|dart|jl|groovy|gradle|cmake|coffee|vue|svelte|astro|wasm|proto|csv|tsv|env|conf|graphql|gql|avro|parquet|pdf|doc|docx|xls|xlsx|ppt|pptx|rtf|tex|epub|png|jpg|jpeg|gif|svg|ico|webp|bmp|tiff|tif|mp3|mp4|wav|avi|mov|mkv|flac|ogg|webm|zip|tar|gz|bz2|xz|rar|7z|tgz|zst|so|dll|dylib|a|o|obj|lib|exe|bin|dmg|iso|deb|rpm|msi|whl|egg|gem|jar|war|pdb|map|log|lock|bak|tmp|old|orig)$/i;
@@ -283,6 +284,10 @@ const patterns = [
       }
       return subMatches;
     },
+  },
+  {
+    name: 'thread_ref',
+    regex: new RegExp(THREAD_REF_SOURCE, 'g'),
   },
   {
     name: 'qualified_symbol',
@@ -2619,6 +2624,27 @@ test('source_line and file_line coexist — source_line fills gap', () => {
   // source_line may or may not be present depending on expand, but file_line must win its span
   const fl = matches.find(m => m.patternName === 'file_line');
   assertEqual(fl.text, 'file.py:10');
+});
+
+// A document thread's reference has the shape of a file and a line, and is
+// listed before them.
+test('thread_ref wins over file_line on a thread reference', () => {
+  const matches = parseRow('  anchor:14  per request, or per session?');
+  const on = matches.filter(m => m.text.includes('anchor'));
+  assertEqual(on.length, 1);
+  assertEqual(on[0].patternName, 'thread_ref');
+  assertEqual(on[0].text, 'anchor:14');
+});
+
+test('thread_ref at the end of a sentence leaves the stop out', () => {
+  const ref = parseRow('Settled under anchor:7.').find(m => m.patternName === 'thread_ref');
+  assertEqual(ref && ref.text, 'anchor:7');
+});
+
+test('a file named anchor keeps its line', () => {
+  const matches = parseRow('see src/anchor.js:14 and docs/anchor:14');
+  assertEqual(matches.some(m => m.patternName === 'thread_ref'), false);
+  assertEqual(matches.some(m => m.patternName === 'file_line' && m.text === 'src/anchor.js:14'), true);
 });
 
 // =============================================================================
