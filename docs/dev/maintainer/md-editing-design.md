@@ -1771,9 +1771,9 @@ scroller is the column between them, its scrollbar at its own edge. The
 sides are there from the first frame, sized for the screen the view is on
 its way to, so the document does not move when the terminal arrives; the
 terminal arrives once the window has stopped (`showTerminal`), because its
-width is the screen's to set. A table alone has the view to itself:
-the terminal goes home while one is up and comes back with the column
-(`swap`).
+width is the screen's to set. A table alone had the view to itself, the
+terminal home while one was up; since "The column is home" it has the
+terminal under it (`swap`).
 
 **Its height is never changed; its width changes once each way.** A CLI
 that draws inline (Claude Code's default renderer, which is the supported
@@ -2186,10 +2186,10 @@ they are now one step apart.
 
 **Esc and the bar's button out roll the band up** (`band.hide()` from
 `backFromFullView`): the terminal is home at its own size with the
-keyboard. The button says where that is, "← Terminal only" (since the
-terminal's sign alone), the fourth of the views' names. The pages are a button beside it, "Two columns"
-(`showPagesFromColumn`), and a table opened over the column still goes
-back to the column.
+keyboard. The button says where that is, "← Terminal only" (since an
+arrow and the terminal's sign), the fourth of the views' names. The pages
+are a button beside it, "Two columns" (`showPagesFromColumn`), and a table
+opened over the column still goes back to the column.
 
 **The view is the reader's until they change it** (`state.layout`, for a
 window's life, not kept across a restart). With the column as the view,
@@ -2229,9 +2229,10 @@ so on a screen with no side the column rolls up for it.
 
 **The band's bar is under the column, so what it holds is in the
 column's** (`barToView`, `barToBand`): the document's path, cut at its
-head when it is long, the copy button, the button for a table alone when
-one is armed, and the document's close. The elements are the band's own,
-moved, so their state and wiring are one.
+head when it is long, the copy button, and the button for a table alone
+when one is armed. The elements are the band's own, moved, so their state
+and wiring are one. (The document's close was there too, a cross, until
+"The column is home".)
 
 **The drawn rows are the terminal's rows in what is done to them.** They
 were text to read, select and copy, and nothing else of the terminal's
@@ -2320,15 +2321,17 @@ tests and a screen reader find the button by the name it had.
 
 **The arrow is kept where a view goes back.** A table alone is opened
 over a view and its button out goes back to that one: an arrow, then that
-view's sign. The column's way out is not a way back: the terminal is a
-place of its own, as the two columns beside it are, so both wear their
-signs alone.
+view's sign. The column's way out was not a way back, and wore the
+terminal's sign alone, as the two columns beside it wear theirs; since
+"The column is home" it is the view's one way out, and has the arrow
+too.
 
 **The buttons are where they were, and as many.** One control of the
 three views with the one on screen lit, the same in both bars, was drawn
 and not built: it would add a button for the terminal to the band's bar
 and a lit one that does nothing to each. A sign with a short word beside
-it was drawn too, and gave back the width the words took.
+it was drawn too, and gave back the width the words took. (The column's
+bar has one button fewer since "The column is home".)
 
 Tests: `test/markdown-column-view.test.js` and
 `test/markdown-table-fullscreen.test.js` read each button's name, sign
@@ -2336,8 +2339,114 @@ and hint; `test/e2e/md-column-view.mjs` measures the signs inside their
 buttons, in the band's bar before any view has been opened and in the
 column's.
 
+## The column is home (2026-12-07)
+
+The single column, the terminal beside it, is where a document is worked
+on: it is the one view with both in sight. The other views did not say
+so. A table alone and an expanded image had the window to themselves and
+went back to whichever view they were opened from, the column's bar had
+two ways out (the terminal's sign, which rolled the document up, and a
+cross, which closed it), and a table was the one place a question to the
+agent could not be typed beside what it was about.
+
+**Each view has one way out, and they lead one way** (`name` in
+`src/full-view.js`): a table alone and an expanded image to the column,
+the column to the terminal. It is the last button in the view's bar, an
+arrow before the sign of where it goes, and Esc with nothing left to back
+out of does the same (`backFromFullView`). The two columns are the
+document's other view, a button of their own in the column's bar, and
+not on a table's: from a table they are two presses away.
+
+**A table opened from the pages is left for the column**
+(`enterTableFocus`). The column it will be left for is made as the table
+opens, with the table in the middle of its screen (a table taller than the
+screen shows its head); the view is the column from then on
+(`state.layout`), so a table rolled up with the band comes back as the
+column on that table too. One opened from the column goes back to the
+column as it was, as before. **An image is the same** (`columnOnClose`):
+expanded from the pages it closes to the column on the image's block, the
+image still the selection, as it is when the column is what it was
+expanded from. A page with no preload (a test harness) takes the screen
+itself for an image, cannot take it again unasked for the column, and gets
+its pages back.
+
+**The column is never closed from its bar.** The cross is gone. At the
+corner of a view that fills the window it read as the window's own close,
+and it was the one press in the column that lost work: queued comments,
+resting replies and an open edit all go when a document closes. Left for
+the terminal, the document is rolled up with all of it kept, and is the
+column again where it was left when the band is shown or the agent's next
+content brings it up ("The column leaves for the terminal"). A document
+is closed from the band, on its handle or its bar, or by opening another.
+Tried on the way and left: the column's way out closing the document, with
+a second press asked for when something was unsent, and Esc in the column
+moving the keyboard to the docked terminal. Both made the column's two
+ways out do different things, and the first made leaving a thing to think
+about.
+
+**A document rolled up over unsent work says so** (`band.setUnsent`,
+`.vb-unsent` in `src/viewer-band.js`, set in the viewer's `onHide`): the
+handle, which is nothing at rest, flashes slowly in the amber the viewer
+marks unsent work with, for as long as it is rolled up and something is
+queued, pending, drafted or open. The agent's flash on the same handle is
+three pulses in blue and is news; this one is a reminder, slower, softer,
+and without end. When both apply the agent's runs first. Under the pointer
+the handle is the handle; where motion is not wanted it is the amber at
+rest. The bar's accessible description says it too, beside "Unseen
+updates".
+
+**A table alone has the terminal under it** (`.md-table-focus` in
+`src/full-view.js`; `planUnder`, the `under` side in
+`src/terminal-dock.js`). The view is two rows over its bar: the table in
+the upper half, scrolling both ways under its header row, and the
+terminal in the lower, one side as wide as the view, with no rows drawn
+over it and no scrollback side. Halves and not the golden split's shares:
+the smaller share was too few rows for a terminal, and a table's gain
+alone is its width, which the half keeps. The terminal is as wide as the
+view and not held to the measure it has beside the column (`MAX_COLS`):
+wide output is what is looked at beside a wide table. A three-column
+row of sides under the table, the terminal at the width it has beside the
+column and so never resized, was built and compared, and read as the
+column's furniture under a thing that is not the column. The sheet stops
+the frame's own measure over the bar, a row lower than a side beside the
+column does. A half too low for eight rows has no terminal, and the table
+has the view (a window about 520 high at the default type size).
+
+Costs, and what is still not there.
+
+- A table opened and closed changes the terminal's width twice, to the
+  view's and back to the side's (once from the pages: the view's width is
+  the terminal's own less a side's margins). A CLI that draws inline
+  repaints at each, and can leave a stale row or two in the scrollback
+  ("The terminal beside the column"). Its height is still never changed.
+- An open edit's note is docked on the foot of the table's half, where it
+  covers more of the rows in sight than it did on a whole window.
+- An expanded image has no terminal: it is looked at and closed.
+- Commenting on the terminal's output is still not available while it is
+  docked ("The column leaves for the terminal"), and with the column as
+  the place to work that is now most of the time. See the open questions.
+
+Tests: `test/markdown-column-view.test.js` (one way out per view, the
+roll-up over unsent work, the terminal under a table and its two changes
+of width), `test/markdown-table-fullscreen.test.js` (a table's way out),
+`test/terminal-dock.test.js` (`planUnder`, the under layout and back) and
+`test/viewer-band.test.js` (the unsent state and its flash). In the app,
+`test/e2e/md-table-fullscreen.mjs` and `test/e2e/md-column-terminal.mjs`
+measure the halves and leave a table for the column from the pages and
+from the column, `test/e2e/md-column-view.mjs` leaves the column with a
+comment queued and reads the handle, and `test/e2e/md-image-column.mjs`
+closes an image to the column from both views.
+
 ## Open questions
 
+- Commenting on the terminal's output from the column. It stands down
+  while the terminal is docked (`freezeTerminalOutput` in
+  `src/renderer.js`): the pill, the bubble and the footer are drawn on the
+  window, under a view, and against xterm's own rows, where most of what
+  the column shows of the terminal is drawn rows. With the column as home
+  that is most of a session. A view has a bar of its own under the
+  terminal now, with a count and a Send for what waits in the document,
+  which terminal comments could share. To be designed before it is built.
 - Default wording of the instruction template (tune against real agent behavior).
 
 Resolved by the freeze-source inversion: rendered→source caret mapping and hunk

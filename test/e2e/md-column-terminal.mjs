@@ -17,7 +17,8 @@
 //
 // A screen with too little either side of a column in its middle has the
 // column at its left and the terminal at its right; one with no room for
-// both has the column alone. A table full screen has the screen to itself.
+// both has the column alone. A table alone has the terminal under it, as
+// wide as the view, each with half of it; the table is left for the column.
 // The terminal's size is asked to change once on the way in and once when
 // the terminal is next in sight, its height never: read here off the pty's
 // own resizes and off `stty size`.
@@ -226,7 +227,7 @@ try {
         name: el.querySelector('.at-terminal-strip-name').textContent,
         note: el.querySelector('.at-terminal-strip-note').textContent,
         latest: !!latest && !latest.hidden,
-        focused: el.classList.contains('focused'), ready: el.classList.contains('ready'),
+        focused: el.classList.contains('focused'), ready: el.classList.contains('ready'), under: el.classList.contains('under'),
       };
     };
     const win = rows && rows.getClientRects().length ? rows.getBoundingClientRect() : null;
@@ -265,6 +266,7 @@ try {
       keyboard: terminal.contains(active) ? 'terminal' : scroll.contains(active) ? 'view' : 'elsewhere',
       composer: !!document.querySelector('.primary .md-comment-card textarea'),
       taken: [scroll.style.getPropertyValue('--at-terminal-left'), scroll.style.getPropertyValue('--at-terminal-right')].join(),
+      takenUnder: scroll.style.getPropertyValue('--at-terminal-under'),
       width: window.innerWidth,
       height: window.innerHeight,
     };
@@ -278,6 +280,18 @@ try {
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   });
   const tableUp = () => page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-table-focus'));
+  // A table alone: the table in the view's upper half, and under it the
+  // terminal, one side as wide as the view, down to the view's bar.
+  const underTable = (v, label) => {
+    assert.ok(v.table && v.docked && !v.home && v.sides === 1 && v.right && v.right.under && !v.left && v.taken === ',' && v.takenUnder === '1fr',
+      `${label}: the terminal is in the table's view, as one side under it (${JSON.stringify([v.sides, v.docked, v.taken, v.takenUnder])})`);
+    assert.ok(Math.abs(v.pane.width - v.width) <= 1 && Math.abs(v.right.box.width - v.width) <= 1, `${label}: each as wide as the view: ${v.pane.width} / ${v.right.box.width}`);
+    const share = (v.pane.bottom - v.top) / (v.bar.top - v.top);
+    assert.ok(share > 0.44 && share < 0.56 && v.right.box.top >= v.pane.bottom - 1 && v.right.box.top < v.pane.bottom + 12 && Math.abs(v.right.box.bottom - v.bar.top) <= 1,
+      `${label}: each with half of it, the terminal down to the bar: ${JSON.stringify([share, v.pane.bottom, v.right.box.top, v.right.box.bottom, v.bar.top])}`);
+    assert.ok(v.rows.width > v.width - 60 && v.rows.bottom <= v.right.box.bottom + 1 && v.rows.top >= v.right.box.top, `${label}: its rows are inside its half: ${JSON.stringify(v.rows)}`);
+    assert.equal(v.right.rows, 0, `${label}: with no rows drawn over it: it is one sheet`);
+  };
   // The sides fill the screen beside the column, from its top to the bar,
   // and hold whole rows of the terminal's cells on a sheet each: the right
   // the terminal's own at its bottom and the drawn ones over them, the left
@@ -342,19 +356,45 @@ try {
     }
   };
 
-  // --- a table full screen never shows the terminal, and asks nothing of it ---
+  // --- a table from the pages has the terminal under it, and is left for the column ---
   {
     const at = await header();
     await page.mouse.dblclick(at.x, at.y);
     await tableUp();
+    await docked();
     await settle();
-    const d = await dock();
-    assert.ok(d.table && !d.sides && d.home && d.taken === ',', 'a table from the pages has the screen to itself');
+    let d = await dock();
+    await shot('table-from-pages');
+    underTable(d, 'a table from the pages');
+    // The view's whole width is the terminal's own at home, less what a side
+    // keeps clear: a change of a column or two at most, and none of height.
+    const inTable = await resizes();
+    assert.ok(inTable.length <= 1 && inTable.every((size) => size.endsWith(`x${home.rows}`)), `at most one change of width, none of height: ${inTable}`);
+    const underCols = inTable.length ? Number(inTable[0].split('x')[0]) : home.cols;
+    assert.ok(underCols > home.cols - 6 && underCols <= home.cols, `to the view's width: ${underCols} of ${home.cols}`);
     await page.keyboard.press('Escape');
-    await page.waitForFunction(() => !document.querySelector('.md-viewer-scroll').classList.contains('md-table-focus'));
+    await page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus'));
+    await docked();
     await settle();
-    await page.keyboard.press('Escape'); // the table, armed on the pages
-    assert.deepEqual(await resizes(), [], 'and the terminal was not resized for it');
+    d = await dock();
+    await shot('column-after-table-from-pages');
+    assert.ok(d.column && !d.table && d.docked && d.right && !d.right.under, 'Esc leaves it for the single column, the terminal beside it');
+    // The two columns are one press from the column; rolled up and shown,
+    // the terminal has been home at its own width, and the count starts over.
+    await page.locator('.md-full-view-pages').click();
+    await left();
+    await settle();
+    d = await dock();
+    assert.ok(!d.sides && d.home && !d.column && !d.table, 'and the pages are one press from there');
+    await toggleChord();
+    await page.waitForTimeout(600);
+    const back = await resizes();
+    assert.equal(back[back.length - 1], `${home.cols}x${home.rows}`, `rolled up, the terminal is at its own width again: ${back}`);
+    assert.ok(back.every((size) => size.endsWith(`x${home.rows}`)), `its height never asked to change: ${back}`);
+    await toggleChord();
+    await page.waitForFunction(() => document.querySelector('.vb-shell.vb-md').classList.contains('open'));
+    await settle();
+    settled = (await allResizes()).length;
   }
 
   // --- the column: the terminal beside it, at the right ---
@@ -461,18 +501,29 @@ try {
   await page.mouse.dblclick(at.x, at.y);
   await tableUp();
   await page.waitForTimeout(400);
+  await docked();
+  await page.waitForTimeout(400);
   d = await dock();
   await shot('table-over-column');
-  assert.ok(d.table && !d.sides && d.home && d.taken === ',', 'a table over the column has the screen to itself');
-  assert.ok(Math.abs(d.pane.width - d.width) <= 1, `all of it: ${d.pane.width}`);
+  underTable(d, 'a table over the column');
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus'));
   await docked();
   await page.waitForTimeout(400);
   d = await dock();
   await shot('column-again');
-  assert.ok(d.column && d.docked && d.sides === 1, 'and the column has its terminal back');
+  assert.ok(d.column && d.docked && d.sides === 1 && !d.right.under, 'and the column has its terminal beside it again');
   laidOut(d, cell, home.rows, 'back from the table');
+  // The table cost the terminal its width twice, and its height never: the
+  // view's on the way in, the side's on the way back. The count goes on
+  // without them.
+  {
+    const forTable = (await allResizes()).slice(-2);
+    assert.equal(forTable[1], `${sideCols}x${home.rows}`, `back at the side's width: ${forTable}`);
+    assert.ok(/^\d+x\d+$/.test(forTable[0]) && forTable[0].endsWith(`x${home.rows}`) && Number(forTable[0].split('x')[0]) > home.cols - 6,
+      `from the view's: ${forTable}`);
+    await app.evaluate(() => { globalThis.__resizes.splice(-2); });
+  }
   await page.keyboard.press('Escape'); // the table it came back to, armed
   await page.waitForTimeout(300);
 
@@ -846,20 +897,23 @@ try {
   await page.mouse.wheel(0, -100000);
   await page.waitForTimeout(600);
 
-  // A table has the screen to itself, sides and all.
+  // A table has the two sides' terminal as one, under it.
   at = await header();
   await page.mouse.dblclick(at.x, at.y);
   await tableUp();
+  await docked();
   await page.waitForTimeout(400);
   d = await dock();
-  assert.ok(!d.sides && d.home && d.taken === ',' && Math.abs(d.pane.width - d.width) <= 1, 'a table full screen has no sides');
+  await shot('wide-table');
+  underTable(d, 'a table on a wide screen');
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus'));
   await docked();
   await page.waitForTimeout(400);
   w = await dock();
-  assert.ok(w.sides === 2 && w.left.numbers.length > 5, 'and the column has them back');
-  assert.equal((await resizes()).length, 1, 'at no cost to the terminal');
+  assert.ok(w.sides === 2 && w.left.numbers.length > 5, 'and the column has its two sides back');
+  assert.equal((await resizes()).length, 3, `for one change of width in and one back: ${await resizes()}`);
+  await app.evaluate(() => { globalThis.__resizes.splice(-2); });
   await page.keyboard.press('Escape'); // the table it came back to, armed
   await page.waitForTimeout(300);
   await page.locator('.md-full-view-pages').click();

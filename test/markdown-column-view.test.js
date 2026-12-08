@@ -235,11 +235,11 @@ async function run() {
   check('which is not a table\'s view', !host().classList.contains('md-table-focus'));
   check('on the block it was beside, in the middle of the screen', offMiddle(paragraph(6)) === 0, offMiddle(paragraph(6)));
   check('the key guide is in the column\'s bar', !!document.querySelector('.md-full-view-bar .md-bar-hint'));
-  check('and a button out, wearing the sign of where it goes and named for it: the terminal',
-    goesTo(document.querySelector('.md-full-view-bar .md-full-view-close')) === 'Terminal only: terminal',
+  check('and one button out, an arrow before the sign of where it goes and named for it: the terminal',
+    goesTo(document.querySelector('.md-full-view-bar .md-full-view-close')) === '\u2190 Terminal only: terminal',
     goesTo(document.querySelector('.md-full-view-bar .md-full-view-close')));
   check('whose hint says the name, the sign having no words', document.querySelector('.md-full-view-close').title === 'Terminal only (Esc)'
-    && document.querySelector('.md-full-view-close').textContent === '');
+    && document.querySelector('.md-full-view-close').textContent === '\u2190');
   check('beside one for the document\'s other view', (() => {
     const pages = document.querySelector('.md-full-view-bar .md-full-view-pages');
     return !!pages && !pages.hidden && goesTo(pages) === 'Two columns: pages' && pages.title.startsWith('Two columns: ');
@@ -252,10 +252,11 @@ async function run() {
       && bar.querySelector('.md-full-view-title').title === '/fake/column.md', (bar.querySelector('.md-full-view-title') || {}).textContent);
     check('with the band\'s copy button, moved there', !!bar.querySelector('.md-copy-body') && !band.querySelector('.md-copy-body'));
     check('and the button for a table alone, shown when a table is armed', !!bar.querySelector('.md-expand-table') && bar.querySelector('.md-expand-table').hidden);
-    check('and one that closes the document', !!bar.querySelector('.md-full-view-shut') && !bar.querySelector('.md-full-view-shut').hidden);
+    check('and no cross: the column is left for the terminal, and the document is not closed from it', !bar.querySelector('.md-full-view-shut')
+      && !Array.from(bar.querySelectorAll('button')).some((button) => button.textContent.includes('\u2715')));
     check('in the bar\'s order: name, guide, then the buttons, the ways out last',
       Array.from(bar.children).map((el) => el.className.split(' ').find((name) => name.startsWith('md-'))).join()
-      === 'md-full-view-title,md-bar-hint,md-full-view-space,md-full-view-pending,md-expand-table,md-copy-body,md-full-view-pages,md-full-view-close,md-full-view-shut',
+      === 'md-full-view-title,md-bar-hint,md-full-view-space,md-full-view-pending,md-expand-table,md-copy-body,md-full-view-pages,md-full-view-close',
       Array.from(bar.children).map((el) => el.className));
   }
   check('as the band\'s own button names this one, under its sign', goesTo(document.querySelector('.md-single-column')) === 'Single column: column'
@@ -403,7 +404,7 @@ async function run() {
     check('Esc gives the screen back to the column', inColumn() && !inTable() && host().classList.contains('md-full-view'), host().className);
     check('which is the document\'s again', host().getAttribute('aria-label') === 'Single column'
       && document.querySelector('.md-full-view-bar') === bar);
-    check('and its button out names the terminal again', goesTo(document.querySelector('.md-full-view-close')) === 'Terminal only: terminal'
+    check('and its button out names the terminal again', goesTo(document.querySelector('.md-full-view-close')) === '\u2190 Terminal only: terminal'
       && !document.querySelector('.md-full-view-pages').hidden, goesTo(document.querySelector('.md-full-view-close')));
     check('with its table armed, as a page has it back', hint().includes('type to comment'), hint());
     key(host(), { key: 'Escape' });
@@ -478,16 +479,40 @@ async function run() {
   {
     mouse(copy(0).querySelector('table th'), 'dblclick', { clientX: 450, clientY: 5, detail: 2 });
     await sleep(20);
-    check('a table alone has no button to close the document', host().classList.contains('md-table-focus')
-      && document.querySelector('.md-full-view-shut').hidden && document.querySelector('.md-expand-table').hidden);
+    const out = () => document.querySelector('.md-full-view-close');
+    check('a table alone has one way out, to the column', host().classList.contains('md-table-focus')
+      && goesTo(out()) === '\u2190 Single column: column' && document.querySelector('.md-expand-table').hidden, goesTo(out()));
+    mouse(out(), 'click', {});
+    await sleep(20);
+    check('its press goes back to the column, whose way out is the terminal', inColumn() && goesTo(out()) === '\u2190 Terminal only: terminal', goesTo(out()));
+    // Left for the terminal with a comment queued and not sent: the
+    // document is rolled up, not closed, and its handle says so.
+    const band = document.querySelector('.vb-shell.vb-md');
+    key(host(), { key: 'Escape' }); // the table it came back to, armed
+    await sleep(20);
+    await click(paragraph(2));
+    key(host(), { key: 'x' });
+    await sleep(20);
+    card().value = 'not sent yet';
+    card().dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    await click(paragraph(3)); // a click elsewhere queues it
     key(host(), { key: 'Escape' });
     await sleep(20);
-    if (!inColumn()) { key(host(), { key: 'Escape' }); await sleep(20); }
-    check('the column it goes back to has', inColumn() && !document.querySelector('.md-full-view-shut').hidden);
-    mouse(document.querySelector('.md-full-view-shut'), 'click', {});
+    check('a comment is queued and not sent', queued().join('|').includes('not sent yet'), queued());
+    mouse(out(), 'click', {});
     await sleep(20);
-    const band = document.querySelector('.vb-shell.vb-md');
-    check('its press closes the viewer', !inColumn() && !band.classList.contains('open') && !band.classList.contains('hidden'), band.className);
+    check('the column\'s way out rolls the document up: it is not closed', !inColumn() && rolledUp());
+    check('and the handle says something waits to be sent', band.classList.contains('vb-unsent')
+      && document.querySelector('.vb-bar').getAttribute('aria-description').includes('Unsent changes'), band.className);
+    viewer.toggle();
+    await sleep(20);
+    check('shown again, the column has the comment as it was left, and the handle is quiet', inColumn() && !band.classList.contains('vb-unsent')
+      && queued().join('|').includes('not sent yet'), [band.className, queued()]);
+    // The document is closed from outside the column (the band's own close).
+    viewer.close();
+    await sleep(20);
+    check('closed, the viewer is gone and nothing waits on its handle', !inColumn() && !band.classList.contains('open') && !band.classList.contains('hidden')
+      && !band.classList.contains('vb-unsent'), band.className);
     check('and the band\'s buttons are in its bar again', !!document.querySelector('.vb-bar .md-copy-body') && !!document.querySelector('.vb-bar .md-expand-table'));
     disk = source({ lead: ['A paragraph the agent wrote above.'] }); // the file as it was before the last section
     mtime += 1;
@@ -590,18 +615,25 @@ async function run() {
     key(host(), { key: 'PageDown' });
     check('and its keys are the column\'s again', scroller().scrollTop > top, [top, scroller().scrollTop]);
 
-    // A table has the screen to itself.
+    // A table has the terminal under it.
     mouse(header(), 'dblclick', { clientX: 450, clientY: 5, detail: 2 });
     await sleep(20);
-    check('a table over the column sends the terminal home', inTable() && terminalHome() && !terminalDock.isDocked()
-      && !slot().firstChild && host().style.getPropertyValue('--at-terminal-right') === '',
+    check('a table over the column keeps the terminal in the view', inTable() && slot().contains(terminalEl) && terminalDock.isDocked(),
       [host().className, terminalHome(), terminalDock.isDocked(), !!header(), hint()]);
+    check('as one side under it, which the view gives its half',
+      slot().querySelectorAll('.at-terminal-side').length === 1 && slot().querySelector('.at-terminal-side.right.under').contains(terminalEl)
+      && slot().querySelector('.at-terminal-side').style.width === ''
+      && host().style.getPropertyValue('--at-terminal-under') === '1fr'
+      && host().style.getPropertyValue('--at-terminal-right') === '' && host().style.getPropertyValue('--at-terminal-left') === '',
+      [slot().querySelectorAll('.at-terminal-side').length, host().style.getPropertyValue('--at-terminal-under')]);
     did = asked();
-    check('as it is, the view still holding its size', terminalDock.isHeld() && did[0] === '' && did[1] === 0, did);
+    check('at the view\'s whole width, as tall as it was: one change of width', terminalDock.isHeld() && did[0] === '295x24' && did[1] === 0, did);
     await esc();
-    check('and the column has it back', inColumn() && slot().contains(terminalEl) && terminalDock.isDocked());
+    check('and the column has it beside it again', inColumn() && slot().contains(terminalEl) && terminalDock.isDocked()
+      && !slot().querySelector('.at-terminal-side.under') && host().style.getPropertyValue('--at-terminal-right') === '833px'
+      && host().style.getPropertyValue('--at-terminal-under') === '');
     did = asked();
-    check('at no cost', did[0] === '' && did[1] === 0, did);
+    check('at the reading width again: one change back', did[0] === '100x24' && did[1] === 0, did);
     await esc(); // the table it came back to, armed
 
     // Pages that cover the terminal whole: its width waits.
@@ -642,14 +674,17 @@ async function run() {
     await toPages();
     asked();
 
-    // A table from the pages never shows it.
+    // A table from the pages has it too, and is left for the column.
     mouse(header(), 'dblclick', { clientX: 450, clientY: 5, detail: 2 });
     await sleep(20);
-    check('a table from the pages holds its size and does not show it', inTable() && terminalDock.isHeld() && terminalHome() && !slot());
+    did = asked();
+    check('a table from the pages has the terminal under it, at the view\'s width', inTable() && slot().contains(terminalEl)
+      && !!slot().querySelector('.at-terminal-side.under') && did[0] === '295x24', did);
     await esc();
     did = asked();
-    check('and leaves it as it was', !inTable() && !terminalDock.isHeld() && did[0] === '', did);
-    await esc(); // the table, armed on the pages
+    check('and Esc leaves it for the column, the terminal beside it', !inTable() && inColumn() && slot().contains(terminalEl)
+      && slot().querySelectorAll('.at-terminal-side').length === 2 && did[0] === '100x24' && did[1] === 0, did);
+    await esc(); // the table, armed in the column
 
     // Another document's line, opened while the column is up.
     await column();

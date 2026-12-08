@@ -22,7 +22,7 @@ global.requestAnimationFrame = dom.window.requestAnimationFrame = (cb) => setTim
 global.cancelAnimationFrame = dom.window.cancelAnimationFrame = (id) => clearTimeout(id);
 
 const {
-  createTerminalDock, planSides, emptyRowsBelow, MAX_COLS, MIN_COLS, PAGE_MIN,
+  createTerminalDock, planSides, planUnder, emptyRowsBelow, MAX_COLS, MIN_COLS, PAGE_MIN,
 } = require('../src/terminal-dock');
 
 let passed = 0;
@@ -657,6 +657,63 @@ async function run() {
     check('room for a view that fills the window is planned for the window\'s width', widths(view) === '393px,393px', widths(view));
     inWindow.undock();
     inWindow.release();
+  }
+
+  // --- under a table: one side, as wide as the view ---
+  {
+    check('under a table the terminal has the columns the view\'s width holds',
+      JSON.stringify(planUnder({ width: 1600, cellWidth: 9.63, chrome: CHROME })) === JSON.stringify({ under: true, sides: 1, cols: 162, side: 1600 }),
+      planUnder({ width: 1600, cellWidth: 9.63, chrome: CHROME }));
+    check('more than the reading measure a side beside the column stops at', planUnder({ width: 2560, cellWidth: 10, chrome: CHROME }).cols === 252 && MAX_COLS < 252);
+    check('and none in a view too narrow for a side, or not laid out', planUnder({ width: MIN_COLS * 10 + CHROME - 1, cellWidth: 10, chrome: CHROME }) === null
+      && planUnder({ width: 0, cellWidth: 10 }) === null && planUnder({ width: 1600, cellWidth: 0 }) === null);
+
+    const terminal = fakeTerminal({ lines: Array.from({ length: 42 }, () => 'text'), cursorY: 41 });
+    const dock = createTerminalDock({ terminal, container, fit: () => {}, covered: () => false, measure: () => CELL });
+    const view = viewOf(2560);
+    const told = (name) => view.host.style.getPropertyValue(name);
+    const note = (which) => sideOf(view, which).querySelector('.at-terminal-strip-note').textContent;
+    dock.dock(view.slot, { column: view.column });
+    check('beside the column first', dock.isDocked() && sidesIn(view).length === 2 && terminal.resizes.join() === '89x42', terminal.resizes);
+    check('where the left says how much is above', note('left') !== '' && note('right') === '', [note('left'), note('right')]);
+    // A table opens over the column: its half of the view holds a sheet 440 high.
+    view.host.dataset.sideHeight = '440';
+    textarea.focus();
+    check('the same slot, laid out for a table, is docked again', dock.dock(view.slot, { under: true }) === true && dock.isDocked());
+    check('one side, the terminal\'s own, with the row the view gives it', sidesIn(view).length === 1 && sideOf(view, 'right').classList.contains('under')
+      && sideOf(view, 'right').style.width === '' && sideOf(view, 'right').contains(container), sidesIn(view).map((el) => el.className));
+    check('the view is told the terminal is under it, and no longer beside it', told('--at-terminal-under') === '1fr'
+      && told('--at-terminal-left') === '' && told('--at-terminal-right') === '' && told('--at-terminal-top') === '0px',
+      [told('--at-terminal-under'), widths(view), told('--at-terminal-top')]);
+    check('one change of width: the view\'s, as tall as it was', terminal.resizes.join() === '89x42,252x42', terminal.resizes);
+    // (440 - 16 - 10) / 20: 20 of the terminal's 42 rows through the window.
+    check('its window is the last of its rows, the view\'s width across', windowIn(view).style.height === `${20 * CELL.height}px`
+      && windowIn(view).style.width === `${252 * CELL.width + 10}px` && container.style.height === `${42 * CELL.height}px`,
+      [windowIn(view).style.height, windowIn(view).style.width, container.style.height]);
+    check('with no rows drawn over it', sideOf(view, 'right').querySelector('.at-terminal-text').children.length === 0);
+    check('and the keyboard still in it', document.activeElement === textarea && dock.hasFocus());
+    check('which says how much is above, being alone', note('right') !== '', note('right'));
+    check('asked for again as it is, nothing is done', dock.dock(view.slot, { under: true }) === true && terminal.resizes.length === 2);
+    // The table closes: the column again.
+    view.host.dataset.sideHeight = '1020';
+    check('laid out for the column again', dock.dock(view.slot, { column: view.column }) === true && sidesIn(view).length === 2
+      && !sideOf(view, 'right').classList.contains('under') && sideOf(view, 'right').style.width === '923px', sidesIn(view).map((el) => el.className));
+    check('the view is told so', widths(view) === '923px,923px' && told('--at-terminal-under') === '' && told('--at-terminal-top') === '',
+      [widths(view), told('--at-terminal-under'), told('--at-terminal-top')]);
+    check('one change of width back', terminal.resizes.join() === '89x42,252x42,89x42', terminal.resizes);
+    check('and the left says how much is above again, the right nothing', note('left') !== '' && note('right') === '', [note('left'), note('right')]);
+    // A table opened first, from the pages.
+    dock.undock();
+    check('home between views', atHome() && !dock.isDocked());
+    view.host.dataset.sideHeight = '440';
+    check('room under a table is reserved as one side', dock.reserve(view.slot, { under: true }) === true && sidesIn(view).length === 1
+      && told('--at-terminal-under') === '1fr' && !dock.isDocked(), sidesIn(view).length);
+    // Too little under a table for a side worth its rows: the table has it all.
+    view.host.dataset.sideHeight = '150';
+    check('a half too low for the terminal has none', dock.dock(view.slot, { under: true }) === false && sidesIn(view).length === 0
+      && told('--at-terminal-under') === '' && atHome(), [sidesIn(view).length, told('--at-terminal-under')]);
+    dock.undock();
+    dock.release();
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);

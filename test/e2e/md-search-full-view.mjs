@@ -303,10 +303,10 @@ try {
   s = await search();
   assert.ok(!s.shown && s.home && s.table && s.fullscreen, `Esc closes the search and leaves the table up (${JSON.stringify(s)})`);
   await page.keyboard.press('Escape');
-  await page.waitForFunction(() => !document.fullscreenElement && !document.querySelector('.md-full-view'));
+  await page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus'));
   await settle();
   s = await search();
-  assert.ok(s.band && !s.table, 'and the next Esc closes the table for the pages');
+  assert.ok(!s.shown && !s.table && s.fullscreen, `and the next Esc leaves the table for the single column (${JSON.stringify(s)})`);
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('ALL PASS');

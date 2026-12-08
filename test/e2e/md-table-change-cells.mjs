@@ -231,8 +231,13 @@ try {
   assert.ok(await page.evaluate(() => !!document.querySelector('.md-viewer-scroll:is(:fullscreen, :popover-open)')), 'the table stays full screen through the change');
   assert.equal(m.left.pulse, 'svc-3:4', 'a change full screen pulses its cell');
   assert.ok(cell.shown && cell.animation === 'md-cell-change-pulse-kf', `in the cell (${JSON.stringify(cell)})`);
+  // The table is left for the single column, and the two columns are one
+  // press from there.
+  await page.locator('.md-full-view-close').click();
+  await page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus'));
+  await page.waitForTimeout(800);
   await page.getByRole('button', { name: 'Two columns', exact: true }).click();
-  await page.waitForFunction(() => !document.querySelector('.md-viewer-scroll:is(:fullscreen, :popover-open)') && !document.querySelector('.md-viewer-scroll').classList.contains('md-table-focus'));
+  await page.waitForFunction(() => !document.querySelector('.md-viewer-scroll:is(:fullscreen, :popover-open)') && !document.querySelector('.md-viewer-scroll').classList.contains('md-full-view'));
   await page.waitForTimeout(800);
   await page.keyboard.press('Escape'); // the cell clicked to expand the table is armed no longer
   await page.waitForTimeout(300);

@@ -95,9 +95,11 @@
       right: calc(var(--at-terminal-right, 0px) + 28px);
       max-width: calc(100vw - var(--at-terminal-right, 0px) - 56px);
     }
-    /* A search of the terminal beside the column is over the terminal. */
+    /* A search of the terminal in a view is over the terminal: beside the
+       column at the view's top, under a table where its row begins
+       (--at-terminal-top, terminal-dock.js). */
     .at-fullscreen-surface > #search-bar.for-terminal {
-      top: calc(var(--at-view-top, 0px) + 24px);
+      top: calc(var(--at-terminal-top, var(--at-view-top, 0px)) + 24px);
       right: 14px;
       max-width: calc(var(--at-terminal-right, 100vw) - 28px);
     }

@@ -1,5 +1,7 @@
 // The markdown viewer's full-screen views: a table alone, or the whole
-// document in one column.
+// document in one column. The column is where a document is worked on, the
+// terminal beside it (terminal-dock.js): a table alone has the terminal
+// under it and is left for the column, and so is an expanded image.
 //
 // Either way the page's own elements are what is shown, not a copy of them:
 // the viewer's scroll element takes the screen, the right page goes, and the
@@ -42,9 +44,9 @@ const FOLLOWING_VIEW_MS = 1200;
 const SURFACE_CLASS = 'at-fullscreen-surface';
 const { raiseAll } = require('./top-layer');
 // What the reader is told each view is, on every button that goes to it:
-// the document's two pages side by side, the document in one column full
-// screen, one table alone full screen, and the terminal with no document
-// over it (the band rolled up).
+// the document's two pages side by side, the document in one column with
+// the terminal beside it, one table alone with the terminal under it, and
+// the terminal with no document over it (the band rolled up).
 const VIEW_NAMES = { pages: 'Two columns', column: 'Single column', table: 'Table only', terminal: 'Terminal only' };
 // A button that goes to a view wears the view's sign, where it wore its
 // name (until 2026-12-07): a prompt for the terminal, an open book for the
@@ -294,9 +296,28 @@ function ensureStyles() {
     .${COLUMN_CLASS} > .md-spread-layout { grid-column: 2; grid-row: 1; min-width: 0; }
     .${COLUMN_CLASS} > .md-full-view-bar { grid-column: 1 / -1; grid-row: 2; }
     .${COLUMN_CLASS} > .md-full-view-terminal { display: contents; }
-    /* A table has the whole screen. */
-    .md-full-view-terminal:empty,
-    .${FOCUS_CLASS} > .md-full-view-terminal { display: none; }
+    /* A table alone with the terminal under it: the table has the view's
+       whole width, which is what it is opened for, and the half of its
+       height over the bar, where it scrolls; the terminal has the other
+       half, as wide (src/terminal-dock.js, planUnder, which says when it
+       is there: --at-terminal-under). Half and not the band's golden share: the
+       terminal is where the table is talked about, and a third of the
+       height held too few of its rows. Before the terminal comes, and in a
+       view with no room for it, the table has all of it. The ground is the
+       frame's, as the column's is: the terminal's sheet lies in it. */
+    .md-viewer-scroll.${VIEW_CLASS}.${FOCUS_CLASS} {
+      display: grid; background-color: ${FRAME};
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr) minmax(0, var(--at-terminal-under, 0px)) auto;
+    }
+    .${FOCUS_CLASS}::backdrop { background: ${FRAME}; }
+    .${FOCUS_CLASS} > .md-spread-layout { grid-column: 1; grid-row: 1; min-width: 0; }
+    .${FOCUS_CLASS} > .md-full-view-terminal {
+      grid-column: 1; grid-row: 2; min-height: 0; display: grid;
+      grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
+    }
+    .${FOCUS_CLASS} > .md-full-view-bar { grid-column: 1; grid-row: 3; }
+    .md-full-view-terminal:empty { display: none; }
     .md-full-view-bar {
       display: flex; align-items: center; flex: 0 0 auto; gap: 10px;
       min-height: 26px; padding: 7px 10px; background: #30343c; color: #f0f2f5;
@@ -335,7 +356,6 @@ function ensureStyles() {
       background: #454b55; border-color: #696f79; color: inherit;
     }
     .md-full-view-bar button.vb-btn:hover { background: #565e6a; }
-    .md-full-view-bar button.md-full-view-shut { padding: 4px 8px; }
     .md-full-view-bar button.md-full-view-count { border-color: transparent; background: none; }
     .md-full-view-bar button.md-full-view-count:hover { background: #454b55; }
     .md-full-view-bar button.md-full-view-send { border-color: #2c974b; background: #1f883d; }
@@ -365,15 +385,17 @@ function ensureStyles() {
   document.head.appendChild(style);
 }
 
-// host: the viewer's scroll element. onClose: the view's own button out.
+// host: the viewer's scroll element. onClose: the view's own button out (a
+// table's to the column, the column's to the terminal alone).
 // onPages: the column's button to the two pages. onExit: full screen ended
 // from outside (the system's own exit), so the viewer has to leave the view
 // too. onReattached: the host was taken out of full screen
 // after leave() had returned (see leaveFullscreen), so the viewer redraws
 // what that undid. onNext, onSend: the bar's count of what is waiting (it
 // opens the next of it) and its Send. terminal: the shell's terminal, to
-// show beside the column (src/terminal-dock.js); absent, nothing is shown.
-function createFullView(host, { onClose, onPages, onShut, onExit, onReattached, onNext, onSend, terminal } = {}) {
+// show beside the column and under a table (src/terminal-dock.js); absent,
+// nothing is shown.
+function createFullView(host, { onClose, onPages, onExit, onReattached, onNext, onSend, terminal } = {}) {
   let current = null;
   let moving = null; // 'in' | 'out': the window is animating that way for this view
   let movingTimer = 0;
@@ -490,14 +512,19 @@ function createFullView(host, { onClose, onPages, onShut, onExit, onReattached, 
   // The document's own column, which the terminal is shown beside.
   const columnOf = () => host.querySelector('.md-spread-pane.primary .md-viewer-body');
 
-  // The terminal comes beside the column once the window has stopped: its
+  // Where the terminal is in a view of this kind: beside the document's
+  // column, or in a row under a table.
+  const placeOf = (kind) => (kind === COLUMN_CLASS ? { column: columnOf() } : { under: true });
+
+  // The terminal comes into the view once the window has stopped: its
   // width is the screen's to set, and one change of width is all the view
   // asks of it. Its room is there from the start (enter).
   function showTerminal(entry) {
+    const kind = entry.kind;
     whenStill(() => {
-      if (current !== entry || entry.kind !== COLUMN_CLASS) return;
+      if (current !== entry || entry.kind !== kind) return;
       if (moving) showTerminal(entry); // a window that began to move again
-      else terminal.dock(entry.slot, { column: columnOf() });
+      else terminal.dock(entry.slot, placeOf(kind));
     });
   }
 
@@ -519,30 +546,23 @@ function createFullView(host, { onClose, onPages, onShut, onExit, onReattached, 
   // What a view says of itself: its name, and what its bar's buttons do.
   // The views are named for what is on the screen (VIEW_NAMES), and a
   // button carries the name of the view it goes to, under that view's
-  // sign (signViewButton). So the button that
-  // leaves this one names where that is: "Close" said neither what closes
-  // nor where that leaves the reader. A table goes back to what it was
-  // opened from, the two columns or the single column. The column is left
-  // for the terminal, as the two columns are, and has a button beside that
-  // one for the two columns, which are the document's other view and not
-  // the way out of this one.
+  // sign (signViewButton). Each view has one way out, the last button in
+  // its bar, an arrow before the sign of where it leaves the reader: a
+  // table's is the single column, whatever it was opened from, and the
+  // column's is the terminal alone, the document rolled up to come back
+  // to. (The column had a cross beside it that closed the document, until
+  // 2026-12-07: a cross at the corner of a view that fills the window read
+  // as the window's own, and a document rolled up costs nothing to keep.)
+  // The two columns are the document's other view, not a way out, and wear
+  // their sign alone.
   function name(entry) {
     const column = entry.anchorId == null;
     host.setAttribute('aria-label', column ? VIEW_NAMES.column : VIEW_NAMES.table);
     entry.count.title = column ? 'Go to the next one waiting' : 'Open the next one waiting';
-    const to = column ? 'terminal' : entry.back;
-    // An arrow before the sign of the view a table goes back to: the table
-    // was opened over it. The column's way out is a place of its own, the
-    // terminal, and wears its sign alone. The arrow is drawn, not read out,
-    // so the button's name is the view's.
-    signViewButton(entry.close, to, { back: !column });
-    entry.close.title = {
-      terminal: 'Terminal only (Esc)',
-      column: 'Back to Single column (Esc)',
-      pages: 'Back to Two columns (Esc)',
-    }[to];
+    // The arrow is drawn, not read out, so the button's name is the view's.
+    signViewButton(entry.close, column ? 'terminal' : 'column', { back: true });
+    entry.close.title = column ? 'Terminal only (Esc)' : 'Back to Single column (Esc)';
     entry.pages.hidden = !column;
-    entry.shut.hidden = !column;
   }
 
   // One view for the other on the screen this one already has: a table
@@ -556,16 +576,15 @@ function createFullView(host, { onClose, onPages, onShut, onExit, onReattached, 
     host.classList.add(kind);
     current.kind = kind;
     current.anchorId = anchorId;
-    // A table is swapped to from the column, and goes back to it.
-    current.back = column ? 'pages' : 'column';
     current.style.textContent = column ? '' : tableFocusRules(anchorId);
     if (column) host.style.removeProperty('--md-table-columns');
     for (const toast of host.querySelectorAll('.md-full-view-toast')) toast.remove();
     name(current);
-    // The terminal is the column's: home while a table has the screen.
+    // The terminal stays in the view, and goes from beside the column to
+    // under the table and back at the width it has.
     if (terminal && current.slot) {
-      if (column) { terminal.reserve(current.slot, { column: columnOf() }); showTerminal(current); }
-      else terminal.undock();
+      terminal.reserve(current.slot, placeOf(kind));
+      showTerminal(current);
     }
     return true;
   }
@@ -605,18 +624,13 @@ function createFullView(host, { onClose, onPages, onShut, onExit, onReattached, 
     const send = button('Send', 'md-full-view-send', 'Send everything waiting', onSend);
     const pages = signViewButton(button('', 'md-full-view-pages', 'Two columns: the document as two pages side by side', onPages), 'pages');
     const close = button('', 'md-full-view-close', '', onClose);
-    // The column is where a document is read, so it is closed from there
-    // too, as the band's own bar closes it.
-    const shut = button('\u2715', 'md-full-view-shut', 'Close the document', onShut);
-    shut.setAttribute('aria-label', 'Close the document');
     pending.append(count, send);
-    bar.append(space, pending, pages, close, shut);
+    bar.append(space, pending, pages, close);
     const kind = column ? COLUMN_CLASS : FOCUS_CLASS;
-    // The column has the terminal beside it; a table opened from the pages
-    // has the screen to itself.
-    const slot = column && terminal ? document.createElement('div') : null;
+    // Either view has the terminal in it: beside the column, under a table.
+    const slot = terminal ? document.createElement('div') : null;
     if (slot) slot.className = 'md-full-view-terminal';
-    current = { anchorId, kind, back: 'pages', style, bar, slot, pending, count, send, pages, close, shut, asked: false, entered: false };
+    current = { anchorId, kind, style, bar, slot, pending, count, send, pages, close, asked: false, entered: false };
     host.classList.add(VIEW_CLASS, kind, SURFACE_CLASS);
     host.setAttribute('role', 'region');
     name(current);
@@ -626,7 +640,7 @@ function createFullView(host, { onClose, onPages, onShut, onExit, onReattached, 
     // Under either view the terminal keeps the size it has: the window is
     // about to change its own.
     if (terminal) terminal.hold();
-    if (slot) terminal.reserve(slot, { column: columnOf() });
+    if (slot) terminal.reserve(slot, placeOf(kind));
     // A window still on its way back from the last view is asked when it
     // has arrived (still()); until then the view fills the window it has.
     if (moving !== 'out') request(current);

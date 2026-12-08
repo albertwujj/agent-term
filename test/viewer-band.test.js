@@ -56,6 +56,22 @@ band.hide();
 band.show();
 assert.ok(band.shell.classList.contains('vb-unseen'), 'moves alone do not acknowledge content');
 band.setUnseen(false);
+// What the bar says of what is behind it: the agent's content unseen, the
+// user's own unsent (the handle flashes slowly for the second, rolled up).
+band.setUnsent(true);
+assert.ok(band.shell.classList.contains('vb-unsent') && band.bar.getAttribute('aria-description') === 'Unsent changes', 'a viewer says something waits to be sent');
+band.setUnseen(true);
+assert.equal(band.bar.getAttribute('aria-description'), 'Unseen updates, Unsent changes', 'the bar says both when both are so');
+band.setUnseen(false);
+assert.equal(band.bar.getAttribute('aria-description'), 'Unsent changes', 'and each alone when the other is over');
+band.setUnsent(false);
+assert.ok(!band.shell.classList.contains('vb-unsent') && !band.bar.hasAttribute('aria-description'), 'sent, it says nothing');
+{
+  const css = document.getElementById('viewer-band-style').textContent;
+  assert.match(css, /\.vb-shell\.hidden\.vb-unsent \.vb-bar:not\(:hover\) \{ animation: vb-unsent-bar \d+ms ease-in-out infinite; \}/,
+    'the flash is the rolled-up handle\'s alone, and goes on until it is told otherwise');
+  assert.match(css, /prefers-reduced-motion: reduce\) \{\s*\.vb-shell\.hidden\.vb-unsent \.vb-bar:not\(:hover\) \{\s*animation: none;/, 'at rest where motion is not wanted');
+}
 band.toggleFullSize(); // back to the split for the gesture tests
 
 (async () => {

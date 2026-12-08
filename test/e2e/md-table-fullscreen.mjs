@@ -102,7 +102,7 @@ try {
   };
   // A point in cell (row, col) of the first table of the left page's copy
   // (the copy full screen shows): on its first word, or just after its last.
-  const point = (row, col, where = 'word') => page.evaluate(([row, col, where]) => {
+  const pointAt = (row, col, where = 'word') => page.evaluate(([row, col, where]) => {
     const cell = document.querySelector('.primary .md-viewer-body table').querySelectorAll('tr')[row].children[col];
     const box = cell.getBoundingClientRect();
     const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
@@ -124,6 +124,25 @@ try {
     const last = letter(lastNode, lastNode.data.search(/\S\s*$/));
     return { x: last.right + 4, y: last.top + last.height / 2 };
   }, [row, col, where]);
+  // A table alone has the view's upper half: a row under the foot of it is
+  // scrolled up to it first, as the reader would.
+  const reach = (row, col) => page.evaluate(([row, col]) => {
+    if (!document.querySelector('.md-viewer-scroll').classList.contains('md-table-focus')) return;
+    const pane = document.querySelector('.primary .md-page-viewport');
+    const table = document.querySelector('.primary .md-viewer-body table');
+    const box = table.querySelectorAll('tr')[row].children[col].getBoundingClientRect();
+    const clip = pane.getBoundingClientRect();
+    const head = table.tHead ? table.tHead.getBoundingClientRect().height : 0;
+    // An open edit's note is docked on the foot of the half, over its rows.
+    const strip = document.querySelector('.md-editing-strip');
+    const foot = Math.min(clip.bottom, strip && strip.getClientRects().length ? strip.getBoundingClientRect().top : clip.bottom) - 4;
+    if (box.bottom > foot) pane.scrollTop += box.bottom - foot;
+    else if (row > 0 && box.top < clip.top + head) pane.scrollTop -= clip.top + head - box.top;
+  }, [row, col]);
+  const point = async (row, col, where) => {
+    await reach(row, col);
+    return pointAt(row, col, where);
+  };
   const click = async (row, col, where) => {
     const p = await point(row, col, where);
     await page.mouse.click(p.x, p.y);
@@ -201,6 +220,34 @@ try {
   });
   const left = () => page.waitForFunction(() => !document.fullscreenElement
     && !document.querySelector('.md-viewer-scroll').classList.contains('md-table-focus'));
+  // A table is left for the single column, whichever view it was opened
+  // from; the two columns are one press from there.
+  const inColumn = () => page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus'));
+  const toPages = async () => {
+    await inColumn();
+    await page.waitForTimeout(500);
+    await page.getByRole('button', { name: 'Two columns', exact: true }).click();
+    await page.waitForFunction(() => !document.querySelector('.md-viewer-scroll').classList.contains('md-full-view'));
+    await page.waitForTimeout(500);
+  };
+  // The table has the view's upper half, the terminal the lower.
+  const halves = () => page.evaluate(() => {
+    const view = document.querySelector('.md-viewer-scroll').getBoundingClientRect();
+    const pane = document.querySelector('.primary .md-page-viewport').getBoundingClientRect();
+    const bar = document.querySelector('.md-full-view-bar').getBoundingClientRect();
+    const sides = [...document.querySelectorAll('.md-full-view-terminal .at-terminal-side')];
+    const side = sides[0] ? sides[0].getBoundingClientRect() : null;
+    return {
+      sides: sides.length, under: !!sides[0] && sides[0].classList.contains('under'),
+      terminalIn: !!sides[0] && sides[0].contains(document.getElementById('terminal')),
+      across: !!side && Math.abs(side.width - view.width) <= 1,
+      tableShare: Math.round(100 * (pane.bottom - view.top) / (bar.top - view.top)) / 100,
+      gap: side ? Math.round(side.top - pane.bottom) : null,
+      toBar: !!side && Math.abs(side.bottom - bar.top) <= 1,
+      out: ((out) => `${out.textContent}${out.getAttribute('aria-label')}`)(document.querySelector('.md-full-view-close')),
+      pagesButton: !document.querySelector('.md-full-view-pages').hidden,
+    };
+  });
   // The window's own key path: Playwright's keys skip the browser's handling
   // of Esc in full screen, which is the thing to test here.
   const windowKey = (keyCode) => app.evaluate(({ BrowserWindow }, keyCode) => {
@@ -231,6 +278,11 @@ try {
   const bandTop = await page.evaluate(() => Math.round(document.querySelector('.vb-shell.vb-md').getBoundingClientRect().top));
   assert.ok(bandTop > 0, `the session's bar is over the view: ${bandTop}`);
   assert.deepEqual([v.viewport.left, v.viewport.top, v.viewport.right], [0, bandTop, v.window.width]);
+  let half = await halves();
+  assert.ok(half.sides === 1 && half.under && half.terminalIn && half.across && half.toBar,
+    `the terminal is under the table: one side, as wide as the view, down to the view's bar (${JSON.stringify(half)})`);
+  assert.ok(half.tableShare > 0.44 && half.tableShare < 0.56 && half.gap >= 0 && half.gap < 12, `each has half of the view (${JSON.stringify(half)})`);
+  assert.deepEqual([half.out, half.pagesButton], ['\u2190Single column', false], 'and the view has one way out: to the single column');
   assert.deepEqual(v.washed, [], 'it opens with nothing armed');
   assert.equal(v.hint, '');
   assert.equal(v.activeIn, 'table view', 'the keyboard is the view\'s: the window under it is inert');
@@ -240,7 +292,8 @@ try {
   await page.keyboard.press('PageDown');
   await page.waitForTimeout(200);
   v = await view();
-  assert.ok(v.scroll.top > 400, `PageDown scrolls a screenful (${v.scroll.top})`);
+  assert.ok(v.scroll.top > (v.viewport.bottom - v.viewport.top) * 0.6 && v.scroll.top < v.viewport.bottom - v.viewport.top,
+    `PageDown scrolls a screenful of the table's half (${v.scroll.top} of ${v.viewport.bottom - v.viewport.top})`);
   assert.equal(v.head.top, bandTop, 'the header row stays at the top of the view');
   const paged = v.scroll.top;
   await page.keyboard.press('ArrowDown');
@@ -306,15 +359,17 @@ try {
   await page.mouse.wheel(0, -2000);
   await page.waitForTimeout(400);
   // The gap is as tall as what is typed: a second line moves the rows below.
-  const nextTop = await rowTop(6);
+  const nextTop = (await rowTop(6)) - (await rowTop(5));
   await page.keyboard.press('Shift+Enter');
   await page.keyboard.type('and this one');
   await page.keyboard.press('Shift+Enter');
   await page.keyboard.type('and a third line');
   await page.waitForTimeout(400);
   const grown = await view();
-  assert.ok(grown.card.bottom > v.card.bottom, 'the box grows with its text');
-  assert.ok(await rowTop(6) > nextTop && await rowTop(6) >= grown.card.bottom, 'and the rows below move with it');
+  // In the table's half the box may already rest on the foot of it: the
+  // table scrolls for what is typed, and the box is taller where it is.
+  assert.ok(grown.card.bottom - grown.card.top > v.card.bottom - v.card.top, 'the box grows with its text');
+  assert.ok((await rowTop(6)) - (await rowTop(5)) > nextTop && await rowTop(6) >= grown.card.bottom, 'and the rows below move with it');
   assert.equal(grown.activeIn, 'composer', 'the keyboard stays in it');
   assert.equal(await page.locator('.md-comment-card .md-card-grip').isVisible(), false, 'a box that covers nothing has no grip');
   for (let i = 0; i < '\nand this one\nand a third line'.length; i++) await page.keyboard.press('Backspace');
@@ -408,16 +463,27 @@ try {
   assert.equal(v.activeIn, 'table view', 'the keyboard stays with the view');
   console.log('PASS a click at a cell\'s end edits in place, with the note docked, and Esc reverts');
 
-  // --- Close with an edit open: the edit and the queued comment are on the page ---
+  // --- Left with an edit open: the edit and the queued comment are in the column, and on the pages ---
   await click(4, 1, 'after');
   await page.keyboard.type(' lead');
   await page.waitForTimeout(200);
-  await page.getByRole('button', { name: 'Two columns', exact: true }).click();
-  await left();
-  await page.waitForTimeout(500);
+  await page.locator('.md-full-view-close').click();
+  await inColumn();
+  await page.waitForTimeout(600);
+  v = await view();
+  await shot('column-after-close');
+  assert.equal(v.editing, false, 'the open edit is committed, as by a click elsewhere');
+  assert.deepEqual([v.left.queued, v.left.notes, v.left.inserted], [['check this note'], 1, [' lead']],
+    'the table opened from the pages is left for the single column, with the queued comment and the pending edit in it');
+  const inMiddle = await page.evaluate(() => {
+    const pane = document.querySelector('.primary .md-page-viewport').getBoundingClientRect();
+    const table = document.querySelector('.primary .md-viewer-body table').getBoundingClientRect();
+    return { top: Math.round(table.top - pane.top), bottom: Math.round(table.bottom - pane.top), height: Math.round(pane.height) };
+  });
+  assert.ok(inMiddle.top < inMiddle.height / 2 && inMiddle.bottom > inMiddle.height / 2, `with the table across the middle of the column's screen (${JSON.stringify(inMiddle)})`);
+  await toPages();
   v = await view();
   await shot('page-after-close');
-  assert.equal(v.editing, false, 'the open edit is committed, as by a click elsewhere');
   for (const copy of [v.left, v.right]) {
     assert.deepEqual(copy.queued, ['check this note'], 'the queued comment is on both pages');
     assert.equal(copy.notes, 1, 'the pending edit rests on both pages');
@@ -533,7 +599,9 @@ try {
     assert.deepEqual(copy.queued, ['check this note', 'second'], 'a comment queued full screen is on both pages');
   }
   assert.equal(v.expandShown, true, 'the table is armed again, as it was when it opened');
-  console.log('PASS Esc backs out of a comment, then the armed cell, then full screen');
+  assert.ok(await page.evaluate(() => document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus')), 'in the single column, which Esc leaves the table for');
+  await toPages();
+  console.log('PASS Esc backs out of a comment, then the armed cell, then the table, to the single column');
 
   // --- a table closed while the window is still going full screen ---
   // macOS animates the window in, and a close inside that animation used to
@@ -550,11 +618,13 @@ try {
   await page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-table-focus'));
   await page.keyboard.press('Escape');
   await left();
+  await inColumn();
   v = await view();
   assert.deepEqual(v.left.queued, ['check this note', 'second']);
-  assert.ok(v.shownBlocks.includes('h1'), 'the page is back');
+  assert.ok(v.shownBlocks.includes('h1'), 'the document is back, in the column');
   // Opened again while the window is on its way back.
-  await page.mouse.dblclick(header.x, header.y);
+  const again = await point(0, 1);
+  await page.mouse.dblclick(again.x, again.y);
   await entered();
   await page.waitForTimeout(2500); // both animations, whichever order they ran in
   // Where a view fills the window the window is not moved at all: it is as
@@ -689,15 +759,17 @@ try {
   assert.deepEqual(v.shownBlocks.filter((name) => name === 'table' || name === 'p' || name === 'h1'), ['table'], 'and is still the one thing shown');
   console.log('PASS a refresh that renumbers and rewrites the table keeps it full screen');
 
-  // --- the agent deletes the table: the page comes back ---
+  // --- the agent deletes the table: the document comes back, in the column ---
   await app.evaluate((_electron, source) => { globalThis.__doc = { source, mtimeMs: 3 }; },
     sourceWith({ table: ['The table is gone.'] }));
   await left();
+  await inColumn();
   await page.waitForTimeout(500);
   v = await view();
-  assert.ok(v.shownBlocks.includes('h1'), 'the page is back when the table is gone');
+  assert.ok(v.shownBlocks.includes('h1') && v.shownBlocks.includes('p'), 'the document is back when the table is gone');
+  await toPages();
   await windowIs(false, 'and the window has left full screen');
-  console.log('PASS a table deleted under full screen gives the page back');
+  console.log('PASS a table deleted under full screen gives the document back');
 
   // --- a wide table scrolls sideways; what is docked stays on screen ---
   await app.evaluate((_electron, source) => { globalThis.__doc = { source, mtimeMs: 4 }; globalThis.__store = { version: 1, turn: 9, threads: [] }; }, sourceWith());
@@ -725,6 +797,7 @@ try {
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await left();
+  await toPages();
   await page.setViewportSize({ width: 1500, height: 900 });
   await page.waitForTimeout(700);
   console.log('PASS a table wider than the screen scrolls sideways under a composer that stays put');

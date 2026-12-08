@@ -1654,6 +1654,7 @@ function createMarkdownViewer({
       return { top: m.top, cellHeight: m.height / m.rows };
     },
     onShow: ({ byAgent = false } = {}) => {
+      band.setUnsent(false);
       updateBottomSpacer();
       scheduleSpreadLayout();
       scheduleArticleImageSettle();
@@ -1663,6 +1664,10 @@ function createMarkdownViewer({
     // show — close it (clearing its highlights) so Ctrl-F targets the terminal.
     onHide: () => {
       fullscreenViewer.close(false);
+      // Rolled up over what is typed and not sent (queued comments, edits,
+      // reply drafts, a comment or an edit still open): the handle says so
+      // for as long as it is rolled up.
+      band.setUnsent(pendingBatchCount() > 0 || !!getActiveMarkdownCommentText() || !!state.editing);
       // Rolled up from the column, the band comes back in it (resumeColumn).
       state.columnResume = columnPlaceNow();
       exitFullView({ rearm: false });
@@ -1764,7 +1769,7 @@ function createMarkdownViewer({
       // key events below also update a pointer already resting on the button.
       copyBtn.button.addEventListener('pointerenter', handleCopyModifier);
       copyBtn.button.addEventListener('pointermove', handleCopyModifier);
-      const expandTableBtn = signViewButton(band.makeBtn('', 'Table only: this table alone, filling the window (or double-click its header)', () => {
+      const expandTableBtn = signViewButton(band.makeBtn('', 'Table only: this table alone, as wide as the window, with the terminal under it (or double-click its header)', () => {
         enterTableFocus(state.activeTarget);
       }), 'table');
       expandTableBtn.classList.add('md-expand-table');
@@ -1865,7 +1870,6 @@ function createMarkdownViewer({
     fullView = createFullView(scroll, {
       onClose: () => backFromFullView(),
       onPages: () => showPagesFromColumn(),
-      onShut: () => band.close(),
       // The screen was taken away (the window left full screen): all the way
       // out to the pages, which are then what is shown.
       onExit: () => { state.layout = 'pages'; exitFullView({ all: true }); },
@@ -9130,7 +9134,13 @@ function createMarkdownViewer({
       if (image !== state.activeImage && !state.activeCard && !state.threadReply) {
         armBlock(target, { image, link: image.closest('a[href]') });
       }
-      openImageInspector(fullscreenViewer, image, state.columnFocus ? () => focusViewer() : restoreSpreadOnClose());
+      // Closed, it leaves the reader in the column: the one it is over, or
+      // the one an image expanded from the pages is left for. A page whose
+      // views take the screen itself (no preload: a harness) gets its pages
+      // back, since the screen just given up cannot be taken again unasked.
+      const fills = !!(window.pty && window.pty.viewsFillWindow);
+      openImageInspector(fullscreenViewer, image, state.columnFocus ? () => focusViewer()
+        : (fills ? columnOnClose(target, image) : restoreSpreadOnClose()));
       return;
     }
 
@@ -9156,9 +9166,11 @@ function createMarkdownViewer({
     return state.tableFocus ? getAnchorElement({ id: state.tableFocus.anchorId }) : null;
   }
 
-  // From a page the table takes the screen. From the column, whose measure
-  // is a paragraph's and too narrow for a table of many columns, it takes
-  // the column's place on the screen the column has, and gives it back.
+  // The column's measure is a paragraph's and too narrow for a table of
+  // many columns: alone, a table has the view's width, in its upper half,
+  // with the terminal in the half under it (full-view.js). From the column
+  // it takes the column's place on the screen the column has, and gives it
+  // back; from a page it takes the screen, and gives it to the column.
   function enterTableFocus(table) {
     if (!band.isOpen() || state.tableFocus || !fullView || fullscreenViewer.isOpen()) return false;
     if (!table || table.tagName !== 'TABLE' || !table.isConnected) return false;
@@ -9175,23 +9187,36 @@ function createMarkdownViewer({
     closeSearchForViewChange();
     const shown = getAnchorElement({ id: anchorId });
     if (!shown) return false;
-    // The column, put by: where its table is on the screen is where the
-    // column is found again, whatever is written above it meanwhile.
-    const column = state.columnFocus;
-    const vp = column ? viewportRectOf(state.primaryPane) : null;
+    // A table is left for the column, whichever view it was opened from:
+    // the column is where a document is worked on, and a way out that led
+    // to one of two places was one more thing to keep in mind. Opened from
+    // the column, the column is put by: where its table is on the screen
+    // is where the column is found again, whatever is written above it
+    // meanwhile. Opened from the pages, the column it is left for is made
+    // here, and has the table in the middle of its screen.
+    const over = state.columnFocus;
+    const vp = over ? viewportRectOf(state.primaryPane) : null;
+    const column = over || {
+      hold: null,
+      focusBefore,
+      jumped: false,
+      stepped: null,
+      page: { top: state.primaryPane.scrollTop, gridTop: state.spreadGridTop, token: state.openToken },
+    };
+    state.layout = 'column';
     state.tableFocus = {
       anchorId,
       nextAnchorId: null,
       armed,
       pane,
-      focusBefore: column ? column.focusBefore : focusBefore,
+      focusBefore: column.focusBefore,
       // The pages under either view, for when the screen is given up.
-      page: column ? column.page : { top: state.primaryPane.scrollTop, gridTop: state.spreadGridTop, token: state.openToken },
-      column: column ? { focus: column, at: vp ? shown.getBoundingClientRect().top - vp.top : COLUMN_HEAD } : null,
+      page: column.page,
+      column: { focus: column, at: over ? (vp ? shown.getBoundingClientRect().top - vp.top : COLUMN_HEAD) : 'middle' },
     };
-    if (column) {
-      column.hold = null;
-      column.stepped = null;
+    if (over) {
+      over.hold = null;
+      over.stepped = null;
       state.columnFocus = null;
       fullView.swap(anchorId);
     } else {
@@ -9314,10 +9339,13 @@ function createMarkdownViewer({
     return state.tableFocus ? exitTableFocus(options) : exitColumnFocus(options);
   }
 
-  // The bar's button out and Esc: a table goes back to the view it was
-  // opened from; the column is left for the terminal, the band rolled up
-  // with the column to come back to (onHide, resumeColumn). The two pages
-  // are the document's other view and have their own button (onPages).
+  // The bar's button out and Esc. A table goes back to the column, whichever
+  // view it was opened from. The column is left for the terminal: the band
+  // rolls up, with the column to come back to (onHide, resumeColumn), and
+  // the document is not closed. Nothing typed and not sent is lost that
+  // way, the handle says while there is some (onHide), and what the agent
+  // writes next brings the band back (viewer-band.js). The two pages are
+  // the document's other view and have their own button (onPages).
   function backFromFullView() {
     if (state.tableFocus || !state.columnFocus) return exitFullView();
     // A window still on its way into full screen is left when it has arrived.
@@ -10508,6 +10536,25 @@ function createMarkdownViewer({
   // image's panel over the column's.
   function imageOpensOverColumn() {
     return !!state.columnFocus && !state.tableFocus && !!(window.pty && window.pty.viewsFillWindow);
+  }
+
+  // An image expanded from the pages is left for the column, as a table
+  // is: the column on the image's block, in the middle of its screen, the
+  // image still the reader's selection, as it is when the column is what
+  // it was expanded from.
+  function columnOnClose(block, image) {
+    const restore = restoreSpreadOnClose();
+    const id = getAnchorIdForTarget(block);
+    const nth = Array.from(block.querySelectorAll('img')).indexOf(image);
+    const token = state.openToken;
+    return () => {
+      restore();
+      if (!band.isOpen() || token !== state.openToken) return;
+      if (!enterColumnFocus(getAnchorElement({ id }))) return;
+      const shown = getAnchorElement({ id });
+      const again = shown ? shown.querySelectorAll('img')[nth] : null;
+      if (again && !state.activeCard && !state.threadReply) armBlock(shown, { image: again, link: again.closest('a[href]') });
+    };
   }
 
   function restoreSpreadOnClose() {

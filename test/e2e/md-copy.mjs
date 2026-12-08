@@ -169,11 +169,22 @@ try {
   const tableFits = await expandedTable.locator('.primary .md-page-viewport')
     .evaluate((el) => el.scrollWidth <= el.clientWidth);
   assert.equal(tableFits, true);
+  // The table is left for the single column, with the table the reader's
+  // selection there; the two columns are one press from it.
+  const column = page.getByRole('region', { name: 'Single column' });
+  const toPages = async () => {
+    await column.getByRole('button', { name: 'Two columns' }).click();
+    await column.waitFor({ state: 'detached' });
+  };
   await page.keyboard.press('Escape');
   await expandedTable.waitFor({ state: 'detached' });
+  await column.waitFor();
+  // The table is still what a copy takes (once the last copy's tick is over).
+  await page.waitForFunction(() => document.querySelector('.md-copy-body').textContent === '⧉ table');
+  assert.equal(await column.evaluate((view) => view === document.activeElement), true, 'and the keyboard is the column\'s');
+  await toPages();
   assert.equal(await titleBar.textContent(), titleBeforeExpand);
-  assert.equal(await expandTable.evaluate((button) => button === document.activeElement), true);
-  console.log('PASS expanding a table fits the same columns and returns focus to the selected table');
+  console.log('PASS expanding a table fits the same columns and is left for the single column with the table selected');
 
   const bodyWord = await page.locator('.md-viewer-body td').filter({ hasText: 'Unreachable' }).first().evaluate((cell) => {
     const range = new Range();
@@ -187,9 +198,12 @@ try {
 
   await page.locator('.md-viewer-body thead th').filter({ hasText: 'Lab' }).first().dblclick();
   await page.waitForFunction(() => !!document.querySelector('.md-table-focus:is(:fullscreen, :popover-open)'));
-  await expandedTable.getByRole('button', { name: 'Two columns' }).click();
+  assert.equal(await expandedTable.getByRole('button', { name: 'Two columns' }).count(), 0, 'a table alone has one way out, to the single column');
+  await expandedTable.getByRole('button', { name: 'Single column' }).click();
   await expandedTable.waitFor({ state: 'detached' });
-  assert.equal(await expandTable.isVisible(), true);
+  await column.waitFor();
+  assert.equal(await expandTable.isVisible(), true, 'the table is armed in the column it is left for');
+  await toPages();
   console.log('PASS double-clicking a table header expands it and body text keeps native selection');
 
   // A source copy replaces the rich clipboard, rather than leaving stale HTML.
@@ -350,6 +364,9 @@ try {
     }
   }
   assert.ok(panned !== null && Math.abs(panned - 100) < 1, `panning follows the entire drag (${panned})`);
+  // This page has no preload, so its views take the screen itself and an
+  // image closes to the pages it was expanded from; in the app it closes to
+  // the single column (md-image-column.mjs).
   await page.keyboard.press('Escape');
   await expanded.waitFor({ state: 'detached' });
   assert.equal(await page.locator('img.md-copy-image').getAttribute('alt'), 'Wide diagram');

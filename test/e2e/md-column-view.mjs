@@ -344,6 +344,9 @@ try {
   // --- Esc backs out of what is armed, then leaves for the terminal; the band shown again is the column, where it was ---
   const terminalOnly = () => page.evaluate(() => ({
     rolledUp: document.querySelector('.vb-shell.vb-md').classList.contains('hidden'),
+    // What the rolled-up handle is doing: flashing for unsent work, or at rest.
+    handle: getComputedStyle(document.querySelector('.vb-shell.vb-md .vb-bar')).animationName,
+    unsent: document.querySelector('.vb-shell.vb-md').classList.contains('vb-unsent'),
     keyboard: document.getElementById('terminal').contains(document.activeElement),
     home: document.getElementById('terminal').parentNode === document.body,
   }));
@@ -374,15 +377,17 @@ try {
   assert.equal(under.drawn, barOverPages, 'the bar over the column is drawn as it is over the pages');
 
   // The band's bar is under the column, so what it holds is in the
-  // column's: the document's name, the copy button, the two columns, the
-  // terminal as the way out, and the document's close.
+  // column's: the document's name, the copy button, the two columns, and
+  // the terminal as the one way out, behind an arrow. No cross: the
+  // document is not closed from the column.
   const bar = await page.evaluate(() => {
     const el = document.querySelector('.md-full-view-bar');
     const title = el.querySelector('.md-full-view-title');
     const box = title.getBoundingClientRect();
     return {
       buttons: [...el.querySelectorAll('button')].filter((b) => !b.hidden && b.getClientRects().length)
-        .map((b) => (b.classList.contains('md-copy-body') ? 'copy' : (b.querySelector('svg.at-view-sign') ? `sign of ${b.getAttribute('aria-label')}` : b.textContent))),
+        .map((b) => (b.classList.contains('md-copy-body') ? 'copy'
+          : (b.querySelector('svg.at-view-sign') ? `${b.querySelector('.at-view-back') ? 'arrow and ' : ''}sign of ${b.getAttribute('aria-label')}` : b.textContent))),
       // A button that goes to a view wears its sign, drawn in the button's ink and inside it.
       signs: [...el.querySelectorAll('button svg.at-view-sign')].filter((s) => s.getClientRects().length).map((s) => {
         const r = s.getBoundingClientRect();
@@ -400,8 +405,8 @@ try {
       })(),
     };
   });
-  assert.deepEqual(bar.buttons, ['copy', 'sign of Two columns', 'sign of Terminal only', '\u2715'],
-    'the column\'s bar holds the copy button, the two columns, the terminal as its way out, and the document\'s close');
+  assert.deepEqual(bar.buttons, ['copy', 'sign of Two columns', 'arrow and sign of Terminal only'],
+    'the column\'s bar holds the copy button, the two columns, and the terminal as its one way out');
   assert.deepEqual(bar.signs, ['15x15 inside in its ink', '15x15 inside in its ink'], 'the two views\' signs are drawn inside their buttons');
   assert.ok(bar.title === DOC && bar.titleShown && !bar.overlap, `and the document's name (${JSON.stringify(bar)})`);
   assert.equal(bar.sizes.length, 1, `the band's buttons there are the bar's size of button: ${bar.sizes}`);
@@ -419,6 +424,7 @@ try {
   await shot('terminal-after-column');
   assert.ok(!v.column && !v.fullscreen && alone.rolledUp && alone.home, `Esc leaves the column for the terminal: the band is rolled up (${JSON.stringify([v, alone])})`);
   assert.ok(alone.keyboard, 'and the keyboard is the terminal\'s');
+  assert.ok(!alone.unsent && !alone.handle.includes('vb-unsent-bar'), `with everything sent, the handle does not say something waits (${JSON.stringify(alone)})`);
   assert.equal((await underBar()).drawn, barOverPages, 'and the bar is as it was, over the terminal too');
   await toggleChord();
   await entered();
@@ -521,7 +527,7 @@ try {
   await page.waitForTimeout(400);
   const inColumn = await tableView();
   assert.ok(inColumn.column && inColumn.tableWidth < 700 && inColumn.tableTop > 0, `in the column the table is as narrow as the text (${JSON.stringify(inColumn)})`);
-  assert.equal(inColumn.out, 'Terminal only', 'the column\'s button out names where it goes: the terminal');
+  assert.equal(inColumn.out, '\u2190Terminal only', 'the column\'s button out names where it goes, behind an arrow: the terminal');
   screenChanges = 0;
   let h = await headerPoint();
   await page.mouse.dblclick(h.x, h.y);
@@ -531,6 +537,29 @@ try {
   await shot('table-over-column');
   assert.ok(t.table && !t.column && t.fullscreen, `a double click on its header row opens the table full screen (${JSON.stringify(t)})`);
   assert.ok(t.tableWidth > t.width - 80 && t.paragraphs === 0, `alone and as wide as the screen (${JSON.stringify(t)})`);
+  // The table has the upper half; the terminal is under it, as wide as the view.
+  const halves = await page.evaluate(() => {
+    const view = document.querySelector('.md-viewer-scroll').getBoundingClientRect();
+    const pane = document.querySelector('.primary .md-page-viewport').getBoundingClientRect();
+    const sides = [...document.querySelectorAll('.md-full-view-terminal .at-terminal-side')];
+    const side = sides[0] ? sides[0].getBoundingClientRect() : null;
+    const bar = document.querySelector('.md-full-view-bar').getBoundingClientRect();
+    const head = document.querySelector('.primary .md-viewer-body table thead').getBoundingClientRect();
+    return {
+      sides: sides.length, under: !!sides[0] && sides[0].classList.contains('under'),
+      terminalIn: !!sides[0] && sides[0].contains(document.getElementById('terminal')),
+      across: !!side && Math.abs(side.width - view.width) <= 1,
+      tableShare: (pane.bottom - view.top) / (bar.top - view.top), sideTop: side ? side.top - pane.bottom : null,
+      sideToBar: side ? Math.abs(side.bottom - bar.top) <= 1 : false,
+      headOnScreen: head.top >= pane.top - 1 && head.bottom <= pane.bottom,
+      scrolls: document.querySelector('.primary .md-page-viewport').scrollHeight > pane.height + 40,
+    };
+  });
+  assert.ok(halves.sides === 1 && halves.under && halves.terminalIn && halves.across && halves.sideToBar,
+    `the terminal is under the table, one side as wide as the view, down to the bar (${JSON.stringify(halves)})`);
+  assert.ok(halves.tableShare > 0.44 && halves.tableShare < 0.56 && halves.sideTop >= 0 && halves.sideTop < 12,
+    `each has half of the view (${JSON.stringify(halves)})`);
+  assert.ok(halves.headOnScreen, `and the table's header row is on screen in its half (${JSON.stringify(halves)})`);
   assert.equal(screenChanges, 0, 'on the screen the column had: the window does not move');
   assert.equal(t.out, '\u2190Single column', 'its button out names the column it goes back to, behind an arrow');
   under = await underBar();
@@ -562,7 +591,7 @@ try {
   assert.ok(t.column && !t.table && t.fullscreen, `Esc gives the screen back to the column (${JSON.stringify(t)})`);
   assert.ok(Math.abs(t.tableTop - inColumn.tableTop) <= 2 && t.tableWidth === inColumn.tableWidth, `with its table where it was (${JSON.stringify([inColumn, t])})`);
   assert.deepEqual(t.marks, ['Ready'], 'and the comment made in the table is on it');
-  assert.equal(t.out, 'Terminal only', 'and the button out names the terminal again');
+  assert.equal(t.out, '\u2190Terminal only', 'and the button out names the terminal again');
   assert.equal(screenChanges, 0, 'still on the same screen');
   // The bar's Close goes back the same one view.
   h = await headerPoint();
@@ -589,24 +618,29 @@ try {
     assert.ok(!v.column && !v.table && v.secondaryShown, `the screen taken from the table leaves both views for the pages (${JSON.stringify(v)})`);
   }
 
-  // --- the column's bar closes the document ---
+  // --- left with something not sent, the document is rolled up and its handle says so ---
   v = await view();
   if (!v.column) {
     await page.locator('.md-single-column').click();
     await entered();
     await settle();
   }
-  await page.locator('.md-full-view-shut').click();
-  await page.waitForFunction(() => !document.querySelector('.vb-shell.vb-md.open, .vb-shell.vb-md.hidden'), null, { timeout: 8000 });
+  v = await view();
+  assert.equal(v.count, '1 comment', `the comment on the cell is still to be sent (${JSON.stringify(v)})`);
+  await page.locator('.md-full-view-close').click();
+  await left();
   await settle();
-  const shut = await page.evaluate(() => ({
-    view: document.querySelector('.md-viewer-scroll').className,
-    home: document.getElementById('terminal').parentNode === document.body,
-    keyboard: document.getElementById('terminal').contains(document.activeElement),
-    copyHome: !!document.querySelector('.vb-bar .md-copy-body'),
-  }));
-  assert.ok(!shut.view.includes('md-full-view') && shut.home && shut.keyboard && shut.copyHome,
-    `the bar's close closes the document: the terminal is alone, with the keyboard (${JSON.stringify(shut)})`);
+  alone = await terminalOnly();
+  await shot('terminal-with-unsent');
+  assert.ok(alone.rolledUp && alone.home && alone.keyboard, `the column's button out rolls the document up: it is not closed (${JSON.stringify(alone)})`);
+  assert.ok(alone.unsent && alone.handle.includes('vb-unsent-bar'), `and its handle flashes slowly while something waits to be sent (${JSON.stringify(alone)})`);
+  await toggleChord();
+  await entered();
+  await settle();
+  v = await view();
+  assert.ok(v.column && v.count === '1 comment', `shown again, the column has the comment as it was left (${JSON.stringify(v)})`);
+  alone = await terminalOnly();
+  assert.ok(!alone.unsent && !alone.handle.includes('vb-unsent-bar'), `and the flash is over (${JSON.stringify(alone)})`);
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('ALL PASS');

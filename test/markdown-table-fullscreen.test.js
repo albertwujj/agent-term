@@ -244,9 +244,9 @@ async function run() {
     check('and the mark is all that shows of it: no row rests under the table',
       shut().join() === 'comment@1,3,comment@2,1' && inGap().length === 0 && parted().length === 0, [shut(), inGap(), parted()]);
     check('the key guide is in the view\'s bar', !!document.querySelector('.md-full-view-bar .md-bar-hint'));
-    check('the button out names the view it goes back to, with an arrow before its sign', (() => {
+    check('the button out names the view it goes to, the single column, with an arrow before its sign', (() => {
       const out = document.querySelector('.md-full-view-close');
-      return out.getAttribute('aria-label') === 'Two columns' && out.dataset.view === 'pages' && out.title === 'Back to Two columns (Esc)'
+      return out.getAttribute('aria-label') === 'Single column' && out.dataset.view === 'column' && out.title === 'Back to Single column (Esc)'
         && !!out.querySelector('svg.at-view-sign') && out.textContent === '\u2190';
     })());
     // A search full screen is of the table shown, and its bar is the view's.
@@ -322,14 +322,15 @@ async function run() {
     check('the bar counts the edit once it rests', waiting() === '2 comments', waiting());
     press('.md-full-view-close');
     await sleep(30);
-    check('Close gives the page back', !inTable() && !host().hasAttribute('role'));
+    check('the button out leaves the table for the single column, though it was opened from the pages',
+      !inTable() && host().classList.contains('md-column-focus') && host().getAttribute('aria-label') === 'Single column', host().className);
     check('the open edit rests on both pages, as after a click elsewhere', !editing()
       && cells()[1] === 'Search | Yes{ maybe} | Yes | Works on every page'
       && Array.from(document.querySelectorAll('.md-viewer-body')[1].querySelectorAll('ins.md-pending-ins')).map((el) => el.textContent).join() === ' maybe', cells());
     check('the queued comments are on both pages', queued().join() === 'a,b' && queued(1).join() === 'a,b', [queued(), queued(1)]);
     check('and still marked on their own words, past the words typed in before them',
       highlighted().filter((t) => t === 'Works on every page').length === 2 && highlighted().filter((t) => t === 'No').length === 2, highlighted());
-    check('the key guide is back in the band\'s bar', !document.querySelector('.md-full-view-bar') && !!document.querySelector('.md-bar-hint'));
+    check('the key guide stays in the view\'s bar, which is the column\'s now', !!document.querySelector('.md-full-view-bar .md-bar-hint'));
     check('the page\'s cells wear the marks the table did, the edited cell\'s among them, on both pages',
       marked().join(' / ') === 'Yes maybe:  / Works on every page: a / No: b' && marked(1).join(' / ') === marked().join(' / '),
       [marked(), marked(1)]);
@@ -421,6 +422,11 @@ async function run() {
   // --- on the page a cell's notes are shown the same way, in both copies of the table ---
   {
     const both = (read) => `${read(0).join()} | ${read(1).join()}`;
+    // The table was left for the column: the pages are its button away.
+    press('.md-full-view-pages');
+    await sleep(30);
+    check('the column\'s button to the two columns gives the pages back, and the band its key guide',
+      !host().classList.contains('md-full-view') && !host().hasAttribute('role') && !document.querySelector('.md-full-view-bar') && !!document.querySelector('.md-bar-hint'));
     check('back on the page the sent threads rest shut in both copies, as their cells\' marks',
       both(shut) === 'line@1,1,line@1,3,line@2,1 | line@1,1,line@1,3,line@2,1' && both(inGap) === ' | ' && both(parted) === ' | ',
       [both(shut), both(inGap), both(parted)]);
