@@ -2652,9 +2652,10 @@ writes the reference, or answers a question the agent began. The row and
 the link work from the two pages, and nothing more was designed for
 them. A full-screen CLI's alternate screen is not searched. Two copies of
 one document carry the same threads and numbers, and a number then leads
-to the copy read last. The agent's side is a draft: the
-`terminal-discussions` branch of the agent-threads checkout holds the
-guide, and until it is on that repo's main no agent prints a reference.
+to the copy read last. The agent's side is the guide in agent-threads
+(`md/user-intent.md`, "Threads and the terminal"; `contract.md`, "In the
+terminal"), on that repo's main since 2026-12-08. No real agent had been
+run through it when this was written: the tests play the agent's part.
 None of this has been run on Windows or Linux.
 
 Tests: `test/thread-ref.test.js` (what is and is not a reference, the
