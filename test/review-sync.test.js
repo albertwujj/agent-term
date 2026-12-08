@@ -40,6 +40,16 @@ function harness(world, { onRender } = {}) {
     assert.deepStrictEqual(changedInputs(inputs(), inputs({ dirty: true })), ['dirty']);
   });
 
+  await check('a repoint in the journal is a render\'s news; a journal with none is not', () => {
+    // No repoints yet (null), then the agent's first, then another.
+    assert.deepStrictEqual(changedInputs(inputs(), inputs({ anchors: null })), []);
+    assert.deepStrictEqual(changedInputs(inputs(), inputs({ anchors: 'a1' })), ['anchors']);
+    assert.deepStrictEqual(changedInputs(inputs({ anchors: 'a1' }), inputs({ anchors: 'a1' })), []);
+    assert.deepStrictEqual(changedInputs(inputs({ anchors: 'a1' }), inputs({ anchors: 'a2' })), ['anchors']);
+    // The journal unreadable for one poll is no news.
+    assert.deepStrictEqual(changedInputs(inputs({ anchors: 'a1' }), inputs({ anchors: null })), []);
+  });
+
   await check('in sync: no render', async () => {
     const { sync, renders } = harness(inputs());
     assert.deepStrictEqual(await sync.tick(), []);

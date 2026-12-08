@@ -121,6 +121,7 @@ const { DISK_SEARCH_EXTENSIONS } = require('./band-viewable');
 const {
   journalPathForStore,
   parseJournal,
+  repointsKey,
   mergeStoreWithJournal,
   threadAwaitsAgent,
   threadHasAgentEvents,
@@ -5016,11 +5017,15 @@ async function fileHash(p) {
 // the range the package states at this moment, not the one it opened with.
 async function readReviewInputs(pkg, repo) {
   const text = await catFile(pkg);
+  // The agent's repoints: a render judges each thread's anchor with them
+  // applied (review.py reanchor_comments), so a new one needs a render.
+  const repoints = repointsKey(await catFile(pkg.replace(/\.md$/i, '-agent.jsonl')));
   return {
     md: text == null ? null : crypto.createHash('sha1').update(text).digest('hex'),
     diff: await gitDiffHash(repo, text == null ? null : parseScopeArg(text)),
     dirty: await gitDirty(repo),
     head: await gitHead(repo),
+    anchors: repoints ? crypto.createHash('sha1').update(repoints).digest('hex') : null,
   };
 }
 

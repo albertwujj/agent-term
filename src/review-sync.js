@@ -28,6 +28,9 @@ function parseScopeArg(text) {
 //   diff  — hash of `git diff <scope>` for the scope the package names now
 //   dirty — uncommitted tracked changes (the out-of-date banner)
 //   head  — HEAD's sha (the behind / diverged banners)
+//   anchors — hash of the agent's repoints in the journal (null while it has
+//           none): a render re-anchors each thread from them, so a thread the
+//           agent has just repointed stays `lost` on the page until one runs
 // An unreadable probe (null) is no news rather than a change; dirty is a
 // plain boolean, so any flip counts.
 function changedInputs(base, now) {
@@ -36,6 +39,7 @@ function changedInputs(base, now) {
   if (now.diff && now.diff !== base.diff) moved.push('diff');
   if (now.dirty !== base.dirty) moved.push('dirty');
   if (now.head && now.head !== base.head) moved.push('head');
+  if (now.anchors && now.anchors !== base.anchors) moved.push('anchors');
   return moved;
 }
 

@@ -2,6 +2,7 @@ const assert = require('assert');
 const {
   journalPathForStore,
   parseJournal,
+  repointsKey,
   mergeStoreWithJournal,
   threadAwaitsAgent,
   threadHasBeenResolved,
@@ -228,6 +229,20 @@ check('a thread taken to the terminal has a message of the agent\'s that says so
   // Words and the way there in one event.
   const both = mergeStoreWithJournal(store, [{ thread: 't1', body: 'Two readings.', via: 'terminal', status: 'open', ts: 20 }]).threads[0];
   assert.deepStrictEqual([both.messages[1].body, both.messages[1].via], ['Two readings.', 'terminal']);
+});
+
+check('the repoints key moves with a repoint and with nothing else', () => {
+  const reply = JSON.stringify({ thread: 't1', body: 'Reworded.', ts: 10 });
+  const repoint = JSON.stringify({ thread: 't1', anchor: { snippet: 'the new wording' }, ts: 20 });
+  assert.strictEqual(repointsKey(null), '');
+  assert.strictEqual(repointsKey(reply), '');
+  const one = repointsKey([reply, repoint].join('\n'));
+  assert.ok(one);
+  // A reply, a status and a torn last line leave it where it was.
+  assert.strictEqual(repointsKey([reply, repoint, JSON.stringify({ thread: 't1', status: 'resolved', ts: 30 }), '{"thread": "t1", "anch'].join('\n')), one);
+  // A second repoint, or the same quote on another thread, moves it.
+  assert.notStrictEqual(repointsKey([repoint, JSON.stringify({ thread: 't1', anchor: { snippet: 'again' }, ts: 40 })].join('\n')), one);
+  assert.notStrictEqual(repointsKey(JSON.stringify({ thread: 't2', anchor: { snippet: 'the new wording' }, ts: 20 })), one);
 });
 
 console.log(`agent-journal: ${passed} checks passed`);

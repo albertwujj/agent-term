@@ -1686,6 +1686,29 @@ def _fuzzy_reanchor(line_text, snip, old_line, window=3, threshold=0.6):
     return None
 
 
+def _journal_repoints(comments_path):
+    """The agent's repoints, per thread id: the `anchor` fields of its journal
+    events (<stem>-agent.jsonl beside the store), a later event over an earlier
+    one, as every reader of the pair merges them. A torn or foreign line is
+    skipped, and a missing journal has none."""
+    path = comments_path.with_name(
+        re.sub(r"-comments\.json$", "-agent.jsonl", comments_path.name))
+    repoints = {}
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, ValueError):
+        return repoints
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if (isinstance(event, dict) and isinstance(event.get("thread"), str)
+                and isinstance(event.get("anchor"), dict)):
+            repoints.setdefault(event["thread"], {}).update(event["anchor"])
+    return repoints
+
+
 def reanchor_comments(comments_path, index, page_text=""):
     """Re-verdict every existing comment's anchor against the new render.
 
@@ -1696,6 +1719,12 @@ def reanchor_comments(comments_path, index, page_text=""):
     markdown preview, with no side/line) is ok while its quote still appears on
     the page, else lost. The viewer renders this verdict; the agent only has to
     act on `lost` (and on lines it rewrote).
+
+    The anchor judged is the one the thread's readers see: the store's, with the
+    agent's repoints from the journal over it. The agent answers `lost` by
+    appending a repoint there, and the store keeps the old quote until a
+    verdict moves it, so judging the store's alone would leave a repointed
+    thread lost for good.
 
     The verdicts are EMITTED, not applied: they land beside the store as
     <stem>-reanchor.json and the host applies them under its store lock, then
@@ -1708,7 +1737,11 @@ def reanchor_comments(comments_path, index, page_text=""):
         store = json.loads(comments_path.read_text(encoding="utf-8"))
     except Exception:
         return
-    page_norm = " ".join((page_text or "").split())
+    # Quotes are matched with every space taken out. The page's text here has a
+    # space wherever a tag stood (_visible_text), and the viewer's quote, read
+    # from the DOM, has none where inline markup meets a letter or a mark
+    # (`<strong>blocked</strong>:`, `<del>reply</del><ins>Say</ins>`).
+    page_bare = "".join((page_text or "").split())
     # Inverse of the snippet->lines index (line -> normalized text, per file+side),
     # so the fuzzy fallback can ask "what's at/near the anchored line now?" when the
     # exact snippet is gone because the line was edited in place.
@@ -1719,9 +1752,10 @@ def reanchor_comments(comments_path, index, page_text=""):
             for s, ls in (snips or {}).items():
                 for L in ls:
                     m[str(L)] = s
+    repoints = _journal_repoints(comments_path)
     mutations = []
     for t in store.get("threads", []) or []:
-        a = t.get("anchor") or {}
+        a = {**(t.get("anchor") or {}), **repoints.get(t.get("id"), {})}
         snip = " ".join(str(a.get("snippet", "")).split())
         side = a.get("side")
         old_line = str(a.get("line")) if a.get("line") is not None else ""
@@ -1756,9 +1790,8 @@ def reanchor_comments(comments_path, index, page_text=""):
             # When a context (the enclosing line/paragraph) was stored — because the
             # snippet alone is ambiguous — key off the context, so a stray match of
             # a short snippet elsewhere can't read as ok once the real spot moved.
-            ctx = " ".join(str(a.get("context", "")).split())
-            target = ctx or snip
-            status = "ok" if (page_norm and target in page_norm) else "lost"
+            target = "".join((str(a.get("context", "")).strip() or snip).split())
+            status = "ok" if (target and target in page_bare) else "lost"
         mutations.append({"id": t.get("id"), "anchor": a, "anchor_status": status})
     out = comments_path.with_name(
         re.sub(r"-comments\.json$", "-reanchor.json", comments_path.name))

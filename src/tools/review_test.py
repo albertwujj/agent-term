@@ -185,6 +185,77 @@ class DecisionHeadings(unittest.TestCase):
                 self.assertEqual(store.read_bytes(), original)
 
 
+class JournalRepoints(unittest.TestCase):
+    """A thread the agent repointed in its journal is judged where it now points."""
+
+    def verdicts(self, tmp, page_text):
+        store = Path(tmp) / 'review-comments.json'
+        review.reanchor_comments(store, {}, page_text)
+        return {t['id']: t for t in json.loads(
+            (Path(tmp) / 'review-reanchor.json').read_text())['threads']}
+
+    def test_repointed_quote_is_found_and_its_anchor_emitted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / 'review-comments.json'
+            store.write_text(json.dumps({'threads': [
+                {'id': 't1', 'anchor': {'path': '(note 2)', 'snippet': 'the old wording', 'context': 'the old wording'},
+                 'anchor_status': 'lost', 'messages': [{'author': 'user', 'body': 'which?'}]},
+                {'id': 't2', 'anchor': {'path': '(note 3)', 'snippet': 'gone for good'},
+                 'messages': [{'author': 'user', 'body': 'and this?'}]},
+            ]}))
+            original = store.read_bytes()
+            page = 'A note with the new wording in it.'
+            self.assertEqual(self.verdicts(tmp, page)['t1']['anchor_status'], 'lost')
+            (Path(tmp) / 'review-agent.jsonl').write_text('\n'.join([
+                json.dumps({'thread': 't1', 'body': 'Reworded.', 'ts': 1}),
+                json.dumps({'thread': 't1', 'anchor': {'snippet': 'an earlier try', 'context': 'an earlier try'}, 'ts': 2}),
+                json.dumps({'thread': 't1', 'anchor': {'snippet': 'the new wording', 'context': 'the new wording'}, 'ts': 3}),
+                json.dumps({'thread': 'no-such-thread', 'anchor': {'snippet': 'the new wording'}, 'ts': 4}),
+                '{"thread": "t2", "anchor": {"snippet": "the new wor',  # a torn last line
+            ]))
+            verdicts = self.verdicts(tmp, page)
+            self.assertEqual(verdicts['t1']['anchor_status'], 'ok')
+            # The store takes the repointed anchor with the verdict, path kept.
+            self.assertEqual(verdicts['t1']['anchor'],
+                             {'path': '(note 2)', 'snippet': 'the new wording', 'context': 'the new wording'})
+            self.assertEqual(verdicts['t2']['anchor_status'], 'lost')
+            self.assertEqual(store.read_bytes(), original)
+
+    def test_quote_beside_inline_markup_is_still_on_the_page(self):
+        # The viewer reads a quote and its context from the DOM, where inline
+        # markup leaves no space; the page's text here has one per tag.
+        page = ('<div class="md-render"><ul><li><code>open</code> — you are <strong>blocked</strong>: '
+                'you cannot finish. <del>Your reply</del><ins>Say</ins> <del>must say </del>exactly '
+                'what you need.</li></ul></div>')
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / 'review-comments.json'
+            store.write_text(json.dumps({'threads': [
+                {'id': 'beside', 'anchor': {'path': 'contract.md', 'snippet': 'exactly what you need.',
+                                            'context': 'open — you are blocked: you cannot finish. '
+                                                       'Your replySay must say exactly what you need.'}},
+                {'id': 'absent', 'anchor': {'path': 'contract.md', 'snippet': 'exactly what you need.',
+                                            'context': 'open — you are stuck: exactly what you need.'}},
+                {'id': 'empty', 'anchor': {'path': 'contract.md', 'snippet': '  '}},
+            ]}))
+            verdicts = self.verdicts(tmp, review._visible_text(page))
+            self.assertEqual({k: v['anchor_status'] for k, v in verdicts.items()},
+                             {'beside': 'ok', 'absent': 'lost', 'empty': 'lost'})
+
+    def test_repointed_code_line_is_matched_on_its_side(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / 'review-comments.json'
+            store.write_text(json.dumps({'threads': [{
+                'id': 't1', 'anchor': {'path': 'a.py', 'side': 'new', 'line': '4', 'snippet': 'return old'},
+                'messages': [{'author': 'user', 'body': 'rename it'}],
+            }]}))
+            (Path(tmp) / 'review-agent.jsonl').write_text(
+                json.dumps({'thread': 't1', 'anchor': {'snippet': 'return renamed', 'line': '9'}}) + '\n')
+            review.reanchor_comments(store, {'a.py': {'new': {'return renamed': ['9']}}}, '')
+            [verdict] = json.loads((Path(tmp) / 'review-reanchor.json').read_text())['threads']
+            self.assertEqual((verdict['anchor_status'], verdict['anchor']['line'], verdict['anchor']['snippet']),
+                             ('ok', '9', 'return renamed'))
+
+
 class DirectiveErrors(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

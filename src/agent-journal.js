@@ -53,6 +53,16 @@ function parseJournal(text) {
   return events;
 }
 
+// The agent's repoints, as one string: what a review render's re-anchor
+// verdicts rest on beside the page itself (review-sync.js `anchors`). Empty
+// when the journal holds none.
+function repointsKey(text) {
+  return parseJournal(text)
+    .filter((e) => e.anchor && typeof e.anchor === 'object')
+    .map((e) => JSON.stringify([e.thread, e.anchor]))
+    .join('\n');
+}
+
 // Insert an agent message into a thread's messages by ts, so journal replies
 // interleave with user follow-ups written to the store after them (a thread
 // can go user → user follow-up → agent reply → user follow-up; file order
@@ -153,4 +163,4 @@ function threadHasAgentEvents(events, threadId) {
   return Array.isArray(events) && events.some((e) => e.thread === threadId);
 }
 
-module.exports = { journalPathForStore, parseJournal, mergeStoreWithJournal, threadAwaitsAgent, threadHasBeenResolved, threadHasAgentEvents };
+module.exports = { journalPathForStore, parseJournal, repointsKey, mergeStoreWithJournal, threadAwaitsAgent, threadHasBeenResolved, threadHasAgentEvents };

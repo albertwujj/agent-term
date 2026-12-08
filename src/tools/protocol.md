@@ -121,8 +121,10 @@ A thread on **prose** (the commit message, package prose, a rendered preview)
 carries a *region* anchor instead of a code anchor: `path` (the section's
 `data-path`, e.g. `(commit message)`), `snippet` (the quoted text — the real
 anchor), optional `context`, `wholeBlock`, and `heading`; **no `side`/`line`**.
-On regen the generator stamps a region anchor `ok` while its snippet still
-appears on the page, else `lost`.
+On regen the generator stamps a region anchor `ok` while its snippet (its
+`context`, when it has one) still appears on the page, else `lost`. The two are
+compared with whitespace taken out: the host reads a quote from the DOM, where
+inline markup leaves no space.
 
 A thread whose first user message is wrapped in `[Edit]…[/Edit]` is a
 **suggested edit**: the passage as rendered, with `<del>`/`<ins>` marks for the
@@ -164,6 +166,13 @@ same `path` + `side`:
 
 Context-section lines are indexed on the `new` side like diff lines, so a thread
 on one re-anchors the same way.
+
+The anchor judged is the one the thread's readers see: the store's with the
+agent's repoints from the journal (`<stem>-agent.jsonl`) over it. The agent
+answers `lost` by appending a repoint there, and the store keeps the old quote
+until a verdict moves it. The verdict carries that anchor, so the store takes
+the repoint when the host applies it, and the host renders again when the
+journal gains a repoint.
 
 The generator touches **only** `anchor_status` and `anchor.line`; it MUST NOT
 alter `messages` or `status`. The host renders `ok`/`moved` inline at the line
