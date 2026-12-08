@@ -3348,11 +3348,30 @@ function createMarkdownViewer({
     parent.normalize();
   }
 
+  // Each mark's text goes back where it was, and a block is put together
+  // again once, however many marks were in it.
   function clearSearchMarks() {
     if (!state.spreadLayout) return;
+    const parents = new Set();
     for (const mark of Array.from(state.spreadLayout.querySelectorAll('mark.md-search-match'))) {
-      unwrapElement(mark);
+      const parent = mark.parentNode;
+      if (!parent) continue;
+      while (mark.firstChild) parent.insertBefore(mark.firstChild, mark);
+      parent.removeChild(mark);
+      parents.add(parent);
     }
+    for (const parent of parents) parent.normalize();
+  }
+
+  // The match the search is at, said on the marks as they are drawn. A step
+  // changes no text, and drawing every mark again to move one class was the
+  // whole search over again.
+  function markCurrentSearchMatch() {
+    if (!state.spreadLayout) return;
+    for (const mark of state.spreadLayout.querySelectorAll('mark.md-search-match.current')) mark.classList.remove('current');
+    const at = state.search.currentIndex;
+    if (!(at >= 0)) return;
+    for (const mark of state.spreadLayout.querySelectorAll(`mark.md-search-match[data-md-search-index="${at}"]`)) mark.classList.add('current');
   }
 
   function getArticleAnchors(article) {
@@ -3387,26 +3406,42 @@ function createMarkdownViewer({
     return matches;
   }
 
+  // The piece's text node is split round the match and the match put in a
+  // mark, by hand and with no Range. A Range was made for each piece until
+  // 2026-12-07 (surroundContents), and a document adjusts every live Range
+  // at each change made to it; one made here stays live until it is
+  // collected, which is not before the loop is over. So n matches cost n
+  // squared: the 7,607 an "o" finds in a document of 149 KB held the window
+  // for 17 seconds on the pages and 38 in the column, which marks twice.
   function wrapTextPiece(piece, match) {
     if (!piece || !piece.node || piece.from >= piece.to) return;
-    const range = document.createRange();
-    range.setStart(piece.node, piece.from);
-    range.setEnd(piece.node, piece.to);
     const mark = document.createElement('mark');
     mark.className = `md-search-match${match.index === state.search.currentIndex ? ' current' : ''}`;
     mark.setAttribute('data-md-search-index', String(match.index));
     try {
-      range.surroundContents(mark);
+      const matched = piece.node.splitText(piece.from);
+      matched.splitText(piece.to - piece.from);
+      matched.parentNode.insertBefore(mark, matched);
+      mark.appendChild(matched);
     } catch {
-      // A single text-node range should be surroundable. If the browser rejects
-      // a pathological node, skip that visual piece without dropping the match.
+      // An offset the node no longer has: skip that visual piece without
+      // dropping the match.
     }
   }
 
-  function renderSearchMatchInAnchor(anchor, match) {
-    const { nodes } = getSearchableTextNodes(anchor);
+  // nodes: the anchor's text nodes, read once for all its matches
+  // (applySearchMarksToArticle). The first one the match reaches is found
+  // by halving, and the match is in it and the ones that follow.
+  function renderSearchMatchInAnchor(nodes, match) {
     const pieces = [];
-    for (const segment of nodes) {
+    let first = 0;
+    for (let last = nodes.length; first < last;) {
+      const middle = (first + last) >> 1;
+      if (nodes[middle].end <= match.start) first = middle + 1;
+      else last = middle;
+    }
+    for (let i = first; i < nodes.length && nodes[i].start < match.end; i++) {
+      const segment = nodes[i];
       const start = Math.max(segment.start, match.start);
       const end = Math.min(segment.end, match.end);
       if (start >= end) continue;
@@ -3434,10 +3469,14 @@ function createMarkdownViewer({
     for (const [anchorId, matches] of byAnchor.entries()) {
       const anchor = getArticleAnchorById(article, anchorId);
       if (!anchor) continue;
+      // Read once. The matches are wrapped last first, and a wrap leaves the
+      // head of the node it splits in that node (wrapTextPiece), so the
+      // nodes and offsets read here hold for every match still to come.
+      const { nodes } = getSearchableTextNodes(anchor);
       matches
         .slice()
         .sort((a, b) => b.start - a.start || b.end - a.end)
-        .forEach((match) => renderSearchMatchInAnchor(anchor, match));
+        .forEach((match) => renderSearchMatchInAnchor(nodes, match));
     }
   }
 
@@ -3550,10 +3589,18 @@ function createMarkdownViewer({
     const center = state.primaryPane.scrollTop + (state.primaryPane.clientHeight || 0) / 2;
     let bestIndex = 0;
     let bestDistance = Infinity;
+    // A block is measured once, however many matches are in it.
+    const tops = new Map();
+    const topOf = (anchorId) => {
+      if (!tops.has(anchorId)) {
+        const anchor = getArticleAnchorById(state.article, anchorId);
+        tops.set(anchorId, anchor ? contentOffsetTop(anchor) : 0);
+      }
+      return tops.get(anchorId);
+    };
 
     for (let i = 0; i < matches.length; i++) {
-      const anchor = getArticleAnchorById(state.article, matches[i].anchorId);
-      const top = anchor ? contentOffsetTop(anchor) : 0;
+      const top = topOf(matches[i].anchorId);
       const distance = Math.abs(top - center);
       if (distance < bestDistance) {
         bestDistance = distance;
@@ -3616,7 +3663,7 @@ function createMarkdownViewer({
       const from = searchIndexFromScreen();
       if (from >= 0 && from !== state.search.currentIndex) {
         state.search.currentIndex = from;
-        applyMarkdownSearchHighlights();
+        markCurrentSearchMatch();
       }
     }
     if (state.search.currentIndex >= 0) {
@@ -3631,7 +3678,7 @@ function createMarkdownViewer({
     if (!state.search.isOpen || state.search.matches.length === 0) return getMarkdownSearchResult();
     const count = state.search.matches.length;
     state.search.currentIndex = (state.search.currentIndex + delta + count) % count;
-    applyMarkdownSearchHighlights();
+    markCurrentSearchMatch();
     scrollMarkdownSearchMatchIntoView(state.search.matches[state.search.currentIndex]);
     return getMarkdownSearchResult();
   }

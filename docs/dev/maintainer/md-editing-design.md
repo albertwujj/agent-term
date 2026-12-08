@@ -2015,6 +2015,24 @@ have closed the view. An open search now takes the Esc and nothing else
 does, and any other key typed in the bar is the bar's: no letter of a
 query opens a comment on an armed block.
 
+**A match is marked without a Range, and a step redraws nothing**
+(2026-12-07; `wrapTextPiece`, `markCurrentSearchMatch`). The search runs
+on each letter typed, after 150 ms, with no least length: a short word, an
+id, two characters of Chinese are all things to search for. One letter of
+this document (149 KB) has 7,607 matches, and marking them held the window
+for 17 seconds on the pages and 38 in the column; in the session that
+found it, 46 and 97 (`event-loop delayed` in the main log). Each match was
+wrapped with a Range of its own (`surroundContents`), which had been so
+since the first commit. A document adjusts every live Range at each change
+made to it, and a Range is live until it is collected, so n matches cost n
+squared; the column, which marked everything a second time to start from
+the match on the screen, made it four times that. A match's text node is
+now split by hand and put in its mark, a block's text nodes are read once
+for all its matches, the marks are taken off with one `normalize` a block,
+and the match the search is at is a class moved between marks that stay.
+The same letter takes about 0.2 seconds in either view. The test counts
+the Ranges a search makes, since a time would not hold on another machine.
+
 `test/e2e/md-search-full-view.mjs` runs it in the app: the bar in reach in
 each view, the scroll to a match far down, the table's count, Esc and
 leaving. `test/markdown-column-view.test.js` and

@@ -325,6 +325,38 @@ async function run() {
   const from = scroller().scrollTop;
   found = viewer.navigateSearch(1);
   check('a step to a match in sight leaves the column where it is', scroller().scrollTop === from, [from, scroller().scrollTop]);
+  {
+    // The marks themselves: one per match, on the match's own words, the
+    // one the search is at picked out, and a step moves that and nothing else.
+    const marks = () => Array.from(copy(0).querySelectorAll('mark.md-search-match'));
+    const current = () => marks().filter((mark) => mark.classList.contains('current')).map((mark) => Number(mark.getAttribute('data-md-search-index')));
+    check('each match is marked on its own words', marks().length === 20 && marks().every((mark) => mark.textContent === 'has a few'),
+      marks().map((mark) => mark.textContent).filter((text) => text !== 'has a few'));
+    check('and the one the search is at is picked out', current().join() === String(found.currentIndex), [current(), found.currentIndex]);
+    const drawn = marks();
+    const stepped = viewer.navigateSearch(1);
+    check('a step picks out the next one', current().join() === String(stepped.currentIndex) && stepped.currentIndex === (found.currentIndex + 1) % 20,
+      [current(), stepped.currentIndex]);
+    check('on the marks that were there: nothing is drawn again for it', marks().length === 20 && marks().every((mark, i) => mark === drawn[i]));
+    // A letter is in every line. A Range made for each match is live in the
+    // document until it is collected, and every change to the document
+    // adjusts every live Range: marking n matches that way costs n squared,
+    // and a letter typed into the search of a long document held the window
+    // for a minute. None is made for a match.
+    const text = copy(0).textContent;
+    const made = document.createRange;
+    let ranges = 0;
+    document.createRange = function createRange(...args) { ranges += 1; return made.apply(this, args); };
+    const letter = viewer.runSearch('a');
+    document.createRange = made;
+    check('a letter finds every one of its matches', letter.matchCount > 100 && marks().length === letter.matchCount
+      && marks().every((mark) => mark.textContent.toLowerCase() === 'a'), [letter.matchCount, marks().length]);
+    check('with no Range made for a match', ranges < letter.matchCount / 20, [ranges, letter.matchCount]);
+    check('and the document\'s words as they were', copy(0).textContent === text);
+    const again = viewer.runSearch('has a few');
+    check('the next search clears them and marks its own', again.matchCount === 20 && marks().length === 20
+      && marks().every((mark) => mark.textContent === 'has a few') && copy(0).textContent === text, [again.matchCount, marks().length]);
+  }
   key(field, { key: 'Escape' });
   await sleep(10);
   check('Esc in the bar closes the search', !searchBar.isOpen && copy(0).querySelectorAll('mark.md-search-match').length === 0);
