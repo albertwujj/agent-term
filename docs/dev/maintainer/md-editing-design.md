@@ -2590,7 +2590,8 @@ agent-threads are not supported (the user's call in review, 2026-12-08).
 
 **The agent says it asked with one event**, in place of a reply:
 `{"thread": …, "via": "terminal", "status": "open"}`
-(`src/agent-journal.js`). It is merged as a message of the agent's with
+(`src/agent-journal.js`), which the kit's `journal.py block THREAD
+--terminal` writes. It is merged as a message of the agent's with
 no body, so the thread waits on the user by the rule it always did, and
 no reminder is sent for it.
 
