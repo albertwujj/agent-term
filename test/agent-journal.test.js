@@ -217,7 +217,7 @@ check('a thread taken to the terminal has a message of the agent\'s that says so
   ].join('\n'));
   assert.strictEqual(events.length, 1);
   const asked = mergeStoreWithJournal(store, events).threads[0];
-  assert.deepStrictEqual(asked.messages[1], { author: 'agent', body: '', ts: 20, via: 'terminal', turn: 1 });
+  assert.deepStrictEqual(asked.messages[1], { author: 'agent', body: '', ts: 20, via: 'terminal', asked: true, turn: 1 });
   // Blocked on the user, there: the agent's turn on it is over.
   assert.strictEqual(asked.status, 'open');
   assert.strictEqual(threadAwaitsAgent(asked), false);
@@ -226,6 +226,16 @@ check('a thread taken to the terminal has a message of the agent\'s that says so
   const settled = mergeStoreWithJournal(store, events.concat([{ thread: 't1', body: 'Per session; applied.', status: 'resolved', ts: 30, turn: 1 }])).threads[0];
   assert.deepStrictEqual(settled.messages.map((m) => [m.body, m.via || '']), [[sent.body, ''], ['', 'terminal'], ['Per session; applied.', '']]);
   assert.strictEqual(settled.status, 'resolved');
+  // Something shown there, with nothing asked: the way is on the reply, or
+  // on the resolve, and neither blocks the thread.
+  const shown = mergeStoreWithJournal(store, [
+    { thread: 't1', body: 'Tightened it; the diff is there.', via: 'terminal', ts: 20, turn: 1 },
+    { thread: 't1', status: 'resolved', ts: 21, turn: 1 },
+  ]).threads[0];
+  assert.deepStrictEqual(shown.messages[1], { author: 'agent', body: 'Tightened it; the diff is there.', ts: 20, via: 'terminal', turn: 1 });
+  assert.strictEqual(shown.status, 'resolved');
+  const shownOnly = mergeStoreWithJournal(store, [{ thread: 't1', via: 'terminal', status: 'resolved', ts: 20 }]).threads[0];
+  assert.deepStrictEqual([shownOnly.messages[1].via, shownOnly.messages[1].asked, shownOnly.status], ['terminal', undefined, 'resolved']);
   // Words and the way there in one event.
   const both = mergeStoreWithJournal(store, [{ thread: 't1', body: 'Two readings.', via: 'terminal', status: 'open', ts: 20 }]).threads[0];
   assert.deepStrictEqual([both.messages[1].body, both.messages[1].via], ['Two readings.', 'terminal']);

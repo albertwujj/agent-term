@@ -2595,15 +2595,32 @@ agent-threads are not supported (the user's call in review, 2026-12-08).
 no body, so the thread waits on the user by the rule it always did, and
 no reminder is sent for it.
 
+**Something shown there, with nothing asked, is marked on its reply**
+(the user's ask in review, 2026-12-08): `reply THREAD TEXT --terminal`,
+or `resolve THREAD --terminal` when the thread has no other reply, writes
+`via` without the open status. The merge tells the two apart on the
+message (`asked`, set when the event blocks the thread), and the row
+after the reply's words reads "Shown in the terminal" where a question's
+reads "Asked in the terminal". Only a question is counted in the bar.
+Left out: AgentTerm finding each thread's reference in the terminal's
+output and drawing the row by itself, which needs no flag from the agent
+but comes and goes with the scrollback and is gone after a restart.
+
 **In the document the thread shows one row** under the user's comment,
 which leads to the question (`buildViaTerminal` in
 `src/markdown-viewer.js`). A press scrolls the terminal to the reference
-and marks it for a moment (`revealThreadRefInTerminal` in
-`src/renderer.js`): beside the column the terminal is in sight and only
-scrolls; from the two pages the document rolls up for it. The passage is
+and marks it (`revealThreadRefInTerminal` in `src/renderer.js`): beside
+the column the terminal is in sight and only scrolls; from the two pages
+the document rolls up for it. The mark is the colour of a search's
+current match and stays until the next press or key, as that match stays
+while its bar is open. It was on a timer of 1.8 s at first, and the eye,
+on the document when the row is pressed, could come to the terminal
+after it had gone; a wheel leaves it, to read around it. The passage is
 found by reading the buffer from its end for the reference, so neither
 side keeps a record of the other, and the latest mention is the one
-shown. A reference that is not there (the agent's event came before its
+shown: a thread with a question and something shown both still in the
+buffer is led to the later of the two by either row. A reference that is
+not there (the agent's event came before its
 words, or the output has left the buffer) is said. The view's bar counts
 these threads before what is unsent ("1 asked in the terminal"), and the
 count's press stops at each.

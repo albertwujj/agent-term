@@ -345,7 +345,7 @@ async function run() {
   {
     store.threads.push({
       id: 't-asked', ref: 14, status: 'open', anchor: { snippet: paragraph(12).textContent }, anchor_status: 'ok',
-      messages: [{ author: 'user', body: 'which one?', ts: 1, turn: 1 }, { author: 'agent', body: '', via: 'terminal', ts: 2, turn: 1 }],
+      messages: [{ author: 'user', body: 'which one?', ts: 1, turn: 1 }, { author: 'agent', body: '', via: 'terminal', asked: true, ts: 2, turn: 1 }],
     });
     await sleep(1300); // the store's poll
     check('a thread asked about in the terminal is counted in the bar, before what a Send would take',

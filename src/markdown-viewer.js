@@ -8486,7 +8486,7 @@ function createMarkdownViewer({
         }
         if (msg.via === 'terminal') {
           if (msg.body) row.appendChild(document.createTextNode(' '));
-          row.appendChild(buildViaTerminal(thread, threadNeedsUser(thread) && i === msgs.length - 1));
+          row.appendChild(buildViaTerminal(thread, !!msg.asked, threadNeedsUser(thread) && i === msgs.length - 1));
         }
       }
       card.appendChild(row);
@@ -8502,13 +8502,15 @@ function createMarkdownViewer({
   // way to that passage, found by the thread's reference (thread-ref.js)
   // in what the terminal still holds. A thread with no number, or a page
   // with no terminal to ask, has the words alone.
+  // asked: the message put a question there; otherwise it showed something
+  // and needs nothing back.
   // waiting: the thread waits on the user there (the bar counts it).
-  function buildViaTerminal(thread, waiting) {
+  function buildViaTerminal(thread, asked, waiting) {
     const number = threadRefNumber(thread.ref);
     const can = !!number && !!terminalRefs && typeof terminalRefs.reveal === 'function';
     const el = document.createElement(can ? 'button' : 'span');
     el.className = `md-thread-via${waiting ? ' waiting' : ''}`;
-    el.textContent = 'Asked in the terminal';
+    el.textContent = asked ? 'Asked in the terminal' : 'Shown in the terminal';
     if (!can) return el;
     el.type = 'button';
     el.title = `Show ${threadRefText(number)} in the terminal`;

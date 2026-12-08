@@ -2126,7 +2126,7 @@ const TERMINAL_MARK_BG = '#26639f';
 // shows itself. A part goes with its marker.
 const terminalMarkParts = new Set(); // { marker, startCol, endCol }
 // A thread's reference being shown from its document (revealThreadRefInTerminal).
-let shownThreadRef = null; // { marker, decoration, startCol, endCol, timer }
+let shownThreadRef = null; // { marker, decoration, startCol, endCol }
 function paintTerminalMarkRow(row, startCol, endCol, { ruler = false } = {}) {
   const buffer = terminal.buffer.active;
   const marker = terminal.registerMarker(row - buffer.baseY - buffer.cursorY);
@@ -4112,14 +4112,18 @@ function findThreadRefInTerminal(number) {
   return null;
 }
 
-// The reference being shown: marked for a moment in the terminal's own rows
-// (a decoration) and in the rows the dock draws (dockMarksByRow).
-const THREAD_REF_SHOWN_MS = 1800;
+// The reference being shown: marked in the terminal's own rows (a
+// decoration) and in the rows the dock draws (dockMarksByRow), as a search
+// marks its current match. It stays until the next press or key, as that
+// match stays while its bar is open: the eye is on the document when the
+// row is pressed and comes to the terminal after, so a mark on a timer is
+// gone before it is looked for. A wheel leaves it, to read around it.
 function clearShownThreadRef() {
   const shown = shownThreadRef;
   if (!shown) return;
   shownThreadRef = null;
-  clearTimeout(shown.timer);
+  window.removeEventListener('pointerdown', clearShownThreadRef, true);
+  window.removeEventListener('keydown', clearShownThreadRef, true);
   try { if (shown.decoration) shown.decoration.dispose(); } catch {}
   try { shown.marker.dispose(); } catch {}
   terminalDock.repaint();
@@ -4142,10 +4146,11 @@ function markShownThreadRef(found) {
       element.style.pointerEvents = 'none';
     });
   }
-  shownThreadRef = {
-    marker, decoration, startCol: found.startCol, endCol: found.endCol,
-    timer: setTimeout(clearShownThreadRef, THREAD_REF_SHOWN_MS),
-  };
+  shownThreadRef = { marker, decoration, startCol: found.startCol, endCol: found.endCol };
+  // Its row trimmed out of the scrollback takes the mark with it.
+  marker.onDispose(() => { if (shownThreadRef && shownThreadRef.marker === marker) clearShownThreadRef(); });
+  window.addEventListener('pointerdown', clearShownThreadRef, true);
+  window.addEventListener('keydown', clearShownThreadRef, true);
   terminalDock.repaint();
 }
 

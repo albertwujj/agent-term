@@ -34,6 +34,8 @@ const FIXTURE = [
   '',
   'The rollout is staged over a week.',
   '',
+  'The limit is counted per tenant.',
+  '',
   'Nothing is attached to this paragraph.',
 ].join('\n');
 
@@ -50,6 +52,8 @@ const raw = {
     // Sent before threads were numbered.
     { id: 't-unnumbered', anchor: { snippet: 'The rollout is staged over a week.' }, anchor_status: 'ok',
       messages: [{ author: 'user', body: 'Why a week?', ts: 11, turn: 3 }] },
+    { id: 't-shown', ref: 21, anchor: { snippet: 'The limit is counted per tenant.' }, anchor_status: 'ok',
+      messages: [{ author: 'user', body: 'Show me the change.', ts: 12, turn: 3 }] },
   ],
 };
 const journal = [
@@ -57,6 +61,9 @@ const journal = [
   { thread: 't-settled', body: 'Kept: it is the only offline path.', status: 'resolved', ts: 3, turn: 1 },
   { thread: 't-asked', via: 'terminal', status: 'open', ts: 20, turn: 3 },
   { thread: 't-unnumbered', body: 'Two reasons, laid out there.', via: 'terminal', status: 'open', ts: 21, turn: 3 },
+  // Something shown there, with nothing asked: the reply carries the way to it.
+  { thread: 't-shown', body: 'Tightened it; the diff is there.', via: 'terminal', ts: 30, turn: 3 },
+  { thread: 't-shown', status: 'resolved', ts: 31, turn: 3 },
 ];
 const store = mergeStoreWithJournal(raw, journal);
 
@@ -140,6 +147,19 @@ async function run() {
   check('the way back of a settled thread is not counted as waiting', !settled.querySelector('.md-thread-via').classList.contains('waiting'));
   click(settled.querySelector('.md-thread-via'));
   check('and still leads to the passage', reveals.join() === '9', reveals);
+
+  // --- something shown in the terminal, with nothing asked ---
+  check('a thread shown something rests as a line: it needs nothing from the user', row('t-shown').classList.contains('md-thread-resolved-line'), row('t-shown').className);
+  reveals.length = 0;
+  await viewer.showThread({ filePath: '/fake/plan.md', threadId: 't-shown' });
+  await sleep(30);
+  check('its reply has the way to what was shown, in those words',
+    messages('t-shown').join('|') === 'Show me the change.|agentTightened it; the diff is there. Shown in the terminal', messages('t-shown'));
+  const shownWay = row('t-shown').querySelector('.md-thread-via');
+  check('a button that waits on nobody', shownWay.tagName === 'BUTTON' && !shownWay.classList.contains('waiting')
+    && shownWay.title === 'Show anchor:21 in the terminal', [shownWay.tagName, shownWay.className, shownWay.title]);
+  click(shownWay);
+  check('and leads to the passage as a question\'s does', reveals.join() === '21', reveals);
 
   const again = await viewer.showThread({ filePath: '/fake/plan.md', threadId: 't-asked' });
   await sleep(30);

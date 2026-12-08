@@ -7,10 +7,12 @@
 //
 // Event shape (one line each): { "thread": "<id>", …one or more of:
 //   "body": "…"                     → an agent reply on that thread
-//   "via": "terminal"               → the agent has taken the thread to the
-//                                     terminal: a message of its own with
-//                                     no words needed, which the viewer
-//                                     shows as the way to that passage
+//   "via": "terminal"               → this event's matter is in the terminal,
+//                                     under the thread's reference: a message
+//                                     of the agent's with no words needed,
+//                                     which the viewer shows as the way to
+//                                     that passage. With "open" it asked (the
+//                                     message's `asked`), otherwise it showed
 //   "status": "open" | "resolved"   → the thread's disposition
 //   "title": "…"                    → the thread's short intent summary
 //   "anchor": { … }                 → fields merged into the thread's anchor
@@ -93,7 +95,10 @@ function mergeStoreWithJournal(store, events) {
     if (said || e.via === 'terminal') {
       if (!Array.isArray(t.messages)) t.messages = [];
       const msg = { author: 'agent', body: said ? e.body : '', ts: Number.isFinite(e.ts) ? e.ts : undefined };
-      if (e.via === 'terminal') msg.via = 'terminal';
+      if (e.via === 'terminal') {
+        msg.via = 'terminal';
+        if (e.status === 'open') msg.asked = true;
+      }
       if (Number.isFinite(e.turn)) msg.turn = e.turn;
       insertByTs(t.messages, msg);
     }

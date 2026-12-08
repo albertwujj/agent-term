@@ -6,7 +6,8 @@
 // (`anchor:1`, src/thread-ref.js), and says so in its journal without
 // repeating itself (`"via": "terminal"`). From then the two lead to one
 // another: the thread's row in the document, "Asked in the terminal", goes
-// to the passage, scrolling the terminal to it when it is out of sight; and
+// to the passage, scrolling the terminal to it when it is out of sight, and
+// marks the reference there until the next press or key; and
 // the reference in the terminal's rows, drawn beside the column or its own,
 // is a link that shows the thread in its document, with the keyboard left
 // in the terminal. The view's bar counts the thread while it waits there.
@@ -208,10 +209,18 @@ try {
   s = await until((x) => x.shown.length > 0, 'the reference is marked in the terminal');
   assert.equal(s.thread.kind, 'card', 'the press leaves the card open');
   await shot('02-shown-in-terminal');
-  await until((x) => x.shown.length === 0, 'the mark is for a moment', 4000);
+  // The mark is not on a timer: the eye comes to the terminal after the press.
+  await page.waitForTimeout(3000);
+  s = await state();
+  assert.ok(s.shown.length > 0, 'the mark stays while nothing is pressed');
+  // A wheel over the document leaves it, to read on.
+  await page.mouse.wheel(0, 120);
+  await page.waitForTimeout(300);
+  assert.ok((await state()).shown.length > 0, 'and a wheel leaves it');
 
-  // The passage out of sight: far up the scrollback.
+  // The passage out of sight: far up the scrollback. The first key takes the mark.
   await typeInTerminal('for i in $(seq 1 200); do echo "line $i of later output"; done');
+  await until((x) => x.shown.length === 0, 'a key takes the mark away');
   await page.waitForTimeout(900);
   assert.equal(await inTerminal('anchor:1'), null, 'later output has pushed the reference out of sight');
   s = await state();
@@ -226,10 +235,12 @@ try {
   await page.waitForTimeout(300);
   s = await state();
   assert.ok(!s.thread.inSight, 'the document is scrolled away from the thread');
-  await until((x) => x.shown.length === 0, 'the mark has gone', 4000);
+  assert.ok(s.shown.length > 0, 'the reference is still marked');
+  // One press on the marked reference: the mark goes and the link is taken.
   const ref = await inTerminal('anchor:1');
   await page.mouse.click(ref.x, ref.y);
   s = await until((x) => x.thread && x.thread.flashed && x.thread.inSight, 'a press on the reference shows its thread in the document');
+  await until((x) => x.shown.length === 0, 'and the press took the mark away', 2000);
   assert.equal(s.keyboard, 'terminal', 'and leaves the keyboard in the terminal');
   assert.ok(s.column, 'in the column');
   await shot('04-shown-in-document');
@@ -268,7 +279,6 @@ try {
   await page.mouse.click(paged.x, paged.y);
   s = await until((x) => x.rolledUp && x.shown.length > 0, 'from the pages the document rolls up and the reference is marked in the terminal');
   await shot('06-from-the-pages');
-  await until((x) => x.shown.length === 0, 'the mark has gone again', 4000);
   const back = await inTerminal('anchor:1');
   await page.mouse.click(back.x, back.y);
   s = await until((x) => x.column && !x.rolledUp && x.thread && x.thread.flashed, 'and the reference brings the thread back, in the column', 8000);
@@ -292,9 +302,27 @@ try {
   await until((x) => x.toasts.some((t) => t.includes('anchor:1 is not in the terminal\'s output')), 'output that is gone is said to be gone');
 
   // --- settled: the outcome is the thread's, and the count is gone ---
-  journal({ thread: sent[0].id, body: 'Per session; applied.', status: 'resolved' });
+  // The agent shows the change it made in the terminal and needs nothing
+  // back: the reply is marked, and the thread has the way to it.
+  await typeInTerminal('clear; echo "  $R:1  the change, as applied:"; echo "  - per request"; echo "  + per session"');
+  journal({ thread: sent[0].id, body: 'Per session; applied.', via: 'terminal' });
+  journal({ thread: sent[0].id, status: 'resolved' });
   s = await until((x) => x.count === '' && x.thread && x.thread.kind !== 'card', 'settled, the thread folds and the bar no longer counts it', 6000);
   assert.equal(s.thread.kind, 'resolved line');
+  await page.evaluate(() => document.querySelector('.primary [data-md-keep-key^="thread:"]').click());
+  s = await until((x) => x.thread && x.thread.kind === 'card', 'the settled thread opens from its line');
+  assert.deepEqual(s.thread.messages,
+    ['per request, or per session?', 'agentAsked in the terminal', 'agentPer session; applied. Shown in the terminal'],
+    'the reply has the way to what was shown, and the question keeps its own');
+  const ways = await page.evaluate(() => [...document.querySelectorAll('.primary .md-thread-via')].map((el) => {
+    const r = el.getBoundingClientRect();
+    return { text: el.textContent, waiting: el.classList.contains('waiting'), x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
+  }));
+  const shownWay = ways.find((w) => w.text === 'Shown in the terminal');
+  assert.ok(shownWay && !shownWay.waiting, 'the row of something shown waits on nobody');
+  await page.mouse.click(shownWay.x, shownWay.y);
+  s = await until((x) => x.shown.length > 0, 'a press on it marks the reference in the terminal');
+  await shot('07-shown-nothing-asked');
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('PASS md-terminal-thread');
