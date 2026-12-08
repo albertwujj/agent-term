@@ -1284,9 +1284,13 @@ const terminalDock = createTerminalDock({
   // A viewer's band at full height covers the terminal whole.
   covered: () => !!document.querySelector('.vb-shell.open.vb-full'),
   fillsWindow: !!window.pty.viewsFillWindow,
-  marks: () => dockMarksByRow(),
-  // A pill armed on a selection at home has no place beside the column.
-  onDock: () => { try { hideTerminalSelectionCommentHint(); } catch {} },
+  marks: (first, last) => dockMarksByRow(first, last),
+  // A pill armed on a selection is put where its rows were; they are
+  // somewhere else now. What counts the waiting comments and says the output
+  // is held changes hands: the footer and the pill at home, the view's bar
+  // beside its document.
+  onDock: () => { try { hideTerminalSelectionCommentHint(); syncTerminalPauseNotice(); updateTerminalCommentFooter(); } catch {} },
+  onUndock: () => { try { hideTerminalSelectionCommentHint(); syncTerminalPauseNotice(); updateTerminalCommentFooter(); } catch {} },
 });
 // The band has moved: the terminal may be in sight again (its classes follow
 // the announcement by a frame).
@@ -1341,7 +1345,14 @@ const TERMINAL_LIVE_OUTPUT_MS = 1500;
 // frozen frame, changing the selection, opening a comment) pushes it back; an
 // open or queued comment disarms it entirely (you're mid-comment). Sending a
 // comment already thaws, so this only backstops the do-nothing case.
+//
+// Beside a view's document a queued comment disarms it only while the reader
+// stays with the terminal: one who has turned to the document (a press, a
+// wheel or a key there) may read it for minutes with comments set aside,
+// and the agent's output is not held from them for that
+// (noteAttentionOnDocument).
 let terminalFreezeIdleTimer = null;
+let terminalAttentionElsewhere = false;
 const TERMINAL_FREEZE_IDLE_MS = 4000;
 // AgentTerm runs AI CLIs whose input box is pinned to the bottom of the screen —
 // output streams *above* it, never into it. So a press in that bottom region is
@@ -1509,22 +1520,62 @@ function clearTerminalFreezeIdleTimer() {
 // any transition (freeze, selection change, mouse move, comment open/close) keeps
 // the invariant without per-site bookkeeping: engagement re-arms it, a live
 // comment leaves it disarmed, and a freeze nobody acts on thaws itself.
-function armTerminalFreezeIdleTimer() {
+function armTerminalFreezeIdleTimer({ elsewhere = false } = {}) {
+  terminalAttentionElsewhere = elsewhere;
   clearTerminalFreezeIdleTimer();
   if (!terminalOutputFrozen) return;
-  if (activeTerminalComment || queuedTerminalComments.length) return;
+  if (activeTerminalComment) return;
+  if (queuedTerminalComments.length && !elsewhere) return;
   terminalFreezeIdleTimer = setTimeout(() => {
     terminalFreezeIdleTimer = null;
-    if (!terminalOutputFrozen || activeTerminalComment || queuedTerminalComments.length) return;
+    if (!terminalOutputFrozen || activeTerminalComment) return;
+    if (queuedTerminalComments.length && !terminalAttentionElsewhere) return;
     unfreezeTerminalOutput('idle-timeout');
   }, TERMINAL_FREEZE_IDLE_MS);
 }
+// The reader has turned from the terminal beside a view's document to the
+// document: what is held is let go after the quiet stretch, comments set
+// aside or not. Once, not at every wheel: reading on does not push it back.
+// After the press's own handlers, one of which sets an open composer's draft
+// aside and arms the timer as engagement.
+function noteAttentionOnDocument() {
+  if (!terminalOutputFrozen || terminalAttentionElsewhere || !terminalDock.isDocked()) return;
+  setTimeout(() => {
+    if (!terminalOutputFrozen || terminalAttentionElsewhere || !terminalDock.isDocked()) return;
+    armTerminalFreezeIdleTimer({ elsewhere: true });
+  }, 0);
+}
+// Where the pause is said: the pill at home; beside a view's document, the
+// view's own bar, at its end under the terminal's last rows, where the
+// output it holds would have come (publishTerminalState).
+function syncTerminalPauseNotice() {
+  if (terminalOutputFrozen && !terminalDock.isDocked()) showTerminalFrozenPill();
+  else hideTerminalFrozenPill();
+  publishTerminalState();
+}
+// What a view's bar says of the terminal beside its document: whether its
+// output is held, whether more has come since, and how many comments on it
+// wait to be sent. The view reads it when it draws its bar
+// (markdown-viewer.js, terminalComments) and is told when it changes.
+function terminalStateForView() {
+  const docked = terminalDock.isDocked();
+  return {
+    paused: docked && terminalOutputFrozen,
+    waiting: docked && terminalOutputFrozen && frozenTerminalChars > 0,
+    comments: docked ? getPendingTerminalCommentCount() : 0,
+    reachable: docked ? queuedTerminalComments.filter((c) => Number.isFinite(c.targetRow)).length : 0,
+  };
+}
+let publishedTerminalState = '';
+function publishTerminalState() {
+  let key = '';
+  try { key = JSON.stringify(terminalStateForView()); } catch { return; }
+  if (key === publishedTerminalState) return;
+  publishedTerminalState = key;
+  try { if (markdownViewer && markdownViewer.terminalChanged) markdownViewer.terminalChanged(); } catch {}
+}
 function freezeTerminalOutput(reason = 'unspecified') {
   if (terminalOutputFrozen) return;
-  // Commenting on the terminal's own output is for the terminal at home: its
-  // pill and composer are drawn on the window, which a full-screen view
-  // covers, so beside the single column a selection is only a selection.
-  if (terminalDock.isDocked()) return;
   terminalOutputFrozen = true;
   terminalFrozenAt = performance.now();
   terminalFreezeReason = reason;
@@ -1534,12 +1585,13 @@ function freezeTerminalOutput(reason = 'unspecified') {
   reportRendererDiagnostic('output-freeze begin reason=' + reason +
     ' outputAgeMs=' + Math.max(0, Date.now() - lastTerminalOutputAt) +
     ' focus=' + activeElementDiagnosticLabel());
-  showTerminalFrozenPill();
+  syncTerminalPauseNotice();
   armTerminalFreezeIdleTimer();
 }
 function unfreezeTerminalOutput(reason = 'unspecified') {
   if (!terminalOutputFrozen) return;
   terminalOutputFrozen = false;
+  terminalAttentionElsewhere = false;
   clearTerminalFreezeIdleTimer();
   hideTerminalFrozenPill();
   const chunkCount = frozenTerminalChunks.length;
@@ -1560,6 +1612,7 @@ function unfreezeTerminalOutput(reason = 'unspecified') {
     frozenTerminalChunks.length = 0;
     try { writeTerminalOutput(pending); } catch {}
   }
+  publishTerminalState();
   scheduleReviewSurvey();
 }
 // Esc / pill click / right-click: abandon any in-progress comment, then resume.
@@ -1680,8 +1733,10 @@ window.pty.onData((data) => {
   lastTerminalOutputAt = Date.now();
   captureViewerCandidates(data); // durable URL/md history, including alt-screen output
   if (terminalOutputFrozen) {
+    const first = !frozenTerminalChars;
     frozenTerminalChunks.push(data);
     frozenTerminalChars += data.length;
+    if (first) publishTerminalState(); // a view's bar says more is waiting
   } else writeTerminalOutput(data);
   scheduleReviewSurvey();
 });
@@ -1993,8 +2048,9 @@ function positionTerminalCommentBubble(bubble, anchorX, anchorY) {
   // rather than under it — the band is an overlay, and a bubble tucked behind it
   // is a bubble you can't type into. Capped so a full-screen band can't push it
   // off the bottom; dragging is left alone, that's the user's own placement.
+  // Beside a view's document no band is over the terminal.
   const minTop = Math.min(
-    Math.max(margin, getVisibleTerminalTop() + 6),
+    Math.max(margin, (terminalDock.isDocked() ? 0 : getVisibleTerminalTop()) + 6),
     Math.max(margin, window.innerHeight - margin - 120),
   );
   bubble.style.left = `${Math.max(margin, Math.min(anchorX, window.innerWidth - margin - 420))}px`;
@@ -2064,10 +2120,18 @@ const TERMINAL_MARK_BG = '#26639f';
 
 // One decoration per visual row, covering just the marked cells (same mechanism
 // as search highlights).
+// Every mark painted, for the rows the dock draws beside a view's document
+// (dockMarksByRow): a decoration is drawn only in the rows the terminal
+// shows itself. A part goes with its marker.
+const terminalMarkParts = new Set(); // { marker, startCol, endCol }
 function paintTerminalMarkRow(row, startCol, endCol, { ruler = false } = {}) {
   const buffer = terminal.buffer.active;
   const marker = terminal.registerMarker(row - buffer.baseY - buffer.cursorY);
   if (!marker) return null;
+  const drawn = { marker, startCol, endCol };
+  terminalMarkParts.add(drawn);
+  marker.onDispose(() => { terminalMarkParts.delete(drawn); terminalDock.repaint(); });
+  terminalDock.repaint();
   const decoration = terminal.registerDecoration({
     marker,
     x: startCol,
@@ -2169,6 +2233,7 @@ function syncLiveTerminalMark() {
     const part = paintTerminalMarkRow(row, want.startCol, want.endCol);
     if (part) liveTerminalMarkRows.set(row, { ...part, ...want });
   }
+  terminalDock.repaint(); // the rows the dock draws show the selection too
 }
 
 function scheduleLiveTerminalMarkSync() {
@@ -2190,20 +2255,31 @@ function getVisibleTerminalTop() {
   return band.getBoundingClientRect().bottom;
 }
 
-function getTerminalRowTop(bufferRow) {
+// Where buffer row `bufferRow` is drawn, { left, top, cellWidth, cellHeight }
+// in the window's pixels, or null where it is not on the screen: among the
+// terminal's own rows at home, and beside a view's document wherever the
+// dock shows it, in the rows it draws as in the terminal's own
+// (terminal-dock.js, rowBox).
+function terminalRowBox(bufferRow) {
+  if (terminalDock.isDocked()) return terminalDock.rowBox(bufferRow);
   if (!screenElement || !terminal || !terminal.buffer) return null;
   const viewportLine = bufferRow - terminal.buffer.active.viewportY;
   if (viewportLine < 0 || viewportLine >= terminal.rows) return null;
 
   const rect = screenElement.getBoundingClientRect();
-  const rowHeight = rect.height / Math.max(1, terminal.rows);
-  const top = rect.top + viewportLine * rowHeight;
+  const cellHeight = rect.height / Math.max(1, terminal.rows);
+  const top = rect.top + viewportLine * cellHeight;
   // Covered by a viewer band counts as off-screen: the type-to-comment pill
   // sits above the band in z-order, so it would otherwise float over the viewer
   // pointing at text nobody can see. The 1px slack absorbs the band's grid-snap
   // rounding.
   if (top < getVisibleTerminalTop() - 1) return null;
-  return top;
+  return { left: rect.left, top, cellWidth: rect.width / Math.max(1, terminal.cols), cellHeight };
+}
+
+function getTerminalRowTop(bufferRow) {
+  const box = terminalRowBox(bufferRow);
+  return box ? box.top : null;
 }
 
 function clearTerminalSelection() {
@@ -2310,18 +2386,17 @@ function collectTerminalSelectionCommentContext() {
 
 function positionTerminalSelectionCommentHint(hint, range) {
   const endRow = getSelectionEndRow(range);
-  const top = getTerminalRowTop(endRow == null ? range.start.row : endRow);
-  if (top == null) {
+  const box = terminalRowBox(endRow == null ? range.start.row : endRow);
+  if (!box) {
     // Selection scrolled off-screen (e.g. streaming output pushed it past the
     // viewport): hide rather than strand the pill at the terminal's edge.
     hideTerminalSelectionCommentHint();
     return;
   }
-  const rect = screenElement.getBoundingClientRect();
-  const rowHeight = rect.height / Math.max(1, terminal.rows);
-  const columnWidth = rect.width / Math.max(1, terminal.cols);
+  const top = box.top;
+  const rowHeight = box.cellHeight;
   const endColumn = Math.max(0, Math.min(terminal.cols, getSelectionEndColumn(range)));
-  const anchorX = rect.left + endColumn * columnWidth;
+  const anchorX = box.left + endColumn * box.cellWidth;
   // Measured, not assumed: the pill's text is no longer a fixed two words, and a
   // hardcoded width would hang its right edge off the selection end.
   const width = hint.offsetWidth || 118;
@@ -2332,10 +2407,6 @@ function positionTerminalSelectionCommentHint(hint, range) {
 }
 
 function showTerminalSelectionCommentHint() {
-  if (terminalDock.isDocked()) { // no pill beside the single column (freezeTerminalOutput)
-    hideTerminalSelectionCommentHint();
-    return;
-  }
   if (activePicker || document.querySelector('.at-picker-overlay')) {
     hideTerminalSelectionCommentHint();
     return;
@@ -2374,13 +2445,13 @@ function showTerminalSelectionCommentHint() {
     // (src/smart-copy.js); Shift keeps the terminal layout.
     hint.textContent = 'Type to comment · esc dismisses';
     document.body.appendChild(hint);
+    raise(hint); // over a view that has the terminal beside its document (top-layer.js)
     terminalCommentSelectionHint = hint;
   }
   positionTerminalSelectionCommentHint(terminalCommentSelectionHint, context.selection);
 }
 
 function scheduleTerminalSelectionCommentHint() {
-  if (terminalDock.isDocked()) return; // no pill beside the single column (freezeTerminalOutput)
   armTerminalFreezeIdleTimer(); // selecting text is engagement — push back the idle thaw
   // Snapshot NOW, not at debounce time: under app mouse capture the selection
   // can be cleared (report → user input → clearSelection) before the debounced
@@ -2545,7 +2616,11 @@ function revealNextQueuedTerminalComment() {
   lastRevealedTerminalCommentId = target.id;
   // Centred, like a search hit: the comment is usually about the lines around
   // its anchor, so landing it at the viewport edge would hide the context.
-  terminal.scrollToLine(Math.max(0, target.targetRow - Math.floor(terminal.rows / 2)));
+  // Beside a view's document two sides of the buffer are on the screen, and
+  // a passage that is already shown stays where the reader has it.
+  if (!(terminalDock.isDocked() && terminalRowBox(target.targetRow))) {
+    terminal.scrollToLine(Math.max(0, target.targetRow - Math.floor(terminal.rows / 2)));
+  }
   openQueuedTerminalCommentForEdit(target);
 }
 
@@ -2608,7 +2683,11 @@ function ensureTerminalCommentFooter() {
 }
 
 function updateTerminalCommentFooter() {
-  if (!isTerminalCommentQueueMode()) {
+  publishTerminalState();
+  terminalDock.repaint(); // a mark may have come or gone in the rows the dock draws
+  // Beside a view's document the view's own bar counts them and sends them
+  // (markdown-viewer.js, terminalComments).
+  if (!isTerminalCommentQueueMode() || terminalDock.isDocked()) {
     if (terminalCommentFooter) {
       terminalCommentFooter.remove();
       terminalCommentFooter = null;
@@ -2708,14 +2787,7 @@ async function submitTerminalCommentBatch({ toPrompt = false } = {}) {
       return;
     }
 
-    closeTerminalComment({ focusTerminal: false });
-    for (const comment of comments) {
-      disposeQueuedTerminalComment(comment);
-    }
-    queuedTerminalComments.length = 0;
-    updateTerminalCommentFooter();
-    clearTerminalSelection();
-    unfreezeTerminalOutput('comment-batch-sent');
+    finishTerminalCommentBatch(comments);
     showToast(toPrompt
       ? 'In the prompt — finish and press Enter'
       : (comments.length === 1 ? 'Comment sent' : `${comments.length} comments sent`));
@@ -2723,6 +2795,34 @@ async function submitTerminalCommentBatch({ toPrompt = false } = {}) {
   } catch (error) {
     showToast(error && error.message ? error.message : 'Could not send comments');
   }
+}
+
+// The batch has reached the CLI: its composer, its marks and the hold on the
+// output go.
+function finishTerminalCommentBatch(comments) {
+  closeTerminalComment({ focusTerminal: false });
+  for (const comment of comments) {
+    disposeQueuedTerminalComment(comment);
+  }
+  queuedTerminalComments.length = 0;
+  updateTerminalCommentFooter();
+  clearTerminalSelection();
+  unfreezeTerminalOutput('comment-batch-sent');
+}
+
+// A Send from a view's document takes the comments waiting on the terminal
+// beside it along, in the one message: every Send is a Send all, and the
+// view's bar counts both kinds as what a Send takes (markdown-viewer.js).
+// Main puts the terminal's part before the document's pointer (`lead`).
+async function submitMarkdownThreadsWithTerminal(payload) {
+  const comments = terminalDock.isDocked() ? getPendingTerminalCommentRecords() : [];
+  if (!comments.length) return window.pty.mdAddThreads(payload);
+  const result = await window.pty.mdAddThreads({ ...payload, lead: buildTerminalCommentBatchMessage(comments) });
+  if (result && result.success) {
+    finishTerminalCommentBatch(comments);
+    result.terminalComments = comments.length;
+  }
+  return result;
 }
 
 function closeTerminalComment({ focusTerminal = true, restoreQueuedDraft = false } = {}) {
@@ -2771,7 +2871,6 @@ function openTerminalCommentEditor({
   // Same live-output gate as the press path: idle output needs no hold. The
   // selection that fed this composer has usually frozen the view already; this
   // covers a composer opened from an idle-output selection that then went live.
-  if (terminalDock.isDocked()) return null; // (freezeTerminalOutput)
   if (Date.now() - lastTerminalOutputAt <= TERMINAL_LIVE_OUTPUT_MS) {
     freezeTerminalOutput('comment-editor-open');
   }
@@ -2787,7 +2886,9 @@ function openTerminalCommentEditor({
   const discard = () => closeTerminalComment();
   // Enter always sends; queueing happens by moving away from the composer. So the
   // primary flushes everything — this comment plus anything already queued.
-  const queuedCount = queuedTerminalComments.length;
+  // Beside a view's document that takes what waits in the document too.
+  const queuedCount = queuedTerminalComments.length
+    + (terminalDock.isDocked() && markdownViewer && markdownViewer.waitingCount ? markdownViewer.waitingCount() : 0);
   const primaryLabel = queuedCount > 0 ? `Send all (${queuedCount + 1})` : 'Send';
   // Shared composer (comment-ui), dark variant so it sits on the terminal bubble.
   // The bubble, positioning, outside-click and queue/draft stay terminal-local;
@@ -2854,6 +2955,7 @@ function openTerminalCommentEditor({
   };
   armTerminalFreezeIdleTimer(); // a comment is now open — disarm the idle auto-thaw
   document.body.appendChild(bubble);
+  raise(bubble); // over a view that has the terminal beside its document (top-layer.js)
   positionTerminalCommentBubble(bubble, anchorX, anchorY);
   // Listening starts now, not a tick later: a deferred start left a gap (a
   // tick behind a busy main thread can be tens of ms) in which a click away
@@ -2871,6 +2973,15 @@ function openTerminalCommentEditor({
     // viewer's rule). Empty with nothing queued has nothing to send.
     if (!comment && queuedTerminalComments.length === 0) return;
     composer.primaryButton.disabled = true; // also guards against a double Enter
+
+    // Beside a view's document a Send is a Send all for both: what waits in
+    // the document goes with this, in the one message
+    // (submitMarkdownThreadsWithTerminal).
+    if (terminalDock.isDocked() && markdownViewer && markdownViewer.hasWaiting && markdownViewer.hasWaiting()) {
+      await markdownViewer.sendWaiting({ toPrompt });
+      if (activeTerminalComment) composer.primaryButton.disabled = false; // not sent; still open
+      return;
+    }
 
     // Enter always sends. If earlier comments were queued (by moving away from
     // them), flush the whole batch with this one; otherwise send this one alone.
@@ -2913,9 +3024,12 @@ function openQueuedTerminalCommentForEdit(comment) {
   const highlight = comment.highlight;
   comment.highlight = null;
 
-  const top = getTerminalRowTop(comment.targetRow);
-  const anchorY = top == null ? window.innerHeight / 2 : top;
-  const anchorX = Math.max(14, window.innerWidth - 360);
+  const box = terminalRowBox(comment.targetRow);
+  const anchorY = box ? box.top : window.innerHeight / 2;
+  // At home the editor keeps to the window's right, clear of the passage;
+  // beside a view's document it opens under its passage, on the passage's
+  // own side.
+  const anchorX = terminalDock.isDocked() && box ? Math.max(14, box.left + 16) : Math.max(14, window.innerWidth - 360);
   return openTerminalCommentEditor({
     context: getQueuedTerminalCommentContext(comment),
     highlight,
@@ -2943,9 +3057,12 @@ function openTerminalSelectionComment({ initialComment = '', seedFrom } = {}) {
   }
 
   hideTerminalSelectionCommentHint();
-  const endRow = getSelectionEndRow(context.selection);
-  const top = getTerminalRowTop(endRow == null ? context.targetRow : endRow);
-  const rect = screenElement.getBoundingClientRect();
+  // Under the passage's last row, in from the left edge of the rows it is in
+  // (the terminal's at home, a side's beside a view's document).
+  const endRow = getSelectionEndRow(context.visualRange || context.selection);
+  const box = terminalRowBox(endRow == null ? context.targetRow : endRow);
+  const top = box ? box.top : null;
+  const rect = box || screenElement.getBoundingClientRect();
   // Ruler tick from the moment a comment is being written: this highlight is
   // handed to the queued draft if the composer is left, so the mark and the
   // unsent work have the same lifetime.
@@ -3061,10 +3178,12 @@ function clearPendingFreezePress() {
   pendingFreezePress = null;
 }
 
-screenElement.addEventListener('mousedown', (event) => {
+// drawn: the press is on a row the dock draws beside a view's document
+// (terminal-dock.js), which is output and never the input box.
+function armPressFreeze(event, { drawn = false } = {}) {
   if (event.button !== 0 || terminalOutputFrozen) return;
   if (Date.now() - lastTerminalOutputAt > TERMINAL_LIVE_OUTPUT_MS) return;
-  if (isPromptAreaMouseEvent(event)) return;
+  if (!drawn && isPromptAreaMouseEvent(event)) return;
   if (event.shiftKey) {
     freezeTerminalOutput('shift-press');
     return;
@@ -3102,7 +3221,8 @@ screenElement.addEventListener('mousedown', (event) => {
   pendingFreezePress = press;
   document.addEventListener('mousemove', press.onMove, true);
   document.addEventListener('mouseup', press.onUp, true);
-}, true);
+}
+screenElement.addEventListener('mousedown', (event) => armPressFreeze(event), true);
 
 // A plain press on the terminal dismisses an armed type-to-comment pill, the
 // same way a click clears a native selection. Mouse-captured TUIs clear the
@@ -3120,7 +3240,7 @@ screenElement.addEventListener('mousedown', (event) => {
 // viewport snaps back to the prompt. Right-click anywhere else keeps its old
 // meaning: escape a frozen view (and while a comment bubble is open it ONLY
 // escapes — a stray right-click must not type into the shell mid-comment).
-screenElement.addEventListener('contextmenu', (event) => {
+function handleTerminalContextMenu(event) {
   const word = activeTerminalComment ? '' : getWordAtMouseEvent(event);
   if (!word && !terminalOutputFrozen) return;
   event.preventDefault();
@@ -3131,6 +3251,11 @@ screenElement.addEventListener('contextmenu', (event) => {
     return;
   }
   cancelTerminalFreeze('right-click');
+}
+screenElement.addEventListener('contextmenu', handleTerminalContextMenu, true);
+// The same on a row the dock draws beside a view's document.
+document.addEventListener('contextmenu', (event) => {
+  if (terminalDock.cellAt(event)) handleTerminalContextMenu(event);
 }, true);
 
 // xterm fires onSelectionChange on mouse UP, never while the drag is in flight,
@@ -3143,11 +3268,30 @@ screenElement.addEventListener('contextmenu', (event) => {
 // Named at module scope, not closed over per press: re-adding the same listener
 // is a no-op, so a drag that never reports its mouseup (focus lost mid-drag)
 // leaves one dormant pair behind rather than one per press.
-const onTerminalDragMove = () => scheduleLiveTerminalMarkSync();
+//
+// Beside a view's document the drag may leave the terminal's own rows for
+// the ones the dock draws (terminal-dock.js), where xterm's own drag knows
+// of no cell: from the first such row the selection is set from the cell
+// pressed to the cell under the pointer, in either kind of row, and setting
+// it ends xterm's drag (SelectionService.setSelection).
+let terminalPressAnchor = null; // the cell pressed, while docked
+let terminalPressTaken = false;
+const onTerminalDragMove = (event) => {
+  if (terminalPressAnchor && event && event.buttons === 1 && (terminalPressTaken || terminalDock.cellAt(event))) {
+    const next = cellUnderPointer(event);
+    if (next) {
+      terminalPressTaken = true;
+      selectTerminalRange(terminalPressAnchor, next);
+    }
+  }
+  scheduleLiveTerminalMarkSync();
+};
 let terminalPressClicks = 0; // the press's click count: a drag is a single press
 const onTerminalDragEnd = (event) => {
   document.removeEventListener('mousemove', onTerminalDragMove, true);
   document.removeEventListener('mouseup', onTerminalDragEnd, true);
+  terminalPressAnchor = null;
+  terminalPressTaken = false;
   scheduleLiveTerminalMarkSync();
   // A drag covers whole words (terminal-word-snap.js), once xterm's own
   // mouseup has finished the selection. A double- or triple-click keeps
@@ -3168,6 +3312,9 @@ const onTerminalDragEnd = (event) => {
 
 screenElement.addEventListener('mousedown', (event) => {
   terminalPressClicks = event.detail;
+  terminalPressTaken = false;
+  terminalPressAnchor = terminalDock.isDocked() && event.button === 0 && !event.shiftKey && !isAppMouseCaptureActive()
+    ? cellUnderPointer(event) : null;
   handleShiftSelectionMouseDown(event);
   document.addEventListener('mousemove', onTerminalDragMove, true);
   document.addEventListener('mouseup', onTerminalDragEnd, true);
@@ -3231,7 +3378,11 @@ terminal.onSelectionChange(() => {
 // aimed at the terminal, so Esc still closes a viewer or a picker that has focus.
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
-  if (document.querySelector('.at-fullscreen-surface')) return;
+  // Under a view the key is the view's, but in the terminal beside its
+  // document: there it resumes a held terminal and disarms a pill as at
+  // home, before the CLI has it.
+  if (document.querySelector('.at-fullscreen-surface')
+      && !(terminalDock.isDocked() && terminalDock.owns(event.target))) return;
   // Esc in the search field means "close search", frozen or not — the input's
   // own handler does that, and closeSearchBar refocuses the terminal so the
   // next Esc reaches the freeze cancel below. Without this the frozen branch
@@ -3280,7 +3431,7 @@ const decorationPress = createDecorationPressController({
   onPending: (match, ms) => setPendingMatch(match, ms),
   getDoubleClickMs: () => window.pty.getDoubleClickInterval(),
   holdMs: TERMINAL_FREEZE_HOLD_MS,
-  canNavigate: (match) => !terminal.hasSelection() && !drawnRowsSelection() && !activeTerminalComment
+  canNavigate: (match) => !terminal.hasSelection() && !activeTerminalComment
     && !terminalCommentSelectionHint
     && match.pressBuffer === terminal.buffer.active
     && match.pressRowText === getRowText(match.bufferRow).text
@@ -3381,11 +3532,65 @@ function setDrawnLink(next) {
   drawnLink = next;
   showDrawnLink();
 }
-function drawnRowsSelection() {
-  const selection = window.getSelection && window.getSelection();
-  if (!selection || selection.isCollapsed || !selection.anchorNode) return false;
-  const el = selection.anchorNode.nodeType === 1 ? selection.anchorNode : selection.anchorNode.parentElement;
-  return !!(el && el.closest && el.closest('.at-terminal-text'));
+// The cell of the buffer under the pointer beside a view's document,
+// { bufferRow, col }: in a row the dock draws, or in one of the terminal's
+// own; null anywhere else (over the document, the view's bar).
+function cellUnderPointer(event) {
+  const drawn = terminalDock.cellAt(event);
+  if (drawn) return { bufferRow: drawn.row, col: drawn.col };
+  if (!terminalDock.owns(event.target)) return null;
+  const at = getMouseBufferPosition(event);
+  return at ? { bufferRow: at.bufferRow, col: at.col } : null;
+}
+// The word under a cell, as cells of its row: what is between two blanks.
+function wordCellsAt(bufferRow, col) {
+  const line = terminal.buffer.active.getLine(bufferRow);
+  if (!line) return null;
+  const blank = (x) => { const cell = line.getCell(x); return !cell || !cell.getChars().trim(); };
+  if (blank(col)) return null;
+  let start = col;
+  let end = col;
+  while (start > 0 && !blank(start - 1)) start -= 1;
+  while (end < terminal.cols - 1 && !blank(end + 1)) end += 1;
+  return { start, end };
+}
+// A press on a row the dock draws is a press on the terminal's text, and
+// what it picks out is the terminal's own selection: the one a copy, a
+// search and a comment take, and the one that runs on into the terminal's
+// own rows. A drag picks out from the cell pressed to the cell under the
+// pointer, on either side and in either kind of row; a double click a word,
+// a triple click its row. The page's own selection is not used here (the
+// rows are not selectable): it would stop where the terminal's rows begin.
+function handleDrawnRowsPress(event) {
+  if (event.button !== 0) return;
+  const anchor = cellUnderPointer(event);
+  if (!anchor) return;
+  event.preventDefault();
+  hideTerminalSelectionCommentHint();
+  armPressFreeze(event, { drawn: true });
+  const word = event.detail === 2 ? wordCellsAt(anchor.bufferRow, anchor.col) : null;
+  if (word) selectTerminalRange({ bufferRow: anchor.bufferRow, col: word.start }, { bufferRow: anchor.bufferRow, col: word.end });
+  else if (event.detail >= 3) selectTerminalRange({ bufferRow: anchor.bufferRow, col: 0 }, { bufferRow: anchor.bufferRow, col: terminal.cols - 1 });
+  else clearTerminalSelection();
+  let moved = false;
+  const onMove = (move) => {
+    const next = cellUnderPointer(move);
+    if (!next || (!moved && next.bufferRow === anchor.bufferRow && next.col === anchor.col)) return;
+    moved = true;
+    selectTerminalRange(anchor, next);
+    scheduleLiveTerminalMarkSync();
+  };
+  const onUp = (up) => {
+    document.removeEventListener('mousemove', onMove, true);
+    document.removeEventListener('mouseup', onUp, true);
+    if (up.button !== 0) return;
+    // A drag covers whole words, as one in the terminal's own rows does.
+    if (moved) snapTerminalSelectionToWords();
+    scheduleLiveTerminalMarkSync();
+    if (terminal.hasSelection()) scheduleTerminalSelectionCommentHint();
+  };
+  document.addEventListener('mousemove', onMove, true);
+  document.addEventListener('mouseup', onUp, true);
 }
 // The cells of buffer row `row` a match covers: a match on a fragment of a
 // wrapped target has its cells on its own row, any other its offsets in the
@@ -3404,13 +3609,43 @@ function matchCellsOnRow(match, row) {
 // press controller's own cancel on a new press is on the way down too, and
 // was added first.
 document.addEventListener('mousedown', (event) => {
-  if (terminalDock.cellAt(event)) handleTerminalPress(event);
+  if (!terminalDock.cellAt(event)) return;
+  handleTerminalPress(event);
+  handleDrawnRowsPress(event);
 }, true);
+// A press, a wheel or a key in the document beside the docked terminal: the
+// reader is with the document. A pill armed on the terminal's selection
+// would take the next key typed there for a comment on the terminal, so it
+// goes; and output held for comments set aside is let go after the quiet
+// stretch (noteAttentionOnDocument).
+const inDocumentBesideTerminal = (event) => {
+  if (!terminalDock.isDocked()) return false;
+  const target = event.target;
+  if (!target || !target.closest || !target.closest('.at-fullscreen-surface')) return false;
+  return !target.closest('.at-terminal-side, .terminal-comment-bubble, .terminal-comment-selection-hint');
+};
+document.addEventListener('pointerdown', (event) => {
+  // The other way: a press on the terminal's rows rests a comment being
+  // written in the document, as a press elsewhere in the document does.
+  if (terminalDock.isDocked() && event.target && event.target.closest && event.target.closest('.at-terminal-side')) {
+    if (markdownViewer && markdownViewer.restOpenComment) markdownViewer.restOpenComment();
+    return;
+  }
+  if (!inDocumentBesideTerminal(event)) return;
+  if (terminalCommentSelectionHint && !event.target.closest('.md-full-view-bar')) {
+    clearTerminalSelection();
+    hideTerminalSelectionCommentHint();
+  }
+  noteAttentionOnDocument();
+}, true);
+for (const type of ['wheel', 'keydown']) {
+  document.addEventListener(type, (event) => { if (inDocumentBesideTerminal(event)) noteAttentionOnDocument(); }, { capture: true, passive: true });
+}
 document.addEventListener('mousemove', (event) => {
   if (!terminalDock.isDocked()) return;
   const position = terminalDock.cellAt(event);
   if (!position) { setDrawnLink(null); return; }
-  if (event.buttons || drawnRowsSelection()) { setDrawnLink(null); return; }
+  if (event.buttons) { setDrawnLink(null); return; }
   const match = matchForPress(getClickableMatchAtMouseEvent(event), event);
   const cells = match ? matchCellsOnRow(match, position.row) : null;
   setDrawnLink(cells ? { key: getMatchKey(match), row: position.row, ...cells } : null);
@@ -3773,18 +4008,41 @@ function clearSearchDecorations() {
 // the rows of the buffer the dock draws beside the single column
 // (terminal-dock.js): the terminal's decorations mark only the rows it
 // shows itself.
-function dockMarksByRow() {
-  if (!searchState.decorations.length || isAltScreenSearchMode()) return null;
+// first, last: the buffer rows the dock draws. With the search's matches,
+// what is picked out in the terminal (its selection runs on from its own
+// rows into these) and the passages comments are on.
+function dockMarksByRow(first, last) {
   const rows = new Map();
-  for (const entry of searchState.decorations) {
-    const match = searchState.matches[entry.matchIndex];
-    const row = entry.marker.line;
-    if (!match || !(row >= 0)) continue;
-    const marks = rows.get(row) || [];
-    marks.push({ start: match.col, end: match.col + match.length, cls: entry.matchIndex === searchState.currentIndex ? 'find current' : 'find' });
-    rows.set(row, marks);
+  const add = (row, mark) => {
+    if (!(row >= first && row <= last)) return;
+    const marks = rows.get(row);
+    if (marks) marks.push(mark); else rows.set(row, [mark]);
+  };
+  if (searchState.decorations.length && !isAltScreenSearchMode()) {
+    for (const entry of searchState.decorations) {
+      const match = searchState.matches[entry.matchIndex];
+      const row = entry.marker.line;
+      if (!match || !(row >= 0)) continue;
+      add(row, { start: match.col, end: match.col + match.length, cls: entry.matchIndex === searchState.currentIndex ? 'find current' : 'find' });
+    }
   }
-  return rows;
+  const range = terminal.hasSelection() ? normalizeTerminalSelectionRange(terminal.getSelectionPosition()) : null;
+  if (range) {
+    const endRow = getSelectionEndRow(range);
+    for (let row = Math.max(range.start.row, first); row <= Math.min(endRow, last); row += 1) {
+      add(row, {
+        start: row === range.start.row ? range.start.column : 0,
+        end: row === endRow ? getSelectionEndColumn(range) : terminal.cols,
+        cls: 'sel',
+      });
+    }
+  }
+  for (const part of terminalMarkParts) {
+    const row = part.marker.isDisposed ? -1 : part.marker.line;
+    if (!(row >= 0)) { terminalMarkParts.delete(part); continue; }
+    add(row, { start: part.startCol, end: part.endCol, cls: 'sel' });
+  }
+  return rows.size ? rows : null;
 }
 
 // Scroll viewport to center the current live match
@@ -4695,7 +4953,15 @@ function getMarkdownViewer() {
       terminalDock,
       readMarkdownFile: (filePath) => window.pty.readMarkdownFile(filePath),
       statMarkdownFile: (filePath, imagePaths) => window.pty.statMarkdownFile(filePath, imagePaths),
-      submitMarkdownThreads: (payload) => window.pty.mdAddThreads(payload),
+      submitMarkdownThreads: (payload) => submitMarkdownThreadsWithTerminal(payload),
+      // The terminal beside a view's document, for the view's bar: what it
+      // says of it, and what its count, its Send and its Resume do there.
+      terminalComments: {
+        state: () => terminalStateForView(),
+        next: () => revealNextQueuedTerminalComment(),
+        send: (options) => submitTerminalCommentBatch(options),
+        resume: () => cancelTerminalFreeze('view-bar'),
+      },
       preflightMarkdownRunbook: (payload) => window.pty.mdRunbookPreflight(payload),
       requestRunbookClone: () => window.pty.mdRunbookClone(),
       readMarkdownThreads: (payload) => window.pty.mdReadThreads(payload),

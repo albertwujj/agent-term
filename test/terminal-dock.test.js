@@ -377,9 +377,11 @@ async function run() {
     });
     let found = null; // what a search has picked out, by buffer row
     let docks = 0;
+    let undocks = 0;
+    const asked = []; // the rows the marks were asked for
     const dock = createTerminalDock({
       terminal, container, fit: () => { terminal.cols = 264; }, covered: () => false, measure: () => CELL,
-      marks: () => found, onDock: () => { docks += 1; },
+      marks: (first, last) => { asked.push([first, last]); return found; }, onDock: () => { docks += 1; }, onUndock: () => { undocks += 1; },
     });
     // 2560 wide, sheets 1020 high: 89 columns, 49 rows on the right and 47 on the left.
     const wide = viewOf(2560);
@@ -520,11 +522,25 @@ async function run() {
     check('and both sides are marked', sidesIn(wide).every((el) => el.classList.contains('focused')));
     textarea.blur();
     check('and unmarked together', sidesIn(wide).every((el) => !el.classList.contains('focused')));
+    // What is picked out in the drawn rows is the terminal's own selection
+    // (the renderer gives it as marks), so the rows are not the page's to
+    // select, and a press that picked text out gives the terminal the
+    // keyboard like any other: it is what copies and comments on it.
     focuses = terminal.focuses;
-    dom.window.getSelection().selectAllChildren(right().children[3]);
     right().dispatchEvent(new dom.window.MouseEvent('mouseup', { bubbles: true }));
-    check('a press that picked out text leaves the keyboard where it was', terminal.focuses === focuses);
-    dom.window.getSelection().removeAllRanges();
+    check('a press on the right gives the terminal the keyboard too', terminal.focuses === focuses + 1);
+    textarea.blur();
+    check('the drawn rows are not the page\'s to select', /\.at-terminal-text \{[^}]*user-select: none/.test(document.getElementById('at-terminal-dock-style').textContent)
+      && !/::selection/.test(document.getElementById('at-terminal-dock-style').textContent));
+    check('the terminal\'s selection in them is a mark of its colour', /\.at-terminal-text mark\.sel \{ background: #26639f; \}/.test(document.getElementById('at-terminal-dock-style').textContent));
+    check('the marks are asked for the rows drawn, from the left\'s first to the terminal\'s first', asked.length > 0 && asked.at(-1).join() === '446,500', asked.at(-1));
+    {
+      // Where a row is on the screen, for what is put beside it.
+      const box = (row) => dock.rowBox(row);
+      check('a drawn row has a place, in the terminal\'s cells', !!box(450) && box(450).cellWidth === CELL.width && box(450).cellHeight === CELL.height
+        && !!box(493) && !!box(499), [box(450), box(493)]);
+      check('a row above the left\'s first has none', box(445) === null && box(-1) === null);
+    }
     // The air around the rows is the side's too: a press or a wheel there is
     // the terminal's, and one on the terminal itself is left to it.
     const air = sideOf(wide, 'left').querySelector('.at-terminal-body');
@@ -565,6 +581,7 @@ async function run() {
 
     dock.undock();
     check('undocked, the sides are gone', sidesIn(wide).length === 0 && !wide.slot.firstChild);
+    check('the terminal going home is told, and no row has a place', undocks === 1 && dock.rowBox(450) === null, undocks);
     dock.release();
 
     // A view with too little either side of a column in its middle: 1400

@@ -1441,6 +1441,11 @@ function createMarkdownViewer({
   readMarkdownThreads,
   addMarkdownThreadMessage,
   remindMarkdownThread,
+  // The terminal beside a view's document (renderer.js): state() is what
+  // the view's bar says of it, { paused, waiting, comments, reachable };
+  // next() opens the next comment waiting on it, send() sends them when
+  // nothing of the document's goes with them, resume() lets held output go.
+  terminalComments,
   showToast: showAppToast,
   openURL,
   openDocPath,
@@ -1874,8 +1879,9 @@ function createMarkdownViewer({
       // out to the pages, which are then what is shown.
       onExit: () => { state.layout = 'pages'; exitFullView({ all: true }); },
       onReattached: () => redrawAfterFullView(),
-      onNext: () => { if (state.tableFocus) openNextWaitingInTableFocus(); else goToNextWaitingInColumn(); },
+      onNext: () => stepWaiting(),
       onSend: () => sendFromFullView(),
+      onResume: () => { if (terminalComments && typeof terminalComments.resume === 'function') terminalComments.resume(); },
       terminal: terminalDock || null,
     });
     state.spreadLayout = spreadLayout;
@@ -7837,12 +7843,14 @@ function createMarkdownViewer({
       const commentCount = comments.length;
       const threads = [...editThreads, ...comments];
       const followUps = [...drafts, ...(reply ? [reply] : [])];
+      let sentWithTerminal = 0;
       if (threads.length || followUps.length) {
         const batchKind = editCount && threads.length + followUps.length > editCount
           ? 'mixed'
           : (editCount ? 'edits' : 'comments');
         const result = await submitMarkdownThreads({ docPath: doc, threads, followUps, batchKind, allowMissingRunbook, toPrompt });
         if (!result || !result.success) throw new Error((result && result.error) || 'Could not send the batch');
+        sentWithTerminal = Number(result.terminalComments) || 0;
         adoptThreadStore(result.data);
         // A Send leaves the band where it is: the user may be reading on
         // (viewer-band.js). To prompt is the user taking the terminal
@@ -7868,6 +7876,8 @@ function createMarkdownViewer({
         if (editCount) bits.push(`${editCount} edit${editCount === 1 ? '' : 's'}`);
         if (commentCount) bits.push(`${commentCount} comment${commentCount === 1 ? '' : 's'}`);
         if (followUps.length) bits.push(followUps.length === 1 ? 'a reply' : `${followUps.length} replies`);
+        // What went along from the terminal beside the document.
+        if (sentWithTerminal) bits.push(`${sentWithTerminal} on the terminal`);
         showToast(`Sent ${bits.join(' and ')}`);
       }
       return true;
@@ -9689,14 +9699,15 @@ function createMarkdownViewer({
   // The count's press, in the column: the next thing waiting comes to the
   // middle of the screen, in the document's order from the one last gone
   // to, round and round. What waits on a cell is the cell's corner mark;
-  // anything else is its row under its block.
+  // anything else is its row under its block. Returns how many come after
+  // the one gone to, in the document's order; -1 when nothing waits.
   function goToNextWaitingInColumn() {
     const focus = state.columnFocus;
-    if (!focus || !state.article) return;
+    if (!focus || !state.article) return -1;
     const stops = Array.from(state.article.querySelectorAll(
       '.md-cell-waiting, .md-cell-asks, .md-queued-comment-mark:not([data-md-cell]), .md-pending-note-mark:not([data-md-cell])',
     )).filter((el) => el.getClientRects().length > 0);
-    if (!stops.length) return;
+    if (!stops.length) return -1;
     const vp = viewportRectOf(state.primaryPane);
     let next = stops.indexOf(focus.stepped) + 1;
     // The first press goes to the first one under the top of the screen.
@@ -9709,6 +9720,7 @@ function createMarkdownViewer({
     const pane = state.primaryPane;
     const rect = stop.getBoundingClientRect();
     if (vp) pane.scrollTop += rect.top - vp.top - Math.max(COLUMN_HEAD, (pane.clientHeight - rect.height) / 2);
+    return stops.length - 1 - (next % stops.length);
   }
 
   // The copy of a block that a page shows, the preferred pane's first.
@@ -10439,14 +10451,19 @@ function createMarkdownViewer({
     const asks = new Set(Array.from(state.article.querySelectorAll('[data-md-cell-asks]'))
       .filter((note) => { const at = noteCell(note); return !!at && (!state.tableFocus || at.anchorId === focus.anchorId); })
       .map(keepKeyOf)).size;
+    // With the document's, the comments waiting on the terminal in the
+    // view: a Send takes both.
+    const terminal = terminalState();
     const unsent = [
       [state.queuedComments.length, 'comment', 'comments'],
       [state.blockOverlays.size, 'edit', 'edits'],
       [restingReplyDrafts().length, 'reply', 'replies'],
+      [terminal.comments, 'on the terminal', 'on the terminal'],
     ];
     const parts = [[asks, 'needs you', 'need you']].concat(unsent)
       .filter(([count]) => count > 0).map(([count, one, many]) => `${count} ${count === 1 ? one : many}`);
     fullView.setPending(parts.join(' · '), { send: unsent.some(([count]) => count > 0) });
+    fullView.setTerminal(terminal);
   }
 
   // The count's press: the next cell with something yours to act on (the
@@ -10454,7 +10471,7 @@ function createMarkdownViewer({
   // from the cell last opened, round and round.
   function openNextWaitingInTableFocus() {
     const focus = state.tableFocus;
-    if (!focus) return;
+    if (!focus) return -1;
     const active = state.activeCard;
     const selection = state.activeSelection;
     const table = focusedTable();
@@ -10465,23 +10482,56 @@ function createMarkdownViewer({
     if (state.editing) commitBlockEditor();
     settleActiveCardForClick();
     const now = focusedTable();
-    if (!now || now.tagName !== 'TABLE') return;
+    if (!now || now.tagName !== 'TABLE') return -1;
     const cells = Array.from(now.querySelectorAll('.md-cell-waiting, .md-cell-asks'));
-    if (!cells.length) return;
+    if (!cells.length) return -1;
     const last = from ? cells.indexOf(cellAt(now, from)) : -1;
     const next = cells[(last + 1) % cells.length];
     const at = cellIndexOf(now, next);
+    // How many come after it, in the table's order (stepWaiting).
+    const left = cells.length - 1 - cells.indexOf(next);
     focus.stepped = at;
     clearActiveTarget();
     const waiting = soleWaitingCommentAt(now, next);
-    if (waiting && openWaitingComment(waiting, now)) return;
+    if (waiting && openWaitingComment(waiting, now)) return left;
     if (openCellNotes(now, next)) {
       const again = cellAt(focusedTable(), at);
       const first = again ? cellNotes(focusedTable(), again)[0] : null;
-      if (first) { revealCellGapInFullView(first); return; }
+      if (first) { revealCellGapInFullView(first); return left; }
     }
     const shown = cellAt(focusedTable(), at);
     if (shown) revealInFullView(shown.getBoundingClientRect());
+    return left;
+  }
+
+  // What the view's bar says of the terminal in the view (renderer.js,
+  // terminalStateForView): nothing, where no terminal is.
+  function terminalState() {
+    let said = null;
+    try { said = terminalComments && typeof terminalComments.state === 'function' ? terminalComments.state() : null; } catch {}
+    return said || { paused: false, waiting: false, comments: 0, reachable: 0 };
+  }
+
+  // The count's press: through what waits in the document, in its order,
+  // and then through the comments waiting on the terminal in the view, each
+  // opened where it is, round and round.
+  function stepWaiting() {
+    const view = state.tableFocus || state.columnFocus;
+    if (!view) return;
+    const terminal = terminalState();
+    const canStep = terminal.comments > 0 && terminalComments && typeof terminalComments.next === 'function';
+    const stepTerminal = () => {
+      if (!(view.terminalLeft > 0)) view.terminalLeft = terminal.comments;
+      view.terminalLeft -= 1;
+      terminalComments.next();
+    };
+    if (canStep && view.terminalLeft > 0) { stepTerminal(); return; }
+    const left = state.tableFocus ? openNextWaitingInTableFocus() : goToNextWaitingInColumn();
+    if (!canStep) return;
+    // Nothing of the document's waits: the terminal's at once. Its last one
+    // gone to: the terminal's are next.
+    if (left < 0) stepTerminal();
+    else if (left === 0) view.terminalLeft = terminal.comments;
   }
 
   // The bar's Send is the page-wide one (the chord's): everything waiting,
@@ -10489,7 +10539,26 @@ function createMarkdownViewer({
   function sendFromFullView() {
     if (state.activeCard) { submitComment(); return; }
     if (state.editing) commitBlockEditor();
+    // Nothing of the document's waits: the comments on the terminal go by
+    // themselves. With the document's they go in its message
+    // (renderer.js, submitMarkdownThreadsWithTerminal).
+    if (!pendingBatchCount() && terminalState().comments > 0 && typeof terminalComments.send === 'function') {
+      terminalComments.send({});
+      return;
+    }
     sendEditBatch({ toPrompt: false });
+  }
+
+  // Something of the document's would go with a Send: the composer of a
+  // comment on the terminal beside it asks, since its Send is a Send all.
+  function hasWaitingToSend() {
+    return !!state.shell && band.isOpen()
+      && (pendingBatchCount() > 0 || !!getActiveMarkdownCommentText() || !!state.editing);
+  }
+
+  function sendWaiting({ toPrompt = false } = {}) {
+    if (state.editing) commitBlockEditor();
+    return sendEditBatch({ toPrompt });
   }
 
   // Scroll the full-screen view until `rect` (a cell's words, the caret, a
@@ -11288,8 +11357,11 @@ function createMarkdownViewer({
       return;
     }
     // A key typed in the terminal beside the column is the terminal's: its
-    // letters are no comment, and its Esc and Tab are the CLI's.
+    // letters are no comment, and its Esc and Tab are the CLI's. So is one
+    // typed in the composer of a comment on the terminal, which is drawn
+    // over the view (renderer.js).
     if (terminalDock && terminalDock.owns(event.target)) return;
+    if (event.target && event.target.closest && event.target.closest('.terminal-comment-bubble')) return;
     if (fullViewState() && event.key === 'Tab' && !event.metaKey && !event.ctrlKey && !event.altKey
       && keepTabInFullView(event)) return;
     const searchBarTarget = event.target && event.target.closest
@@ -11560,6 +11632,16 @@ function createMarkdownViewer({
     focusFullView: () => { if (fullViewState()) focusViewer(); },
     // The single column is what is shown (no table over it).
     isColumnView: () => !!state.columnFocus && !state.tableFocus,
+    // The terminal in the view has something else to say in the view's bar
+    // (terminalComments.state).
+    terminalChanged: () => syncFullViewPending(),
+    // A press on the terminal beside the document settles a comment being
+    // written in it as a click elsewhere in the document does (renderer.js).
+    restOpenComment: () => { if (state.shell && band.isOpen()) settleActiveCardForClick(); },
+    hasWaiting: () => hasWaitingToSend(),
+    // How many things of the document's a Send would take.
+    waitingCount: () => (state.shell && band.isOpen() ? pendingBatchCount() : 0),
+    sendWaiting: (options) => sendWaiting(options),
     hide: () => band.hide(),
     withdraw: () => band.withdraw(),
     isOpen,

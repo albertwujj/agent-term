@@ -213,17 +213,21 @@ function ensureStyles() {
       .at-terminal-side.ready .at-terminal-body > *, .at-terminal-side.ready > .at-terminal-carry { animation: none; }
       .at-terminal-body > *, .at-terminal-carry, .at-terminal-strip, .at-terminal-strip-name { transition: none; }
     }
-    /* Rows drawn from the buffer: text. */
+    /* Rows drawn from the buffer: text. What is picked out in them is the
+       terminal's own selection, which runs on into the rows it shows
+       itself (renderer.js gives it as marks): the page's selection would
+       stop where the terminal's rows begin, and nothing of the terminal's
+       (a copy, a comment on it) would know of it. */
     .at-terminal-text {
       flex: 0 0 auto; overflow: hidden; white-space: pre; font-variant-ligatures: none;
-      cursor: text; user-select: text; -webkit-user-select: text;
+      cursor: text; user-select: none; -webkit-user-select: none;
     }
     .at-terminal-text > div { height: var(--at-cell-h); line-height: var(--at-cell-h); overflow: hidden; }
-    /* Picked-out text, in a colour that turns over to the page's own. */
-    .at-terminal-text ::selection { background: #0f335c; color: inherit; }
     /* What is picked out in the rows (terminal-rows.js): a search's
-       matches, in the colours the terminal marks its own rows'. */
+       matches and the terminal's selection and comment marks, in the
+       colours the terminal marks its own rows'. */
     .at-terminal-text mark { background: none; color: inherit; }
+    .at-terminal-text mark.sel { background: #26639f; }
     .at-terminal-text mark.find { background: rgba(234, 179, 8, 0.18); }
     .at-terminal-text mark.find.current { background: rgba(234, 179, 8, 0.55); }
     /* A link under the pointer, underlined as the terminal underlines one
@@ -312,7 +316,7 @@ const linesAbove = (count) => (count > 0
 // marks: what a search has found in the buffer, as a Map from a buffer row
 // to its runs of cells (terminal-rows.js), or null; asked for at each
 // painting. onDock: the terminal has gone into a view.
-function createTerminalDock({ terminal, container, fit, covered, measure, fillsWindow = false, marks, onDock } = {}) {
+function createTerminalDock({ terminal, container, fit, covered, measure, fillsWindow = false, marks, onDock, onUndock } = {}) {
   let held = null; // the grid a view found: { cols, rows }
   let free = false; // no view needs the hold any more
   let slot = null; // the view's element the sides are put in
@@ -425,13 +429,12 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     wheel -= lines * cell.height;
     try { terminal.scrollLines(lines); } catch {}
   };
-  // A press on a side is a press on the terminal: the keyboard goes to it,
-  // unless the press picked out text to copy.
+  // A press on a side is a press on the terminal: the keyboard goes to it.
+  // What the press picked out is the terminal's own selection, which the
+  // keyboard there copies and comments on.
   const onSideUp = (event) => {
     if (!docked || container.contains(event.target)) return;
     if (event.target.closest && event.target.closest('.at-terminal-strip')) return; // its button is its own
-    const selection = window.getSelection && window.getSelection();
-    if (selection && !selection.isCollapsed) return;
     try { terminal.focus(); } catch {}
   };
 
@@ -628,8 +631,12 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     const above = rowsEach - shown;
     const parts = [[sides.right, top - above, above]];
     if (sides.left) parts.push([sides.left, top - above - rowsLeft, rowsLeft]);
+    // What is picked out in the rows drawn here, from the first to the last.
     let found = null;
-    try { found = typeof marks === 'function' ? marks() : null; } catch {}
+    const first = parts[parts.length - 1][1];
+    // (To `top` itself: with no row drawn over the terminal's own, the
+    // line carried under the left is the terminal's first.)
+    try { found = typeof marks === 'function' ? marks(first, top) : null; } catch {}
     for (const [side, from, count] of parts) {
       side.from = from; // the buffer row its first drawn row shows (cellAt)
       if (!count) continue;
@@ -703,6 +710,36 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     return null;
   }
 
+  // Where buffer row `row` is on the screen, { left, top, cellWidth,
+  // cellHeight } in the window's own pixels, or null where it is not shown:
+  // one of the drawn rows, or one of the terminal's own that its window
+  // shows. What is put beside a row (a hint, a composer) is put by this.
+  function rowBox(row) {
+    if (!docked || !sides || !cell || !(row >= 0)) return null;
+    // A caller that has just scrolled the terminal asks before the frame
+    // that would draw the rows again: draw them now, so the answer is of
+    // where the row is, not of where it was.
+    if (scheduled) {
+      cancelAnimationFrame(scheduled);
+      scheduled = 0;
+      follow();
+    }
+    for (const side of [sides.left, sides.right]) {
+      const index = side && side.from != null ? row - side.from : -1;
+      if (index < 0 || index >= side.lines.length) continue;
+      const box = side.lines[index].getBoundingClientRect();
+      return { left: box.left, top: box.top, cellWidth: cell.width, cellHeight: cell.height };
+    }
+    const line = row - terminal.buffer.active.viewportY;
+    const screen = container.querySelector('.xterm-screen');
+    if (line < 0 || line >= terminal.rows || !screen) return null;
+    const box = screen.getBoundingClientRect();
+    const shownBox = sides.right.rows.getBoundingClientRect();
+    const top = box.top + line * cell.height;
+    if (top < shownBox.top - 1 || top + cell.height > shownBox.bottom + 1) return null;
+    return { left: box.left, top, cellWidth: cell.width, cellHeight: cell.height };
+  }
+
   const markFocus = () => {
     if (!sides) return;
     const focused = docked && container.contains(document.activeElement);
@@ -751,6 +788,7 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     parent.insertBefore(container, next && next.parentNode === parent ? next : null);
     if (hadFocus) { try { terminal.focus(); } catch {} }
     docked = false;
+    if (typeof onUndock === 'function') { try { onUndock(); } catch {} }
   }
 
   // The sides and the grid, for the view as it now is: its width says how
@@ -836,6 +874,7 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     // search's matches).
     repaint: schedule,
     cellAt,
+    rowBox,
     pick,
     focus: () => { if (docked) { try { terminal.focus(); } catch {} } },
   };

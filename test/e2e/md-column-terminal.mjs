@@ -8,7 +8,9 @@
 // Esc included. Over it, and down the left side, is what has scrolled out of
 // it, drawn from its buffer, so the two sides read on from one another. The
 // wheel over the drawn rows scrolls both, a press on them gives the terminal
-// the keyboard, and their text is selected and copied as text. They are the
+// the keyboard, and what is picked out in them is the terminal's own
+// selection, which its copy chord takes (commenting on it is
+// md-column-terminal-comment.mjs). They are the
 // terminal's rows in what else is done to them: the find chord in the docked
 // terminal searches it and marks its matches in them, and a link in them is
 // picked out under the pointer and opened by a press. What the window draws
@@ -669,7 +671,8 @@ try {
     assert.ok(back.window.includes(400) && back.left.note === w.left.note && back.keyboard === 'view', 'and the latest is one press away again');
   }
 
-  // Its text is text: a double click selects a word, and a copy takes it.
+  // Its text is the terminal's: a double click picks a word out in the
+  // terminal's own selection, and the terminal's copy chord takes it.
   const word = await page.evaluate(() => {
     const row = [...document.querySelectorAll('.at-terminal-side.left .at-terminal-text > div')].find((el) => /^line \d+ of the output/.test(el.textContent));
     const range = document.createRange();
@@ -677,22 +680,24 @@ try {
     range.setEnd(row.firstChild, 4);
     const r = range.getBoundingClientRect();
     // What a copy would put on the clipboard, without putting it there.
-    window.addEventListener('copy', (event) => {
-      window.__copied = { prevented: event.defaultPrevented, selection: String(window.getSelection()) };
-      event.preventDefault();
-    });
+    window.__copied = null;
+    window.__writeText = navigator.clipboard.writeText;
+    Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: (text) => { window.__copied = String(text); return Promise.resolve(); } });
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   });
+  const pickedOut = () => page.evaluate(() => [...document.querySelectorAll('.at-terminal-side .at-terminal-text mark.sel')].map((el) => el.textContent).join('|'));
   await page.mouse.dblclick(word.x, word.y);
   await page.waitForTimeout(300);
-  assert.equal(await page.evaluate(() => String(window.getSelection())), 'line', 'a double click on a drawn word selects it');
+  assert.equal(await pickedOut(), 'line', 'a double click on a drawn word picks it out');
+  assert.equal(await page.evaluate(() => String(window.getSelection())), '', 'in the terminal\'s selection, not the page\'s');
   d = await dock();
-  assert.notEqual(d.keyboard, 'terminal', 'and the selection keeps the keyboard out of the terminal');
+  assert.equal(d.keyboard, 'terminal', 'and the press gives the terminal the keyboard');
   assert.ok(d.column, 'and the view stays');
   await page.keyboard.press(`${MOD}+c`);
   await page.waitForTimeout(300);
-  assert.deepEqual(await page.evaluate(() => window.__copied), { prevented: false, selection: 'line' }, 'a copy takes the selected text');
-  await page.evaluate(() => window.getSelection().removeAllRanges());
+  assert.equal(await page.evaluate(() => window.__copied), 'line', 'the terminal\'s copy chord takes it');
+  assert.equal(await pickedOut(), '', 'and it is let go, as a copy lets go of one in the terminal\'s own rows');
+  await page.evaluate(() => { Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: window.__writeText }); });
 
   // A press on a side is a press on the terminal, in the air over its rows
   // as on them.

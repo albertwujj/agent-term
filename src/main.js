@@ -6750,14 +6750,19 @@ function buildMdPointerText(doc, storePosix, runbook, batchKind) {
   ].join('\n');
 }
 
-function pasteMdPointer(doc, storePosix, runbook, batchKind, { toPrompt = false } = {}) {
-  return pasteAgentPing(buildMdPointerText(doc, storePosix, runbook, batchKind), { toPrompt });
+// lead: what goes to the agent in the same message, before the pointer: the
+// comments waiting on the terminal beside the document, which a Send from
+// its view takes along (renderer.js, submitMarkdownThreadsWithTerminal).
+function pasteMdPointer(doc, storePosix, runbook, batchKind, { toPrompt = false, lead = '' } = {}) {
+  const pointer = buildMdPointerText(doc, storePosix, runbook, batchKind);
+  const before = normalizeInlineCommentSubmission(lead);
+  return pasteAgentPing(before ? `${before}\n\n${pointer}` : pointer, { toPrompt });
 }
 
 // One user send-batch of md comments: tick the store's turn clock, append one
 // open thread per comment and any follow-up a reply's Send carried (every Send
 // is a Send all), then paste the pointer.
-ipcMain.handle('md-add-threads', async (event, { docPath, threads, followUps, batchKind, allowMissingRunbook, toPrompt = false } = {}) => {
+ipcMain.handle('md-add-threads', async (event, { docPath, threads, followUps, batchKind, allowMissingRunbook, toPrompt = false, lead = '' } = {}) => {
   const doc = String(docPath || '');
   if (!doc.startsWith('/') || !isMarkdownFilePath(doc)) {
     return { success: false, error: 'Not a markdown document path' };
@@ -6820,7 +6825,7 @@ ipcMain.handle('md-add-threads', async (event, { docPath, threads, followUps, ba
         });
       }
       await saveCommentStore(p, store);
-      if (!pasteMdPointer(doc, storePosix, runbook, batchKind, { toPrompt })) {
+      if (!pasteMdPointer(doc, storePosix, runbook, batchKind, { toPrompt, lead })) {
         return { success: false, error: 'No active terminal process' };
       }
       return { success: true, data: mergeStoreWithJournal(store, await readJournalEvents(p)) };

@@ -1808,7 +1808,9 @@ repainted row by row when a row's markup changes (`onRender`, `onScroll`).
 The left ends where the right begins. The wheel over drawn rows scrolls the
 terminal, and both sides move; a press gives the terminal the keyboard; the
 text is selected and copied as text. They are rows to read: the terminal's
-links, its selection and its cursor are not in them.
+links, its selection and its cursor are not in them. (Superseded for the
+selection, which is now the terminal's own, drawn in them: "The terminal is
+commented on from the column".)
 
 **Beside a page the terminal is light.** A terminal's own surface is the
 darkest thing on the screen and a page the lightest, and the column view
@@ -1948,7 +1950,8 @@ in it.
 
 Costs. Commenting on the terminal's output stands down while it is docked
 (the freeze, the pill and the composer are drawn on the window, under the
-view). The blank beside a block that a double click
+view; superseded: "The terminal is commented on from the column"). The
+blank beside a block that a double click
 brings to the middle is now the page's own margin, between its text and its
 edge; past that the screen is the terminal's, and a double click there
 selects a word of it. The prompt is as narrow as a side: 43 columns on a
@@ -2286,7 +2289,8 @@ Costs, and what is still not there.
   docked. The freeze, the pill, the bubble and the footer are placed on
   the window against xterm's own rows, and most of what is on screen in
   the column is drawn rows, which are the page's. It is a build of its
-  own, not a move.
+  own, not a move. (Built since: "The terminal is commented on from the
+  column".)
 - The resume hint's band and the notice strip are under a view; the
   session's bar and the launcher's strip are over it ("A view fills the
   window").
@@ -2442,7 +2446,8 @@ Costs, and what is still not there.
 - An expanded image has no terminal: it is looked at and closed.
 - Commenting on the terminal's output is still not available while it is
   docked ("The column leaves for the terminal"), and with the column as
-  the place to work that is now most of the time. See the open questions.
+  the place to work that is now most of the time. (Built since: "The
+  terminal is commented on from the column".)
 
 Tests: `test/markdown-column-view.test.js` (one way out per view, the
 roll-up over unsent work, the terminal under a table and its two changes
@@ -2455,16 +2460,112 @@ from the column, `test/e2e/md-column-view.mjs` leaves the column with a
 comment queued and reads the handle, and `test/e2e/md-image-column.mjs`
 closes an image to the column from both views.
 
+## The terminal is commented on from the column (2026-12-07)
+
+The column is where a document is worked on, with the terminal beside it,
+and the one thing the terminal could not do there was the thing done to it
+most: have a passage of its output picked out and commented on, with the
+output held still meanwhile. Talk with the agent that goes back and forth
+is better had in the terminal than in a document's threads, so the
+terminal beside a document has to be the whole terminal. It now is, beside
+the column and under a table alone.
+
+**There is one selection, the terminal's.** Most of what a view shows of
+the terminal is rows the dock draws from the buffer, which had the page's
+own selection, and the terminal's own rows had xterm's: two selections
+that knew nothing of each other, with every comment function written
+against xterm's. The drawn rows now take no selection of the page's
+(`user-select: none`) and show the terminal's: the dock asks for the marks
+of the rows it draws (`marks(first, last)`, `dockMarksByRow` in
+`src/renderer.js`), which are a search's matches, the selection, and the
+highlight of each comment set aside, and draws them as `<mark>`s in the
+row's text, the selection in xterm's own colour. A press on a drawn row
+sets the terminal's selection (`handleDrawnRowsPress`, `terminal.select`):
+a double click a word, a triple click a row, a drag from the cell pressed
+to the cell under the pointer, on either side and into the terminal's own
+rows. A drag that begins in the terminal's own rows is xterm's until it
+reaches a drawn row, where it is taken over the same way
+(`onTerminalDragMove`; setting the selection ends xterm's own drag). So
+the copy chord, the word snap, the pill and the comment's quoted text are
+the ones the terminal has at home, with nothing written twice.
+
+**What a comment draws goes over the view, by its passage.** The pill and
+the composer are raised into the top layer (`src/top-layer.js`), where the
+view is. They are placed from where a buffer row is on the screen, which
+only the dock knows: `rowBox(row)` answers for a drawn row on either side
+and for a row of the terminal's own that its window shows, and with
+nothing for a row that is not in sight (`terminalRowBox` in the renderer
+asks it while docked and works it out from xterm's screen at home). A
+caller that has just scrolled the terminal asks before the frame that
+draws the rows again, so `rowBox` draws them first.
+
+**The view's bar counts and sends for both.** The terminal's own footer
+stands down while docked, since it is drawn on the window under the view.
+What waits on the terminal is in the bar's count, after the document's
+("2 comments · 1 on the terminal"); the count's press steps through the
+document's and then the terminal's (`stepWaiting`), opening each, and a
+passage that is on the screen stays where the reader has it while one that
+has scrolled away is scrolled to. Every Send is a Send all, of both kinds,
+in one message: a Send of the document's carries the terminal's comments
+before its pointer (`lead`, `pasteMdPointer` in `src/main.js`), Enter in
+the terminal's composer goes the same way when anything of the document's
+waits, and with only the terminal's waiting the bar's Send is the
+terminal's own batch. The composer's button says how many it takes. A
+press on the terminal's rows rests a comment being written in the
+document, and a press on the document sets aside one being written on the
+terminal, as a press elsewhere does to each at home. A Send leaves the
+terminal scrolled where the reader had it, as at home.
+
+**Held output is said in the bar, at its end.** At home a pill at the top
+of the terminal says the output is held. Beside a document both sides of
+the terminal stand still, and the place a reader looks for what has not
+come is the terminal's last rows, at the lower right; the bar under them
+says it there, with whether more has arrived since and a button that lets
+it go (`setTerminal` in `src/full-view.js`). Esc with the keyboard in the
+terminal lets it go too, before the CLI has the key. In a bar too narrow
+for everything the document's name gives way first, then these words;
+what waits to be sent is never cut or folded.
+
+**How long it is held is the reader's attention.** At home a comment
+being written or set aside holds the output until it is sent or dropped,
+and that is unchanged. Beside a document that would leave the agent's
+output held, out of mind, behind a comment set aside an hour ago while
+the reader works in the document. There, a comment set aside holds the
+output only while the reader stays with the terminal: a press, a wheel or
+a key in the document lets it go after the quiet stretch
+(`noteAttentionOnDocument`, `TERMINAL_FREEZE_IDLE_MS`). An open composer
+holds it wherever the reader is.
+
+Costs. A highlight can outlive its words once the output is let go (open
+questions). Under a table the terminal has only its own rows, so a
+passage that has scrolled out of them is scrolled back to be commented
+on. In a window too narrow for a side there is no terminal beside the
+column and nothing changes. The two pages are as they were. None of this
+has been run on Windows or Linux.
+
+Tests: `test/terminal-dock.test.js` (the rows take no selection, the marks
+asked for and drawn, `rowBox` on both sides and out of sight),
+`test/markdown-column-view.test.js` (the bar's count with the terminal's,
+the held notice and its button, the count's step to the terminal). In the
+app, `test/e2e/md-column-terminal-comment.mjs` drags, double and triple
+clicks in the scrollback, drags from the left side into the terminal's own
+rows, reads the pill and the composer over the view at their passage,
+holds a stream and lets it go three ways, sends both kinds in one message
+from the bar and from the terminal's composer, leaves for the terminal
+alone and comes back, and comments under a table;
+`test/e2e/md-column-terminal.mjs` copies a word picked out of a drawn row
+with the terminal's chord.
+
 ## Open questions
 
-- Commenting on the terminal's output from the column. It stands down
-  while the terminal is docked (`freezeTerminalOutput` in
-  `src/renderer.js`): the pill, the bubble and the footer are drawn on the
-  window, under a view, and against xterm's own rows, where most of what
-  the column shows of the terminal is drawn rows. With the column as home
-  that is most of a session. A view has a bar of its own under the
-  terminal now, with a count and a Send for what waits in the document,
-  which terminal comments could share. To be designed before it is built.
+- A highlight on the terminal that outlives its words. A comment set
+  aside keeps its highlight on the cells it was made on; at home the
+  output is held for as long as it waits, so the cells cannot change.
+  Beside a document the output is let go once the reader is back in the
+  document ("The terminal is commented on from the column"), and a CLI
+  that redraws those rows then leaves the highlight on other words. The
+  comment itself carries the words as they were selected. Hiding a
+  highlight whose cells no longer read as selected is not built.
 - Default wording of the instruction template (tune against real agent behavior).
 
 Resolved by the freeze-source inversion: rendered→source caret mapping and hunk

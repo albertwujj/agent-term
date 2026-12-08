@@ -326,14 +326,30 @@ function ensureStyles() {
     .md-full-view-bar .md-bar-hint { padding: 0 2px; font-size: 13px; }
     /* The document's name (the viewer writes it): its end is what tells one
        document from another, so that is the end kept when it is cut. */
+    /* In a bar too narrow for all of it the name gives way first, then the
+       words of a held terminal; what waits to be sent is never cut or
+       folded onto a second line. */
     .md-full-view-title {
-      flex: 0 1 auto; min-width: 3em; overflow: hidden; white-space: nowrap;
+      flex: 0 1000 auto; min-width: 3em; overflow: hidden; white-space: nowrap;
       text-overflow: ellipsis; direction: rtl; text-align: left;
       padding: 0 2px; color: #c3c8d0; font-size: 12px;
     }
     .md-full-view-space { flex: 1 1 auto; }
-    .md-full-view-pending { display: flex; align-items: center; gap: 8px; }
+    .md-full-view-pending { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; white-space: nowrap; }
     .md-full-view-pending[hidden] { display: none; }
+    /* The terminal's output is held (setTerminal): said at the bar's end,
+       under the terminal's last rows, where what is held would have come.
+       A rule parts it from what is waiting to be sent. */
+    .md-full-view-paused {
+      display: flex; flex: 0 1 auto; min-width: 0; align-items: center; gap: 8px; white-space: nowrap;
+      padding-right: 12px; border-right: 1px solid #4b515b; color: #dbe6fb;
+    }
+    .md-full-view-paused > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .md-full-view-paused > button { flex: 0 0 auto; }
+    .md-full-view-paused[hidden] { display: none; }
+    .md-full-view-paused::before {
+      content: ''; flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: #8ab4f8;
+    }
     /* A line of a set height: a sign from another font (the copy button's,
        the close's) would make its button taller than the rest by its own
        font's line. */
@@ -392,10 +408,11 @@ function ensureStyles() {
 // too. onReattached: the host was taken out of full screen
 // after leave() had returned (see leaveFullscreen), so the viewer redraws
 // what that undid. onNext, onSend: the bar's count of what is waiting (it
-// opens the next of it) and its Send. terminal: the shell's terminal, to
-// show beside the column and under a table (src/terminal-dock.js); absent,
-// nothing is shown.
-function createFullView(host, { onClose, onPages, onExit, onReattached, onNext, onSend, terminal } = {}) {
+// opens the next of it) and its Send. onResume: the button of the bar's
+// word that the terminal's output is held (setTerminal). terminal: the
+// shell's terminal, to show beside the column and under a table
+// (src/terminal-dock.js); absent, nothing is shown.
+function createFullView(host, { onClose, onPages, onExit, onReattached, onNext, onSend, onResume, terminal } = {}) {
   let current = null;
   let moving = null; // 'in' | 'out': the window is animating that way for this view
   let movingTimer = 0;
@@ -625,12 +642,21 @@ function createFullView(host, { onClose, onPages, onExit, onReattached, onNext, 
     const pages = signViewButton(button('', 'md-full-view-pages', 'Two columns: the document as two pages side by side', onPages), 'pages');
     const close = button('', 'md-full-view-close', '', onClose);
     pending.append(count, send);
-    bar.append(space, pending, pages, close);
+    // The terminal beside the document, or under the table, is holding its
+    // output (a selection or a comment in it): said here, with the way to
+    // let it go.
+    const paused = document.createElement('span');
+    paused.className = 'md-full-view-paused';
+    paused.setAttribute('role', 'status');
+    paused.hidden = true;
+    const pausedWords = paused.appendChild(document.createElement('span'));
+    paused.appendChild(button('Resume', 'md-full-view-resume', 'Show the output that is waiting (Esc in the terminal)', onResume));
+    bar.append(space, paused, pending, pages, close);
     const kind = column ? COLUMN_CLASS : FOCUS_CLASS;
     // Either view has the terminal in it: beside the column, under a table.
     const slot = terminal ? document.createElement('div') : null;
     if (slot) slot.className = 'md-full-view-terminal';
-    current = { anchorId, kind, style, bar, slot, pending, count, send, pages, close, asked: false, entered: false };
+    current = { anchorId, kind, style, bar, slot, pending, count, send, pages, close, paused, pausedWords, asked: false, entered: false };
     host.classList.add(VIEW_CLASS, kind, SURFACE_CLASS);
     host.setAttribute('role', 'region');
     name(current);
@@ -712,6 +738,14 @@ function createFullView(host, { onClose, onPages, onExit, onReattached, onNext, 
     current.send.hidden = !send;
   }
 
+  // The terminal in the view is holding its output; waiting: more has come
+  // since.
+  function setTerminal({ paused = false, waiting = false } = {}) {
+    if (!current) return;
+    current.paused.hidden = !paused;
+    current.pausedWords.textContent = waiting ? 'Output paused · new output waiting' : 'Output paused';
+  }
+
   function toast(message, { variant = 'info' } = {}) {
     if (!current || !message) return null;
     for (const old of host.querySelectorAll('.md-full-view-toast')) old.remove();
@@ -737,6 +771,7 @@ function createFullView(host, { onClose, onPages, onExit, onReattached, onNext, 
     retarget,
     setColumns,
     setPending,
+    setTerminal,
     toast,
     isOn: () => !!current,
     get bar() { return current ? current.bar : null; },
