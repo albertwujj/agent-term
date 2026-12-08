@@ -2655,8 +2655,10 @@ the link work from the two pages, and nothing more was designed for
 them. A full-screen CLI's alternate screen is not searched. Two copies of
 one document carry the same threads and numbers, and a number then leads
 to the copy read last. The agent's side is the guide in agent-threads
-(`md/user-intent.md`, "Threads and the terminal"; `contract.md`, "In the
-terminal"), on that repo's main since 2026-12-08. No real agent had been
+(`md/user-intent.md`, "Threads and the terminal"), on that repo's main
+since 2026-12-08. It is in the document runbook alone: the contract is
+shared with reviews and says nothing of the terminal (the user's call in
+review). No real agent had been
 run through it when this was written: the tests play the agent's part.
 None of this has been run on Windows or Linux.
 
