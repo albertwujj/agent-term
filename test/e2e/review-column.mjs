@@ -8,6 +8,10 @@
 // under the line it is on, the outline away. The view is the reader's from
 // when it is asked for: a review opened from a document's three columns
 // opens in them, at the terminal's same width, and the band comes back in it.
+// Its bar counts what waits in the page (a decision to confirm, a thread the
+// agent handed back, a thread not sent) with the comments waiting on the
+// terminal, steps through them, and its Send takes the unsent and the
+// terminal's in one message.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -63,6 +67,10 @@ fs.writeFileSync(path.join(repo, 'limits.py'), [
   '',
 ].join('\n'));
 git('commit', '-qam', 'Count per session');
+// The runbook a review's send looks for, vendored where the host looks first.
+// Without one, a send stops at a dialog this test has nobody to answer.
+fs.mkdirSync(path.join(repo, 'ai', 'agent-threads', 'code'), { recursive: true });
+fs.writeFileSync(path.join(repo, 'ai', 'agent-threads', 'code', 'produce-review.md'), '# produce review (stub)\n');
 const dir = path.join(repo, '.git', 'review', 'main');
 fs.mkdirSync(dir, { recursive: true });
 const pkg = path.join(dir, 'main.md');
@@ -72,12 +80,31 @@ fs.writeFileSync(pkg, `---\nrange: ${base}..${git('rev-parse', 'HEAD')}\n---\n
 The limit is counted per session now.
 
 :::diff limits.py L1-14
+
+## [unconfirmed] Decision: a burst of two
+
+Two requests over the limit are let through before any is refused.
 `);
 const message = (body) => ({ author: 'user', body, ts: Date.now() - 60_000, turn: 1 });
 fs.writeFileSync(path.join(dir, 'main-comments.json'), JSON.stringify({ version: 1, turn: 1, threads: [
   { id: 'on-old', anchor: { path: 'limits.py', side: 'old', line: '4', snippet: 'window = 60' }, anchor_status: 'ok', messages: [message('Why was it sixty?')] },
   { id: 'on-new', anchor: { path: 'limits.py', side: 'new', line: '5', snippet: 'burst = 2' }, anchor_status: 'ok', messages: [message('Is two enough?')] },
 ] }));
+// The agent has answered the first and handed it back: it is the reader's move.
+fs.writeFileSync(path.join(dir, 'main-agent.jsonl'), JSON.stringify({ thread: 'on-old', body: 'A minute was the old billing window. Keep thirty?', status: 'open', ts: Date.now() - 30_000, turn: 1 }) + '\n');
+// What a Send writes to the terminal is read from here: a program in the
+// shell that keeps every byte it is given (a paste clears the prompt first,
+// with keys that would end anything reading by the line).
+const received = path.join(tmp, 'received.txt');
+const keeper = path.join(tmp, 'keep.cjs');
+fs.writeFileSync(keeper, `
+  const fs = require('node:fs');
+  process.stdin.setRawMode(true);
+  process.stdin.resume();
+  process.stdout.write('keeping\\r\\n');
+  process.stdin.on('data', (data) => fs.appendFileSync(${JSON.stringify(received)}, data));
+`);
+const sent = () => (fs.existsSync(received) ? fs.readFileSync(received, 'utf8') : '');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function waitFor(fn, message, timeout = 20_000) {
@@ -124,6 +151,8 @@ try {
     await page.keyboard.press('Enter');
     await sleep(700);
   };
+  // Output enough to scroll out of the terminal, for its scrollback's side.
+  await typeAtHome('for i in $(seq 1 70); do echo "line $i of the output says word$i here"; done');
   const inReview = (code) => app.evaluate(({ webContents }, code) => {
     const guest = webContents.getAllWebContents().find((w) => w.getType() === 'webview'
       && /[/\\]review[/\\]main[/\\]main\.html(?:$|[?#])/.test(w.getURL()));
@@ -155,6 +184,11 @@ try {
       name: content ? content.getAttribute('aria-label') : null,
       bar: content ? [...content.querySelectorAll('.md-full-view-bar button')].filter((b) => !b.closest('[hidden]') && !b.hidden).map((b) => b.getAttribute('aria-label') || b.textContent) : [],
       bandButton: (() => { const b = shell && shell.querySelector('.vb-bar .web-three-columns'); return b ? { hidden: b.hidden, name: b.getAttribute('aria-label'), view: b.dataset.view } : null; })(),
+      // The bar's count of what waits, and whether its Send is offered.
+      count: (() => { const c = content && content.querySelector('.md-full-view-pending:not([hidden]) .md-full-view-count'); return c ? c.textContent : ''; })(),
+      send: (() => { const b = content && content.querySelector('.md-full-view-pending:not([hidden]) .md-full-view-send'); return !!b && !b.hidden; })(),
+      bubble: (() => { const b = document.querySelector('.terminal-comment-bubble textarea'); return b ? b.value : null; })(),
+      hint: !!document.querySelector('.terminal-comment-selection-hint'),
       width: window.innerWidth,
     };
   });
@@ -229,7 +263,7 @@ try {
     `and is as wide beside a review as beside a document (${JSON.stringify([beside, s.left.width, s.right.width])})`);
   assert.ok(s.left.left === 0 && s.page.left === s.left.width && s.right.left === s.page.left + s.page.width && s.right.left + s.right.width === s.width,
     `three columns across the window: scrollback, page, terminal (${JSON.stringify([s.left, s.page, s.right])})`);
-  assert.deepEqual(s.bar, ['Outline', 'Two columns', 'Terminal only'], 'the bar has the outline, the way to the band\'s page, and the way out to the terminal');
+  assert.deepEqual(s.bar.slice(-3), ['Outline', 'Two columns', 'Terminal only'], 'the bar has the outline, the way to the band\'s page, and the way out to the terminal');
   await shot('02-three-columns');
   console.log('PASS a review opened from a document\'s three columns opens in them, at the terminal\'s same width');
 
@@ -271,6 +305,70 @@ try {
   await page.locator('.web-column-outline').click();
   await waitFor(async () => !(await layout()).over, 'the outline did not close');
   console.log('PASS the bar opens the outline over the page');
+
+  // --- the bar counts what waits, steps through it, and sends it ---
+  {
+    s = await waitFor(async () => { const x = await state(); return x.count === '1 decision to confirm · 1 needs you · 1 unsent' && x; },
+      'the bar does not count what waits in the page');
+    assert.ok(s.send, 'with a Send for what is unsent');
+    // The count's press: each in the page's order, round and round.
+    const stepped = async () => {
+      await inReview('document.querySelectorAll(".rv-pulse").forEach((el) => el.classList.remove("rv-pulse")); 1');
+      await page.locator('.vb-content .md-full-view-count').click();
+      return waitFor(() => inReview(`(() => {
+        const el = document.querySelector('.rv-pulse');
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { what: el.dataset.rvTid || el.textContent.trim().slice(0, 40), seen: r.bottom > 0 && r.top < innerHeight };
+      })()`), 'the count\'s press showed nothing');
+    };
+    const order = [];
+    for (let i = 0; i < 4; i += 1) {
+      const at = await stepped();
+      assert.ok(at.seen, `what it goes to is in sight (${at.what})`);
+      order.push(at.what);
+    }
+    assert.deepEqual(order, ['on-old', 'on-new', 'Decision: a burst of two', 'on-old'], 'the count steps through what waits, in the page\'s order');
+    await shot('03b-count');
+    // The decision confirmed is a tick that goes with the next Send.
+    await inReview('document.querySelector(".rv-decision-unconfirmed > .rv-decision-mark").click(); 1');
+    s = await waitFor(async () => { const x = await state(); return x.count === '1 needs you · 2 unsent' && x; }, 'the bar did not follow the confirm');
+    // A comment on the terminal's scrollback, beside the page.
+    // (The Esc pressed in the shell above is still its line editor's prefix
+    // for the next key: Ctrl+C first, for a clean line.)
+    await page.evaluate(() => window.pty.write('\x03'));
+    await sleep(400);
+    await page.evaluate((line) => window.pty.write(line), `'${process.execPath}' '${keeper}'\r`);
+    await waitFor(() => page.evaluate(() => [...document.querySelectorAll('.at-terminal-side.right .xterm-rows > div')].some((r) => r.textContent.trim() === 'keeping')),
+      'the program that keeps what the terminal is sent did not start');
+    await sleep(1800); // settled: nothing has come for longer than output counts as arriving
+    const row = await page.evaluate(() => {
+      const text = document.querySelector('.at-terminal-side.left .at-terminal-body .at-terminal-text');
+      const el = text ? [...text.children].filter((r) => /^line \d+ of the output/.test(r.textContent))[3] : null;
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, height: r.height, cell: parseFloat(text.style.getPropertyValue('--at-cell-w')), text: el.textContent.trimEnd() };
+    });
+    assert.ok(row, 'the scrollback is on the left of the page');
+    await page.mouse.dblclick(row.left + 19.5 * row.cell, row.top + row.height / 2); // in "output"
+    await waitFor(async () => (await state()).hint, 'a double click in the scrollback picked nothing out');
+    await page.keyboard.type('why this line');
+    s = await waitFor(async () => { const x = await state(); return x.bubble === 'why this line' && x; }, 'the key did not open the terminal\'s composer');
+    s = await waitFor(async () => { const x = await state(); return x.count === '1 needs you · 2 unsent · 1 on the terminal' && x; }, 'the bar does not count the comment on the terminal');
+    await shot('03c-terminal-comment');
+    // One Send: the terminal's comment, then the review's pointer.
+    await page.locator('.vb-content .md-full-view-send').click();
+    const text = await waitFor(() => { const t = sent(); return /main\.md/.test(t) && t; }, 'the Send wrote nothing to the terminal');
+    const said = text.indexOf('why this line');
+    const pointer = text.indexOf(`review://${pkg}`);
+    assert.ok(said >= 0 && pointer > said && /output/.test(text.slice(0, said)), `the terminal's comment with its passage, before the review's pointer: ${JSON.stringify(text)}`);
+    assert.equal(text.split('why this line').length, 2, 'said once');
+    s = await waitFor(async () => { const x = await state(); return x.bubble === null && x.count === '1 needs you' && x; }, 'the bar and the terminal did not follow the Send');
+    assert.ok(!s.send, 'nothing is left to send');
+    assert.ok(await inReview('document.querySelector(\'.rv-thread[data-rv-tid="on-new"]\').classList.contains("rv-waiting")'),
+      'the page\'s thread is sent, and waits on the agent');
+    console.log('PASS the bar counts what waits, steps through it, and one Send takes the page\'s and the terminal\'s');
+  }
 
   // --- to the band's page and back: the same page, not loaded again ---
   const inColumn = await resizes();

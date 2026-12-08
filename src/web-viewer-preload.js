@@ -121,6 +121,11 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     // changes written to disk show up without a manual reload.
     ipcRenderer.on('rv-refresh', function () { load({ pulse: true }); });
     ipcRenderer.on('rv-check-updates', reportUpdatesSoon);
+    // The bar of the three columns (web-viewer.js): its count's press, its
+    // Send, and a page shown again asked what waits in it.
+    ipcRenderer.on('rv-step-waiting', stepWaiting);
+    ipcRenderer.on('rv-send-all', function (_e, opts) { sendAllFromHost(opts); });
+    ipcRenderer.on('rv-report-pending', reportPending);
     document.addEventListener('scroll', reportUpdatesSoon, true);
     window.addEventListener('resize', reportUpdatesSoon);
     document.addEventListener('visibilitychange', reportUpdatesSoon);
@@ -620,6 +625,10 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       activeComposer = null;
       if (c.textarea.value.trim()) submitNew(anchor, c.textarea, c.root, false, closeQuoteComposer);
       else closeQuoteComposer();
+    }, send: function (opts) {
+      activeComposer = null;
+      if (c.textarea.value.trim() || store.threads.some(threadNeedsSend)) submitNew(anchor, c.textarea, c.root, true, closeQuoteComposer, opts);
+      else closeQuoteComposer();
     } };
     const r = quoteSel.rect;
     let top = r.bottom + 8, left = r.left;
@@ -691,6 +700,10 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     activeComposer = { root: tr, commit: function () {
       activeComposer = null;
       if (c.textarea.value.trim()) submitNew(anchor, c.textarea, c.root, false, closeComposer);
+      else closeComposer();
+    }, send: function (opts) {
+      activeComposer = null;
+      if (c.textarea.value.trim() || store.threads.some(threadNeedsSend)) submitNew(anchor, c.textarea, c.root, true, closeComposer, opts);
       else closeComposer();
     } };
     c.focus();
@@ -827,6 +840,79 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     if (pulse && before) applyPulses(before);
     prevState = threadStateOf((store && store.threads) || []);
     reportUpdatesSoon();
+    reportPending();
+    // The cards are drawn again with every read of the store, and a press on
+    // the host's bar brings one (the window's focus): what the press went to
+    // keeps its pulse.
+    if (stepped && Date.now() - stepped.at < 2500) {
+      const item = waitingItems().placed.find(function (x) { return x.key === stepped.key; });
+      if (item) pulseEl(item.el);
+    }
+  }
+
+  // --- what is the reader's to act on, for the bar of the three columns ---
+  // In the page each is a circle on a heading or a card under its line, and
+  // most of a long review is off screen: the host's bar keeps the count in
+  // sight and steps through it, as a document's view does (markdown-viewer.js,
+  // syncFullViewPending). Three kinds, in the page's order: a decision not
+  // confirmed, a thread the agent has handed back (`open`, its word last),
+  // and a thread holding words no Send has taken (what sendLabel counts).
+  function waitingItems() {
+    const items = [];
+    document.querySelectorAll('.md-render :is(h1,h2,h3,h4,h5,h6).rv-decision-live.rv-decision-unconfirmed').forEach(function (h) {
+      items.push({ kind: 'confirm', key: 'decision ' + (h.id || normWS(h.textContent)), el: h });
+    });
+    ((store && store.threads) || []).forEach(function (t) {
+      const kind = threadNeedsSend(t) ? 'unsent' : (t.status === 'open' ? 'needsYou' : '');
+      if (!kind) return;
+      const sel = (window.CSS && CSS.escape) ? CSS.escape(String(t.id)) : t.id;
+      const card = document.querySelector('.rv-thread[data-rv-tid="' + sel + '"]');
+      // A confirm not sent yet is its heading's tick, with no card of its own.
+      const at = card || seatedAt.get(t.id) || null;
+      items.push({ kind: kind, key: 'thread ' + t.id, el: at && at.isConnected ? at : null });
+    });
+    const placed = items.filter(function (item) { return !!item.el; });
+    placed.sort(function (a, b) {
+      if (a.el === b.el) return 0;
+      return (a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING) ? -1 : 1;
+    });
+    return { all: items, placed: placed };
+  }
+  function reportPending() {
+    if (!commentsUrl) return;
+    const counts = { confirm: 0, needsYou: 0, unsent: 0 };
+    waitingItems().all.forEach(function (item) { counts[item.kind] += 1; });
+    try { ipcRenderer.sendToHost('rv-pending', Object.assign({ review: commentsUrl }, counts)); } catch {}
+  }
+  // The count's press: the next one after the one last shown, round and
+  // round, put in the middle of the page and pulsed. The host is told how
+  // many come after it (-1: none wait), and goes on to the comments waiting
+  // on the terminal beside the page. What was shown is remembered by what it
+  // is and not by its element, which every read of the store draws again;
+  // dealt with since, the one that has its place is next.
+  let stepped = null; // { key, index, at }
+  function stepWaiting() {
+    const placed = waitingItems().placed;
+    if (!placed.length) { stepped = null; try { ipcRenderer.sendToHost('rv-stepped', -1); } catch {} return; }
+    let next = 0;
+    if (stepped) {
+      const at = placed.findIndex(function (item) { return item.key === stepped.key; });
+      next = at >= 0 ? (at + 1) % placed.length : (stepped.index < placed.length ? stepped.index : 0);
+    }
+    const item = placed[next];
+    stepped = { key: item.key, index: next, at: Date.now() };
+    try { item.el.scrollIntoView({ block: 'center' }); } catch {}
+    pulseEl(item.el);
+    try { ipcRenderer.sendToHost('rv-stepped', placed.length - 1 - next); } catch {}
+  }
+  // The bar's Send is the page's Send all, with the terminal's comments in
+  // the same message (opts.lead). An open composer goes as its own Send
+  // would, its words with the rest.
+  function sendAllFromHost(opts) {
+    const lead = opts && typeof opts.lead === 'string' ? opts.lead : '';
+    const open = activeComposer && activeComposer.root && document.body.contains(activeComposer.root) ? activeComposer : null;
+    if (open && typeof open.send === 'function') { open.send({ lead: lead }); return; }
+    if (store.threads.some(threadNeedsSend)) sendThread('Sent to agent', { lead: lead });
   }
 
   // Writing — a comment, a reply, the commit message — tells the host, whose
@@ -1308,6 +1394,10 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       activeComposer = null;
       if (c.textarea.value.trim()) sendReply(threadId, c.textarea, c.root, false);
       else box.remove();
+    }, send: function (opts) {
+      activeComposer = null;
+      if (c.textarea.value.trim() || store.threads.some(threadNeedsSend)) sendReply(threadId, c.textarea, c.root, true, opts);
+      else box.remove();
     } };
     c.focus();
   }
@@ -1344,6 +1434,9 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     activeComposer = { root: box, commit: function () {
       if (c.textarea.value.trim()) updatePendingComment(thread.id, c.textarea, c.root, false);
       else cancel();
+    }, send: function (opts) {
+      if (c.textarea.value.trim()) updatePendingComment(thread.id, c.textarea, c.root, true, opts);
+      else { cancel(); if (store.threads.some(threadNeedsSend)) sendThread('Sent to agent', opts); }
     } };
     c.focus();
   }
@@ -1399,12 +1492,14 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   // Channels: 'rv-sent' (a Send — the band stays where it is, and the host
   // ends its wait on the agent's earlier writes), 'rv-nudged' (a banner
   // nudge), 'rv-to-prompt' (main's 'to-prompt' rolls the band up).
-  function pingFinished(res, channel, okMsg) {
+  // detail: what the host is told with it ({ lead: true } when the terminal's
+  // comments went in the message, which the host then takes off its queue).
+  function pingFinished(res, channel, okMsg, detail) {
     // The user canceled the missing-runbook dialog themselves — no toast.
     if (res && res.canceled) return false;
     if (!res || !res.success) { toast((res && res.error) || 'Could not send'); return false; }
     toast(okMsg);
-    try { ipcRenderer.sendToHost(channel); } catch {}
+    try { ipcRenderer.sendToHost(channel, detail || {}); } catch {}
     return true;
   }
 
@@ -1437,11 +1532,14 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   // <file>") into its terminal. Pure pointer — the store is the single source
   // of truth, so no thread content (not even the one just composed) rides in
   // the prompt; the count covers everything pending.
+  // opts.lead: the comments waiting on the terminal beside the page, which
+  // the bar's Send takes along in the one message (sendAllFromHost).
   function sendThread(okMsg, opts) {
     const toPrompt = !!(opts && opts.toPrompt);
-    ipcRenderer.invoke('rv-send-to-agent', { commentsUrl: commentsUrl, toPrompt: toPrompt }).then(function (res) {
+    const lead = opts && typeof opts.lead === 'string' ? opts.lead : '';
+    ipcRenderer.invoke('rv-send-to-agent', { commentsUrl: commentsUrl, toPrompt: toPrompt, lead: lead }).then(function (res) {
       const landed = pingFinished(res, toPrompt ? 'rv-to-prompt' : 'rv-sent',
-        toPrompt ? 'In the prompt — finish and press Enter' : (okMsg || 'Sent to agent'));
+        toPrompt ? 'In the prompt — finish and press Enter' : (okMsg || 'Sent to agent'), { lead: !!lead });
       if (!landed) return;
       // The boundary moved: re-derive the cards now, so the just-covered threads
       // flip from Send to awaiting (and earlier waves fold) without waiting for

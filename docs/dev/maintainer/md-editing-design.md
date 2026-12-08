@@ -2752,22 +2752,53 @@ hand give it to the page. Esc in the terminal beside the page is the CLI's
 (`keepsEsc`): the band's own Esc rolled the review up from anywhere in the
 window.
 
-**The bar** has the page's name, the terminal's held output and the
-comments waiting on the terminal (as the document's has), the outline, the
-band's page ("Two columns": old beside new) and the way out to the terminal
-alone. The page's own comments are counted and sent in the page.
+**The bar** has the page's name, the terminal's held output, the count of
+what waits, the outline, the band's page ("Two columns": old beside new)
+and the way out to the terminal alone.
 
-Costs and what is not built. The bar does not count the review's open
-decisions or its unsent comments. Esc in the page does what the page does
-with it and does not leave the view. A web page that is not a review has
-no such view. The band's page under a band at full height keeps the
-terminal at the columns' width, which is the dock's rule for a terminal out
-of sight. Run on macOS only; nothing here was run on Windows or Linux.
+**The count is of what is the reader's to act on**, as a document's is
+(`syncFullViewPending`): asked the same day, since a review is some fifteen
+screens in this column and each of these is a circle on a heading or a card
+under a line. The page says what waits in it with every redraw
+(`rv-pending`, `waitingItems` in the review overlay): the decisions not
+confirmed, the threads the agent has handed back (`open`, its word last),
+and the threads holding words no Send has taken, which is the number the
+page's own "Send all (n)" has. The bar writes them in that order, then the
+comments waiting on the terminal: "1 decision to confirm · 1 needs you ·
+2 unsent · 1 on the terminal". "Unsent" and not "comments", because a
+confirm's tick and a commit-message edit are counted with them.
+
+- **The count's press goes through them**, in the page's order and then the
+  terminal's, round and round (`stepWaiting` on both sides, as in a
+  document's view). The page puts the next one in its middle and pulses it.
+  It remembers what it showed by its thread or heading and not by its
+  element: a press on the bar gives the window the focus, the focus reads
+  the store again, and every read draws the cards again, which dropped both
+  the place and the pulse.
+- **Send takes everything a Send can**, in one message: the page sends its
+  threads as its own Send all does, with the terminal's comments as the
+  message's lead (`rv-send-to-agent`, `lead`, as `md-add-threads` has), and
+  tells the host when the message has gone, which takes the comments off
+  the terminal. An open composer in the page goes as its own Send would.
+  With nothing unsent in the page the terminal's comments go by
+  themselves.
+
+Costs and what is not built. Only the bar's Send takes both: a Send in the
+page leaves the terminal's comments waiting, and a Send in the terminal's
+composer leaves the page's, where beside a document either takes both. The
+count is not shown on the band's page. An open commit-message edit is not
+committed by the bar's Send. Esc in the page does what the page does with
+it and does not leave the view. A web page that is not a review has no such
+view. The band's page under a band at full height keeps the terminal at the
+columns' width, which is the dock's rule for a terminal out of sight. Run
+on macOS only; nothing here was run on Windows or Linux.
 
 Tests: `test/e2e/review-column.mjs` (the review opened from a document's
 three columns with no change of the terminal's size, the page in one
-column, the keyboard and Esc, the outline, the band's page and back with
-the page never loaded again, out to the terminal and back),
+column, the keyboard and Esc, the outline, the bar's count and its steps,
+one Send read off the terminal with the terminal's comment before the
+review's pointer, the band's page and back with the page never loaded
+again, out to the terminal and back),
 `test/terminal-dock.test.js` (a page given as a number, two views in turn),
 `src/tools/review_test.py` (the groups and the narrow rules).
 

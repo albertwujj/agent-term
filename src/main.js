@@ -6438,7 +6438,11 @@ ipcMain.handle('rv-regenerate', async (event, { kind } = {}) => {
 // sandboxed <webview> preload has no clipboard module of its own.
 ipcMain.handle('rv-clipboard-text', () => clipboard.readText());
 
-ipcMain.handle('rv-send-to-agent', async (event, { commentsUrl, toPrompt = false } = {}) => {
+// lead: what goes to the agent in the same message, before the pointer: the
+// comments waiting on the terminal beside the review in its three columns,
+// which the view's Send takes along (web-viewer.js, sendFromColumn), as a
+// document's does (pasteMdPointer).
+ipcMain.handle('rv-send-to-agent', async (event, { commentsUrl, toPrompt = false, lead = '' } = {}) => {
   const p = commentsPathFromUrl(commentsUrl);
   if (!validCommentsPath(p)) return { success: false, error: 'not a comments store' };
   const agentPath = agentPathFromCommentsUrl(commentsUrl);
@@ -6473,8 +6477,9 @@ ipcMain.handle('rv-send-to-agent', async (event, { commentsUrl, toPrompt = false
     return { canceled: true };
   }
   const addressLine = threadsAddressLine(agentPath, runbook);
-  const text = [commentHeader(`review://${pkg}`, n || 1), addressLine].join('\n');
-  const ok = pasteAgentPing(text, { toPrompt });
+  const pointer = [commentHeader(`review://${pkg}`, n || 1), addressLine].join('\n');
+  const before = normalizeInlineCommentSubmission(lead);
+  const ok = pasteAgentPing(before ? `${before}\n\n${pointer}` : pointer, { toPrompt });
   if (!ok) return { success: false, error: 'No active terminal process' };
   // Record the send IN the store, after the ping actually went out: tick the
   // turn and stamp every user message this hands over. A failed stamp only

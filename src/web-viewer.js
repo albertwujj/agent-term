@@ -259,11 +259,69 @@ function createWebViewer({
       } catch {}
       focusPage();
     },
-    onNext: () => { if (terminalComments && typeof terminalComments.next === 'function') terminalComments.next(); },
-    onSend: () => { if (terminalComments && typeof terminalComments.send === 'function') terminalComments.send({}); },
+    onNext: () => stepWaiting(),
+    onSend: () => sendFromColumn(),
     onResume: () => { if (terminalComments && typeof terminalComments.resume === 'function') terminalComments.resume(); },
   });
   const isReview = () => !!view && viewPreloadKind === 'review';
+
+  // What waits in the review, as its page says ('rv-pending'): the decisions
+  // not confirmed, the threads handed back to the reader, the threads no
+  // Send has taken. The bar counts them with the comments waiting on the
+  // terminal beside the page, as a document's view counts its own.
+  let pendingInPage = { confirm: 0, needsYou: 0, unsent: 0 };
+  function setPendingInPage(said) {
+    pendingInPage = {
+      confirm: (said && said.confirm) || 0,
+      needsYou: (said && said.needsYou) || 0,
+      unsent: (said && said.unsent) || 0,
+    };
+    column.setPending(pendingInPage);
+  }
+  const terminalWaiting = () => {
+    let said = null;
+    try { said = terminalComments && typeof terminalComments.state === 'function' ? terminalComments.state() : null; } catch {}
+    return said && said.comments > 0 ? said.comments : 0;
+  };
+  // The count's press: through what waits in the page, in its order, and
+  // then through the comments waiting on the terminal, round and round
+  // (markdown-viewer.js, stepWaiting). The page shows its next one and says
+  // how many come after it ('rv-stepped').
+  let terminalLeft = 0;
+  function stepTerminal() {
+    if (!(terminalLeft > 0)) terminalLeft = terminalWaiting();
+    terminalLeft -= 1;
+    terminalComments.next();
+  }
+  function stepWaiting() {
+    const canStep = terminalWaiting() > 0 && typeof terminalComments.next === 'function';
+    if (canStep && terminalLeft > 0) { stepTerminal(); return; }
+    const inPage = pendingInPage.confirm + pendingInPage.needsYou + pendingInPage.unsent;
+    if (!inPage || !view) { if (canStep) stepTerminal(); return; }
+    try { view.send('rv-step-waiting'); } catch {}
+  }
+  function steppedInPage(left) {
+    const canStep = terminalWaiting() > 0 && typeof terminalComments.next === 'function';
+    if (!canStep) return;
+    if (left < 0) stepTerminal();
+    else if (left === 0) terminalLeft = terminalWaiting();
+  }
+  // The bar's Send takes everything a Send can: the page's unsent threads
+  // and the comments waiting on the terminal, in one message. The page
+  // sends, with the terminal's part as its lead (main, rv-send-to-agent),
+  // and says when it has gone ('rv-sent'), which takes the comments off the
+  // terminal. Nothing of the page's waits: the terminal's go by themselves.
+  let leadSent = null;
+  function sendFromColumn() {
+    if (!terminalComments) return;
+    if (!(pendingInPage.unsent > 0) || !view) {
+      if (terminalWaiting() > 0 && typeof terminalComments.send === 'function') terminalComments.send({});
+      return;
+    }
+    const taken = typeof terminalComments.take === 'function' ? terminalComments.take() : null;
+    leadSent = taken && taken.lead ? taken : null;
+    try { view.send('rv-send-all', { lead: leadSent ? leadSent.lead : '' }); } catch { leadSent = null; }
+  }
   function syncColumnButton() {
     if (columnBtn) columnBtn.hidden = !(isReview() && column.can());
   }
@@ -315,6 +373,9 @@ function createWebViewer({
       if (view !== target || !band.isOpen() || reviewLayout !== 'column') return false;
       if (!column.enter()) return false;
       column.setTitle(band.titleEl ? band.titleEl.textContent : '');
+      // The bar counts what waits in the page: asked again, in case the
+      // page has not said since it was drawn.
+      try { view.send('rv-report-pending'); } catch {}
       if (!keepKeyboard) focusPage();
       return true;
     });
@@ -415,7 +476,16 @@ function createWebViewer({
       // and leaves the band where it is: the user may be reading on
       // (viewer-band.js). To prompt rolls the band up through main's
       // 'to-prompt'.
-      if (e.channel === 'rv-sent') band.userSent();
+      if (e.channel === 'rv-sent') {
+        band.userSent();
+        // The terminal's comments went in the message (sendFromColumn).
+        const detail = e.args && e.args[0];
+        const taken = leadSent;
+        leadSent = null;
+        if (detail && detail.lead && taken && typeof taken.done === 'function') taken.done();
+      }
+      if (e.channel === 'rv-pending') setPendingInPage(e.args && e.args[0]);
+      if (e.channel === 'rv-stepped') steppedInPage(Number(e.args && e.args[0]));
       // Writing in the page (a comment, a reply, the commit message): the
       // agent's content waits until the user stops (viewer-band.js).
       if (e.channel === 'rv-writing') band.setWriting(e.args && e.args[0]);
@@ -529,7 +599,13 @@ function createWebViewer({
     const target = normalizeHttpUrl(rawUrl);
     if (!target) return false;
     if (review && inColumns) reviewLayout = 'column';
-    if (!review || (entryUrl && entryUrl !== target)) { unseen.reset(); updateReview = null; }
+    if (!review || (entryUrl && entryUrl !== target)) {
+      unseen.reset();
+      updateReview = null;
+      // Another page: what waited in the last one is not this one's.
+      setPendingInPage(null);
+      terminalLeft = 0;
+    }
     entryUrl = target;
     blockedFired = false;
     if (destroyTimer) { clearTimeout(destroyTimer); destroyTimer = null; }

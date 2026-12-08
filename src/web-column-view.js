@@ -89,12 +89,14 @@ const GUEST_GROUND_CSS = `body{background:${FRAME} !important}`;
 // terminalStateForView). onPages: the bar's button to the band's page.
 // onClose: its button out, to the terminal alone. onOutline: its button for
 // the page's outline, which has no room beside a page this narrow and is
-// opened over it. onNext, onSend, onResume: the bar's count of comments
-// waiting on the terminal (it shows the next), its Send, and the button of
-// its word that the terminal's output is held.
+// opened over it. onNext, onSend, onResume: the bar's count of what waits
+// (it shows the next), its Send, and the button of its word that the
+// terminal's output is held.
 function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalState, onPages, onClose, onOutline, onNext, onSend, onResume } = {}) {
   let current = null; // { host, bar, slot, title, pending, count, send, paused, pausedWords, ground }
   let releaseTimer = 0;
+  // What waits in the page, as the page last said (setPending).
+  let waiting = { confirm: 0, needsYou: 0, unsent: 0 };
 
   const can = () => {
     const host = typeof hostOf === 'function' ? hostOf() : null;
@@ -141,9 +143,27 @@ function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalSta
     const state = said || { paused: false, waiting: false, comments: 0 };
     current.paused.hidden = !state.paused;
     current.pausedWords.textContent = state.waiting ? 'Output paused · new output waiting' : 'Output paused';
-    const count = state.comments > 0 ? state.comments : 0;
-    current.pending.hidden = !count;
-    current.count.textContent = count ? `${count} on the terminal` : '';
+    // What is the reader's to act on, in the words a document's view has
+    // for it (markdown-viewer.js, syncFullViewPending): the page's first,
+    // then the comments waiting on the terminal beside it. A Send takes the
+    // last two.
+    const comments = state.comments > 0 ? state.comments : 0;
+    const parts = [
+      [waiting.confirm, 'decision to confirm', 'decisions to confirm'],
+      [waiting.needsYou, 'needs you', 'need you'],
+      [waiting.unsent, 'unsent', 'unsent'],
+      [comments, 'on the terminal', 'on the terminal'],
+    ].filter(([n]) => n > 0).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
+    current.pending.hidden = !parts.length;
+    current.count.textContent = parts.join(' · ');
+    current.send.hidden = !(waiting.unsent > 0 || comments > 0);
+  }
+
+  // The page's count of what waits in it (the review overlay, 'rv-pending').
+  function setPending({ confirm = 0, needsYou = 0, unsent = 0 } = {}) {
+    const n = (value) => (Number.isFinite(value) && value > 0 ? Math.floor(value) : 0);
+    waiting = { confirm: n(confirm), needsYou: n(needsYou), unsent: n(unsent) };
+    sync();
   }
 
   function enter() {
@@ -165,13 +185,13 @@ function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalSta
     const resume = button('md-full-view-resume', 'Show the output that is waiting (Esc in the terminal)', onResume);
     resume.textContent = 'Resume';
     paused.appendChild(resume);
-    // The comments waiting on the terminal beside the page: the page's own
-    // are counted and sent in the page.
+    // What waits in the page (said by the page: setPending) and the comments
+    // waiting on the terminal beside it.
     const pending = document.createElement('span');
     pending.className = 'md-full-view-pending';
     pending.hidden = true;
     const count = button('md-full-view-count', 'Go to the next one waiting', onNext);
-    const send = button('md-full-view-send', 'Send the comments waiting on the terminal', onSend);
+    const send = button('md-full-view-send', 'Send everything waiting', onSend);
     send.textContent = 'Send';
     pending.append(count, send);
     const outline = button('web-column-outline', 'The review\'s outline, over the page', onOutline);
@@ -282,6 +302,7 @@ function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalSta
     toast,
     // The terminal beside the page has changed what the bar says of it.
     terminalChanged: sync,
+    setPending,
     isOn: () => !!current,
     get host() { return current ? current.host : null; },
   };

@@ -305,6 +305,15 @@ function getWebViewer() {
         next: () => revealNextQueuedTerminalComment(),
         send: (options) => submitTerminalCommentBatch(options),
         resume: () => cancelTerminalFreeze('view-bar'),
+        // The comments waiting on the terminal beside the review, for a Send
+        // from its bar that takes them along in the review's message (as
+        // submitMarkdownThreadsWithTerminal does for a document): their
+        // words, and what to do once the message has gone.
+        take: () => {
+          const comments = terminalDock.isDocked() ? getPendingTerminalCommentRecords() : [];
+          if (!comments.length) return null;
+          return { lead: buildTerminalCommentBatchMessage(comments), done: () => finishTerminalCommentBatch(comments) };
+        },
       },
       closeSearch: () => { if (searchState.isOpen) closeSearchBar({ restoreFocus: false }); },
       // Closing the viewer (GC) → tell main to stop the review auto-refresh.
