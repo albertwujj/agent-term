@@ -1481,7 +1481,7 @@ function createMarkdownViewer({
   openDocPath,
   getTerminalMetrics,
   focusTerminal,
-  // The shell's terminal, shown beside the single column (src/terminal-dock.js).
+  // The shell's terminal, shown beside the document's column (src/terminal-dock.js).
   terminalDock,
   openSearchBar,
   closeSearchBar,
@@ -1810,10 +1810,10 @@ function createMarkdownViewer({
       expandTableBtn.classList.add('md-expand-table');
       // The document in one column, full screen: on the armed block, or where
       // the left page is.
-      const columnBtn = signViewButton(band.makeBtn('', 'Single column: the document in one column, with the terminal beside it (or double-click beside a paragraph)', () => {
+      const columnBtn = signViewButton(band.makeBtn('', 'Three columns: the document in one column, with the terminal on both sides (or double-click beside a paragraph)', () => {
         enterColumnFocus(state.activeTarget);
       }), 'column');
-      columnBtn.classList.add('md-single-column');
+      columnBtn.classList.add('md-three-columns');
       band.barRight.append(columnBtn, expandTableBtn, copyBtn.button);
       state.expandTableBtn = expandTableBtn;
       state.copyBtn = copyBtn;
@@ -7728,7 +7728,7 @@ function createMarkdownViewer({
       // composer is the one the user is in, and with none on screen (a
       // page-wide send straight from the editor), the strip sits under the
       // last edit awaiting the send.
-      // The last one on a page that is shown: the single column shows the
+      // The last one on a page that is shown: the three columns show the
       // left page alone, and a strip under the right page's copy of a block
       // would wait where nobody sees it.
       const lastShown = (selector) => {
@@ -9203,7 +9203,9 @@ function createMarkdownViewer({
   // next one has loaded, so a link to a file that is not there costs a toast,
   // never the doc being read. A cold open has nothing to keep: the band shows
   // the load and, on a miss, the error.
-  async function open({ filePath, line, matchText, landingKind, view, thread, keepKeyboard = false } = {}) {
+  // inColumns: the reader was in the three columns of another viewer (a
+  // review's): they are the reader's view, and this document opens in them.
+  async function open({ filePath, line, matchText, landingKind, view, thread, keepKeyboard = false, inColumns = false } = {}) {
     if (!filePath || typeof readMarkdownFile !== 'function') return false;
     const request = ++state.openRequest;
     const replacing = isOpen() && !!state.doc;
@@ -9240,6 +9242,7 @@ function createMarkdownViewer({
     state.fileStatSignature = getMarkdownStatSignature(result);
     state.fileMtimeMs = Number.isFinite(result.mtimeMs) ? result.mtimeMs : null;
     setTitle(state.resolvedPath);
+    if (inColumns) state.layout = 'column';
     band.open();
     requestAnimationFrame(() => {
       layoutSpread();
@@ -11790,7 +11793,7 @@ function createMarkdownViewer({
     // The keyboard to the document in a full-screen view, from the terminal
     // shown under it.
     focusFullView: () => { if (fullViewState()) focusViewer(); },
-    // The single column is what is shown (no table over it).
+    // The three columns are what is shown (no table over them).
     isColumnView: () => !!state.columnFocus && !state.tableFocus,
     // The terminal in the view has something else to say in the view's bar
     // (terminalComments.state).

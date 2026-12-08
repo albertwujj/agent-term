@@ -268,8 +268,8 @@ async function run() {
       === 'md-full-view-title,md-bar-hint,md-full-view-space,md-full-view-paused,md-full-view-pending,md-expand-table,md-copy-body,md-full-view-pages,md-full-view-close',
       Array.from(bar.children).map((el) => el.className));
   }
-  check('as the band\'s own button names this one, under its sign', goesTo(document.querySelector('.md-single-column')) === 'Single column: column'
-    && document.querySelector('.md-single-column').title.startsWith('Single column: '), goesTo(document.querySelector('.md-single-column')));
+  check('as the band\'s own button names this one, under its sign', goesTo(document.querySelector('.md-three-columns')) === 'Three columns: column'
+    && document.querySelector('.md-three-columns').title.startsWith('Three columns: '), goesTo(document.querySelector('.md-three-columns')));
   check('and its button for a table alone that one', goesTo(document.querySelector('.md-expand-table')) === 'Table only: table'
     && document.querySelector('.md-expand-table').title.startsWith('Table only: '), goesTo(document.querySelector('.md-expand-table')));
 
@@ -441,7 +441,7 @@ async function run() {
   check('its button to the two columns leaves it for the pages', !inColumn() && !rolledUp() && !host().classList.contains('md-full-view'));
   check('and the band\'s bar has its buttons back, in their order',
     Array.from(document.querySelectorAll('.vb-bar-right > button')).map((el) => el.className.split(' ').find((name) => name.startsWith('md-'))).join()
-    === 'md-single-column,md-expand-table,md-copy-body',
+    === 'md-three-columns,md-expand-table,md-copy-body',
     Array.from(document.querySelectorAll('.vb-bar-right > button')).map((el) => el.className));
   check('the key guide is back in the band\'s bar', !document.querySelector('.md-full-view-bar') && !!document.querySelector('.md-bar-hint'));
   viewer.toggle();
@@ -452,7 +452,7 @@ async function run() {
     queued(0).join('|').includes('tighten this') && queued(1).join('|').includes('tighten this'), [queued(0), queued(1)]);
 
   // --- the bar's button, and the agent's write ---
-  mouse(document.querySelector('.md-single-column'), 'click', {});
+  mouse(document.querySelector('.md-three-columns'), 'click', {});
   await sleep(20);
   check('the bar\'s button opens the column', inColumn());
   scroller().scrollTop = 340; // block 3 cut by the top of the screen, 40px of it gone
@@ -488,13 +488,13 @@ async function run() {
     check('in the view the column was in: its bar is the same bar', host().classList.contains('md-full-view')
       && document.querySelector('.md-full-view-bar') === bar && host().getAttribute('aria-label') === 'Table only');
     check('whose button out names the column it goes back to, with an arrow before its sign',
-      goesTo(document.querySelector('.md-full-view-close')) === '\u2190 Single column: column'
-      && document.querySelector('.md-full-view-close').title === 'Back to Single column (Esc)'
+      goesTo(document.querySelector('.md-full-view-close')) === '\u2190 Three columns: column'
+      && document.querySelector('.md-full-view-close').title === 'Back to Three columns (Esc)'
       && document.querySelector('.md-full-view-pages').hidden, goesTo(document.querySelector('.md-full-view-close')));
     key(host(), { key: 'Escape' });
     await sleep(20);
     check('Esc gives the screen back to the column', inColumn() && !inTable() && host().classList.contains('md-full-view'), host().className);
-    check('which is the document\'s again', host().getAttribute('aria-label') === 'Single column'
+    check('which is the document\'s again', host().getAttribute('aria-label') === 'Three columns'
       && document.querySelector('.md-full-view-bar') === bar);
     check('and its button out names the terminal again', goesTo(document.querySelector('.md-full-view-close')) === '\u2190 Terminal only: terminal'
       && !document.querySelector('.md-full-view-pages').hidden, goesTo(document.querySelector('.md-full-view-close')));
@@ -573,7 +573,7 @@ async function run() {
     await sleep(20);
     const out = () => document.querySelector('.md-full-view-close');
     check('a table alone has one way out, to the column', host().classList.contains('md-table-focus')
-      && goesTo(out()) === '\u2190 Single column: column' && document.querySelector('.md-expand-table').hidden, goesTo(out()));
+      && goesTo(out()) === '\u2190 Three columns: column' && document.querySelector('.md-expand-table').hidden, goesTo(out()));
     mouse(out(), 'click', {});
     await sleep(20);
     check('its press goes back to the column, whose way out is the terminal', inColumn() && goesTo(out()) === '\u2190 Terminal only: terminal', goesTo(out()));
@@ -657,7 +657,7 @@ async function run() {
     const slot = () => host().querySelector('.md-full-view-terminal');
     const inTable = () => host().classList.contains('md-table-focus');
     const header = () => copy(0).querySelector('table th');
-    const column = async () => { mouse(document.querySelector('.md-single-column'), 'click', {}); await sleep(20); };
+    const column = async () => { mouse(document.querySelector('.md-three-columns'), 'click', {}); await sleep(20); };
     const esc = async () => { key(host(), { key: 'Escape' }); await sleep(20); };
     check('through all of the above it went home each time', terminalHome() && !terminalDock.isDocked() && !terminalDock.isHeld() && shell.cols === 150,
       [terminalHome(), terminalDock.isDocked(), terminalDock.isHeld(), shell.cols]);

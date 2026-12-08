@@ -1,7 +1,7 @@
 // Rows of the terminal's buffer as HTML (src/terminal-rows.js), on cells
 // that answer as xterm's do.
 //
-// The margins beside the single column are drawn with it
+// The margins beside the document's column are drawn with it
 // (src/terminal-dock.js). What matters of a row is that its characters stay
 // on the grid and wear the colours the terminal gave them.
 

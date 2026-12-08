@@ -9,7 +9,7 @@
 // have no number and were no target at all. The fixture is the shape Claude
 // Code prints, the doc's rows wrapped at 60 columns.
 //
-// A doc's row opens the doc in its single column, on the line.
+// A doc's row opens the doc in the three columns, on the line.
 
 import { launchElectron } from './electron.mjs';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -177,7 +177,7 @@ async function main() {
         const scroll = document.querySelector('.md-viewer-scroll');
         return !!scroll && scroll.classList.contains('md-column-focus') && (document.fullscreenElement === scroll || scroll.matches(':popover-open'));
       }, null, { timeout: 5_000 }).then(() => true).catch(() => false);
-      check('in the single column, full screen', column);
+      check('in the three columns, full screen', column);
       await sleep(1500); // the window on its way to full screen, where it animates there
       const place = await page.evaluate(() => {
         const pane = document.querySelector('.md-spread-pane.primary .md-page-viewport');

@@ -164,10 +164,10 @@ try {
   // the window: as it is drawn over the pages here, so over the column, a
   // table alone and the terminal.
   const barOverPages = await page.evaluate(() => [getComputedStyle(document.querySelector('.at-chrome')).backgroundColor, getComputedStyle(document.querySelector('.at-chrome-text')).color].join(' / '));
-  // The band's button for the single column wears the view's sign where it
+  // The band's button for the three columns wears the view's sign where it
   // wore its name: drawn inside the button, before any view has been opened.
   const bandSign = await page.evaluate(() => {
-    const button = document.querySelector('.vb-bar .md-single-column');
+    const button = document.querySelector('.vb-bar .md-three-columns');
     const sign = button.querySelector('svg.at-view-sign');
     const r = sign.getBoundingClientRect();
     const box = button.getBoundingClientRect();
@@ -176,7 +176,7 @@ try {
       inside: r.top >= box.top + 1 && r.bottom <= box.bottom - 1 && r.left >= box.left + 1 && r.right <= box.right - 1,
     };
   });
-  assert.deepEqual(bandSign, { name: 'Single column', words: '', size: '14x14', inside: true }, 'the band\'s button for the single column is the view\'s sign, inside the button');
+  assert.deepEqual(bandSign, { name: 'Three columns', words: '', size: '14x14', inside: true }, 'the band\'s button for the three columns is the view\'s sign, inside the button');
   const onRight = await page.evaluate(() => {
     const article = document.querySelector('.secondary .md-viewer-body');
     const vp = article.parentElement.getBoundingClientRect();
@@ -464,7 +464,7 @@ try {
     return el.textContent.trim().split(' ').slice(0, 2).join(' ') + ' ';
   });
   const onPage = await block(topOfPage);
-  await page.locator('.md-single-column').click();
+  await page.locator('.md-three-columns').click();
   await entered();
   await settle();
   b = await block(topOfPage);
@@ -514,7 +514,7 @@ try {
     const r = document.querySelector('.primary .md-viewer-body table th').getBoundingClientRect();
     return { x: r.left + r.width - 14, y: r.top + r.height / 2 };
   });
-  await page.locator('.md-single-column').click();
+  await page.locator('.md-three-columns').click();
   await entered();
   await settle();
   await page.mouse.move(750, 400);
@@ -561,7 +561,7 @@ try {
     `each has half of the view (${JSON.stringify(halves)})`);
   assert.ok(halves.headOnScreen, `and the table's header row is on screen in its half (${JSON.stringify(halves)})`);
   assert.equal(screenChanges, 0, 'on the screen the column had: the window does not move');
-  assert.equal(t.out, '\u2190Single column', 'its button out names the column it goes back to, behind an arrow');
+  assert.equal(t.out, '\u2190Three columns', 'its button out names the column it goes back to, behind an arrow');
   under = await underBar();
   assert.ok(under.barSeen && under.top === under.bandTop && under.toTheBottom && under.across,
     `a table alone is under the session's bar too (${JSON.stringify(under)})`);
@@ -621,7 +621,7 @@ try {
   // --- left with something not sent, the document is rolled up and its handle says so ---
   v = await view();
   if (!v.column) {
-    await page.locator('.md-single-column').click();
+    await page.locator('.md-three-columns').click();
     await entered();
     await settle();
   }

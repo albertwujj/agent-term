@@ -306,7 +306,7 @@ try {
   await page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus'));
   await settle();
   s = await search();
-  assert.ok(!s.shown && !s.table && s.fullscreen, `and the next Esc leaves the table for the single column (${JSON.stringify(s)})`);
+  assert.ok(!s.shown && !s.table && s.fullscreen, `and the next Esc leaves the table for the three columns (${JSON.stringify(s)})`);
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('ALL PASS');

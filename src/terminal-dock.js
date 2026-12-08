@@ -1,6 +1,7 @@
 // The terminal shown inside a full-screen view: beside the md viewer's
-// single column, so a prompt can be typed and its answer read without
-// leaving the document. The column stands in the middle of the screen and
+// column, or a review's page (web-column-view.js), so a prompt can be typed
+// and its answer read without leaving the document. The view is named for
+// what is then on the screen, three columns. The column stands in the middle of the screen and
 // the terminal fills what is beside it, top to bottom: on the right the live
 // terminal, its prompt at the bottom right, and on the left what has
 // scrolled out of the right, so the two read on from one another as one
@@ -321,6 +322,7 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
   let free = false; // no view needs the hold any more
   let slot = null; // the view's element the sides are put in
   let beside = null; // the document's column in that view
+  let pageGiven = 0; // or what the view's page needs across, where it has no column to measure
   let sides = null; // { left, right }: left only where the column has both
   let plan = null; // what the view's width gives: planSides, or planUnder
   let under = false; // the view is a table's: the terminal is under it
@@ -334,6 +336,8 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
   let relayout = 0;
   let scheduled = 0;
   let subscriptions = [];
+  let awaited = 0; // a view is on its way (expectView): the grid waits for it until then
+  let awaitTimer = 0;
 
   const measureCell = typeof measure === 'function' ? measure : () => {
     const screen = container.querySelector('.xterm-screen');
@@ -349,8 +353,10 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
   const chrome = () => PAD_LEFT + gutter() + PAD_RIGHT + BORDER;
 
   // What the document needs across: its column at its full measure, and the
-  // strips its scrollbar keeps either side of it.
+  // strips its scrollbar keeps either side of it. A view whose page is not
+  // an element of this document (a review's, in a <webview>) says the number.
   const pageRoom = () => {
+    if (pageGiven > 0) return pageGiven;
     const column = beside && beside.isConnected ? beside : null;
     if (!column) return PAGE_WIDTH;
     const measureOf = parseFloat(window.getComputedStyle(column).maxWidth);
@@ -372,7 +378,21 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
   // A view has taken the screen: the grid stays as it is until release().
   function hold() {
     free = false;
+    clearTimeout(awaitTimer);
+    awaited = 0;
     if (!held) held = { cols: terminal.cols, rows: terminal.rows, box: boxAtHome() };
+  }
+
+  // The view that has the terminal is about to be left for another that is
+  // not ready yet (a review, rendered before it is shown, opened from the
+  // terminal beside a document): the grid keeps the view's width until the
+  // next view has come, or `ms` have gone without one. Given back between
+  // the two, it would change width twice for a view as wide as the last.
+  function expectView(ms) {
+    if (!held) return;
+    awaited = Date.now() + ms;
+    clearTimeout(awaitTimer);
+    awaitTimer = setTimeout(() => { awaited = 0; settle(); }, ms + 20);
   }
 
   // The view is gone and the window is where it was: the grid may be the
@@ -401,6 +421,7 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
   // nothing then, and sizes the grid as before where the box has changed.
   function settle() {
     if (!held || !free || slot) return;
+    if (awaited && Date.now() < awaited) return;
     if (typeof covered === 'function' && covered()) return;
     const was = held;
     held = null;
@@ -572,12 +593,13 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
   // Room for the terminal in `slotEl`, before the view is ready for the
   // terminal itself: the document's column is where it will be when the
   // terminal comes. column: the document's own column in the view.
-  function reserve(slotEl, { column, under: below = false } = {}) {
+  function reserve(slotEl, { column, page, under: below = false } = {}) {
     if (!slotEl) return false;
     if (slot && slot !== slotEl) undock();
     hold();
     under = !!below;
     if (column) beside = column;
+    if (page > 0) pageGiven = page;
     const size = cell || measureCell();
     if (!size) return false;
     ensureStyles();
@@ -833,12 +855,13 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
 
   // The terminal itself, into the room reserved for it, at the width the
   // view now has. column: the document's own column in the view, which the
-  // sides are beside.
-  function dock(slotEl, { column, under: below = false } = {}) {
+  // sides are beside; page: what the view's page needs across, where it is
+  // not an element to measure.
+  function dock(slotEl, { column, page, under: below = false } = {}) {
     // Already there, and laid out as this view has it (reserve may have
     // said which before the view was ready for the terminal).
     if (docked && slot === slotEl && plan && !!plan.under === !!below) return true;
-    if (!reserve(slotEl, { column, under: below })) return false;
+    if (!reserve(slotEl, { column, page, under: below })) return false;
     return arrange();
   }
 
@@ -854,12 +877,16 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     }, 250);
   };
 
-  function undock() {
-    if (!slot) return false;
+  // from: the slot of the view that is leaving. Another view may have the
+  // terminal by then (a document opened from the terminal beside a review),
+  // and is left with it.
+  function undock(from) {
+    if (!slot || (from && from !== slot)) return false;
     window.removeEventListener('resize', onViewResize);
     clearTimeout(relayout);
     lay(null);
     beside = null;
+    pageGiven = 0;
     under = false;
     slot = null;
     cell = null;
@@ -870,6 +897,7 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     hold,
     release,
     settle,
+    expectView,
     reserve,
     dock,
     undock,
@@ -889,5 +917,5 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
 }
 
 module.exports = {
-  createTerminalDock, planSides, planUnder, emptyRowsBelow, MAX_COLS, MIN_COLS, PAGE_MIN,
+  createTerminalDock, planSides, planUnder, emptyRowsBelow, MAX_COLS, MIN_COLS, PAGE_MIN, PAGE_WIDTH,
 };

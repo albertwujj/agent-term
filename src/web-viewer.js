@@ -8,12 +8,19 @@
 // Navigation is intentionally minimal — back / forward / reload / close, no
 // address bar — because the URL arrives from the terminal, not typed.
 // Requires webviewTag:true on the host BrowserWindow (set in main.js).
+//
+// A review has a second view: the page in the middle of three columns, the
+// terminal either side (web-column-view.js). It is the reader's view of
+// reviews from when it is asked for until the band's page is asked for
+// again: the band comes back in it, and the next review opens in it.
 
 const { createViewerBand } = require('./viewer-band');
 const { bandViewableKind } = require('./band-viewable');
 const { copyImageToClipboard } = require('./image-clipboard');
 const { createUnseenTracker } = require('./viewer-updates');
 const { isFindShortcut } = require('./search-shortcut');
+const { createWebColumnView } = require('./web-column-view');
+const { VIEW_NAMES, signViewButton } = require('./full-view');
 
 function normalizeHttpUrl(raw) {
   if (typeof raw !== 'string') return null;
@@ -48,9 +55,20 @@ function ensureWebStyles() {
   document.head.appendChild(style);
 }
 
-function createWebViewer({ onOpen, onClose, onDeviceAuthBlock, onShortcut, getTerminalGrid, getPreloadUrl, focusTerminal, platform } = {}) {
+// terminalDock: the shell's terminal, to show either side of a review
+// (terminal-dock.js). terminalComments: what the view's bar says of that
+// terminal and does for it (renderer.js: state, next, send, resume).
+// closeSearch: closes the window's search bar, which a view over the window
+// has inside it.
+function createWebViewer({
+  onOpen, onClose, onDeviceAuthBlock, onShortcut, getTerminalGrid, getPreloadUrl, focusTerminal, platform,
+  terminalDock, terminalComments, closeSearch,
+} = {}) {
   let view = null;
   let viewPreloadKind = null;
+  let columnBtn = null;
+  // The reader's view of reviews: the band's page, or the three columns.
+  let reviewLayout = 'pages';
   let backBtn = null;
   let fwdBtn = null;
   let imageCopy = null;
@@ -84,10 +102,20 @@ function createWebViewer({ onOpen, onClose, onDeviceAuthBlock, onShortcut, getTe
     // Main reads an open review every 2s, and a re-render runs inside a read.
     settleMs: 2500,
     onAgentContent: landOnAgentContent,
+    // In the three columns the terminal is on the screen with the page, and
+    // Esc there is the CLI's.
+    keepsEsc: (event) => !!(terminalDock && terminalDock.owns(event.target)),
+    // Shown again (the chord, a press on the handle, the agent's content):
+    // in the three columns, if that is the reader's view of reviews. The
+    // agent's content leaves the keyboard where the user has it.
+    onShow: ({ byAgent = false } = {}) => { resumeColumn({ keepKeyboard: byAgent }); },
     // Rolling up hides the page, so its find bar — absolutely positioned over the
-    // band — must not stay floating over the collapsed strip.
-    onHide: () => closeFind(),
+    // band — must not stay floating over the collapsed strip. The three
+    // columns are left with it, to come back to (onShow).
+    onHide: () => { closeFind(); leaveColumn(); },
     onClose: () => {
+      // Another viewer may be taking the band, and the terminal with it.
+      leaveColumn({ follows: true });
       unseen.reset();
       closeFind();
       setImageCopyUrl('');
@@ -198,7 +226,118 @@ function createWebViewer({ onOpen, onClose, onDeviceAuthBlock, onShortcut, getTe
     });
     imageCopy.button.hidden = true;
     band.barRight.appendChild(imageCopy.button);
+    // A review's other view (web-column-view.js); shown for a review only.
+    columnBtn = signViewButton(band.makeBtn('',
+      `${VIEW_NAMES.column}: the review in one column, with the terminal on both sides`,
+      () => { enterColumn(); }), 'column');
+    columnBtn.classList.add('web-three-columns');
+    columnBtn.hidden = true;
+    band.barRight.appendChild(columnBtn);
     navReady = true;
+  }
+
+  // ---- the three columns (web-column-view.js) ----
+  const column = createWebColumnView({
+    host: () => band.content,
+    view: () => view,
+    terminal: terminalDock || null,
+    terminalState: () => (terminalComments && typeof terminalComments.state === 'function' ? terminalComments.state() : null),
+    // The band's page is the reader's view of reviews from here on. The
+    // page is asked to keep its place before it is given the band's width.
+    onPages: () => {
+      reviewLayout = 'pages';
+      keepPlace().then(() => { if (reviewLayout === 'pages') { leaveColumn({ kept: true }); focusPage(); } });
+    },
+    // Out to the terminal alone: the band rolls up, with the columns to
+    // come back to (onHide, onShow).
+    onClose: () => band.hide(),
+    // The page opens its outline over itself (tools/review.py, setNav), and
+    // has the keyboard for it.
+    onOutline: () => {
+      try {
+        if (view) view.executeJavaScript("typeof setNav === 'function' && (setNav(document.body.classList.contains('nav-over') ? 'hidden' : 'shown'), true)").catch(() => {});
+      } catch {}
+      focusPage();
+    },
+    onNext: () => { if (terminalComments && typeof terminalComments.next === 'function') terminalComments.next(); },
+    onSend: () => { if (terminalComments && typeof terminalComments.send === 'function') terminalComments.send({}); },
+    onResume: () => { if (terminalComments && typeof terminalComments.resume === 'function') terminalComments.resume(); },
+  });
+  const isReview = () => !!view && viewPreloadKind === 'review';
+  function syncColumnButton() {
+    if (columnBtn) columnBtn.hidden = !(isReview() && column.can());
+  }
+  function focusPage() {
+    try { if (view && band.isOpen()) view.focus(); } catch {}
+  }
+  // The page is about to be given another width, and lays itself out again
+  // for it: what the reader has at the top of it is put back there. Asked of
+  // the page before the change; it does the rest at its own resize.
+  const KEEP_PLACE = `(() => {
+    if (!(scrollY > 0)) return false;
+    let kept = null;
+    for (const el of document.querySelectorAll('main :is(h1,h2,h3,h4,p,li,pre,td.code)')) {
+      const r = el.getBoundingClientRect();
+      if (r.height > 0 && r.bottom > 8) { kept = { el, top: r.top }; break; }
+    }
+    if (!kept) return false;
+    const put = () => {
+      let el = kept.el;
+      // An unchanged line is written once in a diff of one column.
+      if (!el.getBoundingClientRect().height && el.parentElement) {
+        el = el.parentElement.querySelector('td.code[data-side="new"]') || el;
+      }
+      const r = el.getBoundingClientRect();
+      if (r.height > 0) scrollBy(0, r.top - kept.top);
+    };
+    const onResize = () => requestAnimationFrame(put);
+    addEventListener('resize', onResize);
+    setTimeout(() => removeEventListener('resize', onResize), 1500);
+    return true;
+  })()`;
+  function keepPlace() {
+    let asked = null;
+    try { asked = view ? view.executeJavaScript(KEEP_PLACE) : null; } catch {}
+    const waited = new Promise((resolve) => setTimeout(resolve, 250));
+    return Promise.race([Promise.resolve(asked).catch(() => false), waited]);
+  }
+  let entering = null;
+  // keepKeyboard: the columns came up for the agent's content, and the
+  // keyboard is where the user left it.
+  function enterColumn({ keepKeyboard = false } = {}) {
+    if (column.isOn() || entering) return true;
+    if (!band.isOpen() || !isReview() || !column.can()) return false;
+    reviewLayout = 'column';
+    closeFind();
+    const target = view;
+    entering = keepPlace().then(() => {
+      entering = null;
+      if (view !== target || !band.isOpen() || reviewLayout !== 'column') return false;
+      if (!column.enter()) return false;
+      column.setTitle(band.titleEl ? band.titleEl.textContent : '');
+      if (!keepKeyboard) focusPage();
+      return true;
+    });
+    return true;
+  }
+  function resumeColumn(options) {
+    if (reviewLayout !== 'column') return false;
+    return enterColumn(options);
+  }
+  // kept: the page has been asked to keep its place (keepPlace). Where the
+  // view is left at once (the band rolls up or closes) it is asked on the
+  // way, which is in time more often than not.
+  function leaveColumn({ follows = false, kept = false } = {}) {
+    if (!column.isOn()) return false;
+    // The window's search of the terminal is inside the view.
+    try { if (typeof closeSearch === 'function') closeSearch(); } catch {}
+    closeFind();
+    if (!kept) { try { if (view) view.executeJavaScript(KEEP_PLACE).catch(() => {}); } catch {} }
+    return column.leave({ follows });
+  }
+  function setTitle(text) {
+    band.setTitle(text);
+    column.setTitle(text);
   }
 
   function ensureView(preloadKind) {
@@ -235,7 +374,7 @@ function createWebViewer({ onOpen, onClose, onDeviceAuthBlock, onShortcut, getTe
     view.setAttribute('allowpopups', '');
 
     view.addEventListener('did-navigate', (e) => {
-      band.setTitle(e.url);
+      setTitle(e.url);
       setImageCopyUrl(e.url);
       refreshNav();
     });
@@ -244,12 +383,13 @@ function createWebViewer({ onOpen, onClose, onDeviceAuthBlock, onShortcut, getTe
       refreshNav();
     });
     view.addEventListener('page-title-updated', (e) => {
-      band.setTitle(e.title ? `${e.title} — ${safeUrl()}` : safeUrl());
+      setTitle(e.title ? `${e.title} — ${safeUrl()}` : safeUrl());
     });
     view.addEventListener('dom-ready', () => {
       refreshNav();
       try { view.insertCSS(GUEST_SCROLLBAR_CSS).catch(() => {}); } catch {}
       pushWorkingState(true);
+      column.pageLoaded();
     });
     // In-page find results → update the count.
     view.addEventListener('found-in-page', (e) => {
@@ -299,7 +439,7 @@ function createWebViewer({ onOpen, onClose, onDeviceAuthBlock, onShortcut, getTe
   // search scopes don't cover the webview and the guest swallows the keystroke. ---
   let findBar = null, findInput = null, findCount = null, findQuery = '';
   function ensureFindBar() {
-    if (findBar || !band.shell) return;
+    if (findBar || !band.content) return;
     findBar = document.createElement('div');
     findBar.className = 'web-find';
     findInput = document.createElement('input');
@@ -325,7 +465,8 @@ function createWebViewer({ onOpen, onClose, onDeviceAuthBlock, onShortcut, getTe
       else if (e.key === 'Escape') { e.preventDefault(); closeFind(); }
       else if ((e.metaKey || e.ctrlKey) && (e.key === 'f' || e.key === 'F')) { e.preventDefault(); findInput.select(); }
     });
-    band.shell.appendChild(findBar);
+    // In the content, which is what a view over the window is made of.
+    band.content.appendChild(findBar);
   }
   function openFind() {
     ensureFindBar();
@@ -381,20 +522,29 @@ function createWebViewer({ onOpen, onClose, onDeviceAuthBlock, onShortcut, getTe
   }
 
   // `review: true` marks a rendered review package (the renderer knows at the
-  // review:// seam), which loads with the review preload.
-  function open(rawUrl, { review = false } = {}) {
+  // review:// seam), which loads with the review preload. column: the reader
+  // was in the three columns (a document's) when the review was asked for,
+  // and they are the reader's view of this one too.
+  function open(rawUrl, { review = false, column: inColumns = false } = {}) {
     const target = normalizeHttpUrl(rawUrl);
     if (!target) return false;
+    if (review && inColumns) reviewLayout = 'column';
     if (!review || (entryUrl && entryUrl !== target)) { unseen.reset(); updateReview = null; }
     entryUrl = target;
     blockedFired = false;
     if (destroyTimer) { clearTimeout(destroyTimer); destroyTimer = null; }
     // A reload held for a composer on the previous page must not fire on this one.
     if (heldReloadTimer) { clearTimeout(heldReloadTimer); heldReloadTimer = null; }
+    // The three columns are a review's.
+    if (!review) leaveColumn();
     ensureView(review ? 'review' : 'remote');
+    syncColumnButton();
     setImageCopyUrl(safeUrl() === target ? target : '');
     band.open();
-    band.setTitle(target);
+    setTitle(target);
+    // Opening takes the keyboard from nobody, as on the band's page: a
+    // review may open by itself, for the agent's link, while the user types.
+    if (review) resumeColumn({ keepKeyboard: true });
     // Each clicked URL is a normal navigation, so back returns to the previous
     // page. Navigate via src (reliable pre-dom-ready).
     view.setAttribute('src', target);
@@ -480,6 +630,14 @@ function createWebViewer({ onOpen, onClose, onDeviceAuthBlock, onShortcut, getTe
     // instead of leaving its handle stacked under the other viewer. Matches the md
     // viewer's isOpen(). (Internal strict-open checks use band.isOpen() directly.)
     isOpen: () => band.isOpen() || band.isHidden(),
+    // The three columns, as the md viewer says its own view (renderer.js
+    // asks whichever viewer has the window).
+    enterColumn,
+    isColumnView: () => column.isOn(),
+    focusFullView: () => { if (column.isOn()) focusPage(); },
+    getSearchHost: () => column.host,
+    terminalChanged: () => column.terminalChanged(),
+    toast: (message, options) => column.toast(message, options),
   };
 }
 

@@ -298,6 +298,77 @@ async function run() {
     check('the next fit asked of the terminal frees it', dock.isHeld() === false && fits === 1, fits);
   }
 
+  // --- a page that is not an element (a review's, in a <webview>), and two views ---
+  {
+    const terminal = fakeTerminal();
+    const dock = createTerminalDock({ terminal, container, fit: () => {}, covered: () => false, measure: () => CELL });
+    // The same room as beside a document's column of 702: 923 a side.
+    const review = viewOf(2560);
+    review.column.remove(); // nothing of the page's to measure
+    check('a view says what its page needs across', dock.dock(review.slot, { page: 702 }) === true && dock.isDocked()
+      && widths(review) === '923px,923px', widths(review));
+    // A document opened from the terminal beside the review takes the terminal...
+    const doc = viewOf(2560);
+    check('another view takes the terminal', dock.dock(doc.slot, { column: doc.column }) === true && sidesIn(doc).length === 2
+      && sidesIn(review).length === 0, [sidesIn(doc).length, sidesIn(review).length]);
+    // ...and the review, leaving after, takes nothing from it.
+    check('a view that leaves after takes away its own sides only', dock.undock(review.slot) === false && dock.isDocked()
+      && sidesIn(doc).length === 2);
+    check('the view that has it does', dock.undock(doc.slot) === true && !dock.isDocked() && atHome());
+    // The number is the view's that gave it: the next view's column is measured.
+    const next = viewOf(2560);
+    dock.dock(next.slot, { column: next.column });
+    check('the next view is planned from its own column', widths(next) === '923px,923px', widths(next));
+    dock.undock();
+    dock.release();
+  }
+
+  // --- a view left for one that is not ready yet (a review, rendered before it is shown) ---
+  {
+    const terminal = fakeTerminal();
+    let fits = 0;
+    const dock = createTerminalDock({ terminal, container, fit: () => { fits += 1; terminal.cols = 154; }, covered: () => false, measure: () => CELL });
+    const doc = viewOf(2560);
+    dock.hold();
+    dock.dock(doc.slot, { column: doc.column });
+    const inView = terminal.cols;
+    // The document's view is left; the next is on its way.
+    dock.expectView(80);
+    dock.undock(doc.slot);
+    dock.release();
+    dock.settle(); // and every fit asked meanwhile
+    check('left for a view that is coming, the grid keeps the view\'s width', dock.isHeld() && fits === 0 && terminal.cols === inView && inView < 154,
+      [fits, terminal.cols]);
+    // The next view comes, and has the grid as it was.
+    const review = viewOf(2560);
+    review.column.remove();
+    const sizes = terminal.resizes.length;
+    dock.hold();
+    dock.dock(review.slot, { page: 702 });
+    check('and the view that comes finds it so, with no change of size', dock.isDocked() && terminal.resizes.length === sizes && fits === 0,
+      [terminal.resizes, fits]);
+    await sleep(140);
+    check('the wait ending changes nothing under a view', dock.isHeld() && dock.isDocked() && fits === 0, fits);
+    dock.undock(review.slot);
+    dock.release();
+    check('left with nothing coming, it is fitted at once', !dock.isHeld() && fits === 1, fits);
+
+    // No view comes (the review could not be rendered): the grid goes back by itself.
+    dock.hold();
+    dock.dock(doc.slot, { column: doc.column });
+    dock.expectView(60);
+    dock.undock(doc.slot);
+    dock.release();
+    check('a view awaited holds it', dock.isHeld() && fits === 1, fits);
+    await sleep(160);
+    check('and one that never comes gives it back when the wait is over', !dock.isHeld() && fits === 2, fits);
+    // Nothing is awaited where no view had the terminal.
+    dock.expectView(60);
+    dock.hold();
+    dock.release();
+    check('a wait asked for with no view up is nothing', !dock.isHeld() && fits === 3, fits);
+  }
+
   // --- a side shorter than the terminal, a short terminal, and one not laid out ---
   {
     // 580 high holds 27 rows of the terminal's 42: a window on the last 27.

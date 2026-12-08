@@ -344,15 +344,24 @@ def _side(rec, side):
 
 
 def render_split(header, recs):
-    rows = []
+    # The rows are in groups (tbody): each change, its removed lines beside
+    # its added ones, is a group of its own (`chg`), and what lies between
+    # two changes is another. Side by side the groups show nothing. In one
+    # column (the page's narrow layout, TEMPLATE) a group is what the cells
+    # are put in order within: a change's old lines over its new ones, a row
+    # saying where it is in its change (--o), as a unified diff has them.
+    groups = []  # [is a change, rows]
+    def put(row, change=False, new=False):
+        if new or not groups or groups[-1][0] != change:
+            groups.append([change, []])
+        groups[-1][1].append(row)
     if header:
-        rows.append(
-            f'<tr class="hh"><td class="code" colspan="4">{html.escape(header)}</td></tr>')
+        put(f'<tr class="hh"><td class="code" colspan="4">{html.escape(header)}</td></tr>')
     i, n = 0, len(recs)
     while i < n:
         kind, old, new, code = recs[i]
         if kind == "ctx":
-            rows.append(f"<tr>{_side(('ctx', old, code), 'old')}{_side(('ctx', new, code), 'new')}</tr>")
+            put(f"<tr>{_side(('ctx', old, code), 'old')}{_side(('ctx', new, code), 'new')}</tr>")
             i += 1
         elif kind in ("del", "add"):
             dels, adds = [], []
@@ -365,10 +374,13 @@ def render_split(header, recs):
                 a = adds[k] if k < len(adds) else None
                 left = ("del", d[1], d[3]) if d else None
                 right = ("add", a[2], a[3]) if a else None
-                rows.append(f"<tr>{_side(left, 'old')}{_side(right, 'new')}</tr>")
+                put(f'<tr style="--o:{k + 1}">{_side(left, "old")}{_side(right, "new")}</tr>',
+                    change=True, new=k == 0)
         else:
-            rows.append(f'<tr class="meta"><td class="ln empty"></td><td class="code" colspan="3">{code}</td></tr>')
+            put(f'<tr class="meta"><td class="ln empty"></td><td class="code" colspan="3">{code}</td></tr>')
             i += 1
+    rows = [('<tbody class="chg">' if change else "<tbody>") + "".join(group) + "</tbody>"
+            for change, group in groups]
     # The header is the first row and spans all four cells. Under fixed table
     # layout Chromium would otherwise divide that row into four equal columns,
     # turning each 48px line-number gutter into a quarter of the viewport. The
@@ -1997,7 +2009,40 @@ tab-size:8;text-indent:min(calc(var(--hang,0)*1ch),50%) hanging}
 .bins{margin:8px 0 0;padding-left:18px}
 .bins li{margin:2px 0;font-size:12px;list-style:square}
 .bins code{font-size:11.5px}
-@media(max-width:900px){#toc{display:none}#navshow{display:block}}
+/* A narrow page (a window made narrow, or the middle column of AgentTerm's three, with
+   the terminal either side): one column of everything. The outline is not beside the
+   page; its button opens it over the page (setNav, body.nav-over). The button is at the
+   page's head and scrolls away with it: fixed, it lay over the words at the page's left
+   edge all the way down. (AgentTerm's three columns have the outline in their own bar.) */
+@media(max-width:900px){
+#toc{display:none}
+#navshow{display:block;position:absolute;top:14px;left:14px;padding:2px 9px}
+.page-head h1{padding-left:44px}
+body.nav-over #toc{display:block;position:fixed;top:0;left:0;z-index:60;width:min(300px,86vw);
+min-width:0;box-shadow:0 0 0 100vmax rgba(31,35,40,.28),4px 0 18px rgba(31,35,40,.18)}
+body.nav-over #navshow{display:none}
+main,body[data-nav="hidden"] main{padding:16px 14px 140px}
+/* A diff with the old lines of a change over its new ones, each line under one number
+   (its own side's; an unchanged line's new one). The table's rows are groups of cells
+   here (render_split): a row's cells go one under the other, and a change's are put in
+   order by side, then by row. What is inserted after a row (a comment's composer, a
+   thread) carries the row's side and place, and follows it. */
+.d-split,.d-split tbody{display:block}
+.d-split colgroup{display:none}
+.d-split tbody{display:grid;grid-template-columns:48px minmax(0,1fr)}
+.d-split tr{display:contents}
+.d-split td{display:block;min-width:0}
+.d-split td[colspan]{grid-column:1/-1}
+.d-split td.empty,.d-split td.ctx[data-side=old]{display:none}
+.d-split .code.del{border-right:0}
+.d-split tbody.chg td[data-side=old],.d-split tbody.chg tr[data-side=old]>td{order:var(--o,0)}
+.d-split tbody.chg td[data-side=new],.d-split tbody.chg tr[data-side=new]>td{order:calc(var(--o,0) + 100000)}
+/* A context block: the agent's text over the code it is about. */
+.cv{grid-template-columns:minmax(0,1fr)}
+.cv-text{position:static}
+.cv-empty{display:none}
+.cv-code{border-left:0;border-top:1px solid var(--border)}
+}
 </style></head>
 <body data-nav="shown" data-review="__SLUG__">
 <button id="navshow" onclick="setNav('shown')" title="Show sidebar">&#9776;</button>
@@ -2006,11 +2051,22 @@ __NAV__
 __MAIN__
 </div>
 <script>
+// A narrow page has no room beside it (the stylesheet's last block): the outline is
+// opened over the page and goes at the next press, on a link of it or anywhere else.
+var NARROW=window.matchMedia('(max-width:900px)');
 function setNav(s){
+  if(NARROW.matches){document.body.classList.toggle('nav-over',s==='shown');return}
   document.body.dataset.nav=s;
   try{localStorage.setItem('selfReviewNav',s)}catch(e){}
 }
-setNav(localStorage.getItem('selfReviewNav')||'shown');
+document.body.dataset.nav=localStorage.getItem('selfReviewNav')||'shown';
+NARROW.addEventListener('change',function(){document.body.classList.remove('nav-over')});
+document.addEventListener('click',function(e){
+  if(!document.body.classList.contains('nav-over'))return;
+  var t=e.target;
+  if(t.closest&&t.closest('#navshow'))return;
+  if(!(t.closest&&t.closest('#toc'))||t.closest('a'))document.body.classList.remove('nav-over');
+});
 // A split diff's rows interleave its sides, so a drag down one column would take
 // in the other's lines. A press on code picks that side, and the other side's
 // code is unselectable until the next press.

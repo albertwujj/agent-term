@@ -49,6 +49,52 @@ class SplitDiffLayout(unittest.TestCase):
             rendered)
         self.assertNotIn('<tr class="hh"><td class="ln">', rendered)
 
+    def test_rows_are_grouped_by_change_for_the_one_column_layout(self):
+        # Side by side the groups show nothing. In one column a change's old
+        # lines go over its new ones, each row saying where it is in its change.
+        rendered = review.render_split(
+            "@@ -1,4 +1,5 @@", [
+                ("ctx", 1, 1, "same"),
+                ("del", 2, None, "old a"),
+                ("del", 3, None, "old b"),
+                ("add", None, 2, "new a"),
+                ("add", None, 3, "new b"),
+                ("add", None, 4, "new c"),
+                ("ctx", 4, 5, "same again"),
+                ("add", None, 6, "one more"),
+            ])
+        groups = re.findall(r"<tbody( class=\"chg\")?>(.*?)</tbody>", rendered)
+        self.assertEqual([bool(cls) for cls, _ in groups], [False, True, False, True],
+                         "the header with the first unchanged line, a change, what is between, a change")
+        first = groups[1][1]
+        self.assertEqual(re.findall(r'<tr style="--o:(\d+)">', first), ["1", "2", "3"])
+        self.assertEqual(first.count('class="code del"'), 2)
+        self.assertEqual(first.count('class="code add"'), 3)
+        self.assertEqual(first.count('class="code empty"'), 1, "the third row has no old line")
+        self.assertNotIn("--o", groups[0][1] + groups[2][1], "an unchanged row has no place in a change")
+        self.assertEqual(re.findall(r'<tr style="--o:(\d+)">', groups[3][1]), ["1"], "each change counts from one")
+
+    def test_a_removal_after_an_addition_is_its_own_change(self):
+        rendered = review.render_split(None, [
+            ("add", None, 1, "added"),
+            ("del", 1, None, "removed"),
+        ])
+        self.assertEqual(rendered.count('<tbody class="chg">'), 2)
+        self.assertEqual(re.findall(r'<tr style="--o:(\d+)">', rendered), ["1", "1"])
+
+    def test_the_page_has_a_one_column_layout_for_a_narrow_window(self):
+        narrow = review.TEMPLATE[review.TEMPLATE.index("@media(max-width:900px){"):]
+        narrow = narrow[:narrow.index("</style>")]
+        for rule in (
+            "#toc{display:none}",
+            ".d-split tbody{display:grid;grid-template-columns:48px minmax(0,1fr)}",
+            ".d-split tr{display:contents}",
+            ".d-split td.empty,.d-split td.ctx[data-side=old]{display:none}",
+            ".d-split tbody.chg td[data-side=old],.d-split tbody.chg tr[data-side=old]>td{order:var(--o,0)}",
+            ".cv{grid-template-columns:minmax(0,1fr)}",
+        ):
+            self.assertIn(rule, narrow)
+
     def test_added_file_keeps_new_code_on_right(self):
         rendered = review.render_split(
             "@@ -0,0 +1,2 @@", [

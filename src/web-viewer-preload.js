@@ -631,7 +631,14 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     c.focus();
   }
 
-  function insertAfterRvRows(row, node) {
+  // side: the side of the row's line the node is about ('old' | 'new'). On a
+  // narrow page a diff's cells are laid in one column, a change's by side and
+  // then by row (review.py, render_split and the stylesheet's last block): the
+  // node carries the row's side and place, and so follows its line there.
+  function insertAfterRvRows(row, node, side) {
+    if (side) node.setAttribute('data-side', side);
+    const place = row.style && row.style.getPropertyValue('--o');
+    if (place) node.style.setProperty('--o', place);
     // Insert below the row AND below any comment/compose rows already under it,
     // so multiple threads keep store order and the composer lands last.
     let ref = row;
@@ -680,7 +687,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     });
     td.appendChild(c.root);
     tr.appendChild(td);
-    insertAfterRvRows(row, tr);
+    insertAfterRvRows(row, tr, anchor.side);
     activeComposer = { root: tr, commit: function () {
       activeComposer = null;
       if (c.textarea.value.trim()) submitNew(anchor, c.textarea, c.root, false, closeComposer);
@@ -899,7 +906,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       td.colSpan = rowCellCount(row);
       td.appendChild(card);
       tr.appendChild(td);
-      insertAfterRvRows(row, tr);
+      insertAfterRvRows(row, tr, a.side);
     } else {
       const box = document.createElement('div');
       box.className = 'rv-filehdr-thread';

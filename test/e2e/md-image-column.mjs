@@ -1,6 +1,6 @@
-// End-to-end: an expanded image is left for the single column.
+// End-to-end: an expanded image is left for the three columns.
 //
-// The single column is where a document is worked on, with the terminal
+// The three columns are where a document is worked on, with the terminal
 // beside it. An image expanded from the two pages has the window to itself
 // and closes to the column, on the image's block, the image still the
 // reader's selection; one expanded from the column closes to the column as
@@ -109,7 +109,7 @@ try {
   await page.waitForTimeout(1500);
   v = await view();
   await shot('column-after-image');
-  assert.ok(v.column && v.shown && !v.expanded, `Esc leaves the image for the single column (${JSON.stringify(v)})`);
+  assert.ok(v.column && v.shown && !v.expanded, `Esc leaves the image for the three columns (${JSON.stringify(v)})`);
   assert.ok(v.onScreen && v.middle > 0.3 && v.middle < 0.7, `with the image in the middle of its screen (${JSON.stringify(v)})`);
   assert.deepEqual([v.selected, v.copy], ['Pipeline diagram', '⧉ image'], 'still the reader\'s selection: a copy takes it');
   assert.equal(v.keyboard, 'view', 'with the keyboard in the document');

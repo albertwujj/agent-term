@@ -1,4 +1,4 @@
-// End-to-end: the terminal beside the markdown viewer's single column.
+// End-to-end: the terminal beside the markdown viewer's column.
 //
 // The column stands between the terminal's two sides (src/terminal-dock.js),
 // which fill the screen beside it from its top to the view's bar. At the
@@ -380,7 +380,7 @@ try {
     await settle();
     d = await dock();
     await shot('column-after-table-from-pages');
-    assert.ok(d.column && !d.table && d.docked && d.right && !d.right.under, 'Esc leaves it for the single column, the terminal beside it');
+    assert.ok(d.column && !d.table && d.docked && d.right && !d.right.under, 'Esc leaves it for the three columns, the terminal beside it');
     // The two columns are one press from the column; rolled up and shown,
     // the terminal has been home at its own width, and the count starts over.
     await page.locator('.md-full-view-pages').click();

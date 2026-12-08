@@ -2695,6 +2695,82 @@ reference to the thread with the column up and with the terminal alone,
 and reads what is said for a number nobody sent and for output that is
 gone.
 
+## A review in the three columns, and the view's name (2026-12-08)
+
+The column view was the document's alone. A review is worked on the same
+way, a comment answered in the terminal and the answer read there, and on
+the band's page the terminal is a few rows under it. The user asked for the
+view for reviews, with the diff then vertical and the outline away, and
+then for a name that says what the screen shows.
+
+**The name is "Three columns".** It was "Single column", the document's own
+count, on a screen that shows three: the terminal's scrollback, the
+document, the terminal. The views are named for what is on the screen
+(`VIEW_NAMES`), so the count is the screen's. In a window too narrow for
+both of the terminal's columns (under about 1,480 points at the default
+font) the view has the document and one column of the terminal, and keeps
+its name: the alternative was a name that changes with the window. The sign
+is the old one, a page, between two strokes (`VIEW_SIGNS`); three bars of
+equal weight read as three columns of anything, and a frame cut in three
+read as the table's sign. The band button's class is `md-three-columns`.
+In code, "column" is still the document's column in that view
+(`md-column-focus`, `enterColumnFocus`, `isColumnView`), which it is.
+
+**A review's three columns are the web band's content in the top layer**
+(`src/web-column-view.js`). The page is a `<webview>`, and one moved in the
+document loads its page again, so the element that takes the window is the
+band's content, where it is, as a popover. The frame is the document's
+(`FRAME`, the bar, the terminal's slot), and the dock is told the page's
+width as a number, since there is no column of this document to measure
+(`reserve`, `page`): the same 702 a document's column needs, so the
+terminal is as wide beside a review as beside a document. The page's ground
+is set to the frame's while the view is up (`insertCSS`), so its cards lie
+in the frame as the terminal's sheets do. The page lays itself out for the
+width by its own stylesheet
+([review-comments-design.md](review-comments-design.md), "A narrow page is
+one column"), and its place is kept across the change of width
+(`KEEP_PLACE`: the first block in sight is put back where it was).
+
+**The view is the reader's, across both viewers.** Asked for, it is how
+reviews open until the band's page is asked for again: the band rolled up
+comes back in it, and the next review opens in it. A review opened while a
+document is in its three columns opens in them, and a document opened from
+a review's opens in them (`readerInColumns` in `src/renderer.js`). A review
+is rendered before it is shown, a second or two with no view up, in which
+the terminal would be given its own width back and then the columns' again;
+the dock is told a view is coming and keeps the width until it has
+(`expectView`), eight seconds at most. A view that leaves after another has
+taken the terminal takes away its own sides only (`undock(slot)`): a
+document opened from the terminal beside a review enters before the review
+is closed.
+
+**The keyboard.** The chord moves it between the page and the terminal, as
+between a document and the terminal (`viewOverWindow` answers for whichever
+viewer has the window). Opening takes it from nobody, since a review opens
+by itself for the agent's link; the band's button and the band shown by
+hand give it to the page. Esc in the terminal beside the page is the CLI's
+(`keepsEsc`): the band's own Esc rolled the review up from anywhere in the
+window.
+
+**The bar** has the page's name, the terminal's held output and the
+comments waiting on the terminal (as the document's has), the outline, the
+band's page ("Two columns": old beside new) and the way out to the terminal
+alone. The page's own comments are counted and sent in the page.
+
+Costs and what is not built. The bar does not count the review's open
+decisions or its unsent comments. Esc in the page does what the page does
+with it and does not leave the view. A web page that is not a review has
+no such view. The band's page under a band at full height keeps the
+terminal at the columns' width, which is the dock's rule for a terminal out
+of sight. Run on macOS only; nothing here was run on Windows or Linux.
+
+Tests: `test/e2e/review-column.mjs` (the review opened from a document's
+three columns with no change of the terminal's size, the page in one
+column, the keyboard and Esc, the outline, the band's page and back with
+the page never loaded again, out to the terminal and back),
+`test/terminal-dock.test.js` (a page given as a number, two views in turn),
+`src/tools/review_test.py` (the groups and the narrow rules).
+
 ## Open questions
 
 - A highlight on the terminal that outlives its words. A comment set

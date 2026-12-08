@@ -1,0 +1,311 @@
+// A review in the three columns: its page in the middle, the terminal either
+// side (src/web-column-view.js), as a document is in the md viewer's.
+//
+// The page is the band's own <webview>, put in the window's top layer where
+// it is, so it is not loaded again (what is typed in it survives). At the
+// column's width it lays itself out in one column by its own stylesheet
+// (src/tools/review.py): a change's old lines over its new ones, a comment
+// under the line it is on, the outline away. The view is the reader's from
+// when it is asked for: a review opened from a document's three columns
+// opens in them, at the terminal's same width, and the band comes back in it.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { launchElectron } from './electron.mjs';
+
+const require = createRequire(import.meta.url);
+const APP_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const SHOTS = process.env.AT_SHOTS || '';
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'at-rvcol-')));
+const repo = path.join(tmp, 'r');
+fs.mkdirSync(repo);
+const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
+git('init', '-q', '-b', 'main');
+git('config', 'user.name', 'e2e');
+git('config', 'user.email', 'e2e@example.invalid');
+fs.writeFileSync(path.join(repo, 'limits.py'), [
+  'def limit(tenant):',
+  '    # how many requests a tenant may make',
+  '    per_request = 10',
+  '    window = 60',
+  '    return per_request * window',
+  '',
+  '',
+  'def reset(tenant):',
+  '    pass',
+  '',
+].join('\n'));
+const DOC = path.join(repo, 'notes.md');
+fs.writeFileSync(DOC, ['# Notes', '', ...Array.from({ length: 30 }, (_, i) => [`Paragraph ${i + 1} of the notes, long enough to wrap onto a second line of the page at this measure.`, '']).flat()].join('\n'));
+git('add', '.');
+git('commit', '-qm', 'Base');
+const base = git('rev-parse', 'HEAD');
+// Three lines rewritten as four, and a function added after what is unchanged.
+fs.writeFileSync(path.join(repo, 'limits.py'), [
+  'def limit(tenant):',
+  '    # how many requests a tenant may make',
+  '    per_session = 12',
+  '    window = 30',
+  '    burst = 2',
+  '    return per_session * window',
+  '',
+  '',
+  'def reset(tenant):',
+  '    pass',
+  '',
+  '',
+  'def audit(tenant):',
+  '    return True',
+  '',
+].join('\n'));
+git('commit', '-qam', 'Count per session');
+const dir = path.join(repo, '.git', 'review', 'main');
+fs.mkdirSync(dir, { recursive: true });
+const pkg = path.join(dir, 'main.md');
+fs.writeFileSync(pkg, `---\nrange: ${base}..${git('rev-parse', 'HEAD')}\n---\n
+## The limit
+
+The limit is counted per session now.
+
+:::diff limits.py L1-14
+`);
+const message = (body) => ({ author: 'user', body, ts: Date.now() - 60_000, turn: 1 });
+fs.writeFileSync(path.join(dir, 'main-comments.json'), JSON.stringify({ version: 1, turn: 1, threads: [
+  { id: 'on-old', anchor: { path: 'limits.py', side: 'old', line: '4', snippet: 'window = 60' }, anchor_status: 'ok', messages: [message('Why was it sixty?')] },
+  { id: 'on-new', anchor: { path: 'limits.py', side: 'new', line: '5', snippet: 'burst = 2' }, anchor_status: 'ok', messages: [message('Is two enough?')] },
+] }));
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+async function waitFor(fn, message, timeout = 20_000) {
+  const until = Date.now() + timeout;
+  let last;
+  while (Date.now() < until) {
+    try { last = await fn(); if (last) return last; } catch (e) { last = e; }
+    await sleep(100);
+  }
+  throw new Error(`${message}: ${last instanceof Error ? last.message : JSON.stringify(last)}`);
+}
+
+const app = await launchElectron({
+  executablePath: require('electron'),
+  args: ['--no-sandbox', `--user-data-dir=${path.join(tmp, 'userdata')}`, APP_DIR],
+  env: { ...process.env, AGENT_TERM_START_CWD: repo, AGENT_STREAM_HUB_URL: '/', TMUX: '', STY: '', ZELLIJ: '' },
+  timeout: 45_000,
+});
+try {
+  const page = await app.firstWindow();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.waitForSelector('.xterm-helper-textarea');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1600, 900));
+  await sleep(1000);
+  if (await page.locator('.at-picker-overlay').count()) await page.keyboard.press('Escape');
+  await app.evaluate(({ ipcMain }) => {
+    globalThis.__resizes = [];
+    ipcMain.on('pty-resize', (_event, size) => globalThis.__resizes.push(`${size.cols}x${size.rows}`));
+  });
+  const resizes = () => app.evaluate(() => globalThis.__resizes.slice());
+  const send = (channel, ...args) => app.evaluate(({ BrowserWindow }, [channel, args]) => BrowserWindow.getAllWindows()[0].webContents.send(channel, ...args), [channel, args]);
+  const shot = async (name) => {
+    if (!SHOTS) return;
+    fs.mkdirSync(SHOTS, { recursive: true });
+    await sleep(1200); // the guest's page and the terminal's rows are painted a frame or two after they are laid out
+    // The whole window as it is composited, the guest's page with it.
+    const b64 = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));
+    fs.writeFileSync(path.join(SHOTS, `${name}.png`), Buffer.from(b64, 'base64'));
+  };
+  const typeAtHome = async (line) => {
+    await page.locator('.xterm-helper-textarea').focus();
+    await page.keyboard.type(line);
+    await page.keyboard.press('Enter');
+    await sleep(700);
+  };
+  const inReview = (code) => app.evaluate(({ webContents }, code) => {
+    const guest = webContents.getAllWebContents().find((w) => w.getType() === 'webview'
+      && /[/\\]review[/\\]main[/\\]main\.html(?:$|[?#])/.test(w.getURL()));
+    return guest ? guest.executeJavaScript(code) : null;
+  }, code);
+  const reviewReady = () => waitFor(() => inReview('!!document.querySelector(\'section[data-path="limits.py"] .d-split\') && !!document.querySelector(\'[data-rv-tid="on-new"]\')'),
+    'the review did not draw its diff and its threads', 30_000);
+  // The window's side of it.
+  const state = () => page.evaluate(() => {
+    const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) }; };
+    const shell = document.querySelector('.vb-shell.vb-web');
+    const content = shell && shell.querySelector('.vb-content');
+    const active = document.activeElement;
+    const md = document.querySelector('.md-viewer-scroll');
+    const side = (which) => document.querySelector(`.at-terminal-side.${which}`);
+    return {
+      column: !!content && content.classList.contains('web-column-view') && content.matches(':popover-open'),
+      surface: !!document.querySelector('.at-fullscreen-surface'),
+      open: !!shell && shell.classList.contains('open'),
+      hidden: !!shell && shell.classList.contains('hidden'),
+      page: content ? box(content.querySelector('webview')) : null,
+      left: box(side('left')),
+      right: box(side('right')),
+      // The terminal itself is in the right side, in the view.
+      docked: !!(side('right') && side('right').querySelector('#terminal, .xterm')),
+      sidesInReview: !!content && content.querySelectorAll('.at-terminal-side').length,
+      mdColumn: !!md && md.classList.contains('md-column-focus'),
+      keyboard: !active ? '' : active.tagName === 'WEBVIEW' ? 'page' : active.closest('.xterm') ? 'terminal' : active.tagName,
+      name: content ? content.getAttribute('aria-label') : null,
+      bar: content ? [...content.querySelectorAll('.md-full-view-bar button')].filter((b) => !b.closest('[hidden]') && !b.hidden).map((b) => b.getAttribute('aria-label') || b.textContent) : [],
+      bandButton: (() => { const b = shell && shell.querySelector('.vb-bar .web-three-columns'); return b ? { hidden: b.hidden, name: b.getAttribute('aria-label'), view: b.dataset.view } : null; })(),
+      width: window.innerWidth,
+    };
+  });
+  // The page's side: its width, and where each line of the diff and each
+  // thread is, top to bottom.
+  const layout = () => inReview(`(() => {
+    const at = (el) => { const r = el.getBoundingClientRect(); return { top: Math.round(r.top + scrollY), bottom: Math.round(r.bottom + scrollY), left: Math.round(r.left), height: Math.round(r.height) }; };
+    const lines = [];
+    for (const td of document.querySelectorAll('section[data-path="limits.py"] .d-split td.code[data-line]')) {
+      const b = at(td);
+      if (!b.height) continue;
+      const kind = ['add', 'del', 'ctx'].find((k) => td.classList.contains(k));
+      lines.push({ key: kind + ' ' + td.dataset.side + ' ' + td.dataset.line, ...b });
+    }
+    for (const id of ['on-old', 'on-new']) {
+      const card = document.querySelector('[data-rv-tid="' + id + '"]');
+      if (card) lines.push({ key: 'thread ' + id, ...at(card) });
+    }
+    lines.sort((a, b) => a.top - b.top || a.left - b.left);
+    return {
+      width: innerWidth,
+      mark: window.__mark || 0,
+      toc: getComputedStyle(document.getElementById('toc')).display,
+      over: document.body.classList.contains('nav-over'),
+      ground: getComputedStyle(document.body).backgroundColor,
+      lines,
+    };
+  })()`);
+  const keys = (l) => l.lines.map((line) => line.key);
+  const lineOf = (l, key) => l.lines.find((line) => line.key === key);
+
+  // --- the band's page: old beside new, and the way to the three columns ---
+  await typeAtHome(`echo review://${pkg}`);
+  await send('open-recent-viewer-url');
+  await page.waitForSelector('.vb-shell.vb-web.open', { timeout: 30_000 });
+  await reviewReady();
+  let s = await state();
+  assert.deepEqual(s.bandButton, { hidden: false, name: 'Three columns', view: 'column' }, 'a review\'s band has the button to the three columns');
+  let l = await layout();
+  assert.ok(l.width > 900 && l.toc !== 'none', `the band's page has the outline beside it (${l.width}, ${l.toc})`);
+  assert.ok(lineOf(l, 'del old 3').top === lineOf(l, 'add new 3').top && lineOf(l, 'add new 3').left > lineOf(l, 'del old 3').left,
+    'in the band a change is side by side: the old line and the new on one row');
+  await shot('01-band');
+  console.log('PASS the band\'s page is side by side, with a button to the three columns');
+
+  // --- from a document's three columns: the review opens in them, the terminal as wide ---
+  await typeAtHome(`echo ${DOC}`);
+  await send('open-recent-viewer-url');
+  await page.waitForSelector('.vb-shell.vb-md.open', { timeout: 20_000 });
+  await page.waitForSelector('.md-viewer-body h1');
+  await page.locator('.md-three-columns').click();
+  s = await waitFor(async () => { const x = await state(); return x.mdColumn && x.docked && x.left && x.right && x; }, 'the document did not open in its three columns');
+  const beside = { left: s.left.width, right: s.right.width };
+  await sleep(600);
+  const before = await resizes();
+  assert.ok(before.length >= 1, 'the terminal took the columns\' width');
+  await send('viewer-shortcut', 'selector');
+  await page.waitForSelector('.at-vsel-row');
+  const row = page.locator('.at-vsel-row', { hasText: 'main.md' }).first();
+  assert.ok(await row.count(), 'the review is in the viewer selector');
+  await row.click();
+  s = await waitFor(async () => { const x = await state(); return x.column && x.docked && x.sidesInReview === 2 && x; },
+    'the review did not open in the three columns the document was in', 30_000);
+  await reviewReady();
+  assert.equal(s.name, 'Three columns');
+  assert.ok(!s.mdColumn, 'the document\'s view is gone');
+  // The same columns of the same grid: the pty was sent no size between the
+  // two. (A side's own width is its columns in cells measured off the grid
+  // it has, which is a pixel off from one grid to another.)
+  assert.deepEqual(await resizes(), before, 'the terminal went from the document\'s columns to the review\'s without a change of size');
+  assert.ok(Math.abs(s.left.width - beside.left) <= 1 && Math.abs(s.right.width - beside.right) <= 1,
+    `and is as wide beside a review as beside a document (${JSON.stringify([beside, s.left.width, s.right.width])})`);
+  assert.ok(s.left.left === 0 && s.page.left === s.left.width && s.right.left === s.page.left + s.page.width && s.right.left + s.right.width === s.width,
+    `three columns across the window: scrollback, page, terminal (${JSON.stringify([s.left, s.page, s.right])})`);
+  assert.deepEqual(s.bar, ['Outline', 'Two columns', 'Terminal only'], 'the bar has the outline, the way to the band\'s page, and the way out to the terminal');
+  await shot('02-three-columns');
+  console.log('PASS a review opened from a document\'s three columns opens in them, at the terminal\'s same width');
+
+  // --- the page in one column ---
+  l = await waitFor(async () => { const x = await layout(); return x.width <= 900 && x; }, 'the page was not given the column\'s width');
+  assert.equal(l.toc, 'none', 'the outline is not beside the page');
+  assert.equal(l.ground, 'rgb(231, 234, 240)', 'the page\'s ground is the frame\'s');
+  assert.deepEqual(keys(l), [
+    'ctx new 1', 'ctx new 2',
+    'del old 3', 'del old 4', 'thread on-old', 'del old 5',
+    'add new 3', 'add new 4', 'add new 5', 'thread on-new', 'add new 6',
+    'ctx new 7', 'ctx new 8', 'ctx new 9', 'ctx new 10',
+    'add new 11', 'add new 12', 'add new 13', 'add new 14',
+  ], 'one column: an unchanged line once, a change\'s old lines over its new ones, each thread under its line');
+  assert.equal(new Set(l.lines.filter((line) => !line.key.startsWith('thread')).map((line) => line.left)).size, 1, 'every line of code in the one column');
+  for (let i = 1; i < l.lines.length; i += 1) {
+    assert.ok(l.lines[i].top >= l.lines[i - 1].bottom - 1, `nothing lies over the line before it (${l.lines[i - 1].key} / ${l.lines[i].key})`);
+  }
+  console.log('PASS in the column a diff is one column, old lines over new, threads under their lines');
+
+  // --- the keyboard: the page's, the terminal's, and Esc there is the CLI's ---
+  await inReview('window.__mark = 7; 1');
+  assert.equal(s.keyboard, 'terminal', 'opened from the terminal, the keyboard stayed there');
+  await page.keyboard.press('Escape');
+  await sleep(400);
+  s = await state();
+  assert.ok(s.column && s.open, 'Esc in the terminal beside the page does not roll the review up');
+  await send('viewer-shortcut', 'toggle');
+  s = await waitFor(async () => { const x = await state(); return x.keyboard === 'page' && x; }, 'the chord did not give the keyboard to the page');
+  await send('viewer-shortcut', 'toggle');
+  await waitFor(async () => (await state()).keyboard === 'terminal', 'the chord did not give the keyboard back to the terminal');
+  console.log('PASS the chord moves the keyboard between the page and the terminal, and Esc in the terminal stays the CLI\'s');
+
+  // --- the outline, over the page ---
+  await page.locator('.web-column-outline').click();
+  l = await waitFor(async () => { const x = await layout(); return x.over && x; }, 'the outline did not open over the page');
+  assert.notEqual(l.toc, 'none');
+  await shot('03-outline');
+  await page.locator('.web-column-outline').click();
+  await waitFor(async () => !(await layout()).over, 'the outline did not close');
+  console.log('PASS the bar opens the outline over the page');
+
+  // --- to the band's page and back: the same page, not loaded again ---
+  const inColumn = await resizes();
+  await page.locator('.vb-content .md-full-view-pages').click();
+  s = await waitFor(async () => { const x = await state(); return !x.column && !x.surface && x.open && x; }, 'the button did not go back to the band\'s page');
+  l = await waitFor(async () => { const x = await layout(); return x.width > 900 && x; }, 'the page was not given the window\'s width');
+  assert.equal(l.mark, 7, 'the page is the one that was there: it was not loaded again');
+  assert.ok(lineOf(l, 'del old 3').top === lineOf(l, 'add new 3').top, 'side by side again');
+  assert.ok(lineOf(l, 'thread on-new').top >= lineOf(l, 'add new 5').bottom - 1, 'a thread still under its line');
+  // Under a band at its full height the terminal is out of sight and keeps
+  // the columns' width; in sight it is given its own back, once.
+  await sleep(600);
+  assert.ok((await resizes()).length <= inColumn.length + 1, 'the terminal changed size once at most on the way back');
+  await page.locator('.vb-bar .web-three-columns').click();
+  s = await waitFor(async () => { const x = await state(); return x.column && x.docked && x; }, 'the band\'s button did not open the three columns');
+  assert.equal(s.keyboard, 'page', 'asked for from the page\'s band, the keyboard is the page\'s');
+  await sleep(400);
+  const again = await resizes();
+  assert.equal(again[again.length - 1], inColumn[inColumn.length - 1], 'and the terminal is the size it was in the columns');
+  l = await waitFor(async () => { const x = await layout(); return x.width <= 900 && x; }, 'the page was not given the column\'s width again');
+  assert.equal(l.mark, 7);
+  console.log('PASS the band\'s page and the three columns are one page, never loaded again');
+
+  // --- out to the terminal alone, and back in the columns ---
+  await page.locator('.vb-content .md-full-view-close').click();
+  s = await waitFor(async () => { const x = await state(); return x.hidden && !x.column && !x.surface && x; }, 'the button out did not leave the terminal alone');
+  await send('viewer-shortcut', 'toggle');
+  s = await waitFor(async () => { const x = await state(); return x.column && x.open && x.docked && x; }, 'the review did not come back in the three columns');
+  assert.equal((await layout()).mark, 7);
+  await shot('04-back-in-columns');
+  console.log('PASS left for the terminal alone, the review comes back in the three columns');
+
+  assert.deepEqual(errors, [], 'no page errors');
+  console.log('PASS review-column');
+} finally {
+  await app.close().catch(() => {});
+  fs.rmSync(tmp, { recursive: true, force: true });
+}

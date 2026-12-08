@@ -46,6 +46,13 @@ The host reads **only** these attributes. Everything else — layout, styling,
 syntax highlighting, navigation — is free. Do not remove or rename these
 attributes; they are load-bearing.
 
+One thing the host gives back. A row it inserts under a diff line (a thread, a
+comment's composer) carries that line's `data-side`, and the line's row's `--o`
+custom property when the row has one. The bundled generator's narrow layout
+lays a diff out in one column by those two (a change's old lines over its new
+ones, `render_split`), and so puts the inserted row after its own line. A page
+with no such layout ignores both.
+
 **Rendered (preview) sections.** A generator MAY render a file as an in-place
 *rendered* diff instead of source cells (e.g. markdown rendered with inline
 `<ins>/<del>`). Every package `:::diff` and `:::code` directive requires an

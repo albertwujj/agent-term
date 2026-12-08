@@ -231,7 +231,7 @@ try {
   assert.ok(await page.evaluate(() => !!document.querySelector('.md-viewer-scroll:is(:fullscreen, :popover-open)')), 'the table stays full screen through the change');
   assert.equal(m.left.pulse, 'svc-3:4', 'a change full screen pulses its cell');
   assert.ok(cell.shown && cell.animation === 'md-cell-change-pulse-kf', `in the cell (${JSON.stringify(cell)})`);
-  // The table is left for the single column, and the two columns are one
+  // The table is left for the three columns, and the two columns are one
   // press from there.
   await page.locator('.md-full-view-close').click();
   await page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus'));

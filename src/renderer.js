@@ -103,8 +103,9 @@ function closeActivePicker({ launched = false } = {}) {
     // whatever the CLI launches (prompts, "do you trust this dir?", etc.)
     // without having to click first. Under a view with no terminal beside
     // it, what was launched is out of sight: the view goes for the terminal.
-    if (launched && markdownViewer && document.querySelector('.at-fullscreen-surface') && !terminalDock.isDocked()) {
-      try { markdownViewer.withdraw(); } catch {}
+    const over = viewOverWindow();
+    if (launched && over && document.querySelector('.at-fullscreen-surface') && !terminalDock.isDocked()) {
+      try { over.withdraw(); } catch {}
       try { terminal.focus(); } catch {}
     } else focusAfterModal(null);
   }
@@ -295,6 +296,17 @@ function getWebViewer() {
       // For the viewer's own Cmd/Ctrl+F (find-in-page) shortcut detection.
       platform: window.pty.platform,
       onShortcut: (action) => { handleViewerShortcut(action); },
+      // A review in the three columns has the terminal either side of it
+      // (web-column-view.js): the dock, what the view's bar says of the
+      // terminal there, and the window's search bar, which is inside the view.
+      terminalDock,
+      terminalComments: {
+        state: () => terminalStateForView(),
+        next: () => revealNextQueuedTerminalComment(),
+        send: (options) => submitTerminalCommentBatch(options),
+        resume: () => cancelTerminalFreeze('view-bar'),
+      },
+      closeSearch: () => { if (searchState.isOpen) closeSearchBar({ restoreFocus: false }); },
       // Closing the viewer (GC) → tell main to stop the review auto-refresh.
       onClose: () => {
         if (!suppressViewerEvict) dismissCurrentViewer(); // user ✕ → done with this viewer
@@ -382,8 +394,9 @@ function openUrlFromTerminal(rawUrl, source, external, { recordHistory = true } 
   // review:// → render the agent's package via the bundled renderer, then open
   // the rendered page in the viewer (and route any issues back to the agent).
   if (/^review:\/\//i.test(url)) {
+    const column = leaveColumnsForReview();
     closeMarkdownViewer();
-    renderAndOpenReview(url);
+    renderAndOpenReview(url, { column });
     if (recordHistory) recordViewer('review', url);
     return true;
   }
@@ -422,9 +435,30 @@ function openUrlFromTerminal(rawUrl, source, external, { recordHistory = true } 
 // instead of a cold re-open.
 let openReviewUrl = null;
 
+// The reader's view is the three columns (a document's or a review's): what
+// is opened next opens in them, whichever viewer shows it.
+function readerInColumns() {
+  try { if (webViewer && webViewer.isColumnView && webViewer.isColumnView()) return true; } catch {}
+  try { return !!(markdownViewer && markdownViewer.isColumnView && markdownViewer.isColumnView()); } catch { return false; }
+}
+// A review asked for from the three columns; true when the reader was in
+// them. From a document's, the document's view is left now and the review
+// is rendered before it is shown: the terminal keeps the columns' width
+// meanwhile (terminal-dock.js, expectView). From another review's, the view
+// stays up and nothing is given back.
+const REVIEW_RENDER_WAIT_MS = 8000;
+function leaveColumnsForReview() {
+  const column = readerInColumns();
+  let fromDocument = false;
+  try { fromDocument = !!(markdownViewer && markdownViewer.isColumnView && markdownViewer.isColumnView()); } catch {}
+  if (fromDocument) terminalDock.expectView(REVIEW_RENDER_WAIT_MS);
+  return column;
+}
+
 // review:// handler: render the package, open the rendered page, and feed any
-// structural issues back to the agent (the auto-correction loop).
-async function renderAndOpenReview(reviewUrl) {
+// structural issues back to the agent (the auto-correction loop). column: in
+// the three columns, which the reader was in.
+async function renderAndOpenReview(reviewUrl, { column = false } = {}) {
   let pkgPath = '';
   try { pkgPath = decodeURIComponent(reviewUrl.replace(/^review:\/\//i, '')).trim(); } catch {}
   if (!pkgPath) { showToast('review:// link has no package path'); return false; }
@@ -448,7 +482,7 @@ async function renderAndOpenReview(reviewUrl) {
   if (res && res.htmlPath) {
     try {
       const u = await window.pty.resolveFileUrl(res.htmlPath);
-      if (u && u.success && u.url) opened = getWebViewer().open(u.url, { review: true });
+      if (u && u.success && u.url) opened = getWebViewer().open(u.url, { review: true, column });
     } catch (err) {
       console.warn('[review] open failed', err);
     }
@@ -803,12 +837,14 @@ async function openViewerFromHistory(entry, openKey) {
     return openViewerFromHistory({ kind: 'review', key: `review://${mdPath}` });
   }
   if (entry.kind === 'md') {
+    const inColumns = readerInColumns();
     closeWebViewer();
-    const opened = await getMarkdownViewer().open({ filePath: openKey || entry.key });
+    const opened = await getMarkdownViewer().open({ filePath: openKey || entry.key, inColumns });
     if (!opened) return false;
   } else if (entry.kind === 'review') {
+    const column = leaveColumnsForReview();
     closeMarkdownViewer();
-    if (!(await renderAndOpenReview(entry.key))) return false;
+    if (!(await renderAndOpenReview(entry.key, { column }))) return false;
   } else {
     const external = urlClickWantsExternal(entry.key);
     const opened = await Promise.resolve(
@@ -869,15 +905,25 @@ function closeViewerSelector() {
   viewerSelectorFocusBefore = null;
 }
 
+// The viewer whose view fills the window: the web viewer while a review is
+// in its three columns, otherwise the md viewer, whose views are a
+// document's column and a table alone. Both answer isColumnView,
+// focusFullView, getSearchHost, toggle and withdraw.
+function viewOverWindow() {
+  try { if (webViewer && webViewer.isColumnView && webViewer.isColumnView()) return webViewer; } catch {}
+  return markdownViewer || null;
+}
+
 // A modal drawn over the window has closed: the keyboard is the terminal's.
-// Over a view that fills the window (the single column) it goes back to
+// Over a view that fills the window (the three columns) it goes back to
 // whichever of the two had it, the terminal beside the column or the
 // document; the terminal at home is under the view.
 let viewerSelectorFocusBefore = null;
 function focusAfterModal(before) {
-  if (document.querySelector('.at-fullscreen-surface') && markdownViewer
+  const over = viewOverWindow();
+  if (document.querySelector('.at-fullscreen-surface') && over
       && !(terminalDock.isDocked() && (!before || terminalDock.owns(before)))) {
-    try { markdownViewer.focusFullView(); } catch {}
+    try { over.focusFullView(); } catch {}
     return;
   }
   try { terminal.focus(); } catch {}
@@ -971,18 +1017,20 @@ function toggleViewerFullSize() {
 // Single entry point for every chord source (main window and webview guest).
 function handleViewerShortcut(action) {
   if (document.querySelector('.at-fullscreen-surface')) {
-    // The single column has the terminal beside the document, both on
-    // screen: the chord that elsewhere shows one or the other moves the
-    // keyboard from one to the other. On a screen with no room for the
-    // terminal beside it the column is all there is, and the chord goes to
-    // the terminal as it does from the pages; the next one comes back to
-    // the column (markdown-viewer.js, resumeColumn).
+    // The three columns have the terminal beside the document (or the
+    // review), both on screen: the chord that elsewhere shows one or the
+    // other moves the keyboard from one to the other. On a screen with no
+    // room for the terminal beside it the column is all there is, and the
+    // chord goes to the terminal as it does from the pages; the next one
+    // comes back to the column (markdown-viewer.js and web-viewer.js,
+    // resumeColumn).
+    const over = viewOverWindow();
     if (action === 'toggle' && terminalDock.isDocked()) {
-      if (terminalDock.hasFocus()) { try { markdownViewer && markdownViewer.focusFullView(); } catch {} }
+      if (terminalDock.hasFocus()) { try { over && over.focusFullView(); } catch {} }
       else terminalDock.focus();
-    } else if (action === 'toggle' && markdownViewer && markdownViewer.isColumnView()) {
-      try { markdownViewer.toggle(); } catch {}
-    } else if (action === 'selector' && markdownViewer && markdownViewer.isColumnView()) {
+    } else if (action === 'toggle' && over && over.isColumnView()) {
+      try { over.toggle(); } catch {}
+    } else if (action === 'selector' && over && over.isColumnView()) {
       // The selector is drawn over the column (top-layer.js), and what is
       // picked opens in it.
       toggleViewerSelector();
@@ -1276,7 +1324,7 @@ if (window.pty.platform !== 'darwin') {
 // Fit terminal to container
 fitAddon.fit();
 
-// The terminal beside the md viewer's single column, and its size held while
+// The terminal beside the md viewer's column, and its size held while
 // any full-screen view is up (src/terminal-dock.js).
 const terminalDock = createTerminalDock({
   terminal,
@@ -1574,6 +1622,7 @@ function publishTerminalState() {
   if (key === publishedTerminalState) return;
   publishedTerminalState = key;
   try { if (markdownViewer && markdownViewer.terminalChanged) markdownViewer.terminalChanged(); } catch {}
+  try { if (webViewer && webViewer.terminalChanged) webViewer.terminalChanged(); } catch {}
 }
 function freezeTerminalOutput(reason = 'unspecified') {
   if (terminalOutputFrozen) return;
@@ -1650,7 +1699,7 @@ function cancelTerminalFreeze(reason = 'cancel') {
 // typed (viewer-band.js withdraw). The band overlays the terminal, so lifting
 // it moves none of the text being typed: the one layout change typing may cause.
 function withdrawViewersOnInput() {
-  // The terminal beside the single column is part of that view: using it is
+  // The terminal beside the document's column is part of that view: using it is
   // not leaving the document.
   if (terminalDock.isDocked()) return;
   try { webViewer && webViewer.withdraw && webViewer.withdraw(); } catch {}
@@ -3518,7 +3567,7 @@ function handleTerminalPress(event) {
 }
 screenElement.addEventListener('mousedown', handleTerminalPress);
 
-// The rows the dock draws beside the single column are rows of the terminal
+// The rows the dock draws beside the document's column are rows of the terminal
 // too, out of its window: a press on a link in one is a press on the link,
 // and the link under the pointer is picked out as the terminal picks out its
 // own (terminalDock.pick). Nothing is picked out while a button is down or
@@ -4008,7 +4057,7 @@ function clearSearchDecorations() {
 }
 
 // A search's matches by the buffer row each is on now (its marker's), for
-// the rows of the buffer the dock draws beside the single column
+// the rows of the buffer the dock draws beside the document's column
 // (terminal-dock.js): the terminal's decorations mark only the rows it
 // shows itself.
 // first, last: the buffer rows the dock draws. With the search's matches,
@@ -4299,7 +4348,7 @@ function openSearchBar(scope) {
   searchState.isOpen = true;
   // A view over the window has the bar inside it, whichever of the two it
   // searches: the document, or the terminal beside it.
-  const view = markdownSearch || (terminalDock.isDocked() ? getOpenMarkdownViewer() : null);
+  const view = markdownSearch || (terminalDock.isDocked() ? viewOverWindow() : null);
   placeSearchBar(view && typeof view.getSearchHost === 'function' ? view.getSearchHost() : null);
   bar.classList.toggle('for-terminal', nextScope === 'terminal');
   bar.style.display = 'flex';
@@ -5113,7 +5162,7 @@ function getMarkdownViewer() {
       },
       platform: window.pty.platform,
       getTerminalMetrics: () => {
-        // Under the single column the terminal is not where the band snaps to.
+        // Under the three columns the terminal is not where the band snaps to.
         if (terminalDock.isDocked()) return null;
         const rect = screenElement.getBoundingClientRect();
         return {
@@ -5495,7 +5544,7 @@ async function navigateToFileLine(filePath, line, column, { copyResponse = false
       return;
     }
     // A click on a line of the file (a diff row, a path with its line) is a
-    // reader going to that passage: it opens in the single column, on it. A
+    // reader going to that passage: it opens in the three columns, on it. A
     // click on the path alone opens the pages.
     const opened = await getMarkdownViewer().open({
       filePath: navigablePath,
@@ -5503,6 +5552,7 @@ async function navigateToFileLine(filePath, line, column, { copyResponse = false
       matchText,
       landingKind,
       view: 'column',
+      inColumns: readerInColumns(),
     });
     if (opened) { closeWebViewer(); recordViewer('md', navigablePath); }
     // An .md path always means the viewer, never the IDE. A failed open has
@@ -6619,7 +6669,7 @@ function decorationScanStart(buffer, row) {
 }
 
 function getMouseBufferPosition(event) {
-  // Over a row the dock draws beside the single column (terminal-dock.js),
+  // Over a row the dock draws beside the document's column (terminal-dock.js),
   // which is a row of the same buffer.
   const drawn = terminalDock.cellAt(event);
   if (drawn) return { buffer: terminal.buffer.active, bufferRow: drawn.row, col: drawn.col };

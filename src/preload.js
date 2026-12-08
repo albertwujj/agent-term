@@ -49,7 +49,7 @@ contextBridge.exposeInMainWorld('pty', {
   onShowCaretDiagnostics: (callback) => ipcRenderer.on('show-caret-diagnostics', () => callback()),
   // The window's own full screen: where it is now, and the end of each
   // animation into or out of it.
-  // A view (a table alone, the single column, an image) fills the window
+  // A view (a table alone, the three columns, an image) fills the window
   // under the session's bar and leaves the window as it is: full screen is
   // the system's, by its own button and gestures, and a window already
   // there gives the view the whole screen. On every platform since a view

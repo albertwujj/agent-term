@@ -264,7 +264,7 @@ async function main() {
     check('a doc is a target on a plain click', await cursorOver(doc, 'e2e-md-links.md', false) === 'pointer');
     check('and so is its line', await cursorOver(doc, ':4', false) === 'pointer');
 
-    // A click on a line opens the doc in its single column, full screen, which
+    // A click on a line opens the doc in the three columns, full screen, which
     // the pages and the band's bar are under.
     const inColumn = () => page.waitForFunction(() => {
       const scroll = document.querySelector('.md-viewer-scroll');
@@ -282,7 +282,7 @@ async function main() {
     check('a click on the line opens the md viewer without a delay', await timingReads() === beforeLine);
     const landed = await page.evaluate(() => document.querySelector('.vb-shell.vb-md .md-landing-target')?.textContent || '');
     check('and lands on the block holding that line', landed.includes('in one paragraph'), landed);
-    check('in the single column', await inColumn());
+    check('in the three columns', await inColumn());
     await leaveColumn();
     await page.locator('.vb-shell.vb-md .vb-close').click();
     await sleep(500);
@@ -298,7 +298,7 @@ async function main() {
     check('one range of a doc reference opens the md viewer without a delay', await timingReads() === beforeRange);
     const rangeLanded = await page.evaluate(() => document.querySelector('.vb-shell.vb-md .md-landing-target')?.textContent || '');
     check('and lands on the block holding its first line', rangeLanded.includes('in one paragraph'), rangeLanded);
-    check('in the single column', await inColumn());
+    check('in the three columns', await inColumn());
     await leaveColumn();
     await page.locator('.vb-shell.vb-md .vb-close').click();
     await sleep(500);
@@ -318,7 +318,7 @@ async function main() {
     await page.waitForSelector('.vb-shell.vb-md.open', { timeout: 10_000 });
     check('markdown still opens without requesting a delay', await timingReads() === beforeMarkdown);
     // The path of a reference that names a line is that reference.
-    check('in the single column, as its line does', await inColumn());
+    check('in the three columns, as its line does', await inColumn());
     await leaveColumn();
     await page.locator('.vb-shell.vb-md .vb-close').click();
     await sleep(500);

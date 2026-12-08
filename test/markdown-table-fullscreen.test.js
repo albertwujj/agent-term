@@ -244,9 +244,9 @@ async function run() {
     check('and the mark is all that shows of it: no row rests under the table',
       shut().join() === 'comment@1,3,comment@2,1' && inGap().length === 0 && parted().length === 0, [shut(), inGap(), parted()]);
     check('the key guide is in the view\'s bar', !!document.querySelector('.md-full-view-bar .md-bar-hint'));
-    check('the button out names the view it goes to, the single column, with an arrow before its sign', (() => {
+    check('the button out names the view it goes to, the three columns, with an arrow before its sign', (() => {
       const out = document.querySelector('.md-full-view-close');
-      return out.getAttribute('aria-label') === 'Single column' && out.dataset.view === 'column' && out.title === 'Back to Single column (Esc)'
+      return out.getAttribute('aria-label') === 'Three columns' && out.dataset.view === 'column' && out.title === 'Back to Three columns (Esc)'
         && !!out.querySelector('svg.at-view-sign') && out.textContent === '\u2190';
     })());
     // A search full screen is of the table shown, and its bar is the view's.
@@ -322,8 +322,8 @@ async function run() {
     check('the bar counts the edit once it rests', waiting() === '2 comments', waiting());
     press('.md-full-view-close');
     await sleep(30);
-    check('the button out leaves the table for the single column, though it was opened from the pages',
-      !inTable() && host().classList.contains('md-column-focus') && host().getAttribute('aria-label') === 'Single column', host().className);
+    check('the button out leaves the table for the three columns, though it was opened from the pages',
+      !inTable() && host().classList.contains('md-column-focus') && host().getAttribute('aria-label') === 'Three columns', host().className);
     check('the open edit rests on both pages, as after a click elsewhere', !editing()
       && cells()[1] === 'Search | Yes{ maybe} | Yes | Works on every page'
       && Array.from(document.querySelectorAll('.md-viewer-body')[1].querySelectorAll('ins.md-pending-ins')).map((el) => el.textContent).join() === ' maybe', cells());

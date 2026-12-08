@@ -1,7 +1,9 @@
 // The markdown viewer's full-screen views: a table alone, or the whole
 // document in one column. The column is where a document is worked on, the
-// terminal beside it (terminal-dock.js): a table alone has the terminal
-// under it and is left for the column, and so is an expanded image.
+// terminal either side of it (terminal-dock.js), three columns on the
+// screen: a table alone has the terminal under it and is left for the
+// column, and so is an expanded image. (A review has the same three
+// columns, the page in the middle: web-column-view.js.)
 //
 // Either way the page's own elements are what is shown, not a copy of them:
 // the viewer's scroll element takes the screen, the right page goes, and the
@@ -45,20 +47,24 @@ const SURFACE_CLASS = 'at-fullscreen-surface';
 const { raiseAll } = require('./top-layer');
 // What the reader is told each view is, on every button that goes to it:
 // the document's two pages side by side, the document in one column with
-// the terminal beside it, one table alone with the terminal under it, and
-// the terminal with no document over it (the band rolled up).
-const VIEW_NAMES = { pages: 'Two columns', column: 'Single column', table: 'Table only', terminal: 'Terminal only' };
+// the terminal either side, one table alone with the terminal under it, and
+// the terminal with no document over it (the band rolled up). Each is named
+// for what is on the screen. The column's view was 'Single column' until
+// 2026-12-08, the document's own count, on a screen that shows three: the
+// terminal's scrollback, the document, the terminal. (In a window too
+// narrow for both of the terminal's it has one, and the name stays.)
+const VIEW_NAMES = { pages: 'Two columns', column: 'Three columns', table: 'Table only', terminal: 'Terminal only' };
 // A button that goes to a view wears the view's sign, where it wore its
 // name (until 2026-12-07): a prompt for the terminal, an open book for the
-// two pages that turn, one page for the single column, a grid for a table
-// alone. Four words in a row of buttons were a line to read at each
-// glance; a sign is found where it was last time. The name is still the
-// button's (aria-label) and the first words of its hint. Drawn on a 16 by
-// 16 grid in the ink of the button they are on.
+// two pages that turn, a page between two columns for the three, a grid
+// for a table alone. Four words in a row of buttons were a line to read at
+// each glance; a sign is found where it was last time. The name is still
+// the button's (aria-label) and the first words of its hint. Drawn on a 16
+// by 16 grid in the ink of the button they are on.
 const VIEW_SIGNS = {
   terminal: '<rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M4.5 6l2.5 2-2.5 2M8.5 10.5h3"/>',
   pages: '<path d="M8 4.2C6.6 3.2 4.6 2.8 1.8 3v9.6c2.8-.2 4.8.2 6.2 1.2 1.4-1 3.4-1.4 6.2-1.2V3c-2.8-.2-4.8.2-6.2 1.2zM8 4.2v9.6"/>',
-  column: '<rect x="3.5" y="1.5" width="9" height="13" rx="1.5"/><path d="M6 6h4M6 10h4"/>',
+  column: '<rect x="4.8" y="1.5" width="6.4" height="13" rx="1.4"/><path d="M6.9 6h2.2M6.9 10h2.2M2 3.5v9M14 3.5v9"/>',
   table: '<rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M1.5 6.5h13M6 2.5v11"/>',
 };
 function viewSign(view) {
@@ -568,7 +574,7 @@ function createFullView(host, { onClose, onPages, onExit, onReattached, onNext, 
   // button carries the name of the view it goes to, under that view's
   // sign (signViewButton). Each view has one way out, the last button in
   // its bar, an arrow before the sign of where it leaves the reader: a
-  // table's is the single column, whatever it was opened from, and the
+  // table's is the three columns, whatever it was opened from, and the
   // column's is the terminal alone, the document rolled up to come back
   // to. (The column had a cross beside it that closed the document, until
   // 2026-12-07: a cross at the corner of a view that fills the window read
@@ -581,7 +587,7 @@ function createFullView(host, { onClose, onPages, onExit, onReattached, onNext, 
     entry.count.title = column ? 'Go to the next one waiting' : 'Open the next one waiting';
     // The arrow is drawn, not read out, so the button's name is the view's.
     signViewButton(entry.close, column ? 'terminal' : 'column', { back: true });
-    entry.close.title = column ? 'Terminal only (Esc)' : 'Back to Single column (Esc)';
+    entry.close.title = column ? `${VIEW_NAMES.terminal} (Esc)` : `Back to ${VIEW_NAMES.column} (Esc)`;
     entry.pages.hidden = !column;
   }
 
@@ -698,7 +704,7 @@ function createFullView(host, { onClose, onPages, onExit, onReattached, onNext, 
     const { style, bar, kind, slot } = current;
     current = null;
     // Home first: the host is about to be taken out of the document.
-    if (terminal) terminal.undock();
+    if (terminal) terminal.undock(slot);
     // While it still has the view's own box: a popover that is not open
     // has none by default.
     leaveTopLayer();
@@ -781,4 +787,8 @@ function createFullView(host, { onClose, onPages, onExit, onReattached, onNext, 
   };
 }
 
-module.exports = { createFullView, tableFocusRules, SURFACE_CLASS, VIEW_NAMES, signViewButton };
+module.exports = {
+  createFullView, tableFocusRules, SURFACE_CLASS, VIEW_NAMES, signViewButton,
+  // For the web viewer's own view in the same frame (web-column-view.js).
+  ensureViewStyles: ensureStyles, FRAME, FRAME_OVER, FRAME_UNDER,
+};

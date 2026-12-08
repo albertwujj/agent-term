@@ -381,6 +381,8 @@ function createViewerBand({
   closeTitle = 'Close',
   escToHide = true,   // false → the viewer drives Esc itself (e.g. md cancels an
                       // open comment card first, then hides via its own handler)
+  keepsEsc,           // (event) → true where an Esc is not the band's to take
+                      // (the terminal shown beside the viewer's page)
   getTerminalGrid,
   onClose,
   onShow,
@@ -912,6 +914,7 @@ function createViewerBand({
       // this capture listener fires before the modal's own handlers ever could.
       if (event.key === 'Escape' && state === 'open') {
         if (document.querySelector('.at-modal-overlay')) return;
+        if (typeof keepsEsc === 'function' && keepsEsc(event)) return;
         event.preventDefault();
         event.stopPropagation();
         hide();

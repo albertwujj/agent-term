@@ -1,5 +1,5 @@
 // End-to-end: commenting on the terminal's output from the markdown viewer's
-// single column.
+// three columns.
 //
 // Beside the column most of what is shown of the terminal is rows drawn from
 // its buffer (src/terminal-dock.js). What is picked out in them is the

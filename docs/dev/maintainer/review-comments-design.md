@@ -454,3 +454,53 @@ Weighed and left out:
 - **Asking for narrower comments.** The width that fits depends on the window,
   and the lines are within their repository's limit. Gerrit wraps the same
   lines at its own 100 columns and restarts them at the edge.
+
+## A narrow page is one column (2026-12-08)
+
+A review is read in AgentTerm's three columns now, the page between the
+terminal's two (`src/web-column-view.js`; the view is recorded in
+[md-editing-design.md](md-editing-design.md), "A review in the three
+columns"). The page is then about 700 pixels wide, where a side-by-side diff
+has some fifty characters a side and the outline takes three hundred pixels
+of the seven. So under 900 pixels the page lays itself out in one column, by
+its own stylesheet (`TEMPLATE`, the last block): the same rule that already
+hid the outline there. Nothing tells the page which view it is in, so a
+window made narrow reads the same way.
+
+- **A change's old lines are over its new ones**, as a unified diff has them,
+  and an unchanged line is written once, under its new number. One gutter of
+  numbers: a removed line has its old number, every other line its new one,
+  and the colour says which.
+- **It is the same table.** `render_split` groups the rows in `tbody`
+  elements: each change is one (`chg`), with each of its rows saying where it
+  is in the change (`--o`), and what lies between two changes is another. Side
+  by side the groups show nothing. In one column a group is a grid of two
+  columns (number, code), a row's cells are laid in it one under the other,
+  and a change's cells are put in order by side and then by row (`order`).
+  The cells, their `data-side` and `data-line`, and their text are what they
+  were, so anchors, re-anchoring, selection and `--check` are unchanged, and
+  the layout follows the window's width with nothing rendered again.
+- **A thread and a composer stay under their line.** The overlay inserts them
+  as a row after the line's row. In one column that row would sort before
+  every line of its change, so it carries the line's side and the row's `--o`
+  (`insertAfterRvRows`), and is ordered with its line.
+- **A context block is its text over its code**, the text no longer sticky.
+- **The outline opens over the page** from its button, and goes at the next
+  press. The button is at the page's head and scrolls away with it: fixed, it
+  lay over the words at the page's left edge all the way down. The three
+  columns have the outline in their own bar.
+
+Weighed and left out:
+
+- **Each row's old cell over its new cell**, which needs no groups. A
+  paragraph rewritten as five lines then reads as five pairs of a red line and
+  a green one, and most reviews here are of prose, where lines are reflowed.
+- **A second, unified table beside each split one**, shown by width. Every
+  line would be in the page twice, and the overlay finds a thread's line by
+  its side and number.
+- **Rendering again for the view.** A second or two, a page loaded again and
+  the reader's place lost, at each change of view.
+
+`src/tools/review_test.py` reads the groups and the rules;
+`test/e2e/review-column.mjs` reads the page in both layouts: the order of the
+lines and the threads down the column, and the same page side by side again.

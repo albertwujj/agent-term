@@ -220,7 +220,7 @@ try {
   });
   const left = () => page.waitForFunction(() => !document.fullscreenElement
     && !document.querySelector('.md-viewer-scroll').classList.contains('md-table-focus'));
-  // A table is left for the single column, whichever view it was opened
+  // A table is left for the three columns, whichever view it was opened
   // from; the two columns are one press from there.
   const inColumn = () => page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus'));
   const toPages = async () => {
@@ -282,7 +282,7 @@ try {
   assert.ok(half.sides === 1 && half.under && half.terminalIn && half.across && half.toBar,
     `the terminal is under the table: one side, as wide as the view, down to the view's bar (${JSON.stringify(half)})`);
   assert.ok(half.tableShare > 0.44 && half.tableShare < 0.56 && half.gap >= 0 && half.gap < 12, `each has half of the view (${JSON.stringify(half)})`);
-  assert.deepEqual([half.out, half.pagesButton], ['\u2190Single column', false], 'and the view has one way out: to the single column');
+  assert.deepEqual([half.out, half.pagesButton], ['\u2190Three columns', false], 'and the view has one way out: to the three columns');
   assert.deepEqual(v.washed, [], 'it opens with nothing armed');
   assert.equal(v.hint, '');
   assert.equal(v.activeIn, 'table view', 'the keyboard is the view\'s: the window under it is inert');
@@ -474,7 +474,7 @@ try {
   await shot('column-after-close');
   assert.equal(v.editing, false, 'the open edit is committed, as by a click elsewhere');
   assert.deepEqual([v.left.queued, v.left.notes, v.left.inserted], [['check this note'], 1, [' lead']],
-    'the table opened from the pages is left for the single column, with the queued comment and the pending edit in it');
+    'the table opened from the pages is left for the three columns, with the queued comment and the pending edit in it');
   const inMiddle = await page.evaluate(() => {
     const pane = document.querySelector('.primary .md-page-viewport').getBoundingClientRect();
     const table = document.querySelector('.primary .md-viewer-body table').getBoundingClientRect();
@@ -599,9 +599,9 @@ try {
     assert.deepEqual(copy.queued, ['check this note', 'second'], 'a comment queued full screen is on both pages');
   }
   assert.equal(v.expandShown, true, 'the table is armed again, as it was when it opened');
-  assert.ok(await page.evaluate(() => document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus')), 'in the single column, which Esc leaves the table for');
+  assert.ok(await page.evaluate(() => document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus')), 'in the three columns, which Esc leaves the table for');
   await toPages();
-  console.log('PASS Esc backs out of a comment, then the armed cell, then the table, to the single column');
+  console.log('PASS Esc backs out of a comment, then the armed cell, then the table, to the three columns');
 
   // --- a table closed while the window is still going full screen ---
   // macOS animates the window in, and a close inside that animation used to

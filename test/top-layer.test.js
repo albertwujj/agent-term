@@ -2,7 +2,7 @@
 // (src/top-layer.js): shown as a popover while a view is up, and shown
 // again when a view comes up over it. jsdom has no popovers, so the two
 // calls and the state they leave are stood in for here; that a raised
-// element is really seen over the single column is
+// element is really seen over the three columns is
 // test/e2e/md-column-terminal.mjs.
 
 const { JSDOM } = require('jsdom');
