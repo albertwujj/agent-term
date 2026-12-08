@@ -6828,9 +6828,8 @@ ipcMain.handle('md-add-threads', async (event, { docPath, threads, followUps, ba
           ],
         });
       }
-      // Each thread this send hands over has a number the agent can refer
-      // to it by in the terminal (thread-ref-index.js): the new ones, and one
-      // followed up that was sent before threads were numbered.
+      // Each thread this send hands over has a number the agent refers to
+      // it by in the terminal (thread-ref-index.js).
       numberThreads(mdThreadRefDir(), doc, store.threads.filter((t) => sent.has(t.id)));
       await saveCommentStore(p, store);
       if (!pasteMdPointer(doc, storePosix, runbook, batchKind, { toPrompt, lead })) {

@@ -2583,8 +2583,10 @@ are separate processes and the claim is what keeps two of them from the
 same number. A store read puts back a record that is missing and repoints
 one whose document has moved (`keepThreadRefs`); a number that another
 thread holds, as in a store brought from another machine, is left with
-that thread. A thread sent before this, or by another host, has no number
-and nothing below is offered for it.
+that thread. Every thread a send hands to the agent has a number, one
+already in a document included when it is followed up, so the agent's
+guide has no case for a thread without one: older AgentTerm and older
+agent-threads are not supported (the user's call in review, 2026-12-08).
 
 **The agent says it asked with one event**, in place of a reply:
 `{"thread": …, "via": "terminal", "status": "open"}`
