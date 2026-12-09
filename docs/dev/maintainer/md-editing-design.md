@@ -2763,10 +2763,27 @@ width by its own stylesheet
 one column"), and its place is kept across the change of width
 (`KEEP_PLACE`: the first block in sight is put back where it was).
 
-A double click on the review page's ground, beside its cards, is the
-document's double click beside its text (2026-12-09): the three columns
-with the block it was level with in their middle, and in them that block
-brought to the middle, smoothly. The page finds the block (of those the
+A double click off the review page's words is the document's double
+click beside its text (2026-12-09): the three columns with the block it
+was level with in their middle, and in them that block brought to the
+middle, smoothly. Off the words is read from the point, not from the
+element under it (`pointOnText`, the letter before or after the caret
+there): a review's cards fill its width, so what is beside its text is
+mostly theirs, their margins, the rendered markdown's box, the end of a
+short line. The first version took only the page's ground (`body`,
+`main`), which is the thin strips between and beside the cards: on two
+real reviews, a fifth of the blank points, and the user's double clicks
+landed in the rest. In code a line's indentation and the spaces after
+its last character are blank too (`besideCodeLine`), since they look it
+and selecting them is of no use; a space between two words stays text,
+so a double click that misses a word by a little still selects it. The
+user wants the combined view encouraged, so the blank is taken
+generously. On the words a double click selects the paragraph, as
+before, and what has a click of its own keeps it: the outline, a
+banner, a line's number, a thread, a field, a link or a button. Inside
+the text, between paragraphs or past a short line, the document leaves a
+double click alone and the review takes it; the review has no margin of
+its own to take it in. The page finds the block (of those the
 height crosses, the nearest across, so beside a change shown side by side
 it is the click's side and not a thread under the other side's line) and
 holds it; the host opens the view and says when (`rv-column-at`,

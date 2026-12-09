@@ -635,6 +635,127 @@ try {
     await waitFor(async () => Math.abs(await offCentre(OTHER)) <= 2, `in the columns the block did not come to the middle (${await offCentre(OTHER)})`, 5000);
     assert.ok((await state()).column, 'and the columns stay');
     console.log('PASS a double click beside a block opens the three columns with it in their middle, and in them brings it there');
+
+    // Inside a card, off its words: the cards fill the page's width, so
+    // most of what is beside the text is theirs. A point past the end of a
+    // block's last line, in its card: where it is, and that it is the
+    // card's and off the words.
+    const pastEnd = (selector, by) => inReview(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const rects = [...range.getClientRects()].filter((r) => r.width);
+      const last = rects[rects.length - 1];
+      const x = last.right + ${by}, y = last.top + last.height / 2;
+      const hit = document.elementFromPoint(x, y);
+      const caret = document.caretRangeFromPoint(x, y);
+      let onWords = false;
+      if (caret && caret.startContainer.nodeType === 3) {
+        const n = caret.startContainer;
+        for (const at of [caret.startOffset - 1, caret.startOffset]) {
+          if (at < 0 || at >= n.length) continue;
+          const r = document.createRange(); r.setStart(n, at); r.setEnd(n, at + 1);
+          for (const b of r.getClientRects()) if (x >= b.left && x <= b.right && y >= b.top && y <= b.bottom) onWords = true;
+        }
+      }
+      return { x, y, inCard: !!hit && !!hit.closest('.card') && hit.closest('.card').contains(el), onWords, hit: hit ? hit.tagName + '.' + hit.className : '' };
+    })()`);
+    const dblclickIn = async (at) => {
+      const v = await state();
+      await page.mouse.move(v.page.left + at.x - 30, v.page.top + at.y);
+      await sleep(150);
+      await page.mouse.move(v.page.left + at.x, v.page.top + at.y);
+      await sleep(150);
+      await page.mouse.dblclick(v.page.left + at.x, v.page.top + at.y);
+    };
+    await inReview(`(() => {
+      const p = [...document.querySelectorAll('main .md-render p')].find((el) => el.textContent.trim() === 'The limit is counted per session now.');
+      p.dataset.e2e = 'short';
+      return 1;
+    })()`);
+    const SHORT = 'p[data-e2e="short"]';
+    // In the columns, past the end of a short paragraph: it comes to the
+    // middle, and nothing is selected.
+    await inReview(`(() => { const r = document.querySelector('${SHORT}').getBoundingClientRect(); scrollBy(0, r.top - innerHeight * 0.85); return 1; })()`);
+    await sleep(300);
+    assert.ok(Math.abs(await offCentre(SHORT)) > 40, 'the paragraph is away from the middle to begin with');
+    at = await pastEnd(SHORT, 60);
+    assert.ok(at.inCard && !at.onWords, `past the paragraph's end is its card's, and off its words (${JSON.stringify(at)})`);
+    await dblclickIn(at);
+    await waitFor(async () => Math.abs(await offCentre(SHORT)) <= 2, `past a paragraph's end, it did not come to the middle (${await offCentre(SHORT)})`, 5000);
+    assert.equal(await inReview('String(getSelection())'), '', 'nothing is selected by it');
+    // On its words, a double click is still the paragraph's: selected to
+    // comment on, and the page where it was.
+    const scrolled = await inReview('scrollY');
+    const word = await inReview(`(() => {
+      const el = document.querySelector('${SHORT}');
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const r = range.getClientRects()[0];
+      return { x: r.left + 30, y: r.top + r.height / 2 };
+    })()`);
+    await dblclickIn(word);
+    await waitFor(async () => (await inReview('String(getSelection()).trim()')) === 'The limit is counted per session now.', 'a double click on the words did not select the paragraph');
+    assert.ok(Math.abs((await inReview('scrollY')) - scrolled) <= 1, 'and the page stays where it was');
+    await inReview('(getSelection().removeAllRanges(), 1)');
+    console.log('PASS in the columns, past a paragraph\'s end in its card, the paragraph comes to the middle; on its words it is selected');
+
+    // From the two pages, past the end of a short line of code, in its card:
+    // the three columns, with the line in their middle.
+    await page.locator('.vb-content .md-full-view-pages').click();
+    await waitFor(async () => { const y = await state(); return !y.column && y.open; }, 'not back on the band\'s page');
+    await waitFor(async () => (await layout()).width > 900, 'the page did not get the band\'s width back');
+    await sleep(1700);
+    const PASS = 'td.code[data-side="new"][data-line="10"]';
+    await inReview(`(() => { const r = document.querySelector(${JSON.stringify(PASS)}).getBoundingClientRect(); scrollBy(0, r.top - innerHeight * 0.85); return 1; })()`);
+    await sleep(300);
+    assert.ok(Math.abs(await offCentre(PASS)) > 40, 'the line is away from the middle to begin with');
+    at = await pastEnd(PASS, 80);
+    assert.ok(at.inCard && !at.onWords, `past the line's end is its card's, and off its words (${JSON.stringify(at)})`);
+    await dblclickIn(at);
+    await waitFor(async () => { const x = await state(); return x.column && x.docked && x; }, 'a double click past a line\'s end, in its card, did not open the three columns');
+    await waitFor(async () => Math.abs(await offCentre(PASS)) <= 2, `the line is not in the middle of the column (${await offCentre(PASS)})`, 5000);
+    assert.equal(await inReview('String(getSelection())'), '', 'nothing is selected by it');
+    await shot('07-double-click-in-card');
+    console.log('PASS from the two pages, past a line\'s end in its card, the three columns open with the line in their middle');
+
+    // In code, a line's indentation is blank too; a space between its words
+    // is text. The middle of the `k`th character of a line, and what is
+    // there.
+    const charPoint = (selector, k) => inReview(`(() => {
+      const cell = document.querySelector(${JSON.stringify(selector)});
+      const walk = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+      let left = ${k};
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        if (left < n.length) {
+          const range = document.createRange();
+          range.setStart(n, left); range.setEnd(n, left + 1);
+          const r = range.getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2, char: n.data[left] };
+        }
+        left -= n.length;
+      }
+      return null;
+    })()`);
+    const RETURN = 'td.code[data-side="new"][data-line="6"]'; // "    return per_session * window"
+    assert.ok(Math.abs(await offCentre(RETURN)) > 40, 'the indented line is away from the middle to begin with');
+    at = await charPoint(RETURN, 2);
+    assert.equal(at.char, ' ', 'the point is in the line\'s indentation');
+    await dblclickIn(at);
+    await waitFor(async () => Math.abs(await offCentre(RETURN)) <= 2, `a double click on a line's indentation did not bring it to the middle (${await offCentre(RETURN)})`, 5000);
+    assert.equal(await inReview('String(getSelection())'), '', 'nothing is selected by it');
+    const RESET = 'td.code[data-side="new"][data-line="9"]'; // "def reset(tenant):"
+    const away = await offCentre(RESET);
+    assert.ok(Math.abs(away) > 40, 'the other line is away from the middle to begin with');
+    at = await charPoint(RESET, 3);
+    assert.equal(at.char, ' ', 'the point is on the space between "def" and "reset"');
+    const still = await inReview('scrollY');
+    await dblclickIn(at);
+    await sleep(800);
+    assert.equal(await inReview('scrollY'), still, 'a double click on a space between words leaves the page where it is');
+    assert.equal(await offCentre(RESET), away, 'and the line where it was');
+    await inReview('(getSelection().removeAllRanges(), 1)');
+    console.log('PASS in code, a double click on a line\'s indentation brings it to the middle; one on a space between words is the text\'s');
   }
 
   assert.deepEqual(errors, [], 'no page errors');

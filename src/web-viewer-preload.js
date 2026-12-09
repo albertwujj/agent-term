@@ -357,6 +357,9 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       const t = e.target;
       if (!t || !t.closest || !t.closest('.md-render, #commit')) return;
       if (t.closest('.rv-thread, .rv-quote-compose, .cu-composer, .rv-replybox, .md-rendered-editing, .rv-edit-compose, .rv-decision-mark')) return;
+      // Off the words (the end of a short line, a card's margin) it is the
+      // double click beside (bindDoubleClickBeside).
+      if (!pointOnText(e.clientX, e.clientY)) return;
       const block = enclosingBlock(t);
       if (!block) return;
       e.preventDefault();
@@ -369,18 +372,68 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     });
   }
 
-  // A double click on the page's ground, beside its cards and headings, asks
-  // for the three columns with the block it was level with in their middle,
-  // and in them brings that block there: the document's double click beside
-  // its text (markdown-viewer.js, blockBeside). The host opens the columns,
-  // or is in them, and says when ('rv-centre'); until then the block is held.
-  // On the text itself a double click stays the paragraph's (bindDoubleClick).
+  // Whether (x, y) is on a character of the page's text: the one before or
+  // after the caret there. Off the end of a short line, or in a card's
+  // margin, the caret is at the nearest text, whose letters are elsewhere.
+  // In code a line's indentation and the spaces after its last character
+  // are blank too; a space between its words is text, so a double click
+  // that misses a word by a little still selects.
+  function pointOnText(x, y) {
+    let caret = null;
+    try { caret = document.caretRangeFromPoint(x, y); } catch (_) {}
+    const node = caret && caret.startContainer;
+    if (!node || node.nodeType !== 3) return false;
+    const code = node.parentElement && node.parentElement.closest('td.code, pre');
+    for (const at of [caret.startOffset - 1, caret.startOffset]) {
+      if (at < 0 || at >= node.length) continue;
+      if (code && /\s/.test(node.data[at]) && besideCodeLine(code, node, at)) continue;
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + 1);
+      for (const r of range.getClientRects()) {
+        if (x >= r.left - 1 && x <= r.right + 1 && y >= r.top - 1 && y <= r.bottom + 1) return true;
+      }
+    }
+    return false;
+  }
+
+  // Whether the character at `at` in `node` is in its code line's
+  // indentation or after its last character. A diff's cell is one line; a
+  // block of code holds many.
+  function besideCodeLine(code, node, at) {
+    const before = document.createRange();
+    before.setStart(code, 0);
+    before.setEnd(node, at);
+    const offset = before.toString().length;
+    const text = code.textContent;
+    const start = text.lastIndexOf('\n', offset - 1) + 1;
+    const end = text.indexOf('\n', offset);
+    const line = text.slice(start, end === -1 ? text.length : end);
+    const indent = line.length - line.trimStart().length;
+    const last = line.trimEnd().length;
+    return offset - start < indent || offset - start >= last;
+  }
+
+  // A double click off the page's words, in its ground or a card's blank
+  // space, asks for the three columns with the block it was level with in
+  // their middle, and in them brings that block there: the document's
+  // double click beside its text (markdown-viewer.js, blockBeside). The
+  // review's cards fill its width, so what is beside the text is mostly
+  // theirs: where it lands is read off the words, not off the element under
+  // it. The host opens the columns, or is in them, and says when
+  // ('rv-centre'); until then the block is held. On the words a double
+  // click stays the paragraph's (bindDoubleClick), and what has a click of
+  // its own keeps it: the outline, a banner, a line's number, a thread, a
+  // field, a link or a button.
+  const OWN_CLICK = 'nav, .rv-banners, td.ln, a[href], button, input, textarea, select, label, summary, img, video, [contenteditable], '
+    + '.rv-thread, .rv-quote-compose, .cu-composer, .rv-replybox, .md-rendered-editing, .rv-edit-compose, .rv-decision-mark';
   let besideBlock = null;
   function bindDoubleClickBeside() {
     document.addEventListener('dblclick', function (e) {
       if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
       const t = e.target;
-      if (!(t === document.body || t === document.documentElement || (t && t.tagName === 'MAIN'))) return;
+      if (!t || !t.closest || t.closest(OWN_CLICK)) return;
+      if (pointOnText(e.clientX, e.clientY)) return;
       const block = blockLevelWith(e.clientX, e.clientY);
       if (!block) return;
       e.preventDefault();
