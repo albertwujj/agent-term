@@ -555,7 +555,18 @@ function createWebViewer({
       if (e.channel === 'rv-sent' || e.channel === 'rv-to-prompt') pageSent(e.args && e.args[0], 'sent');
       if (e.channel === 'rv-send-started') for (const wait of sendWaits) wait.acked = true;
       if (e.channel === 'rv-send-failed') pageSent(null, e.args && e.args[0] && e.args[0].nothing ? 'nothing' : 'failed');
-      if (e.channel === 'rv-pending') setPendingInPage(e.args && e.args[0]);
+      if (e.channel === 'rv-pending') {
+        const said = e.args && e.args[0];
+        setPendingInPage(said);
+        // What the agent has asked, for the terminal's sides (asked-wake.js).
+        if (said && said.review && terminalRefs && typeof terminalRefs.asked === 'function') {
+          try { terminalRefs.asked(said.review, said.asked || [], { baseline: !!said.baseline }); } catch {}
+        }
+      }
+      // The reader in the page: what woke the terminal's sides goes quiet.
+      if (e.channel === 'rv-input' && terminalRefs && typeof terminalRefs.pageInput === 'function') {
+        try { terminalRefs.pageInput(); } catch {}
+      }
       if (e.channel === 'rv-stepped') steppedInPage(Number(e.args && e.args[0]));
       // Writing in the page (a comment, a reply, the commit message): the
       // agent's content waits until the user stops (viewer-band.js).

@@ -2941,11 +2941,13 @@ Open, from the user, to settle when it comes up:
   the agent's turn may go on past it. The user's suggestion: treat it as
   an ask, the agent ending its turn there, and the user saying continue.
   That fits these states as they are (the thread would be asked).
-- **New threads sent while a question waits.** The Send goes to the
-  prompt as any Send does, and the agent's turn on them is a new turn; the
-  question stays asked, counted, with its row leading to it. Whether to
-  hold such a Send, and whether the agent's hand-back should name the
-  questions still waiting, was put to the user on 2026-12-08.
+- **New threads sent while a question waits** (settled 2026-12-08). The
+  Send goes to the prompt as any Send does, and the agent's turn on them
+  is a new turn; holding it would leave the agent idle on work it could
+  do. The question stays asked, counted, with its row leading to it, and
+  the contract's hand-back names the questions still waiting by reference
+  ("Still waiting on you: anchor:9"), since the question itself has
+  scrolled up.
 
 Tests: `test/agent-journal.test.js` (the ask, with no words),
 `test/markdown-column-view.test.js` and `test/markdown-terminal-thread.test.js`
@@ -2956,6 +2958,61 @@ ask, reads the card's row and the bar's count, goes from the row to the
 reference and from the reference to the card with the view up, with the
 terminal alone and with the review closed, and reads what is said when
 the passage is gone.
+
+## The terminal's sides rest while the reader reads (2026-12-08)
+
+The user found the two sides of terminal around the document or the
+review distracting: two blocks of text nearly the page's size, at full
+contrast, competing with it. They now rest: their ink grey and faint on
+the frame's own ground (`src/terminal-dock.js`). The scrollback's is at
+0.14, about 1.25:1 against the ground, a texture, since it is history and
+nothing new comes there; the terminal's at 0.22, about 1.45:1, readable
+when looked at, since output moves there and a prompt the app is not told
+of shows there. The first level, 0.4 for both (about 2.1:1), was still too
+much for the user once tried. The terminal's line repeated under the
+scrollback's sheet keeps the terminal's level.
+
+They wake together, since they read as one text, in 140 ms, and rest in
+650 ms, so a glance back does not flash. What wakes them:
+
+- the pointer over either side, after 150 ms, until 1 s after it has left
+  both;
+- the keyboard in the terminal, or in a comment on it;
+- a reference marked in the terminal from a thread's row, while the mark
+  lasts;
+- a search in the terminal from the view, while it is open;
+- the agent asking, at one moment only (`src/asked-wake.js`): its turn
+  ends with a thread newly asked while the reader is in the three
+  columns. Showing the view never wakes them for a question already
+  waiting (the user's call: bringing the document up is reading it; the
+  bar counts the question and its row leads there). They go quiet again
+  at the reader's next press, key or wheel in the page. A thread asked
+  again, a new status with a new time, is a new question.
+
+`wake(reason)` and `rest(reason)` on the dock hold the reasons; a side
+notes them in `data-called-by`. The turn's end is main's working state
+(`chrome-state`'s `isWorking`, `src/cli-title-status.js`): the CLI's title
+where it has one, which main reads every 500 ms, and output otherwise. A
+question read during the turn waits for its end; one read after it wakes
+them at once. A document reports its asked threads at every read of its
+journal, the first after an open being what was already asked. A review's
+page reports them with its counts, its reports before and at its first
+read of the threads being the baseline, and it reports the reader's press,
+key or wheel (`rv-input`), which the window does not otherwise hear. That
+report also takes a reference's mark, as a press beside a document does.
+
+Not measured yet: how long Claude Code takes from its last output to its
+idle title, and whether a permission prompt shows as idle. Typing in the
+terminal during a turn reads as not working; the keyboard is in the
+terminal then, so the sides are awake anyway.
+
+Tests: `test/asked-wake.test.js` (the moment), `test/terminal-dock.test.js`
+(waking for a reason, both sides, until every reason rests). In the app,
+`test/e2e/md-terminal-thread.mjs` and `test/e2e/review-terminal-thread.mjs`
+write the agent's ask with the reader in the page and read the sides
+wake, see the page's press or wheel quiet them and the mark take over, and
+ask again while the reader is away and read that the view comes back
+quiet.
 
 ## Open questions
 

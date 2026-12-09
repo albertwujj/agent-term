@@ -90,6 +90,9 @@ try {
       column: document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus'),
       rolledUp: document.querySelector('.vb-shell.vb-md').classList.contains('hidden'),
       docked: !!document.querySelector('.at-terminal-side.right'),
+      // The terminal's sides at full contrast, and what calls them so.
+      awake: !!document.querySelector('.at-terminal-side.right.awake'),
+      calledBy: ((document.querySelector('.at-terminal-side.right') || {}).dataset || {}).calledBy || '',
       count: pending && !pending.hidden ? pending.querySelector('.md-full-view-count').textContent : '',
       keyboard: active ? (active.closest('#terminal') ? 'terminal' : (active.closest('.md-viewer-scroll') ? 'view' : active.tagName)) : 'none',
       thread: row ? {
@@ -196,8 +199,13 @@ try {
 
   // --- the agent asks in the terminal, and says only that in the thread ---
   await typeInTerminal('R=anchor; clear; echo "Worked your comment. It needs you:"; echo; echo "  $R:1  per request, or per session?"');
+  // The reader back in the document, and the sides quiet, as the agent asks.
+  await toggleChord();
+  let s = await until((x) => x.keyboard === 'view' && !x.awake, 'the keyboard in the document and the sides quiet');
   journal({ thread: sent[0].id, status: 'asked' });
-  let s = await until((x) => x.via && x.via.waiting, 'the thread says it was asked in the terminal');
+  s = await until((x) => x.via && x.via.waiting, 'the thread says it was asked in the terminal');
+  // No agent's turn runs here: the question wakes the sides as it is read.
+  s = await until((x) => x.awake && x.calledBy === 'asked', 'the agent\'s question wakes the terminal\'s sides');
   assert.equal(s.thread.kind, 'card', 'a thread that waits on the user shows its card');
   assert.deepEqual(s.thread.messages, ['per request, or per session?', 'agentAsked in the terminal'], 'the agent\'s message is the way there, with no words said twice');
   assert.equal(s.via.tag, 'BUTTON', 'and is a button');
@@ -208,6 +216,8 @@ try {
   await page.mouse.click((s.via.box.left + s.via.box.right) / 2, (s.via.box.top + s.via.box.bottom) / 2);
   s = await until((x) => x.shown.length > 0, 'the reference is marked in the terminal');
   assert.equal(s.thread.kind, 'card', 'the press leaves the card open');
+  // The press in the page is the reader back in it; the mark leads there.
+  assert.ok(s.awake && s.calledBy === 'ref', `the sides are awake for the mark alone (${s.calledBy})`);
   await shot('02-shown-in-terminal');
   // The mark is not on a timer: the eye comes to the terminal after the press.
   await page.waitForTimeout(3000);
@@ -217,6 +227,7 @@ try {
   await page.mouse.wheel(0, 120);
   await page.waitForTimeout(300);
   assert.ok((await state()).shown.length > 0, 'and a wheel leaves it');
+  assert.ok((await state()).awake, 'and the sides awake with it');
 
   // The passage out of sight: far up the scrollback. The first key takes the mark.
   await typeInTerminal('for i in $(seq 1 200); do echo "line $i of later output"; done');
@@ -248,7 +259,9 @@ try {
   // --- from the terminal alone ---
   await page.locator('.md-full-view-close').click();
   s = await until((x) => x.rolledUp && !x.docked, 'the column is left for the terminal');
-  await page.waitForTimeout(900);
+  // Asked again while the reader is at the terminal alone: nothing to wake.
+  journal({ thread: sent[0].id, status: 'asked' });
+  await page.waitForTimeout(2500);
   const home = await inTerminal('anchor:1');
   assert.ok(home && !home.drawn, 'the reference is in the terminal\'s own rows there');
   await page.mouse.click(home.x, home.y);
@@ -258,6 +271,7 @@ try {
   s = await state();
   assert.equal(s.keyboard, 'terminal', 'and the keyboard still in the terminal');
   assert.ok(s.thread.inSight, 'the thread is on the screen');
+  assert.ok(!s.calledBy.includes('asked'), 'a question asked out of the view does not wake the sides when it comes up');
   await shot('05-from-terminal-alone');
 
   // --- from the two pages: the document rolls up for the terminal ---
@@ -312,8 +326,8 @@ try {
   await page.evaluate(() => document.querySelector('.primary [data-md-keep-key^="thread:"]').click());
   s = await until((x) => x.thread && x.thread.kind === 'card', 'the settled thread opens from its line');
   assert.deepEqual(s.thread.messages,
-    ['per request, or per session?', 'agentAsked in the terminal', 'agentPer session; applied. Shown in the terminal'],
-    'the reply has the way to what was shown, and the question keeps its own');
+    ['per request, or per session?', 'agentAsked in the terminal', 'agentAsked in the terminal', 'agentPer session; applied. Shown in the terminal'],
+    'the reply has the way to what was shown, and each question asked keeps its own');
   const ways = await page.evaluate(() => [...document.querySelectorAll('.primary .md-thread-via')].map((el) => {
     const r = el.getBoundingClientRect();
     return { text: el.textContent, waiting: el.classList.contains('waiting'), x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };

@@ -27,6 +27,7 @@ const { createComposer, toPromptAction, shiftModEnterLabel, modKeyLabel, isModKe
 const { AGENT_THREADS_CLONE_PROMPT } = require('./loop-install');
 const { threadAwaitsAgent, threadHasBeenResolved } = require('./agent-journal');
 const { threadRefText, threadRefNumber } = require('./thread-ref');
+const { askedKeys } = require('./asked-wake');
 const {
   isPlainCommentKey,
   isCommentEntryKey,
@@ -1470,6 +1471,9 @@ function createMarkdownViewer({
   readMarkdownThreads,
   addMarkdownThreadMessage,
   remindMarkdownThread,
+  // terminalRefs: reveal(number) shows a reference in the terminal;
+  // asked(source, keys, { baseline }) hears what the agent has asked, for
+  // the terminal's sides beside the view (asked-wake.js).
   // The terminal beside a view's document (renderer.js): state() is what
   // the view's bar says of it, { paused, waiting, comments, reachable };
   // next() opens the next comment waiting on it, send() sends them when
@@ -3276,12 +3280,24 @@ function createMarkdownViewer({
     }
   }
 
+  // What the agent has asked, for the terminal's sides beside the view: the
+  // first read after an open is what was already asked, and wakes nothing.
+  function reportAsked(data) {
+    if (!terminalRefs || typeof terminalRefs.asked !== 'function') return;
+    const baseline = state.askedReportedFor !== state.openToken;
+    state.askedReportedFor = state.openToken;
+    try {
+      terminalRefs.asked(state.resolvedPath || state.filePath, askedKeys(data && data.threads), { baseline });
+    } catch {}
+  }
+
   function adoptPolledThreadStore({ data, sig, gen }) {
     if (gen !== state.threadStoreGen || sig === state.threadStoreSig) return;
     try {
       state.threadStoreGen += 1;
       state.threadStoreSig = sig;
       state.threadStore = data;
+      reportAsked(data);
       syncChangeAgeToStoreTurn(data);
       // The agent's new words are new content; the first read after an open
       // only sets the baseline. Ignore the user's follow-up clearing a status.
@@ -3338,6 +3354,7 @@ function createMarkdownViewer({
     state.threadStoreSig = JSON.stringify(data);
     state.agentMarks = agentMarks(data);
     syncChangeAgeToStoreTurn(data);
+    reportAsked(data);
   }
 
   // { struck: true } counts struck text too: on-screen text, the editing
@@ -9035,9 +9052,9 @@ function createMarkdownViewer({
       }
       state.threadReply = null; // its holder vanishes in the re-render
       state.replyDrafts.delete(thread.id);
-      // Replying reopens the thread to `open` (main.js) with the turn handed
-      // back to the agent — the same just-sent state as a fresh comment, so it
-      // rests as the waiting line rather than staying expanded.
+      // Replying makes the thread sent again (main.js), the agent's move,
+      // the same state as a fresh comment, so it rests as the waiting line
+      // rather than staying expanded.
       state.expandedThreads.delete(thread.id);
       state.foldedThreads.delete(thread.id);
       adoptThreadStore(result.data);

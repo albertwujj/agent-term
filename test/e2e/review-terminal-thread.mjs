@@ -130,6 +130,9 @@ try {
       open: !!shell && shell.classList.contains('open'),
       hidden: !!shell && shell.classList.contains('hidden'),
       docked: !!document.querySelector('.at-terminal-side.right'),
+      // The terminal's sides at full contrast, and what calls them so.
+      awake: !!document.querySelector('.at-terminal-side.right.awake'),
+      calledBy: ((document.querySelector('.at-terminal-side.right') || {}).dataset || {}).calledBy || '',
       count: (() => { const c = content && content.querySelector('.md-full-view-pending:not([hidden]) .md-full-view-count'); return c ? c.textContent : ''; })(),
       keyboard: !active ? '' : active.tagName === 'WEBVIEW' ? 'page' : active.closest('.xterm') ? 'terminal' : active.tagName,
       // The reference marked in the terminal, in the rows the dock draws or
@@ -199,9 +202,24 @@ try {
   await shot('01-asked');
   console.log('PASS the card says the question is in the terminal, and the bar counts it');
 
+  // --- the question wakes the terminal's sides, and the page quiets them ---
+  // No agent's turn runs here: the question wakes them as it is read.
+  s = await waitFor(async () => { const x = await state(); return x.awake && x.calledBy === 'asked' && x; }, 'the agent\'s question does not wake the terminal\'s sides');
+  await shot('01b-asked-awake');
+  await inReview('window.dispatchEvent(new WheelEvent("wheel", { deltaY: 40 })); 1');
+  s = await waitFor(async () => { const x = await state(); return x.calledBy === '' && x; }, 'a wheel in the page does not quiet the sides');
+  if (s.keyboard !== 'terminal') assert.ok(!s.awake, 'quiet again with the reader in the page');
+  console.log('PASS the question wakes the terminal\'s sides, and the reader in the page quiets them');
+
   // --- from the card to the terminal ---
   await inReview('document.querySelector(\'.rv-thread[data-rv-tid="on-window"] .rv-via\').click()');
   s = await waitFor(async () => { const x = await state(); return x.marked > 0 && x; }, 'the reference is not marked in the terminal');
+  assert.ok(s.awake && s.calledBy === 'ref', `the sides are awake for the mark (${s.calledBy})`);
+  // A press in the page takes the mark, as beside a document.
+  await inReview('window.dispatchEvent(new PointerEvent("pointerdown")); 1');
+  s = await waitFor(async () => { const x = await state(); return x.marked === 0 && x.calledBy === '' && x; }, 'a press in the page does not take the mark');
+  await inReview('document.querySelector(\'.rv-thread[data-rv-tid="on-window"] .rv-via\').click()');
+  s = await waitFor(async () => { const x = await state(); return x.marked > 0 && x; }, 'the reference is not marked again');
   await shot('02-marked');
   console.log('PASS the card\'s row marks the reference in the terminal');
 
@@ -236,11 +254,15 @@ try {
   // --- the review closed: the reference opens it ---
   await page.evaluate(() => document.querySelector('.vb-shell.vb-web .vb-close, .vb-shell.vb-web [title^="Close"]').click());
   await waitFor(async () => { const x = await state(); return !x.open && !x.hidden && x; }, 'the review did not close', 10_000);
+  // Asked again while the review is closed: nothing to wake as it opens.
+  journal({ thread: 'on-window', status: 'asked' });
   await sleep(900);
   ref = await waitFor(() => inTerminal('anchor:1'), 'the reference is not in the terminal');
   await page.mouse.click(ref.x, ref.y);
   await waitFor(async () => { const x = await state(); return x.open && x; }, 'the reference did not open the review', 30_000);
   c = await waitFor(async () => { const x = await card(); return x && x.pulsed && x.inSight && x; }, 'the reopened review does not show the card', 30_000);
+  await sleep(2500);
+  assert.ok(!(await state()).calledBy.includes('asked'), 'a question asked while the review was closed does not wake the sides as it opens');
   await shot('05-reopened');
   console.log('PASS the reference opens a closed review on the card');
 
@@ -255,8 +277,9 @@ try {
   journal({ thread: 'on-window', body: 'Thirty seconds; the comment says so now.', status: 'resolved' });
   s = await waitFor(async () => { const x = await state(); return x.count === '' && x; }, 'settled, the bar still counts the thread');
   await inReview('(() => { const h = document.querySelector(\'.rv-thread[data-rv-tid="on-window"] .rv-resolved-head\'); if (h) h.click(); return 1; })()');
-  c = await waitFor(async () => { const x = await card(); return x && x.messages.length === 3 && x; }, 'the settled thread does not open');
-  assert.deepEqual(c.messages, ['YouWhy thirty?', 'AgentAsked in the terminal', 'AgentThirty seconds; the comment says so now.']);
+  c = await waitFor(async () => { const x = await card(); return x && x.messages.length === 4 && x; }, 'the settled thread does not open');
+  // Asked twice (again while the review was closed): each question keeps its row.
+  assert.deepEqual(c.messages, ['YouWhy thirty?', 'AgentAsked in the terminal', 'AgentAsked in the terminal', 'AgentThirty seconds; the comment says so now.']);
   assert.ok(c.via && !c.via.waiting, 'the question\'s row no longer waits');
   console.log('PASS settled, the bar no longer counts it and the question keeps its row');
 

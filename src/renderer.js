@@ -67,6 +67,7 @@ const { isConversationDocPath } = require('./conversation-doc-path');
 const { gitDiffSidePath } = require('./git-diff-header');
 const { userIsTyping, setTypingProbe, setUserAway } = require('./viewer-band');
 const { createTerminalDock } = require('./terminal-dock');
+const { createAskedWake } = require('./asked-wake');
 const { raise } = require('./top-layer');
 
 // Custom title-bar / chrome bar — replaces the old session-banner row and
@@ -83,6 +84,7 @@ chromeBar.mount({
 streamIndicator.init();
 window.pty.onChromeState((payload) => {
   chromeBar.update(payload);
+  askedWake.working(!!(payload && payload.isWorking));
   currentCli = (payload && payload.cli) || null;
   // A CLI is starting here: the launcher strip has done its job.
   if (currentCli) launcherBand.destroy();
@@ -302,7 +304,11 @@ function getWebViewer() {
       terminalDock,
       // A thread's row on the review leads to its reference in the terminal,
       // as a document's does.
-      terminalRefs: { reveal: (number) => revealThreadRefInTerminal(number) },
+      terminalRefs: {
+        reveal: (number) => revealThreadRefInTerminal(number),
+        asked: (source, keys, options) => askedWake.asked(source, keys, options),
+        pageInput: () => pageInputInView(),
+      },
       terminalComments: {
         state: () => terminalStateForView(),
         next: () => revealNextQueuedTerminalComment(),
@@ -1354,9 +1360,44 @@ const terminalDock = createTerminalDock({
   // somewhere else now. What counts the waiting comments and says the output
   // is held changes hands: the footer and the pill at home, the view's bar
   // beside its document.
-  onDock: () => { try { hideTerminalSelectionCommentHint(); syncTerminalPauseNotice(); updateTerminalCommentFooter(); } catch {} },
+  onDock: () => { try { hideTerminalSelectionCommentHint(); syncTerminalPauseNotice(); updateTerminalCommentFooter(); syncSidesForSearch(); } catch {} },
   onUndock: () => { try { hideTerminalSelectionCommentHint(); syncTerminalPauseNotice(); updateTerminalCommentFooter(); } catch {} },
 });
+
+// The agent has asked while the reader is in the three columns: its turn
+// over with a thread newly asked (asked-wake.js), the sides wake, since the
+// question is in the terminal. They go quiet again at the reader's next
+// press, key or wheel in the page, which is the reader back in it: on the
+// window for a document, and from a review's own process ('rv-input',
+// pageInputInView). On a side, it is still the terminal's.
+const askedWake = createAskedWake({
+  inView: () => terminalDock.isDocked(),
+  wake: () => wakeSidesForAsk(),
+});
+function wakeSidesForAsk() {
+  terminalDock.wake('asked');
+  for (const type of ['pointerdown', 'keydown', 'wheel']) window.addEventListener(type, restSidesOnPageInput, true);
+}
+function restSidesAfterAsk() {
+  terminalDock.rest('asked');
+  for (const type of ['pointerdown', 'keydown', 'wheel']) window.removeEventListener(type, restSidesOnPageInput, true);
+}
+function restSidesOnPageInput(e) {
+  if (e && terminalDock.inSide(e.target)) return;
+  restSidesAfterAsk();
+}
+// A press, a key or a wheel in a review's page, which the window does not
+// hear: what woke the sides goes, the asked and the reference marked alike.
+function pageInputInView() {
+  restSidesAfterAsk();
+  clearShownThreadRef();
+}
+// A search in the terminal from the view marks what it finds in the sides,
+// which are awake while it is open.
+function syncSidesForSearch() {
+  if (searchState.isOpen && searchState.scope === 'terminal') terminalDock.wake('search');
+  else terminalDock.rest('search');
+}
 // The band has moved: the terminal may be in sight again (its classes follow
 // the announcement by a frame).
 document.addEventListener('viewer-band-geometry', () => {
@@ -4231,6 +4272,7 @@ function clearShownThreadRef() {
   shownThreadRef = null;
   window.removeEventListener('pointerdown', clearShownThreadRef, true);
   window.removeEventListener('keydown', clearShownThreadRef, true);
+  terminalDock.rest('ref');
   try { if (shown.decoration) shown.decoration.dispose(); } catch {}
   try { shown.marker.dispose(); } catch {}
   terminalDock.repaint();
@@ -4258,6 +4300,8 @@ function markShownThreadRef(found) {
   marker.onDispose(() => { if (shownThreadRef && shownThreadRef.marker === marker) clearShownThreadRef(); });
   window.addEventListener('pointerdown', clearShownThreadRef, true);
   window.addEventListener('keydown', clearShownThreadRef, true);
+  // Beside the view the sides wake with it: the reader is led there.
+  terminalDock.wake('ref');
   terminalDock.repaint();
 }
 
@@ -4404,6 +4448,7 @@ function openSearchBar(scope) {
   }
 
   searchState.isOpen = true;
+  syncSidesForSearch();
   // A view over the window has the bar inside it, whichever of the two it
   // searches: the document, or the terminal beside it.
   const view = markdownSearch || (terminalDock.isDocked() ? viewOverWindow() : null);
@@ -4463,6 +4508,7 @@ function closeSearchBar({ restoreFocus = true } = {}) {
   searchState.query = '';
   searchState.isLoading = false;
   searchState.scope = 'terminal';
+  syncSidesForSearch();
   updateSearchNavigationState();
 
   if (previousScope === 'terminal' && getActiveBufferType() === searchState.preSearchBufferType) {
@@ -5198,8 +5244,12 @@ function getMarkdownViewer() {
         send: (options) => submitTerminalCommentBatch(options),
         resume: () => cancelTerminalFreeze('view-bar'),
       },
-      // A thread the agent took to the terminal: the way to its passage.
-      terminalRefs: { reveal: (number) => revealThreadRefInTerminal(number) },
+      // A thread the agent took to the terminal: the way to its passage, and
+      // what the agent has asked, for the sides beside the view.
+      terminalRefs: {
+        reveal: (number) => revealThreadRefInTerminal(number),
+        asked: (source, keys, options) => askedWake.asked(source, keys, options),
+      },
       preflightMarkdownRunbook: (payload) => window.pty.mdRunbookPreflight(payload),
       requestRunbookClone: () => window.pty.mdRunbookClone(),
       readMarkdownThreads: (payload) => window.pty.mdReadThreads(payload),

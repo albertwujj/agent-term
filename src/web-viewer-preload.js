@@ -36,6 +36,7 @@ const { createSymbolScan } = require('./review-symbol-scan');
 const { parseEditEnvelope, buildEnvelopeDiffNode } = require('./edit-marks');
 const { confirmBody, isConfirmMessage, pendingConfirm } = require('./decision-confirm');
 const { threadAwaitsAgent } = require('./agent-journal');
+const { askedKeys } = require('./asked-wake');
 const { installWebViewerPreloadCommon } = require('./web-viewer-preload-common');
 const { elementIsShown } = require('./viewer-updates');
 
@@ -116,6 +117,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     bindCommitEditing();
     bindSymbolScan();
     bindEscape();
+    bindPageInput();
     load();
     pulseDiffDelta(); // scope 1: pulse new diff lines vs the previous render (host-held baseline)
     // Host pings this when the window regains focus, so agent replies / status
@@ -185,6 +187,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     if (document.querySelector('.rv-compose-row, .rv-replybox, .rv-edit-compose')) return;
     ipcRenderer.invoke('read-review-comments', commentsUrl).then(function (res) {
       store = (res && res.success && res.data) ? res.data : { threads: [] };
+      storeRead = true;
       if (res && res.success) {
         sessionFirstTurn = res.sessionFirstTurn || 0;
         resolvedAtSend = new Set(res.resolvedAtSend || []);
@@ -213,6 +216,25 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       if (sel && !sel.isCollapsed && normWS(String(sel))) { sel.removeAllRanges(); hideQuoteButton(); return; }
       try { ipcRenderer.sendToHost('rv-escape'); } catch {}
     });
+  }
+
+  // --- the reader in the page ---
+  // A press, a key or a wheel here is this process's, and the window
+  // beside it hears of it only from this: the terminal's sides it woke
+  // (the agent asked, a reference marked) go quiet again, as when the
+  // reader goes back to a document (renderer.js). A wheel says so once
+  // in a while, not at every notch.
+  function bindPageInput() {
+    let wheelSaid = 0;
+    const say = function () { try { ipcRenderer.sendToHost('rv-input'); } catch {} };
+    window.addEventListener('pointerdown', say, true);
+    window.addEventListener('keydown', say, true);
+    window.addEventListener('wheel', function () {
+      const now = Date.now();
+      if (now - wheelSaid < 250) return;
+      wheelSaid = now;
+      say();
+    }, { capture: true, passive: true });
   }
 
   // --- compose: click a line-number gutter cell to comment on that line ---
@@ -946,11 +968,18 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   function composerOpenNow() {
     return activeComposer && activeComposer.root && document.body.contains(activeComposer.root) ? activeComposer : null;
   }
+  // With the counts, what the agent has asked, each thread by its status's
+  // time (asked-wake.js); what the page's first read of its threads holds
+  // was already asked.
+  let storeRead = false;
+  let pendingReported = false;
   function reportPending() {
     if (!commentsUrl) return;
     const counts = { confirm: 0, needsYou: 0, unsent: 0 };
     waitingItems().all.forEach(function (item) { counts[item.kind] += 1; });
-    try { ipcRenderer.sendToHost('rv-pending', Object.assign({ review: commentsUrl }, counts)); } catch {}
+    const asked = { asked: askedKeys((store && store.threads) || []), baseline: !pendingReported };
+    if (storeRead) pendingReported = true;
+    try { ipcRenderer.sendToHost('rv-pending', Object.assign({ review: commentsUrl }, counts, asked)); } catch {}
   }
   // The count's press: the next one after the one last shown, round and
   // round, put in the middle of the page and pulsed. The host is told how

@@ -601,6 +601,20 @@ async function run() {
     check('and both sides are marked', sidesIn(wide).every((el) => el.classList.contains('focused')));
     textarea.blur();
     check('and unmarked together', sidesIn(wide).every((el) => !el.classList.contains('focused')));
+    // Quiet with the keyboard in the page; awake while something calls the
+    // reader there (the agent asked, a reference marked), both at once,
+    // until every call has rested.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const awake = () => sidesIn(wide).map((el) => el.classList.contains('awake'));
+    check('quiet with the keyboard in the page', awake().every((on) => !on));
+    dock.wake('asked');
+    check('a call wakes both sides', awake().every((on) => on) && dock.isAwake('asked') && dock.isAwake());
+    dock.wake('ref');
+    dock.rest('asked');
+    check('they stay awake while another call stands', awake().every((on) => on) && !dock.isAwake('asked'));
+    dock.rest('ref');
+    check('and go quiet when none does', awake().every((on) => !on) && !dock.isAwake());
+    check('a side is not the page', dock.inSide(left()) && dock.inSide(right()) && !dock.inSide(document.body));
     // What is picked out in the drawn rows is the terminal's own selection
     // (the renderer gives it as marks), so the rows are not the page's to
     // select, and a press that picked text out gives the terminal the

@@ -95,6 +95,22 @@ const FRAME_UNDER = 22;
 // line carried over from the right, set level with the right's last row,
 // and the other is the sheet's foot and the gap that sets that line apart.
 const LEFT_SHORT = 2;
+// The sides at rest beside the document: how faint their ink is, and the
+// wash that takes their sheets down to the frame's ground (#e7eaf0 over
+// the turned surface). The scrollback is a texture at rest, about 1.25:1
+// against the ground: it is history, and nothing new comes there. The
+// terminal is a little more, about 1.45:1: output moves there, and a
+// prompt nothing tells the app of shows there. Both are read by waking
+// them. They wake in QUIET_IN_MS and rest in QUIET_OUT_MS; a pointer wakes
+// them after HOVER_IN_MS over either side, and they rest HOVER_OUT_MS
+// after it has left both.
+const QUIET_INK_LEFT = 0.14;
+const QUIET_INK_RIGHT = 0.22;
+const QUIET_WASH = '#eceff5';
+const QUIET_IN_MS = 140;
+const QUIET_OUT_MS = 650;
+const HOVER_IN_MS = 150;
+const HOVER_OUT_MS = 1000;
 
 function ensureStyles() {
   if (document.getElementById(STYLE_ID)) return;
@@ -117,8 +133,10 @@ function ensureStyles() {
       --at-side-strip: #e7eaf0;
       /* How far over the bar a side's sheet stops. */
       --at-under: calc(${FRAME_UNDER}px + var(--at-cell-h, 19px));
-      /* What turns the terminal's surface over. */
-      --at-turn: invert(1) hue-rotate(180deg) brightness(1.03);
+      /* What turns the terminal's surface over, and the grey it is in
+         while the sides are quiet (below). */
+      --at-turn: invert(1) hue-rotate(180deg) brightness(1.03) grayscale(0);
+      --at-turn-quiet: invert(1) hue-rotate(180deg) brightness(1.03) grayscale(1);
     }
     .at-terminal-side.left { --at-under: calc(${FRAME_UNDER}px + ${LEFT_SHORT + 1} * var(--at-cell-h, 19px)); }
     /* Under a table: the one side, across the view's whole width
@@ -156,7 +174,7 @@ function ensureStyles() {
     .at-terminal-side:not(.ready) > .at-terminal-empty { display: none; }
     /* The keyboard is in the terminal: the session's hue under its name, as
        the band's divider wears it. */
-    .at-terminal-side.focused .at-terminal-strip-name { color: #111827; }
+    .at-terminal-side.focused .at-terminal-strip-name, .at-terminal-side.awake.focused .at-terminal-strip-name { color: #111827; }
     .at-terminal-side.right.focused .at-terminal-strip { box-shadow: inset 0 -2px 0 var(--at-hue, #58a6ff); }
     /* A side's sheet: the terminal's surface, turned over, light as the
        page beside it is. Turned over it is a neutral near-white; the wash
@@ -170,11 +188,13 @@ function ensureStyles() {
       margin-bottom: var(--at-under);
       padding: 0 0 ${FOOT}px ${PAD_LEFT}px;
       background: var(--at-terminal-ground, #0c0c0c); color: var(--at-terminal-ink, #cccccc);
-      filter: var(--at-turn);
+      filter: var(--at-turn-quiet);
+      transition: filter ${QUIET_OUT_MS}ms ease;
     }
     .at-terminal-side::after {
       content: ''; position: absolute; left: 0; right: 0; top: ${STRIP}px; bottom: var(--at-under);
-      background: #f4f8fe; mix-blend-mode: multiply; pointer-events: none;
+      background: ${QUIET_WASH}; mix-blend-mode: multiply; pointer-events: none;
+      transition: background-color ${QUIET_OUT_MS}ms ease;
     }
     /* The line the right begins with, again, under the left's sheet and
        level with the right's last row: outside the frame, so it is not one
@@ -188,16 +208,31 @@ function ensureStyles() {
       pointer-events: none; cursor: default; user-select: none; -webkit-user-select: none;
     }
     .at-terminal-side.empty > .at-terminal-carry { display: none; }
-    /* While the keyboard is in the document the terminal's ink is eased
-       toward its ground, by the measure the terminal under an open viewer
-       recedes by (viewer-band.js, whose knob this is); with the keyboard in
-       the terminal it is itself. */
+    /* Quiet, while the reader is in the document: the ink grey and faint,
+       and the sheet the frame's own ground, so the document's page is the
+       one thing on the screen. Awake (the keyboard in the terminal, or the
+       pointer over either side): itself, both sides at once, since they
+       read as one text. It wakes quickly and goes quiet slowly, so a
+       glance back does not flash. */
+    .at-terminal-side { --at-quiet-ink: ${QUIET_INK_RIGHT}; }
+    .at-terminal-side.left { --at-quiet-ink: ${QUIET_INK_LEFT}; }
+    /* The terminal's line under the scrollback's sheet is the terminal's. */
+    .at-terminal-side.left > .at-terminal-carry { --at-quiet-ink: ${QUIET_INK_RIGHT}; }
     .at-terminal-body > *, .at-terminal-carry {
-      opacity: calc(1 - var(--vb-term-dim, 0.22) * 0.9);
-      transition: opacity 200ms ease;
+      opacity: var(--at-quiet-ink);
+      transition: opacity ${QUIET_OUT_MS}ms ease;
     }
-    .at-terminal-side.focused .at-terminal-body > *, .at-terminal-side.focused > .at-terminal-carry,
-    .at-terminal-side.pointed .at-terminal-body > *, .at-terminal-side.pointed > .at-terminal-carry { opacity: 1; }
+    .at-terminal-text.at-terminal-carry { filter: var(--at-turn-quiet); transition: opacity ${QUIET_OUT_MS}ms ease, filter ${QUIET_OUT_MS}ms ease; }
+    .at-terminal-side .at-terminal-strip { color: #a3aab6; }
+    .at-terminal-side .at-terminal-strip-name { color: #9aa1ad; }
+    .at-terminal-side.awake .at-terminal-body { filter: var(--at-turn); transition-duration: ${QUIET_IN_MS}ms; }
+    .at-terminal-side.awake::after { background: #f4f8fe; transition-duration: ${QUIET_IN_MS}ms; }
+    .at-terminal-side.awake .at-terminal-body > *, .at-terminal-side.awake > .at-terminal-carry {
+      opacity: 1; transition-duration: ${QUIET_IN_MS}ms;
+    }
+    .at-terminal-side.awake > .at-terminal-text.at-terminal-carry { filter: var(--at-turn); }
+    .at-terminal-side.awake .at-terminal-strip { color: #6b7280; transition-duration: ${QUIET_IN_MS}ms; }
+    .at-terminal-side.awake .at-terminal-strip-name { color: #4b5563; transition-duration: ${QUIET_IN_MS}ms; }
     /* Every row of the scrollback has the ink the right's have: what is on
        the left is there to be read. (Its older rows were fainter, a fade
        down from its top, until 2026-12-07; the rows it took the ink from
@@ -212,7 +247,8 @@ function ensureStyles() {
     @keyframes at-terminal-dock-in { from { opacity: 0; } }
     @media (prefers-reduced-motion: reduce) {
       .at-terminal-side.ready .at-terminal-body > *, .at-terminal-side.ready > .at-terminal-carry { animation: none; }
-      .at-terminal-body > *, .at-terminal-carry, .at-terminal-strip, .at-terminal-strip-name { transition: none; }
+      .at-terminal-body, .at-terminal-side::after, .at-terminal-body > *, .at-terminal-carry,
+      .at-terminal-strip, .at-terminal-strip-name { transition: none !important; }
     }
     /* Rows drawn from the buffer: text. What is picked out in them is the
        terminal's own selection, which runs on into the rows it shows
@@ -487,10 +523,11 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     const point = (event) => {
       if (event.type === 'pointermove' && !event.movementX && !event.movementY) return;
       el.classList.add('pointed');
+      hoverWake();
     };
     el.addEventListener('pointermove', point);
     el.addEventListener('wheel', point, { passive: true });
-    el.addEventListener('pointerleave', () => el.classList.remove('pointed'));
+    el.addEventListener('pointerleave', () => { el.classList.remove('pointed'); hoverRest(); });
     const side = { el, strip, note, body, text, lines: [], drawn: [], said: '' };
     if (which === 'left') {
       // The line carried over from the right, under the sheet.
@@ -762,11 +799,58 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     return { left: box.left, top, cellWidth: cell.width, cellHeight: cell.height };
   }
 
+  // The keyboard is the terminal's: in it, or in the composer of a
+  // comment on it, which is drawn over the view (renderer.js).
+  const terminalHasKeyboard = () => {
+    const active = document.activeElement;
+    if (container.contains(active)) return true;
+    return !!(active && active.closest && active.closest('.terminal-comment-bubble'));
+  };
   const markFocus = () => {
     if (!sides) return;
     const focused = docked && container.contains(document.activeElement);
     for (const side of [sides.left, sides.right]) if (side) side.el.classList.toggle('focused', focused);
+    markAwake();
   };
+  // Awake: the keyboard is the terminal's, the pointer is over a side, or
+  // something calls the reader there (wake: the agent has asked, a
+  // reference is marked, a search is in the terminal) until it rests.
+  let hovered = false;
+  let hoverTimer = null;
+  const calls = new Set();
+  const markAwake = () => {
+    if (!sides) return;
+    const awake = docked && (hovered || calls.size > 0 || terminalHasKeyboard());
+    const called = Array.from(calls).join(' ');
+    for (const side of [sides.left, sides.right]) {
+      if (!side) continue;
+      side.el.classList.toggle('awake', awake);
+      if (called) side.el.dataset.calledBy = called;
+      else delete side.el.dataset.calledBy;
+    }
+  };
+  const wake = (reason) => {
+    if (!docked || calls.has(reason)) return;
+    calls.add(reason);
+    markAwake();
+  };
+  const rest = (reason) => {
+    if (!calls.delete(reason)) return;
+    markAwake();
+  };
+  const hoverWake = () => {
+    clearTimeout(hoverTimer);
+    hoverTimer = null;
+    if (hovered) return;
+    hoverTimer = setTimeout(() => { hoverTimer = null; hovered = true; markAwake(); }, HOVER_IN_MS);
+  };
+  const hoverRest = () => {
+    clearTimeout(hoverTimer);
+    hoverTimer = null;
+    if (!hovered) return;
+    hoverTimer = setTimeout(() => { hoverTimer = null; hovered = false; markAwake(); }, HOVER_OUT_MS);
+  };
+  const onDocumentFocus = () => setTimeout(markAwake, 0);
 
   // The terminal itself, into the right side.
   let owedKeyboard = false; // it had the keyboard when it was moved
@@ -789,6 +873,8 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     on('onScroll', schedule);
     container.addEventListener('focusin', markFocus);
     container.addEventListener('focusout', markFocus);
+    document.addEventListener('focusin', onDocumentFocus);
+    document.addEventListener('focusout', onDocumentFocus);
     // Moving it dropped the keyboard, and it cannot be given back yet: a
     // side's rows are not shown until they are laid out (arrange).
     owedKeyboard = hadFocus;
@@ -806,6 +892,12 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     scheduled = 0;
     container.removeEventListener('focusin', markFocus);
     container.removeEventListener('focusout', markFocus);
+    document.removeEventListener('focusin', onDocumentFocus);
+    document.removeEventListener('focusout', onDocumentFocus);
+    clearTimeout(hoverTimer);
+    hoverTimer = null;
+    hovered = false;
+    calls.clear();
     const hadFocus = container.contains(document.activeElement);
     container.classList.remove('at-docked');
     for (const property of ['width', 'height', 'bottom', 'filter']) container.style[property] = '';
@@ -905,6 +997,12 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     isDocked: () => docked,
     // A key or a press here is the terminal's, whatever view is around it.
     owns: (target) => docked && !!target && container.contains(target),
+    // On either side, the ground under its sheet included: not the page's.
+    inSide: (target) => docked && !!target && !!sides
+      && [sides.left, sides.right].some((side) => side && side.el.contains(target)),
+    wake,
+    rest,
+    isAwake: (reason) => (reason ? calls.has(reason) : !!(sides && sides.right && sides.right.el.classList.contains('awake'))),
     hasFocus: () => docked && container.contains(document.activeElement),
     // What the drawn rows show has changed without the buffer changing (a
     // search's matches).
