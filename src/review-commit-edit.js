@@ -202,6 +202,14 @@ function createCommitEditController(io) {
     const tag = t && t.tagName ? t.tagName.toUpperCase() : '';
     if (tag === 'TEXTAREA' || tag === 'INPUT' || (t && t.isContentEditable)) return;
 
+    // Esc lets go of an armed block before it is anything else's, as on a
+    // document, where it clears the armed passage first.
+    if (event.key === 'Escape' && armed) {
+      event.preventDefault();
+      disarm();
+      return;
+    }
+
     // Selection inside ONE commit block: ⌫ strikes it as an edit; punctuation
     // or Space types over it. Letters and digits are the page's: its quote
     // comment takes the selection.

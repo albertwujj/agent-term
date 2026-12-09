@@ -168,6 +168,15 @@ async function run() {
     armedWash(subject) && !subject.querySelector('span'));
   key(subject, { key: 'Backspace' });
   check('⌫ on an armed block opens no edit', !ctl.isEditing());
+  {
+    const esc = new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    subject.dispatchEvent(esc);
+    check('Esc lets go of an armed block, and is used', !armedWash(subject) && esc.defaultPrevented);
+    const again = new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    subject.dispatchEvent(again);
+    check('with nothing armed, Esc is left to the page', !again.defaultPrevented);
+  }
+  click(subject);
   click(document.body);
 
   // — a selection + ⌫ opens the session, striking the selection —

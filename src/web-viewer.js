@@ -103,8 +103,8 @@ function createWebViewer({
     settleMs: 2500,
     onAgentContent: landOnAgentContent,
     // In the three columns the terminal is on the screen with the page, and
-    // Esc there is the CLI's.
-    keepsEsc: (event) => !!(terminalDock && terminalDock.owns(event.target)),
+    // Esc there is the CLI's, or its comment's, or its search's.
+    keepsEsc: (event) => terminalsKey(event),
     // Shown again (the chord, a press on the handle, the agent's content):
     // in the three columns, if that is the reader's view of reviews. The
     // agent's content leaves the keyboard where the user has it.
@@ -264,6 +264,17 @@ function createWebViewer({
     onResume: () => { if (terminalComments && typeof terminalComments.resume === 'function') terminalComments.resume(); },
   });
   const isReview = () => !!view && viewPreloadKind === 'review';
+
+  // A key typed in the terminal beside the page is the terminal's, and so is
+  // one typed in the composer of a comment on it or in the window's search
+  // bar, which beside the page is the terminal's (markdown-viewer.js skips
+  // the same, beside a document): its Esc closes what it is in, or is the
+  // CLI's, and is not the viewer's.
+  function terminalsKey(event) {
+    const target = event && event.target;
+    if (terminalDock && terminalDock.owns(target)) return true;
+    return !!(target && target.closest && target.closest('.terminal-comment-bubble, #search-bar'));
+  }
 
   // What waits in the review, as its page says ('rv-pending'): the decisions
   // not confirmed, the threads handed back to the reader, the threads no
@@ -510,6 +521,14 @@ function createWebViewer({
         if (typeof message === 'string') window.pty.reportDiagnostic('webview ' + message);
       }
       if (e.channel === 'rv-find' && band.isOpen()) openFind();
+      // Esc in the page with nothing of the page's open (the review overlay's
+      // bindEscape): the find bar closes first, then the view goes as on a
+      // document: the three columns for the terminal alone, the band's page
+      // rolled up. Both come back as they were.
+      if (e.channel === 'rv-escape' && band.isOpen()) {
+        if (findBar && findBar.style.display !== 'none') closeFind();
+        else band.hide();
+      }
       if (e.channel === 'viewer-shortcut' && typeof onShortcut === 'function') {
         const action = e.args && e.args[0];
         if (action === 'selector' || action === 'toggle' || action === 'size') onShortcut(action);
@@ -585,7 +604,8 @@ function createWebViewer({
     findInput.focus(); findInput.select();
     if (findInput.value) doFind(findInput.value);
   }
-  function closeFind() {
+  // keepKeyboard: closed from the terminal beside the page, which keeps it.
+  function closeFind({ keepKeyboard = false } = {}) {
     if (!findBar || findBar.style.display === 'none') return;
     findBar.style.display = 'none';
     findQuery = '';
@@ -593,6 +613,7 @@ function createWebViewer({
     try { if (view) view.stopFindInPage('clearSelection'); } catch {}
     // Hand focus back to the page only while it's on screen — closing the bar as
     // the band rolls up (or closes) must not focus the hidden guest.
+    if (keepKeyboard) return;
     try { if (view && band.isOpen()) view.focus(); } catch {}
   }
   function doFind(q) {
@@ -608,9 +629,12 @@ function createWebViewer({
   // listener fires before the band's document-capture one.
   window.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape' || !findBar || findBar.style.display === 'none') return;
+    // From the terminal too, as an open search beside a document closes
+    // first; not from what the terminal has open over it, which Esc closes.
+    if (e.target && e.target.closest && e.target.closest('.terminal-comment-bubble, #search-bar')) return;
     e.preventDefault();
     if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
-    closeFind();
+    closeFind({ keepKeyboard: !!(terminalDock && terminalDock.owns(e.target)) });
   }, true);
   // Cmd/Ctrl+F while the viewer is open opens find here too — mirroring the md
   // viewer, so it works when a host element (the terminal) is focused, not only
@@ -618,6 +642,9 @@ function createWebViewer({
   // Capture + stopImmediate so it beats the terminal's xterm key handler.
   document.addEventListener('keydown', function (e) {
     if (!band.isOpen() || !isFindShortcut(e, platform)) return;
+    // Beside the page in the three columns, asked for from the terminal (or
+    // its search bar), the search is the terminal's, as beside a document.
+    if (column.isOn() && terminalsKey(e) && !(e.target && e.target.closest && e.target.closest('.terminal-comment-bubble'))) return;
     e.preventDefault();
     if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
     openFind();

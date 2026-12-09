@@ -485,6 +485,88 @@ try {
   assert.equal(l.mark, 7);
   console.log('PASS the band\'s page and the three columns are one page, never loaded again');
 
+  // --- Esc, in each state: what is open goes first, then the view, as beside a document ---
+  {
+    const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
+    const now = async () => {
+      const x = await state();
+      const host = await page.evaluate(() => ({
+        search: (() => { const b = document.getElementById('search-bar'); return !!b && b.style.display !== 'none' && b.getClientRects().length > 0; })(),
+        find: (() => { const f = document.querySelector('.web-find'); return !!f && f.style.display !== 'none'; })(),
+        selector: !!document.querySelector('.at-vsel-overlay'),
+      }));
+      const guest = await inReview('({ over: document.body.classList.contains("nav-over"), sel: String(getSelection()), composer: !!document.querySelector(".rv-compose-row, .rv-quote-compose") })');
+      return { ...x, ...host, ...guest };
+    };
+    const keyboardTo = async (where) => {
+      for (let i = 0; i < 3 && (await state()).keyboard !== where; i += 1) { await send('viewer-shortcut', 'toggle'); await sleep(350); }
+      assert.equal((await state()).keyboard, where, `the chord puts the keyboard in the ${where}`);
+    };
+    // Esc, and what is left: still in the three columns unless `gone`.
+    const esc = async (what, check, { gone = false } = {}) => {
+      await page.keyboard.press('Escape');
+      const x = await waitFor(async () => { const y = await now(); return check(y) && y; }, `Esc ${what}`);
+      if (!gone) assert.ok(x.column && !x.hidden, `Esc ${what}, and the three columns stay`);
+      return x;
+    };
+    // The outline over the page: its button leaves the keyboard in the page.
+    // (The page has laid itself out for the column's width first: until then
+    // its outline is the side-by-side page's, beside it.)
+    await waitFor(() => inReview('typeof NARROW !== "undefined" && NARROW.matches'), 'the page is not laid out for the column');
+    await keyboardTo('page');
+    await page.locator('.web-column-outline').click();
+    let x = await waitFor(async () => { const y = await now(); return y.over && y; }, 'the outline did not open');
+    await waitFor(async () => (await state()).keyboard === 'page', 'a press on the bar did not leave the keyboard in the page', 3000);
+    await shot('05-esc-outline-open');
+    await esc('closes the outline over the page', (y) => !y.over && y.keyboard === 'page');
+    await shot('05b-esc-outline-closed');
+    // A selection in the page, with its button to comment.
+    await inReview(`(() => { const p = document.querySelector('.md-render p'); const r = document.createRange(); r.selectNodeContents(p); getSelection().removeAllRanges(); getSelection().addRange(r); return 1; })()`);
+    await waitFor(async () => (await now()).sel.length > 0, 'nothing selected');
+    await esc('lets go of a selection in the page', (y) => y.sel === '');
+    // A comment being written on a line of the page.
+    await inReview(`(() => { document.querySelector('td.ln[data-side="new"][data-line="7"]').click(); return 1; })()`);
+    await waitFor(async () => (await now()).composer, 'no composer in the page');
+    await esc('closes the comment being written in the page', (y) => !y.composer && y.keyboard === 'page');
+    // Find in the page, asked for from the page: Esc in its field.
+    await page.keyboard.press(`${MOD}+f`);
+    await waitFor(async () => (await now()).find, 'Cmd+F in the page did not open its find bar');
+    await esc('closes the page\'s find bar', (y) => !y.find && y.keyboard === 'page');
+    // Find in the page left open, and Esc in the terminal: the find bar
+    // closes first, and the keyboard stays in the terminal.
+    await page.keyboard.press(`${MOD}+f`);
+    await waitFor(async () => (await now()).find, 'the find bar did not open again');
+    await keyboardTo('terminal');
+    await esc('in the terminal closes the page\'s find bar first', (y) => !y.find && y.keyboard === 'terminal');
+    // The terminal's search, asked for from the terminal beside the page.
+    await page.keyboard.press(`${MOD}+f`);
+    x = await waitFor(async () => { const y = await now(); return (y.search || y.find) && y; }, 'Cmd+F in the terminal opened nothing');
+    assert.ok(x.search && !x.find, 'Cmd+F in the terminal beside the page searches the terminal');
+    await esc('closes the terminal\'s search', (y) => !y.search && y.keyboard === 'terminal');
+    // A comment being written on the terminal.
+    await commentOnScrollback(15, 'not this one');
+    await esc('closes the comment being written on the terminal', (y) => y.bubble === null && y.keyboard === 'terminal');
+    // The viewer selector, over the view.
+    await keyboardTo('page');
+    await send('viewer-shortcut', 'selector');
+    await waitFor(async () => (await now()).selector, 'the viewer selector did not open');
+    await esc('closes the viewer selector', (y) => !y.selector && y.keyboard === 'page');
+    // Nothing open: the three columns leave for the terminal alone, and come back.
+    await esc('with nothing open in the page leaves for the terminal', (y) => y.hidden && !y.column && y.keyboard === 'terminal', { gone: true });
+    await shot('05c-esc-terminal-alone');
+    await send('viewer-shortcut', 'toggle');
+    await waitFor(async () => (await state()).column, 'the chord did not bring the three columns back');
+    // The band's page: Esc in it rolls the band up, as on a document's pages.
+    await page.locator('.vb-content .md-full-view-pages').click();
+    await waitFor(async () => { const y = await state(); return !y.column && y.open && y.keyboard === 'page'; }, 'not on the band\'s page');
+    await esc('in the band\'s page rolls the band up', (y) => y.hidden && y.keyboard === 'terminal', { gone: true });
+    await send('viewer-shortcut', 'toggle');
+    await waitFor(async () => { const y = await state(); return y.open && !y.column; }, 'the band did not come back as its page');
+    await page.locator('.vb-bar .web-three-columns').click();
+    await waitFor(async () => (await state()).column, 'the band\'s button did not bring the three columns back');
+    console.log('PASS Esc closes what is open first, in the page and on the terminal, then the view, as beside a document');
+  }
+
   // --- out to the terminal alone, and back in the columns ---
   await page.locator('.vb-content .md-full-view-close').click();
   s = await waitFor(async () => { const x = await state(); return x.hidden && !x.column && !x.surface && x; }, 'the button out did not leave the terminal alone');

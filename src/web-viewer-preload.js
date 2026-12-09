@@ -115,6 +115,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     bindDoubleClick();
     bindCommitEditing();
     bindSymbolScan();
+    bindEscape();
     load();
     pulseDiffDelta(); // scope 1: pulse new diff lines vs the previous render (host-held baseline)
     // Host pings this when the window regains focus, so agent replies / status
@@ -183,6 +184,28 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       }
       renderAndTrack(opts && opts.pulse);
     }).catch(function () { renderAndTrack(false); });
+  }
+
+  // --- Esc: what is open in the page first, then the viewer's ---
+  // As on a document (markdown-viewer.js, its Esc ladder): a composer, an
+  // edit of the commit message, the symbol scan and an armed commit block
+  // take Esc for themselves (each marks it used); then the outline over the
+  // page closes, then a selection and its quote button go; with nothing of
+  // the page's left, Esc is the viewer's: the three columns leave for the
+  // terminal, the band's page rolls up (web-viewer.js, 'rv-escape'). Bound
+  // on the window, so it hears the key after every listener of the page.
+  function bindEscape() {
+    window.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      const t = e.target;
+      const tag = t && t.tagName ? t.tagName.toUpperCase() : '';
+      if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT' || (t && t.isContentEditable)) return;
+      e.preventDefault();
+      if (document.body.classList.contains('nav-over')) { document.body.classList.remove('nav-over'); return; }
+      const sel = window.getSelection && window.getSelection();
+      if (sel && !sel.isCollapsed && normWS(String(sel))) { sel.removeAllRanges(); hideQuoteButton(); return; }
+      try { ipcRenderer.sendToHost('rv-escape'); } catch {}
+    });
   }
 
   // --- compose: click a line-number gutter cell to comment on that line ---

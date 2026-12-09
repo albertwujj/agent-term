@@ -104,16 +104,35 @@ function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalSta
       && typeof window !== 'undefined' && window.pty && window.pty.viewsFillWindow);
   };
 
-  // A press must not take the keyboard from where it is (the terminal, as a
-  // rule: the page's own keyboard is the guest's, and a press here would
-  // take it from the guest all the same, which is given back by focus()).
+  // A press must not take the keyboard from where it is. The terminal keeps
+  // it by the press doing nothing to it. The page is another process's: the
+  // window takes the keyboard from it just after the press, wherever this
+  // document puts it meanwhile, so it is given back after that, unless the
+  // button put it somewhere (the terminal, a composer) or ended the view.
+  // Left nowhere, an Esc for the page would be the window's, and end the view.
+  const pageView = () => (typeof viewOf === 'function' ? viewOf() : null);
   const button = (className, title, onClick) => {
     const el = document.createElement('button');
     el.type = 'button';
     el.className = className;
     el.title = title;
-    el.addEventListener('mousedown', (event) => event.preventDefault());
-    el.addEventListener('click', () => { if (typeof onClick === 'function') onClick(); });
+    let pageHad = false;
+    el.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      pageHad = !!pageView() && document.activeElement === pageView();
+    });
+    el.addEventListener('click', () => {
+      const giveBack = pageHad;
+      pageHad = false;
+      if (typeof onClick === 'function') onClick();
+      if (!giveBack) return;
+      setTimeout(() => {
+        const view = pageView();
+        const active = document.activeElement;
+        if (!current || !view || (active && active !== view && active !== document.body)) return;
+        try { view.blur(); view.focus(); } catch {}
+      }, 0);
+    });
     return el;
   };
 

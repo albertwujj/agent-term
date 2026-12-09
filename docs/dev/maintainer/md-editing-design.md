@@ -2808,8 +2808,7 @@ terminal's comments are the window's. So the page asks for them:
 
 Costs and what is not built. A Send waits a round trip between the two
 processes before it goes. The count is not shown on the band's page, as a
-document's is not on its two pages. Esc in the page does what the page does
-with it and does not leave the view. A web page that is not a review has no
+document's is not on its two pages. A web page that is not a review has no
 such view. The band's page under a band at full height keeps the terminal
 at the columns' width, which is the dock's rule for a terminal out of
 sight. Run on macOS only; nothing here was run on Windows or Linux.
@@ -2825,6 +2824,61 @@ with the page never loaded again, out to the terminal and back),
 `test/review-commit-edit.test.js` (a Send from outside the editor),
 `test/terminal-dock.test.js` (a page given as a number, two views in turn),
 `src/tools/review_test.py` (the groups and the narrow rules).
+
+## Esc beside a review, state by state (2026-12-08)
+
+Asked to make Esc in a review the same as in a document, and to look at it
+whole: Esc in a dialog, with a selection, with nothing open. Each state was
+pressed in the real app before anything was changed. A document's rule is
+the ladder: Esc closes the innermost thing that is open, and with nothing
+left it is the view's, which goes back one view (the three columns leave
+for the terminal alone, the two pages roll up). The review broke it in
+four places:
+
+- **Esc in the page with nothing open did nothing.** The page is another
+  process's, and its keys never reach the window, where the band's Esc
+  listens. The bar's button out is named with Esc all the same.
+- **Esc in the composer of a comment on the terminal closed the comment
+  and the view with it.** The band's Esc listens on the window's capture
+  and only stood back for the terminal itself.
+- **Esc in the window's search bar, the terminal's, did the same.**
+- **Cmd+F in the terminal beside the page opened the page's find bar**,
+  where beside a document it searches the terminal.
+
+**The page hands Esc to the viewer when nothing of its own takes it**
+(`bindEscape` in the review's overlay, 'rv-escape' in `src/web-viewer.js`).
+It listens last, on the page's window, and leaves alone an Esc already used:
+a composer's (comment-ui cancels it), an edit of the commit message's (it
+reverts), the symbol scan's (it clears). An armed commit block now lets go
+on Esc as well, as an armed passage does in a document. Then the page's own:
+the outline over the page closes, then a selection goes with its button to
+comment. Only then does the page tell the viewer, which closes its find bar
+if that is open and otherwise rolls the band up, which leaves the three
+columns for the terminal alone. They come back as they were.
+
+**What the terminal has open is the terminal's** (`terminalsKey`): its
+composer and the search bar take their Esc and Cmd+F, as beside a document
+(`handleDocumentKeydown` skips the same). An open find bar of the page is
+still closed by Esc in the terminal, without taking the keyboard from it,
+as an open search beside a document is.
+
+**A press on the bar gives the page its keyboard back.** The press itself
+leaves it where it was, but the window takes the keyboard from the page's
+process just after the press, and left there an Esc meant for the outline
+just opened would have been the window's and closed the view. It is given
+back after that, unless the button put it somewhere else or ended the view.
+
+Not changed: Esc in the terminal itself is the CLI's, and a modal over the
+view (the viewer selector) takes its own Esc and gives the page its keyboard
+back. A bar button reached by Tab is the window's, and Esc there leaves the
+view, as on a document's bar.
+
+Tests: `test/e2e/review-column.mjs` (Esc in each state: the outline, a
+selection, a composer in the page, the page's find bar from the page and
+from the terminal, the terminal's search, a comment on the terminal, the
+viewer selector, nothing open in the three columns and on the band's page,
+each back as it was), `test/review-commit-edit.test.js` (an armed block on
+Esc).
 
 ## Open questions
 
