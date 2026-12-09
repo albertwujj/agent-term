@@ -16,7 +16,7 @@ The combined view is the main view for working on a document. The document scrol
 
 You can also switch to the full view, which shows more of the document on one screen: two pages side by side that you turn instead of scroll. A table or an image can also open on its own and fill the window. You can comment on and edit a table one cell at a time, as in a spreadsheet.
 
-A curated review lets you move between the agent's explanation and the files it wants you to look at. It has both views too.
+A curated review lets you move between the agent's explanation and the code it wants you to look at. It has both views too.
 
 You can comment on documents, reviews and terminal output in the same way ([commenting](comment.md)). See [planning](plan.md) for writing in a document and [the curated review](review.md) for reviewing the agent's changes.
 
