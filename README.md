@@ -51,6 +51,13 @@ Ask for a plan as a Markdown file and click its name. On the rendered page, **[c
 <br><strong>Work on a document right in the terminal.</strong> The document area expands in full and closes as your focus shifts. Green highlights show the agent’s changes in response to your feedback.
 </p>
 
+In the [combined view](docs/viewer.md#combined-view-and-full-view), the document sits between the live terminal and its scrollback. When one of your comments needs a conversation, the agent asks you in the terminal, and its question stands out there.
+
+<p align="center">
+<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/combined-view-question-eaf5ffd53226.png"><img src="docs/assets/combined-view-question-eaf5ffd53226.png" alt="the combined view: a plan in the middle, where a comment's thread says the agent's answer is in the terminal; on the right, the agent's question about that comment at full contrast, with the rest of the terminal and the scrollback on the left faint"></a>
+<br><strong>Answer the agent beside the document.</strong>
+</p>
+
 ### Review changes with context
 
 The agent hands you a **[curated review, rendered](docs/review.md)**, with a narrative you can follow and the parts that need your attention called out; you comment inline, it fixes and replies in place.
@@ -140,7 +147,7 @@ The phone complements desktop sessions: check progress and send a reply while th
 
 AgentTerm brings IDE and desktop app capabilities to the work that matters with agents: shaping plans, reviewing results, and steering changes. You keep your choice of AI CLI while working directly in documents and reviews, without expressing every adjustment as another terminal prompt.
 
-The whole window follows your focus. Conversation in the terminal helps an idea unfold; AgentTerm's rendered documents and reviews give the result a stable place to be refined and checked. They take turns filling the window, with revisions and replies beside the relevant passage. The [design note](https://yunxin.github.io/rethink-terminal/files-in-terminal/) explains this approach.
+The whole window follows your focus. Conversation in the terminal helps an idea unfold; AgentTerm's rendered documents and reviews give the result a stable place to be refined and checked. They share the window side by side, or take turns filling it, with revisions and replies beside the relevant passage. The [design note](https://yunxin.github.io/rethink-terminal/files-in-terminal/) explains this approach.
 
 ## How it works
 
