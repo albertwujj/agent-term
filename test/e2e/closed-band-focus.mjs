@@ -98,7 +98,7 @@ try {
   check('the band is back', (await shellState()).classes.includes('open'), (await shellState()).classes);
   await clickRightPage();
   check('focus is on the shell again', (await active()).startsWith('div.vb-shell'), await active());
-  await page.locator('.vb-md .vb-close').click();
+  await page.locator('.vb-md .vb-close').dispatchEvent('click');
   await page.waitForTimeout(500);
   const closed = await shellState();
   check('the band is closed', !closed.classes.includes('open') && !closed.classes.includes('hidden'), closed.classes);

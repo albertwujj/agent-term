@@ -39,6 +39,7 @@
 // typed. userIsTyping() is that check; the host registers what typing in the
 // terminal means (setTypingProbe) and calls it before its own automatic moves.
 
+const { signViewButton, VIEW_NAMES } = require('./full-view');
 const VIEWER_BAND_STYLE_ID = 'viewer-band-style';
 const SHARE_FRACTION = { major: 0.62, minor: 0.38 };
 // Longer than the md viewer's one-second poll, so edits made back to back
@@ -233,13 +234,6 @@ function ensureBandStyles() {
         animation: none; background: color-mix(in srgb, #9a6700 45%, transparent); box-shadow: inset 0 2px #d4a72c;
       }
     }
-    /* At full the bar stops a few pixels short of the window's bottom edge;
-       that sliver joins the bar, so a pointer thrown to the edge lands on it. */
-    .vb-edge-catch {
-      position: fixed; left: 0; right: 0; bottom: 0; z-index: 8199; /* under the band: the bar wins any overlap */
-      cursor: pointer; display: none;
-    }
-    .vb-edge-catch.on { display: block; }
     /* At golden the bar reaches up past itself (REACH_PX) into a viewer whose
        page ends in an empty margin (reachAbove: the doc's), so it is easy to
        hit. Not over a review or web page, whose bottom edge is live (its
@@ -279,6 +273,35 @@ function ensureBandStyles() {
       transition: color 280ms ease, opacity 220ms ease;
     }
     .vb-close { margin-left: auto; }
+    .vb-btn.vb-to-terminal { display: none; }
+    .vb-shell.vb-full:not(.hidden) .vb-btn.vb-close { display: none; }
+    .vb-shell.vb-full:not(.hidden) .vb-btn.vb-to-terminal { display: inline-flex; }
+    /* At full the band is the window's page, down to its bottom edge
+       (maxOpenHeight), and its bar is the window's bottom bar: the one the
+       full views have (src/full-view.js, .md-full-view-bar) in height,
+       ground, buttons and type, so going from the two pages to the three
+       columns and back changes what is over the bar and not the bar. At the
+       edge it is where a pointer thrown down lands. (Until 2026-12-09 it was
+       the split view's bar, smaller and lighter, over a sliver of the
+       terminal down to the edge.) */
+    .vb-shell.vb-full:not(.hidden) { --vb-bar: #30343c; }
+    .vb-shell.vb-full:not(.hidden) .vb-bar {
+      /* The hue's line is over it: a pixel under the buttons as well keeps
+         them level with the full views'. */
+      flex-basis: 39px; gap: 10px; padding: 0 10px 1px; border-bottom: 0;
+      font: 13px system-ui, sans-serif;
+    }
+    .vb-shell.vb-full:not(.hidden) .vb-bar.vb-hot { background: #3a3f48; }
+    .vb-shell.vb-full:not(.hidden) :is(.vb-bar-left, .vb-bar-right) { gap: 10px; }
+    .vb-shell.vb-full:not(.hidden) .vb-btn {
+      width: auto; height: auto; padding: 4px 9px;
+      border-color: #696f79; background: #454b55; color: #f0f2f5;
+      font: inherit; line-height: 15px;
+    }
+    .vb-shell.vb-full:not(.hidden) .vb-btn:hover { background: #565e6a; }
+    .vb-shell.vb-full:not(.hidden) :is(.vb-title, .vb-hover-hint) { font-size: 12px; line-height: 15px; }
+    .vb-shell.vb-full:not(.hidden) .vb-title { padding: 0 2px; color: #c3c8d0; }
+    .vb-shell.vb-full:not(.hidden) .vb-bar-left:empty { display: none; }
     /* What a click on the bar does, shown in the bar a beat after the pointer
        arrives: the OS tooltip takes about a second, too slow for a control
        whose action depends on where you are on it. */
@@ -504,12 +527,18 @@ function createViewerBand({
 
     const closeBtn = makeBtn('✕', closeTitle, () => close());
     closeBtn.classList.add('vb-close');
+    // At full the way out is the three columns' own: to the terminal alone,
+    // the band rolled up with its page kept, as Esc and a click on the bar
+    // do. The page is closed (✕) from the split view and from the rolled-up
+    // handle, where the terminal is already in sight.
+    const toTerminalBtn = signViewButton(makeBtn('', `${VIEW_NAMES.terminal} (Esc)`, () => hide()), 'terminal', { back: true });
+    toTerminalBtn.classList.add('vb-to-terminal');
 
     // barRight rides between the title and the ✕: a right-side slot for widgets
     // that should sit apart from the (left-aligned) title, e.g. a "copy body".
     hintEl = document.createElement('div');
     hintEl.className = 'vb-hover-hint';
-    bar.append(barLeft, titleEl, hintEl, barRight, closeBtn);
+    bar.append(barLeft, titleEl, hintEl, barRight, closeBtn, toTerminalBtn);
     // A click on the bar moves the band; see bindBarGestures.
     bindBarGestures();
 
@@ -536,11 +565,12 @@ function createViewerBand({
     const shellTop = shell ? shell.getBoundingClientRect().top : 0;
     return gridSnapHeight(Math.max(minHeight, Math.min(vh * fraction, vh - shellTop - 42)), 6);
   }
-  // Full screen: fill the viewport down to (near) the bottom.
+  // Full: down to the window's bottom edge, so the bar is the window's
+  // bottom bar. offsetTop, not the bounding box: the band slides in by a
+  // transform.
   function maxOpenHeight() {
     const vh = window.innerHeight || 800;
-    const shellTop = shell ? shell.getBoundingClientRect().top : 0;
-    return gridSnapHeight(vh - shellTop - 8, 6);
+    return Math.round(vh - (shell ? shell.offsetTop : 0));
   }
   function openHeight() { return sizeMode === 'full' ? maxOpenHeight() : goldenHeight(); }
 
@@ -745,9 +775,9 @@ function createViewerBand({
   // (Ctrl-click off macOS) moves it to the other size left: the rolled-up
   // handle opens full or golden, full rolls up or goes golden, golden goes
   // full or rolls up. The terminal below golden rolls it up too (the host's).
-  // The bar's targets beyond itself join it: at full the sliver down
-  // to the window's bottom edge (.vb-edge-catch), at golden a strip of the
-  // viewer's empty bottom margin, where the viewer has one (.vb-reach-above).
+  // At golden a strip of the viewer's empty bottom margin, where the viewer
+  // has one, joins the bar (.vb-reach-above); at full the bar is at the
+  // window's edge, where a pointer thrown down lands anyway.
   // Hover lightens the bar and names its click. A step moves the bar out from
   // under the pointer, so clicks off the bar just after one (the rest of a
   // habitual double-click) are swallowed rather than landing on the doc or
@@ -760,7 +790,6 @@ function createViewerBand({
   const IS_MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || '');
   const MOD_CLICK = IS_MAC ? '⌘-click' : 'Ctrl-click';
   let lastStepAt = 0;
-  let edgeCatch = null;
   let reachAbove = null;
   let hintEl = null;
   let hintTimer = null;
@@ -774,7 +803,7 @@ function createViewerBand({
     else if (mod) hide();
     else applySize('full');
   }
-  const onBarTarget = (el) => !!(el && el.closest && el.closest('.vb-bar, .vb-edge-catch, .vb-reach-above'));
+  const onBarTarget = (el) => !!(el && el.closest && el.closest('.vb-bar, .vb-reach-above'));
   // Hover: lighten the bar and say what a click does, in one grammar
   // everywhere: each gesture named, then what it does.
   function setHot(on) {
@@ -816,7 +845,6 @@ function createViewerBand({
     if (!shell) return;
     setHot(false);
     if (!reachAbove && reachesAbove) reachAbove = barTarget('vb-reach-above');
-    if (!edgeCatch) edgeCatch = barTarget('vb-edge-catch');
     // offsetTop, not the bounding box: the band slides in by a transform.
     const bottom = () => shell.offsetTop + (parseFloat(shell.style.getPropertyValue('--vb-open-h')) || openHeight());
     const golden = state === 'open' && sizeMode !== 'full';
@@ -827,9 +855,6 @@ function createViewerBand({
         reachAbove.style.height = REACH_PX + 'px';
       }
     }
-    const full = state === 'open' && sizeMode === 'full';
-    edgeCatch.classList.toggle('on', full);
-    if (full) edgeCatch.style.top = bottom() + 'px';
   }
 
   function bindBarGestures() {

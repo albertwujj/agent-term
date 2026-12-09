@@ -745,6 +745,7 @@ function ensureStyles() {
       pointer-events: none;
       user-select: none;
     }
+    .vb-shell.vb-full:not(.hidden) .md-spread-count { font-size: 12px; line-height: 15px; }
     @keyframes md-bar-hint-settle {
       0% { color: #ffffff; }
       100% { color: #dadee3; }
@@ -1634,8 +1635,9 @@ function createMarkdownViewer({
   function barToBand() {
     if (!band.barRight) return;
     if (state.barHint) band.barRight.insertBefore(state.barHint, band.barRight.firstChild);
-    if (state.expandTableBtn) band.barRight.appendChild(state.expandTableBtn);
-    if (state.copyBtn) band.barRight.appendChild(state.copyBtn.button);
+    const view = band.barRight.querySelector('.md-three-columns');
+    if (state.expandTableBtn) band.barRight.insertBefore(state.expandTableBtn, view);
+    if (state.copyBtn) band.barRight.insertBefore(state.copyBtn.button, view);
     syncBarActions();
   }
   // The name is cut at its start (full-view.js): the mark keeps a path's
@@ -1805,7 +1807,10 @@ function createMarkdownViewer({
         enterColumnFocus(state.activeTarget);
       }), 'column');
       columnBtn.classList.add('md-three-columns');
-      band.barRight.append(columnBtn, expandTableBtn, copyBtn.button);
+      // In the order the full views' bar has them (src/full-view.js): the
+      // view to go to last, next to the way out, so the two views' buttons
+      // to each other are in one place.
+      band.barRight.append(expandTableBtn, copyBtn.button, columnBtn);
       state.expandTableBtn = expandTableBtn;
       state.copyBtn = copyBtn;
       syncBarActions();

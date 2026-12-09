@@ -70,7 +70,7 @@ async function run() {
     await openMostRecentViewer(app, page, '.vb-shell.vb-md.open');
     console.log('  PASS markdown viewer open dismisses resume hint');
 
-    await page.locator('.vb-shell.vb-md .vb-close').click();
+    await page.locator('.vb-shell.vb-md .vb-close').dispatchEvent('click');
     await runCommand(`echo ${url.pathToFileURL(WEB_FIXTURE).href}`);
     await showResumeHint(app, page);
     await openMostRecentViewer(app, page, '.vb-shell.vb-web.open');

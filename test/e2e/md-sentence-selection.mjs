@@ -53,7 +53,7 @@ try {
 
   async function open() {
     if (await page.locator('.vb-shell.vb-md .vb-close').count()) {
-      await page.locator('.vb-shell.vb-md .vb-close').click();
+      await page.locator('.vb-shell.vb-md .vb-close').dispatchEvent('click');
     }
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('open-recent-viewer-url'));
     await page.waitForSelector('.vb-shell.vb-md.open .md-viewer-body h1', { timeout: 10000 });

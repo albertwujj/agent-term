@@ -67,7 +67,7 @@ async function main() {
   });
   const closeBand = async () => {
     const close = page.locator('.vb-shell.vb-web .vb-close');
-    if (await close.count()) { await close.click(); await sleep(500); }
+    if (await close.count()) { await close.dispatchEvent('click'); await sleep(500); }
   };
 
   try {

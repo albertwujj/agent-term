@@ -165,7 +165,8 @@ try {
   // table alone and the terminal.
   const barOverPages = await page.evaluate(() => [getComputedStyle(document.querySelector('.at-chrome')).backgroundColor, getComputedStyle(document.querySelector('.at-chrome-text')).color].join(' / '));
   // The band's button for the three columns wears the view's sign where it
-  // wore its name: drawn inside the button, before any view has been opened.
+  // wore its name: drawn inside the button, before any view has been opened,
+  // at the full views' bar's size, which the band's bar at full is.
   const bandSign = await page.evaluate(() => {
     const button = document.querySelector('.vb-bar .md-three-columns');
     const sign = button.querySelector('svg.at-view-sign');
@@ -176,7 +177,7 @@ try {
       inside: r.top >= box.top + 1 && r.bottom <= box.bottom - 1 && r.left >= box.left + 1 && r.right <= box.right - 1,
     };
   });
-  assert.deepEqual(bandSign, { name: 'Three columns', words: '', size: '14x14', inside: true }, 'the band\'s button for the three columns is the view\'s sign, inside the button');
+  assert.deepEqual(bandSign, { name: 'Three columns', words: '', size: '15x15', inside: true }, 'the band\'s button for the three columns is the view\'s sign, inside the button');
   const onRight = await page.evaluate(() => {
     const article = document.querySelector('.secondary .md-viewer-body');
     const vp = article.parentElement.getBoundingClientRect();

@@ -441,7 +441,7 @@ async function run() {
   check('its button to the two columns leaves it for the pages', !inColumn() && !rolledUp() && !host().classList.contains('md-full-view'));
   check('and the band\'s bar has its buttons back, in their order',
     Array.from(document.querySelectorAll('.vb-bar-right > button')).map((el) => el.className.split(' ').find((name) => name.startsWith('md-'))).join()
-    === 'md-three-columns,md-expand-table,md-copy-body',
+    === 'md-expand-table,md-copy-body,md-three-columns',
     Array.from(document.querySelectorAll('.vb-bar-right > button')).map((el) => el.className));
   check('the key guide is back in the band\'s bar', !document.querySelector('.md-full-view-bar') && !!document.querySelector('.md-bar-hint'));
   viewer.toggle();

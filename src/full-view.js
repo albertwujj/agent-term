@@ -374,6 +374,11 @@ function ensureStyles() {
        button's line here, a size smaller in the band's own bar. */
     .at-view-sign { display: block; flex: 0 0 auto; width: 15px; height: 15px; }
     .vb-bar .at-view-sign { width: 14px; height: 14px; }
+    /* The band's bar at full is this bar (src/viewer-band.js): its signs
+       are this bar's size. */
+    .vb-shell.vb-full:not(.hidden) .vb-bar .at-view-sign { width: 15px; height: 15px; }
+    .vb-shell.vb-full:not(.hidden) .vb-btn:has(> .at-view-sign) { gap: 5px; }
+    .vb-shell.vb-full:not(.hidden) .vb-btn:has(> .at-view-sign):not(:has(> .at-view-back)) { padding: 4px 8px; }
     .md-full-view-bar button:has(> .at-view-sign):not([hidden]) { display: inline-flex; align-items: center; gap: 5px; }
     .md-full-view-bar button:has(> .at-view-sign):not(:has(> .at-view-back)) { padding: 4px 8px; }
     /* The band's own buttons, here while the view is over its bar: at this

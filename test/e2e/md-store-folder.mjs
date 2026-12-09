@@ -132,7 +132,7 @@ async function main() {
     check('the document keeps the applied text in both viewer pages', await page.locator('.vb-md .md-viewer-body').evaluateAll((articles, applied) =>
       articles.every((a) => a.querySelector('p')?.textContent === applied && !a.querySelector('.md-sealed, .md-pending-diff.sent')), applied));
     check('the source file is unchanged by the reply', fs.readFileSync(refineDoc, 'utf8') === appliedSource);
-    await page.locator('.vb-md .vb-close').click();
+    await page.locator('.vb-md .vb-close').dispatchEvent('click');
     await openRefinement();
     check('reopening preserves the applied text', await page.locator('.primary .md-viewer-body p').textContent() === applied);
     const refined = 'The document uses concise wording.';

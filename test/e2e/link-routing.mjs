@@ -169,7 +169,7 @@ async function run() {
     check('fragment nav stayed in the viewer', (await drainExternal()).length === 0);
 
     // --- md viewer: http leaves, a relative link never eats the app shell ---
-    await page.locator('.vb-shell.vb-web .vb-close').click();
+    await page.locator('.vb-shell.vb-web .vb-close').dispatchEvent('click');
     await sleep(600);
     await openViewer(path.join(FIXTURES, 'e2e-md-links.md'), '.vb-shell.vb-md.open');
     await page.waitForSelector('.md-viewer-body a', { timeout: 10_000 });

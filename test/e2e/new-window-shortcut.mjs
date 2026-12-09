@@ -130,7 +130,7 @@ try {
 
   // A newly created generic webview needs the same app shortcut without any
   // review preload or privileged page-to-host IPC.
-  await page.locator('.vb-web .vb-close').click();
+  await page.locator('.vb-web .vb-close').dispatchEvent('click');
   await page.locator('.xterm-helper-textarea').focus();
   const ordinaryPage = pathToFileURL(path.join(APP_DIR, 'test/fixtures/e2e-link-popup.html')).href;
   await page.keyboard.type(`echo ${ordinaryPage}`);

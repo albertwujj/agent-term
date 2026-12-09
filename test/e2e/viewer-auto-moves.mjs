@@ -255,6 +255,14 @@ try {
   await sleep(450);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('viewer-shortcut', 'size'));
   await waitBand('md', 'golden', 2000);
+  // The band has stopped shrinking: from full it reaches the window's edge.
+  let bandBottom = -1;
+  for (let i = 0; i < 20; i++) {
+    const now = await page.evaluate(() => document.querySelector('.vb-shell.vb-md').getBoundingClientRect().bottom);
+    if (now === bandBottom) break;
+    bandBottom = now;
+    await sleep(100);
+  }
   // Halfway down the terminal below the band (a laptop clamps the window's height).
   const terminalY = await page.evaluate(() => (document.querySelector('.vb-shell.vb-md').getBoundingClientRect().bottom + window.innerHeight) / 2);
   await page.mouse.click(300, terminalY);
@@ -274,7 +282,7 @@ try {
   await page.keyboard.press('Escape');
 
   // A handoff while the user types in the terminal: a toast, not a band.
-  await page.locator('.vb-shell.vb-md .vb-close').click({ force: true });
+  await page.locator('.vb-shell.vb-md .vb-close').dispatchEvent('click');
   await waitBand('md', 'closed', 2000);
   await typeLine('review later');
   await page.keyboard.type('abc'); // still typing when the link lands

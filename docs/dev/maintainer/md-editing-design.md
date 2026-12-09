@@ -2722,6 +2722,21 @@ as bars of anything), a taller middle page between two short panels
 (reads as a phone buzzing), the middle pane shaded (the one filled sign
 among line drawings), text lines in the middle (crowded at 15 px). The
 band button's class is `md-three-columns`.
+
+The two pages (the band at full) have the full views' bar since
+2026-12-09, at the user's word that the three columns' bar sat better: as
+tall, on the same dark ground, with the same buttons and type, and down at
+the window's bottom edge (the band used to stop a few pixels short and
+take the sliver under it into its bar, `.vb-edge-catch`, now gone). Its
+way out is the three columns' too, to the terminal alone, which rolls the
+band up and keeps the page (as Esc and a click on the bar do); ✕, which
+closes the page, is on the bar at the split size and on the rolled-up
+handle. The document's buttons are in the view bar's order, the view to go
+to last before the way out, so going from one view to the other and back
+is one place on the screen. The hub's dot (`src/stream/stream-indicator.js`),
+whose corner the bar now covers, is at the bar's end over either view,
+level with the buttons, with room left for it; it and its toasts are
+raised over a full view (`src/top-layer.js`).
 In code, "column" is still the document's column in that view
 (`md-column-focus`, `enterColumnFocus`, `isColumnView`), which it is.
 

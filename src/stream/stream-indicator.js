@@ -2,13 +2,19 @@
 //
 // Two pieces:
 //   · A small fixed dot at the bottom-right corner of the window, color
-//     reflecting the stream state. Hidden when idle.
+//     reflecting the stream state. Hidden when idle. Over a document or a
+//     page that fills the window (the band at full, a full view), whose bar
+//     runs along the window's bottom, it is at the bar's end instead.
 //   · Transient toasts on transitions into `disconnected` and on recovery.
+//
+// Both are raised (src/top-layer.js), so a full view does not cover them.
 //
 // Receives state updates from main via window.pty.onStreamStatus({ state,
 // lastError, lastSuccessAt }). Separated from chrome-bar.js to keep
 // concerns decoupled and to work on macOS (where chrome-bar's titlebar
 // overlay path differs from Windows).
+
+const { raise } = require('../top-layer');
 
 const COLORS = {
   idle: null,                                   // hidden
@@ -43,6 +49,16 @@ const CSS = `
   box-sizing: border-box;
   opacity: 0.55;
 }
+/* A document or a page filling the window has its bar along the window's
+   bottom (src/viewer-band.js at full, src/full-view.js): the dot is at the
+   bar's end, level with its buttons, and the bar leaves it room; a toast
+   comes up over the bar. */
+body:has(.vb-shell.vb-full.open:not(.hidden), .at-fullscreen-surface) .at-stream-dot {
+  bottom: 15.5px; right: 10px;
+}
+:root.at-stream-dot-on .vb-shell.vb-full.open:not(.hidden) .vb-bar,
+:root.at-stream-dot-on .md-full-view-bar { padding-right: 28px; }
+body:has(.vb-shell.vb-full.open:not(.hidden), .at-fullscreen-surface) .at-stream-toast { bottom: 55px; }
 .at-stream-toast {
   position: fixed;
   bottom: 24px;
@@ -107,6 +123,7 @@ function ensureMounted() {
   mounted.className = 'at-stream-dot';
   mounted.style.display = 'none';
   document.body.appendChild(mounted);
+  raise(mounted);
 }
 
 function showToast({ title, message, kind, durationMs }) {
@@ -123,6 +140,7 @@ function showToast({ title, message, kind, durationMs }) {
   el.querySelector('.at-stream-toast-title').textContent = title || '';
   el.querySelector('.at-stream-toast-body').textContent = message || '';
   document.body.appendChild(el);
+  raise(el);
   // Two-step to trigger CSS transition.
   requestAnimationFrame(() => el.classList.add('show'));
   toastTimer = setTimeout(() => {
@@ -136,6 +154,7 @@ function update(payload) {
   const state = lastPayload.state || 'idle';
   ensureMounted();
   const color = COLORS[state];
+  document.documentElement.classList.toggle('at-stream-dot-on', !!color);
   if (!color) {
     mounted.style.display = 'none';
   } else {

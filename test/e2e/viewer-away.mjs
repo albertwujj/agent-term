@@ -193,7 +193,7 @@ try {
 
   // A handoff printed while away opens on the split.
   await present();
-  await page.locator('.vb-shell.vb-md .vb-close').click({ force: true });
+  await page.locator('.vb-shell.vb-md .vb-close').dispatchEvent('click');
   await waitBand('closed', 2000);
   await typeLine('post late');
   check('a handoff printed while away opens on the split', await waitBand('golden', AWAY_MS + 3000 + 8000) === 'golden', await band());

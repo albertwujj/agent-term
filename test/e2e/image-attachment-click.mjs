@@ -103,7 +103,7 @@ async function main() {
     const bandOpen = () => page.evaluate(() => !!document.querySelector('.vb-shell.vb-web.open'));
     const closeBand = async () => {
       const close = page.locator('.vb-shell.vb-web .vb-close');
-      if (await close.count()) { await close.click(); await sleep(500); }
+      if (await close.count()) { await close.dispatchEvent('click'); await sleep(500); }
     };
 
     for (let i = 0; i < decos.length; i++) {

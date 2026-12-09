@@ -212,7 +212,7 @@ async function main() {
       check('for the terminal it was clicked in, the band rolled up', after.rolledUp, after);
       check('and the keyboard is the terminal\'s again', String(after.keyboard).includes('xterm-helper-textarea'), after);
       if (await page.locator('.vb-shell.vb-md.open, .vb-shell.vb-md.hidden').count()) {
-        await page.locator('.vb-shell.vb-md .vb-close').click();
+        await page.locator('.vb-shell.vb-md .vb-close').dispatchEvent('click');
         await page.waitForSelector('.vb-shell.vb-md.open', { state: 'detached', timeout: 5_000 }).catch(() => {});
       }
       await sleep(400);

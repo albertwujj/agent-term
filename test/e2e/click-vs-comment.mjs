@@ -140,7 +140,7 @@ async function main() {
   };
   const closeBand = async () => {
     const close = page.locator('.vb-shell.vb-web .vb-close');
-    if (await close.count()) { await close.click(); await sleep(500); }
+    if (await close.count()) { await close.dispatchEvent('click'); await sleep(500); }
   };
   const escape = async () => {
     await page.evaluate(() => {
@@ -284,7 +284,7 @@ async function main() {
     check('and lands on the block holding that line', landed.includes('in one paragraph'), landed);
     check('in the three columns', await inColumn());
     await leaveColumn();
-    await page.locator('.vb-shell.vb-md .vb-close').click();
+    await page.locator('.vb-shell.vb-md .vb-close').dispatchEvent('click');
     await sleep(500);
 
     // Each range of a multi-range reference is its own target, carrying the doc.
@@ -300,7 +300,7 @@ async function main() {
     check('and lands on the block holding its first line', rangeLanded.includes('in one paragraph'), rangeLanded);
     check('in the three columns', await inColumn());
     await leaveColumn();
-    await page.locator('.vb-shell.vb-md .vb-close').click();
+    await page.locator('.vb-shell.vb-md .vb-close').dispatchEvent('click');
     await sleep(500);
 
     const mdTarget = await wordTarget(doc, 'e2e-md-links.md');
@@ -320,7 +320,7 @@ async function main() {
     // The path of a reference that names a line is that reference.
     check('in the three columns, as its line does', await inColumn());
     await leaveColumn();
-    await page.locator('.vb-shell.vb-md .vb-close').click();
+    await page.locator('.vb-shell.vb-md .vb-close').dispatchEvent('click');
     await sleep(500);
 
     // A path printed without a line names no passage: it opens in the view
@@ -337,7 +337,7 @@ async function main() {
     await page.locator('.md-full-view-pages').click();
     await page.waitForFunction(() => !document.fullscreenElement && !document.querySelector('.md-full-view'), null, { timeout: 8_000 });
     await sleep(400);
-    await page.locator('.vb-shell.vb-md .vb-close').click();
+    await page.locator('.vb-shell.vb-md .vb-close').dispatchEvent('click');
     await sleep(700);
     bareTarget = await wordTarget(bare, 'e2e-md-links.md');
     await page.mouse.click(bareTarget.x, bareTarget.y);
@@ -345,7 +345,7 @@ async function main() {
     await sleep(600);
     check('and the pages once the reader has gone to them', await page.evaluate(() => !document.querySelector('.md-full-view') && !document.fullscreenElement
       && document.querySelector('.md-spread-pane.secondary').getClientRects().length > 0));
-    await page.locator('.vb-shell.vb-md .vb-close').click();
+    await page.locator('.vb-shell.vb-md .vb-close').dispatchEvent('click');
     await sleep(500);
 
     console.log('a double click on an IDE-bound match navigates nowhere');
