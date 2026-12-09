@@ -57,10 +57,11 @@ const raw = {
   ],
 };
 const journal = [
-  { thread: 't-settled', via: 'terminal', status: 'open', ts: 2, turn: 1 },
+  { thread: 't-settled', status: 'asked', ts: 2, turn: 1 },
   { thread: 't-settled', body: 'Kept: it is the only offline path.', status: 'resolved', ts: 3, turn: 1 },
-  { thread: 't-asked', via: 'terminal', status: 'open', ts: 20, turn: 3 },
-  { thread: 't-unnumbered', body: 'Two reasons, laid out there.', via: 'terminal', status: 'open', ts: 21, turn: 3 },
+  { thread: 't-asked', status: 'asked', ts: 20, turn: 3 },
+  { thread: 't-unnumbered', body: 'Two reasons, laid out there.', ts: 21, turn: 3 },
+  { thread: 't-unnumbered', status: 'asked', ts: 22, turn: 3 },
   // Something shown there, with nothing asked: the reply carries the way to it.
   { thread: 't-shown', body: 'Tightened it; the diff is there.', via: 'terminal', ts: 30, turn: 3 },
   { thread: 't-shown', status: 'resolved', ts: 31, turn: 3 },
@@ -133,7 +134,7 @@ async function run() {
   // --- a thread with no number, and words with the way ---
   const plain = row('t-unnumbered').querySelector('.md-thread-via');
   check('a thread sent before threads were numbered has the words and no button', plain.tagName === 'SPAN', plain.tagName);
-  check('words the agent did give come before them', messages('t-unnumbered').join('|') === 'Why a week?|agentTwo reasons, laid out there. Asked in the terminal', messages('t-unnumbered'));
+  check('words the agent did give come before them', messages('t-unnumbered').join('|') === 'Why a week?|agentTwo reasons, laid out there.|agentAsked in the terminal', messages('t-unnumbered'));
 
   // --- a reference pressed in the terminal: its thread, opened ---
   check('a settled thread rests as a line', row('t-settled').classList.contains('md-thread-resolved-line'), row('t-settled').className);

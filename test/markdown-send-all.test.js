@@ -49,7 +49,7 @@ const blocked = {
   id: 't-needs',
   anchor: { snippet: 'First paragraph carries the thread blocked on the user.' },
   anchor_status: 'ok',
-  status: 'open',
+  status: 'asked',
   messages: [
     { author: 'user', body: 'Is the first one right?', ts: 1, turn: 1 },
     { author: 'agent', body: 'Which half do you mean?', ts: 2, turn: 2 },
@@ -181,7 +181,7 @@ async function run() {
     turn: store.turn,
     threads: store.threads.map((t) => (t.id === 't-needs'
       ? { ...t, status: 'resolved', messages: [...t.messages, { author: 'agent', body: 'Done.', ts: 4, turn: store.turn }] }
-      : { ...t, status: 'open', messages: [...t.messages, { author: 'agent', body: 'Which word?', ts: 4, turn: store.turn }] })),
+      : { ...t, status: 'asked', messages: [...t.messages, { author: 'agent', body: 'Which word?', ts: 4, turn: store.turn }] })),
   };
   await sleep(1300); // the store poll
   check("the agent's last status returns to full", isFull());

@@ -47,7 +47,7 @@ const store = {
       id: 't-needs',
       anchor: { snippet: 'First paragraph carries the thread blocked on the user.' },
       anchor_status: 'ok',
-      status: 'open',
+      status: 'asked',
       messages: [
         { author: 'user', body: 'Is the first one right?', ts: 1, turn: 1 },
         { author: 'agent', body: 'Which half do you mean?', ts: 2, turn: 2 },

@@ -713,7 +713,7 @@ try {
     const s = globalThis.__store;
     const asked = s.threads.find((thread) => thread.messages[0].body === 'second');
     asked.messages.push({ author: 'agent', body: 'Is that the error budget or the observed rate?', ts: Date.now(), turn: s.turn + 1 });
-    asked.status = 'open';
+    asked.status = 'asked';
     globalThis.__store = { ...s, turn: s.turn + 1 };
   });
   await page.waitForFunction(() => !!document.querySelector('.primary .md-thread-card.md-in-gap'), null, { timeout: 15_000 });

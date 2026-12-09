@@ -222,7 +222,7 @@ async function run() {
   store = {
     ...store,
     threads: store.threads.map((t) => ({
-      ...t, status: 'open',
+      ...t, status: 'asked',
       messages: [...t.messages, { author: 'agent', body: 'Yes, it is the example to keep.', ts: 9, turn: store.turn }],
     })),
   };

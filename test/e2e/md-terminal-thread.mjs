@@ -196,12 +196,12 @@ try {
 
   // --- the agent asks in the terminal, and says only that in the thread ---
   await typeInTerminal('R=anchor; clear; echo "Worked your comment. It needs you:"; echo; echo "  $R:1  per request, or per session?"');
-  journal({ thread: sent[0].id, via: 'terminal', status: 'open' });
+  journal({ thread: sent[0].id, status: 'asked' });
   let s = await until((x) => x.via && x.via.waiting, 'the thread says it was asked in the terminal');
   assert.equal(s.thread.kind, 'card', 'a thread that waits on the user shows its card');
   assert.deepEqual(s.thread.messages, ['per request, or per session?', 'agentAsked in the terminal'], 'the agent\'s message is the way there, with no words said twice');
   assert.equal(s.via.tag, 'BUTTON', 'and is a button');
-  assert.equal(s.count, '1 asked in the terminal', 'the bar counts the thread that waits in the terminal');
+  assert.equal(s.count, '1 needs you', 'the bar counts the thread that waits in the terminal');
   await shot('01-asked');
 
   // --- from the document to the passage ---

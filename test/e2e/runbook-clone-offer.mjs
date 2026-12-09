@@ -222,7 +222,7 @@ async function main() {
     const data = JSON.parse(fs.readFileSync(store, 'utf8'));
     const threadId = data.threads[0].id;
     fs.appendFileSync(store.replace(/-comments\.json$/, '-agent.jsonl'), JSON.stringify({
-      thread: threadId, body: 'Which wording do you prefer?', status: 'open', ts: Date.now(), turn: data.turn,
+      thread: threadId, status: 'asked', ts: Date.now(), turn: data.turn,
     }) + '\n');
     const replyButton = page.locator('.md-spread-pane.primary .md-thread-card.needs-user button', { hasText: /^Reply$/ });
     await replyButton.waitFor();

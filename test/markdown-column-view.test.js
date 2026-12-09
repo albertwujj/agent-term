@@ -344,12 +344,12 @@ async function run() {
   // --- a thread the agent is asking about in the terminal beside the column ---
   {
     store.threads.push({
-      id: 't-asked', ref: 14, status: 'open', anchor: { snippet: paragraph(12).textContent }, anchor_status: 'ok',
+      id: 't-asked', ref: 14, status: 'asked', anchor: { snippet: paragraph(12).textContent }, anchor_status: 'ok',
       messages: [{ author: 'user', body: 'which one?', ts: 1, turn: 1 }, { author: 'agent', body: '', via: 'terminal', asked: true, ts: 2, turn: 1 }],
     });
     await sleep(1300); // the store's poll
     check('a thread asked about in the terminal is counted in the bar, before what a Send would take',
-      waiting() === '1 asked in the terminal · 1 comment', waiting());
+      waiting() === '1 needs you · 1 comment', waiting());
     // The block armed above holds the threads' render, as for any reply.
     check('its row waits while a block is armed', !copy(0).querySelector('.md-thread-via'));
     key(host(), { key: 'Escape' });

@@ -112,7 +112,7 @@ store is that with `.html → -comments.json`.
         "snippet": "if tokens <= 0:"    // the cell's textContent — the real anchor
       },
       "anchor_status": "ok",            // ok | moved | lost  (generator-stamped)
-      "status": "open",                 // open | read | answered | resolved
+      "ref": 14,                        // the number the terminal names it by (host, on send)
       "messages": [
         { "author": "user",  "body": "…", "ts": 1719500000000 },
         { "author": "agent", "body": "…", "ts": 1719500300000 }
@@ -152,12 +152,17 @@ messages**:
 |---|---|---|
 | `thread.id` | host (on create) | stable; never reassigned |
 | `messages[]` | append-only — host appends `user`, agent appends `agent` | never edit or delete another author's message |
-| `status` | shared — user (resolve/reopen) via host; agent (read/answered/resolved) | last-writer-wins; safe only because turns don't overlap |
+| `ref` | host (on the send that first hands the thread over) | stable; the agent names the thread `anchor:<ref>` in the terminal |
 | `anchor.{path,side,line,snippet}` | generator updates `line` on regen; agent may repoint on `lost` | |
 | `anchor_status` | generator only (on regen) | `ok` / `moved` / `lost` |
 
+A thread's status (asked, resolved) is not in this file: the agent writes it to
+its journal beside the store, and the host merges the two (agent-threads'
+`format.md`). A thread with neither, its last word the user's, is the agent's
+to answer.
+
 Append-only governs **cross-author** safety. While a thread is still wholly the
-user's — `open`, every message user-authored — the host may rewrite or remove
+user's — no status, every message user-authored — the host may rewrite or remove
 the user's own messages (revising a pending edit, discarding it). Once an agent
 message exists, the thread is a conversation and append-only is absolute.
 

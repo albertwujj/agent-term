@@ -128,6 +128,13 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     ipcRenderer.on('rv-send-all', function (_e, opts) { sendAllFromHost(opts); });
     ipcRenderer.on('rv-report-pending', reportPending);
     ipcRenderer.on('rv-lead', function (_e, said) { leadArrived(said); });
+    ipcRenderer.on('rv-reveal-result', function (_e, r) {
+      if (r && !r.found) toast('anchor:' + r.number + ' is not in the terminal\'s output');
+    });
+    // A thread's reference pressed in the terminal (web-viewer.js
+    // showThread): its card, opened, in the middle of the page and pulsed,
+    // once the page has its threads.
+    ipcRenderer.on('rv-show-thread', function (_e, id) { wantThread = String(id || ''); showWantedThread(); });
     document.addEventListener('scroll', reportUpdatesSoon, true);
     window.addEventListener('resize', reportUpdatesSoon);
     document.addEventListener('visibilitychange', reportUpdatesSoon);
@@ -582,11 +589,11 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   function threadNeedsSend(t) {
     const msgs = t.messages || [];
     const last = msgs[msgs.length - 1];
-    const userLast = (t.status || 'open') === 'open' && !!last && (last.author || 'user') === 'user';
+    const userLast = !t.status && !!last && (last.author || 'user') === 'user';
     return userLast && (hasUnsentWords(t) || !anySendThisSession());
   }
 
-  // Wholly the user's and wholly un-sent: open, every message user-authored,
+  // Wholly the user's and wholly un-sent: no status, every message user-authored,
   // and not one of them carrying a turn stamp. That is the window in which a
   // thread is still a draft the user can take back, so it is what Discard hangs
   // off. Narrower than threadNeedsSend on both sides — a follow-up typed on an
@@ -595,7 +602,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   // Reading the durable stamp is what makes this survive a relaunch.
   function threadWhollyUnsent(t) {
     const msgs = t.messages || [];
-    if (!msgs.length || (t.status || 'open') !== 'open') return false;
+    if (!msgs.length || t.status) return false;
     if (!msgs.every(function (m) { return (m.author || 'user') === 'user'; })) return false;
     return maxUserTurn(t) === 0;
   }
@@ -827,7 +834,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   function threadStateOf(threads) {
     const msgKeys = new Set(); const status = new Map();
     (threads || []).forEach(function (t) {
-      status.set(t.id, t.status || 'open');
+      status.set(t.id, t.status || 'sent');
       (t.messages || []).forEach(function (m) { msgKeys.add(msgKey(t.id, m)); });
     });
     return { msgKeys: msgKeys, status: status };
@@ -854,12 +861,36 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       }
       if (!pulsed) {
         const prev = before.status.get(t.id);
-        if (prev !== undefined && prev !== (t.status || 'open')) pulseEl(card);
+        if (prev !== undefined && prev !== (t.status || 'sent')) pulseEl(card);
       }
     });
   }
   // Render, then (only when pulse && a prior render exists) highlight the delta. Always refresh
   // the baseline so the next refresh diffs against what is on screen now.
+  let wantThread = '';
+  function showWantedThread() {
+    if (!wantThread || !store) return;
+    const id = wantThread;
+    const sel = (window.CSS && CSS.escape) ? CSS.escape(id) : id;
+    if (!((store.threads) || []).some(function (t) { return String(t.id) === id; })) return;
+    wantThread = '';
+    if (!expandedSet.has(id)) { expandedSet.add(id); collapsedSet.delete(id); render(); }
+    const card = document.querySelector('.rv-thread[data-rv-tid="' + sel + '"]');
+    if (!card) return;
+    // The reader's place kept across a change of view (web-viewer.js,
+    // KEEP_PLACE) gives way to the card.
+    document.documentElement.dataset.rvThreadShown = String(Date.now());
+    card.scrollIntoView({ block: 'center' });
+    pulseEl(card);
+    // A page brought up for it is still taking its width (the three
+    // columns, the band coming back): it is centred again as it settles.
+    const recentre = function () {
+      requestAnimationFrame(function () { if (card.isConnected) card.scrollIntoView({ block: 'center' }); });
+    };
+    window.addEventListener('resize', recentre);
+    setTimeout(function () { window.removeEventListener('resize', recentre); }, 1500);
+    try { ipcRenderer.sendToHost('rv-thread-shown', id); } catch {}
+  }
   function renderAndTrack(pulse) {
     const before = prevState;
     render();
@@ -874,6 +905,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       const item = waitingItems().placed.find(function (x) { return x.key === stepped.key; });
       if (item) pulseEl(item.el);
     }
+    showWantedThread();
   }
 
   // --- what is the reader's to act on, for the bar of the three columns ---
@@ -881,7 +913,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   // most of a long review is off screen: the host's bar keeps the count in
   // sight and steps through it, as a document's view does (markdown-viewer.js,
   // syncFullViewPending). Three kinds, in the page's order: a decision not
-  // confirmed, a thread the agent has handed back (`open`, its word last),
+  // confirmed, a thread the agent has asked (its question in the terminal),
   // and a thread holding words no Send has taken (what sendLabel counts).
   function waitingItems() {
     const items = [];
@@ -889,7 +921,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       items.push({ kind: 'confirm', key: 'decision ' + (h.id || normWS(h.textContent)), el: h });
     });
     ((store && store.threads) || []).forEach(function (t) {
-      const kind = threadNeedsSend(t) ? 'unsent' : (t.status === 'open' ? 'needsYou' : '');
+      const kind = threadNeedsSend(t) ? 'unsent' : (t.status === 'asked' ? 'needsYou' : '');
       if (!kind) return;
       const sel = (window.CSS && CSS.escape) ? CSS.escape(String(t.id)) : t.id;
       const card = document.querySelector('.rv-thread[data-rv-tid="' + sel + '"]');
@@ -1187,7 +1219,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     const a = t.anchor || {};
     const isRegion = !a.side;
     const div = document.createElement('div');
-    div.className = 'rv-thread rv-' + (t.status || 'open');
+    div.className = 'rv-thread rv-' + (t.status || 'sent');
     if (t.id != null) div.setAttribute('data-rv-tid', t.id); // lets applyPulses find this card
     // An edit thread's first message is an [Edit] envelope (commit-message
     // editing) — rendered as a del/ins diff, or elided entirely when the marks
@@ -1216,8 +1248,19 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
         return '<div class="rv-msg rv-user rv-confirm-msg"><span class="rv-who">You</span>'
           + '<span class="rv-confirm-word">✓ confirmed</span></div>';
       }
+      // The agent's question in the terminal, or something it showed there:
+      // a row that leads to it, under the thread's reference (as a
+      // document's thread has, markdown-viewer.js buildViaTerminal).
+      const via = m.author === 'agent' && m.via === 'terminal'
+        ? '<button type="button" class="rv-via' + (m.asked && t.status === 'asked' && i === (t.messages || []).length - 1 ? ' rv-via-waiting' : '')
+          + '" data-act="via"' + (t.ref ? ' title="Show anchor:' + esc(String(t.ref)) + ' in the terminal"' : ' disabled') + '>'
+          + (m.asked ? 'Asked in the terminal' : 'Shown in the terminal') + '</button>'
+        : '';
+      if (via && !String(m.body || '').trim()) {
+        return '<div class="rv-msg rv-agent rv-via-msg"><span class="rv-who">Agent</span>' + via + '</div>';
+      }
       return '<div class="rv-msg rv-' + (m.author || 'user') + '"><span class="rv-who">'
-        + (m.author === 'agent' ? 'Agent' : 'You') + '</span>' + esc(m.body) + '</div>';
+        + (m.author === 'agent' ? 'Agent' : 'You') + '</span>' + esc(m.body) + (via ? ' ' + via : '') + '</div>';
     }).join('');
     const resolved = t.status === 'resolved';
     const last = (t.messages || [])[(t.messages || []).length - 1];
@@ -1256,7 +1299,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     // Awaiting the agent: no status on the user's sent words (the merged
     // status, agent-journal.js). The agent's reply alone keeps it waiting: it
     // explains the commit to come, and the status comes last (contract.md).
-    // `open` is blocked on the user, their move.
+    // `asked` is the user's move, the question in the terminal.
     const userLast = !t.status && !!last && (last.author || 'user') === 'user';
     const needsSend = threadNeedsSend(t);
     const waiting = !t.status && !needsSend;
@@ -1324,6 +1367,14 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     }
     const commentBtn = div.querySelector('[data-act=comment]');
     if (commentBtn) commentBtn.onclick = function () { openReply(div, t.id); };
+    div.querySelectorAll('[data-act=via]').forEach(function (btn) {
+      btn.addEventListener('mousedown', function (e) { e.stopPropagation(); });
+      btn.onclick = function (e) {
+        e.preventDefault(); e.stopPropagation();
+        if (!t.ref) return;
+        try { ipcRenderer.sendToHost('rv-reveal-ref', t.ref); } catch {}
+      };
+    });
     const remindBtn = div.querySelector('[data-act=remind]');
     if (remindBtn) remindBtn.onclick = function () { remindThread(t.id, remindBtn); };
     const editBtn = div.querySelector('[data-act=edit]');
@@ -1642,7 +1693,11 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       'padding:6px 9px;margin:6px 0;font:12px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#1f2328;max-width:780px}',
       '.rv-row > td{background:#f6f8fa;padding:4px 10px}',
       '.rv-filehdr-thread{margin:6px 0}',
-      '.rv-thread.rv-open{border-left-color:#d29922}',
+      '.rv-thread.rv-sent,.rv-thread.rv-asked{border-left-color:#d29922}',
+      // The row to the terminal: a link's look, as the thread's actions.
+      '.rv-via{background:none;border:0;padding:0;margin:0;font:inherit;color:#0969da;cursor:pointer}',
+      '.rv-via:hover{text-decoration:underline}.rv-via[disabled]{color:#6e7781;cursor:default;text-decoration:none}',
+      '.rv-via.rv-via-waiting{color:#9a6700;font-weight:600}',
       '.rv-thread.rv-read{border-left-color:#8250df}',
       '.rv-thread.rv-answered{border-left-color:#0969da}',
       '.rv-thread.rv-resolved{border-left-color:#1a7f37;opacity:.72}',
@@ -1662,7 +1717,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       '.rv-awaiting{color:#6e7781;font-style:italic}',
       // Awaiting the agent: the card recedes — grey edge, dimmed — so amber is
       // reserved for the one state that needs the user (md's turn-colour rule).
-      // Placed after .rv-open so the grey wins on open+waiting cards.
+      // Placed after .rv-sent so the grey wins on sent+waiting cards.
       '.rv-thread.rv-waiting{border-left-color:#8b949e;opacity:.8}',
       '.rv-thread.rv-waiting.rv-collapsed{padding:2px 9px;opacity:.66}',
       '.rv-thread.rv-waiting.rv-collapsed:hover{opacity:.85}',

@@ -48,14 +48,14 @@ I defaulted the refill to 10/s; 25/s never sheds but lets a flood reach auth.
 Three retries, then the caller sees the error.
 `;
 fs.writeFileSync(pkg, packageText('unconfirmed', 'unconfirmed'));
-// The agent already asked something on the second decision, and is blocked on the answer.
+// The agent already asked something on the second decision, in the terminal, and the answer is the user's move.
 const now = Date.now();
 fs.writeFileSync(storePath, JSON.stringify({ version: 1, turn: 1, threads: [{
   id: 'asked', anchor: { path: '(note 3)', side: '', line: '', snippet: 'Decision: retry budget', context: 'Decision: retry budget',
     wholeBlock: true, heading: '' }, anchor_status: 'ok',
   messages: [{ author: 'user', body: 'Why three?', ts: now - 60_000, turn: 1 }],
 }] }, null, 2));
-fs.writeFileSync(journalPath, JSON.stringify({ thread: 'asked', body: 'It covers one failover. Keep it?', status: 'open', ts: now - 30_000, turn: 1 }) + '\n');
+fs.writeFileSync(journalPath, JSON.stringify({ thread: 'asked', status: 'asked', ts: now - 30_000, turn: 1 }) + '\n');
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function waitFor(fn, message) {
@@ -181,7 +181,7 @@ try {
   const threads = readStore().threads;
   assert.equal(threads.length, 2, 'the confirm should join the open thread on the heading');
   assert.deepEqual(threads.find(t => t.id === 'asked').messages.map(m => m.body), ['Why three?', '[Confirm] Decision: retry budget']);
-  assert.equal(joined.card, 'YouWhy three? | AgentIt covers one failover. Keep it? | You✓ confirmed');
+  assert.equal(joined.card, 'YouWhy three? | AgentAsked in the terminal | You✓ confirmed');
   console.log('PASS a confirm joins the conversation already open on its heading');
 
   await inReview(`document.querySelectorAll('h2.rv-decision')[0].parentElement.querySelector('.rv-thread [data-act=send]').click()`);

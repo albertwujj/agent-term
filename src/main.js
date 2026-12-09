@@ -6144,6 +6144,9 @@ ipcMain.handle('read-review-comments', async (event, fileUrl) => {
     const stamps = reviewSendState(p);
     // Merged view: store + agent journal. The overlay renders exactly this.
     const { merged } = await mergedCommentStore(p);
+    // The numbers its threads are referred to by are recorded at this review.
+    keepThreadRefs(mdThreadRefDir(), reviewRefDoc(agentPathFromCommentsUrl(fileUrl).replace(/-comments\.json$/i, '.md')),
+      merged && merged.threads);
     return { success: true, path: p, data: merged, ...stamps };
   } catch (e) {
     return { success: false, error: e.message };
@@ -6236,7 +6239,7 @@ function validCommentsPath(p) { return /-comments\.json$/i.test(p); }
 // can't delete words the agent has. Returns the refusal, or null when the
 // thread is still retractable.
 function threadRetractError(t, events) {
-  if ((t.status || 'open') !== 'open') {
+  if (t.status) {
     return 'the agent has this thread — reply instead';
   }
   if ((t.messages || []).some((m) => Number.isFinite(m.turn))) {
@@ -6283,10 +6286,8 @@ ipcMain.handle('rv-add-thread', async (event, { commentsUrl, anchor, body, note 
           // render-internal "(note N)" label, which the agent never wrote).
           heading: a.heading || '',
         },
-        // No `status` field: main only ever wrote 'open', so the store carries
-        // none and readers default an absent status to open. Effective status
-        // is the merge's business — journal events set it, and a user
-        // follow-up newer than a journal `resolved` derives the reopen.
+        // No `status` field: a status is the agent's, in its journal, and
+        // the merge sets it; a user follow-up newer than it takes it back.
         anchor_status: 'ok',
         messages: [
           { author: 'user', body: text, ts },
@@ -6454,15 +6455,15 @@ ipcMain.handle('rv-send-to-agent', async (event, { commentsUrl, toPrompt = false
   // (the just-composed thread isn't special, merely last). No count either:
   // the store keeps changing between this paste and the agent's read (an
   // earlier send may get resolved first), so a number is stale on arrival and
-  // sends the agent hunting for threads that no longer exist. "The open
+  // sends the agent hunting for threads that no longer exist. "The sent
   // threads" stays true for whatever the store holds at read time. The header
   // still pluralizes by the count at paste time (its convention carries no
   // number, so it can't mislead the same way).
   let n = 0;
   try {
     const { merged } = await mergedCommentStore(p);
-    const open = merged.threads.filter((t) => (t.status || 'open') === 'open');
-    n = open.length;
+    const sent = merged.threads.filter((t) => !t.status);
+    n = sent.length;
   } catch { n = 0; }
   // Prompts point, they don't teach: the journal schema, the store's
   // read-only rule, and commit-before-resolve all live in the runbook the
@@ -6496,9 +6497,16 @@ ipcMain.handle('rv-send-to-agent', async (event, { commentsUrl, toPrompt = false
       // live only in the journal.
       const merged = mergeStoreWithJournal(s, await readJournalEvents(p));
       resolvedAtSend = merged.threads.filter((t) => t.status === 'resolved').map((t) => t.id);
+      const handed = [];
       s.threads.forEach((t) => (t.messages || []).forEach((m) => {
-        if ((m.author || 'user') === 'user' && !Number.isFinite(m.turn)) m.turn = turn;
+        if ((m.author || 'user') === 'user' && !Number.isFinite(m.turn)) {
+          m.turn = turn;
+          if (!handed.includes(t)) handed.push(t);
+        }
       }));
+      // Each thread this send hands over has a number the agent refers to
+      // it by in the terminal (thread-ref-index.js), as a document's has.
+      numberThreads(mdThreadRefDir(), reviewRefDoc(pkg), handed);
       await saveCommentStore(p, s);
     } catch { /* the ping is out; an unstamped send just offers Send again */ }
   });
@@ -6733,7 +6741,7 @@ ipcMain.handle('md-runbook-clone', () => (
 // The three-fact pointer: doc path, store path, resolved runbook. Content
 // never rides along — the store is the single source of truth. No open count
 // either: the store keeps changing between paste and the agent's read, so a
-// number is stale on arrival; "the open threads" stays true for whatever the
+// number is stale on arrival; "the sent threads" stays true for whatever the
 // store holds when the agent looks. The lead line is picked from a fixed enum
 // (the renderer never injects free text into the prompt).
 const MD_POINTER_LEADS = {
@@ -6746,10 +6754,10 @@ const MD_POINTER_LEADS = {
 // with the same line, store path + governing runbook.
 function threadsAddressLine(storePosix, runbook) {
   return runbook
-    ? `Read the open threads in ${storePosix} and address them per ${runbook}.`
+    ? `Read the sent threads in ${storePosix} and address them per ${runbook}.`
     // Explicit-ack send without the runbook (not found): no contract reference,
     // the agent addresses the threads on its own reading.
-    : `Read the open threads in ${storePosix} and address them.`;
+    : `Read the sent threads in ${storePosix} and address them.`;
 }
 
 function buildMdPointerText(doc, storePosix, runbook, batchKind) {
@@ -6828,9 +6836,8 @@ ipcMain.handle('md-add-threads', async (event, { docPath, threads, followUps, ba
             // header, since a row can hold the same text twice.
             ...(item.anchor.column ? { column: String(item.anchor.column) } : {}),
           },
-          // No `status` field — same rule as the review store: main only ever
-          // wrote 'open', readers default absent to open, the merge derives
-          // the rest from journal events and message recency.
+          // No `status` field — same rule as the review store: a status is
+          // the agent's, in its journal, and the merge sets it.
           anchor_status: 'ok',
           messages: [
             { author: 'user', body: item.body, ts: Date.now(), turn: store.turn },
@@ -6883,13 +6890,19 @@ ipcMain.handle('md-read-threads', async (event, { docPath } = {}) => {
 });
 
 // What a thread's reference in the terminal (`anchor:14`, thread-ref.js)
-// names: its document and its thread.
+// names: its document or its review, and its thread. A review's threads are
+// recorded at its review:// link, which is what opens it.
 function mdThreadRefDir() {
   return threadRefDir(app.getPath('userData'));
 }
+function reviewRefDoc(pkgPosix) {
+  return `review://${pkgPosix}`;
+}
 ipcMain.handle('md-thread-ref', async (_event, { number } = {}) => {
   const hit = readThreadRef(mdThreadRefDir(), number);
-  if (!hit || !hit.doc.startsWith('/') || !isMarkdownFilePath(hit.doc)) return { success: false };
+  if (!hit) return { success: false };
+  if (/^review:\/\/\//i.test(hit.doc)) return { success: true, data: { reviewUrl: hit.doc, threadId: hit.thread } };
+  if (!hit.doc.startsWith('/') || !isMarkdownFilePath(hit.doc)) return { success: false };
   return { success: true, data: { docPath: hit.doc, threadId: hit.thread } };
 });
 

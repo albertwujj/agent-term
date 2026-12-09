@@ -300,6 +300,9 @@ function getWebViewer() {
       // (web-column-view.js): the dock, what the view's bar says of the
       // terminal there, and the window's search bar, which is inside the view.
       terminalDock,
+      // A thread's row on the review leads to its reference in the terminal,
+      // as a document's does.
+      terminalRefs: { reveal: (number) => revealThreadRefInTerminal(number) },
       terminalComments: {
         state: () => terminalStateForView(),
         next: () => revealNextQueuedTerminalComment(),
@@ -4168,6 +4171,19 @@ async function openThreadRef(ref) {
     return;
   }
   if (searchState.isOpen) closeSearchBar({ restoreFocus: false });
+  // A review's thread: the review opens where the reader is, if it is not
+  // the one up, and shows the thread's card.
+  if (hit.reviewUrl) {
+    const viewer = getWebViewer();
+    if (openReviewUrl !== hit.reviewUrl || !viewer.isOpen()) {
+      const column = leaveColumnsForReview();
+      closeMarkdownViewer();
+      if (!(await renderAndOpenReview(hit.reviewUrl, { column }))) return;
+      recordViewer('review', hit.reviewUrl);
+    }
+    viewer.showThread(hit.threadId, { keepKeyboard: true });
+    return;
+  }
   const opened = await getMarkdownViewer().showThread({ filePath: hit.docPath, threadId: hit.threadId, keepKeyboard: true });
   if (opened) { closeWebViewer(); recordViewer('md', hit.docPath); }
 }

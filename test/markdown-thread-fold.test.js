@@ -207,7 +207,7 @@ async function run() {
   clickBlock('Third paragraph');
   await sleep(20);
   store.threads[1].messages.push({ author: 'agent', body: 'Which half?', ts: 4, turn: 3 });
-  store.threads[1].status = 'open'; // blocked on the user
+  store.threads[1].status = 'asked'; // the user's move
   await sleep(1400); // one poll tick
   check('the agent reply is held while the block is armed', !find('.md-thread-card.needs-user'));
   document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { bubbles: true, key: 'Escape' }));
@@ -242,7 +242,7 @@ async function run() {
   await sleep(20);
   check('an explanation waiting on its status folds to the waiting row',
     !find('.md-thread-card.waiting') && !!find('.md-thread-waiting-line:not(.needs-user)'));
-  store.threads[1].status = 'open';
+  store.threads[1].status = 'asked';
   await sleep(1400);
   check('and the status it waited on opens the card', !!needsCard());
 
@@ -261,7 +261,7 @@ async function run() {
   const caret = () => { const c = rows()[0] && rows()[0].querySelector('.md-resolved-caret'); return c ? c.textContent : null; };
   const tail = () => { const m = rows()[0] && rows()[0].querySelector('.md-resolved-more'); return m ? m.textContent : null; };
   // What the thread readback highlights, as text. Another card on the page
-  // (the second paragraph's, blocked on the user) keeps its own readback up
+  // (the second paragraph's, asking the user) keeps its own readback up
   // throughout, so ask for the fourth's text rather than for any highlight.
   const readback = () => {
     const h = dom.window.CSS.highlights.get('md-thread-anchor');
@@ -349,10 +349,10 @@ async function run() {
   check('the refinement preserves the updated text after reopening', find('p')?.textContent === updated);
   viewer.close();
 
-  // A blocked edit was never completed: its suggestion still belongs in place
+  // An asked edit was never completed: its suggestion still belongs in place
   // while the user clarifies it. An agent reply alone must not consume it.
   liveSource = '# Refine\n\nThe document utilizes clear wording.';
-  store = mergeStoreWithJournal(raw, [{ thread: 'edit-refine', body: 'Which wording?', status: 'open', ts: 20 }]);
+  store = mergeStoreWithJournal(raw, [{ thread: 'edit-refine', status: 'asked', ts: 20 }]);
   await viewer.open({ filePath: '/fake/doc.md' });
   await sleep(40);
   check('an unfinished edit still shows its sent marks after clarification', !!find('p.md-sealed del.md-sent-del'));

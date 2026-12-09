@@ -23,7 +23,7 @@ const answer = (paragraphs) => Array.from({ length: paragraphs }, (_, i) =>
   `Answer paragraph ${i + 1}. ${'The agent answer runs long enough to make the card taller than a page. '.repeat(5)}`).join('\n\n');
 const THREADS = [{
   id: 'tall-thread',
-  status: 'open',
+  status: 'asked',
   anchor: { snippet: 'The first point carries the thread.', context: '', wholeBlock: false, heading: 'Fold a long thread' },
   messages: [
     { author: 'user', body: 'Is this the right parameter?', ts: 1 },

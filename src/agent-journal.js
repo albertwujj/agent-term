@@ -7,13 +7,15 @@
 //
 // Event shape (one line each): { "thread": "<id>", …one or more of:
 //   "body": "…"                     → an agent reply on that thread
-//   "via": "terminal"               → this event's matter is in the terminal,
-//                                     under the thread's reference: a message
-//                                     of the agent's with no words needed,
-//                                     which the viewer shows as the way to
-//                                     that passage. With "open" it asked (the
-//                                     message's `asked`), otherwise it showed
-//   "status": "open" | "resolved"   → the thread's disposition
+//   "status": "asked" | "resolved"  → the thread's disposition. Asked is the
+//                                     user's move, the question in the
+//                                     terminal under the thread's reference:
+//                                     a message of the agent's with no words
+//                                     needed (its `asked`), which the viewer
+//                                     shows as the way to the question
+//   "via": "terminal"               → something shown in the terminal, under
+//                                     the thread's reference, nothing asked:
+//                                     the same way to it, on the message
 //   "title": "…"                    → the thread's short intent summary
 //   "anchor": { … }                 → fields merged into the thread's anchor
 //   "anchor_status": "ok|moved|lost"→ repointed a lost anchor
@@ -46,7 +48,7 @@ function parseJournal(text) {
     if (!e || typeof e !== 'object' || typeof e.thread !== 'string' || !e.thread) continue;
     const hasAction = typeof e.body === 'string'
       || e.via === 'terminal'
-      || e.status === 'open' || e.status === 'resolved'
+      || e.status === 'asked' || e.status === 'resolved'
       || typeof e.title === 'string'
       || (e.anchor && typeof e.anchor === 'object')
       || e.anchor_status === 'ok' || e.anchor_status === 'moved' || e.anchor_status === 'lost';
@@ -92,17 +94,18 @@ function mergeStoreWithJournal(store, events) {
     const t = byId.get(e.thread);
     if (!t) continue;
     const said = typeof e.body === 'string' && e.body.trim();
-    if (said || e.via === 'terminal') {
+    const asked = e.status === 'asked';
+    if (said || asked || e.via === 'terminal') {
       if (!Array.isArray(t.messages)) t.messages = [];
       const msg = { author: 'agent', body: said ? e.body : '', ts: Number.isFinite(e.ts) ? e.ts : undefined };
-      if (e.via === 'terminal') {
+      if (asked || e.via === 'terminal') {
         msg.via = 'terminal';
-        if (e.status === 'open') msg.asked = true;
+        if (asked) msg.asked = true;
       }
       if (Number.isFinite(e.turn)) msg.turn = e.turn;
       insertByTs(t.messages, msg);
     }
-    if (e.status === 'open' || e.status === 'resolved') {
+    if (e.status === 'asked' || e.status === 'resolved') {
       t.status = e.status;
       statusTs.set(t.id, Math.max(statusTs.get(t.id) || 0, Number.isFinite(e.ts) ? e.ts : 0));
       // A follow-up reopens the conversation, not an already completed edit.
@@ -119,7 +122,8 @@ function mergeStoreWithJournal(store, events) {
     }
   }
   // The merged `status` is the agent's disposition of the user's last word:
-  // `resolved`, or `open` for blocked on the user. Status is a race between the
+  // `resolved`, or `asked`, the user's move. None is a sent thread, the
+  // agent's (contract.md: a thread's state). Status is a race between the
   // two files, settled by time: a user message written to the store AFTER the
   // agent's status takes it back (a follow-up IS the reopen — contract.md),
   // leaving no status, so the thread is the agent's again even once it

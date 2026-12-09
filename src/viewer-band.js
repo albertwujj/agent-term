@@ -632,9 +632,10 @@ function createViewerBand({
   }
   // byAgent: shown for the agent's content (contentArrived), not by the
   // user's hand; the viewer's hook is told, since the keyboard is where the
-  // user left it.
+  // user left it. keepKeyboard: shown from somewhere that keeps it (a
+  // thread's reference pressed in the terminal).
   let showingForAgent = false;
-  function show() {
+  function show({ keepKeyboard = false } = {}) {
     if (state !== 'hidden') return;
     heldUp = false;
     if (userAway) sizeMode = 'golden';
@@ -646,7 +647,7 @@ function createViewerBand({
     state = 'open';
     syncBarTargets();
     emitGeometryChange();
-    if (typeof onShow === 'function') onShow({ byAgent: showingForAgent });
+    if (typeof onShow === 'function') onShow({ byAgent: showingForAgent, keepKeyboard: keepKeyboard === true });
   }
   function toggle() {
     dropAgentWait();

@@ -842,7 +842,7 @@ function ensureStyles() {
        is what puts away a thread longer than the page), so the whole card
        affords. */
     .md-thread-card.waiting { border-left-color: #94a3b8; cursor: pointer; }
-    /* Resolved = finished, no turn. Grey, so the one card blocked on you keeps
+    /* Resolved = finished, no turn. Grey, so the one card asking you keeps
        the only colored border on the block. */
     .md-thread-card.resolved {
       border-left-color: #94a3b8;
@@ -8049,8 +8049,8 @@ function createMarkdownViewer({
 
   // The agent owns this (contract.md): `resolved` means it finished the user's
   // ask and needs nothing back, so the thread is history and folds into its
-  // block's count. Anything else is `open` — the agent is blocked on the user —
-  // and renders in full, because it is the one thing the user must act on. The
+  // block's count. Anything else is sent (the agent's move) or asked (the
+  // user's) and renders, because it is still a turn in play. The
   // viewer no longer guesses from the logical clock: only the agent knows
   // whether an ask is actually done.
   function isThreadResolved(thread) {
@@ -8089,15 +8089,15 @@ function createMarkdownViewer({
   }
 
   // Does this thread need the user? That is the only question the page's one
-  // colour answers now. A thread the agent set `open` on the user's last word
-  // is blocked on them (the merged status, agent-journal.js) — the single
-  // thing here that wants action. A thread still awaiting the agent needs
+  // colour answers now. A thread the agent asked on the user's last word is
+  // the user's move (the merged status, agent-journal.js) — the single thing
+  // here that wants action. A thread still awaiting the agent needs
   // nothing from them, and resolved needs nothing from anyone.
   // ("Whose turn" was the clock model's question; amber meant awaiting-agent and
   // green meant your-move, which painted the one card demanding action in the
   // colour that says all-clear.)
   function threadNeedsUser(thread) {
-    return thread.status === 'open';
+    return thread.status === 'asked';
   }
 
   // The agent has replied to the user's last word and set no status yet: its
@@ -8109,8 +8109,8 @@ function createMarkdownViewer({
     return msgs.length > 0 && msgs[msgs.length - 1].author === 'agent';
   }
 
-  // The agent has something for the user to read: the thread is blocked on
-  // them, or its explanation waits on its status. Such a thread shows its card
+  // The agent has something for the user to read: the thread is asked, or
+  // its explanation waits on its status. Such a thread shows its card
   // without being asked.
   function threadCardStands(thread) {
     return threadNeedsUser(thread) || threadAgentExplaining(thread);
@@ -8397,7 +8397,7 @@ function createMarkdownViewer({
     return row;
   }
 
-  // An open thread's flow element: blocked-on-you renders the full card (it is
+  // A thread in play's flow element: one asking you renders the full card (it is
   // the worklist, so it never folds on its own, only by hand), and so does the
   // agent's explanation ahead of its edit; awaiting the agent otherwise rests
   // as a one-line row until clicked open.
@@ -8408,9 +8408,9 @@ function createMarkdownViewer({
 
   function buildThreadCard(thread, lost, { skipEnvelope = false } = {}) {
     const card = document.createElement('div');
-    // Turn-color is for OPEN threads only — it says who owes the next move.
+    // Turn-color is for threads still in play — it says who owes the next move.
     // Resolved is finished business with no turn at all, so it stays grey; if it
-    // wore the same green as a thread blocked on you, the one card that needs
+    // wore the same green as a thread asking you, the one card that needs
     // you would be camouflaged by the ones that don't.
     const waiting = thread.status !== 'resolved' && !threadNeedsUser(thread);
     card.className = `md-thread-card ${thread.status === 'resolved'
@@ -8525,12 +8525,10 @@ function createMarkdownViewer({
     return el;
   }
 
-  // Threads the agent is asking about in the terminal: blocked on the
-  // user, its last word the way there.
+  // Threads the agent is asking about in the terminal: every asked one, as
+  // the agent asks only there (contract.md), its last word the way there.
   function threadAskedInTerminal(thread) {
-    const msgs = Array.isArray(thread && thread.messages) ? thread.messages : [];
-    const last = msgs[msgs.length - 1];
-    return threadNeedsUser(thread) && !!last && last.author === 'agent' && last.via === 'terminal';
+    return threadNeedsUser(thread);
   }
 
   // A thread's reference was pressed in the terminal (renderer.js,
@@ -8816,7 +8814,7 @@ function createMarkdownViewer({
               continue;
             }
           }
-          // Open threads blocked on the user render in full — that is the
+          // Threads asking the user render in full — that is the
           // user's worklist; ones awaiting the agent rest as a line. Resolved
           // ones are held back and emitted below, grouped per block.
           if (isThreadResolved(thread)) {
@@ -10599,9 +10597,9 @@ function createMarkdownViewer({
     return grip;
   }
 
-  // The bar's count of what is yours to act on: the threads on a cell the
-  // agent has asked back on (the shown table's, or in the column any
-  // table's), and what a Send would take. At rest each is a corner mark on
+  // The bar's count of what is yours to act on: the threads the agent has
+  // asked (in a table alone, the cells it asked on), and what a Send would
+  // take. At rest each is a corner mark on
   // its cell or a row under its block, and most of a long table or document
   // is off screen.
   function syncFullViewPending() {
@@ -10619,11 +10617,12 @@ function createMarkdownViewer({
       [restingReplyDrafts().length, 'reply', 'replies'],
       [terminal.comments, 'on the terminal', 'on the terminal'],
     ];
-    // And the threads the agent is asking about in the terminal beside the
-    // column: each is a row under its block, the way to its passage there.
+    // In the column, every thread the agent asked: each is a row under its
+    // block (or a corner on its cell), the way to its question in the
+    // terminal. In a table alone, that table's cells.
     const threads = (state.threadStore && Array.isArray(state.threadStore.threads)) ? state.threadStore.threads : [];
-    const asked = state.tableFocus ? 0 : threads.filter(threadAskedInTerminal).length;
-    const parts = [[asks, 'needs you', 'need you'], [asked, 'asked in the terminal', 'asked in the terminal']].concat(unsent)
+    const asked = state.tableFocus ? asks : threads.filter(threadNeedsUser).length;
+    const parts = [[asked, 'needs you', 'need you']].concat(unsent)
       .filter(([count]) => count > 0).map(([count, one, many]) => `${count} ${count === 1 ? one : many}`);
     fullView.setPending(parts.join(' · '), { send: unsent.some(([count]) => count > 0) });
     fullView.setTerminal(terminal);

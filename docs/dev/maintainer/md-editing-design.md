@@ -1213,7 +1213,7 @@ cell's", below, which also stops the arrows at the cell's edge.)
   carries the row's text as `context`, whatever the quote's length, and a
   quote inside one cell carries its column's header as `column`
   (`tableContextFor`; `contract.md` allows a surface its own anchor fields,
-  and `md/open-threads.py` prints this one). An open card's readback looks
+  and `md/threads.py` prints this one). An open card's readback looks
   for the quote in that row and column (`tableAnchorScope`). Words selected
   in a cell get the same context, where they had the whole table's text.
 - **Every cell has an end, and an empty cell is all end.** The gap tests
@@ -2589,17 +2589,18 @@ guide has no case for a thread without one: older AgentTerm and older
 agent-threads are not supported (the user's call in review, 2026-12-08).
 
 **The agent says it asked with one event**, in place of a reply:
-`{"thread": …, "via": "terminal", "status": "open"}`
-(`src/agent-journal.js`), which the kit's `journal.py block THREAD
---terminal` writes. It is merged as a message of the agent's with
-no body, so the thread waits on the user by the rule it always did, and
-no reminder is sent for it.
+`{"thread": …, "status": "asked"}` (`src/agent-journal.js`), which the
+kit's `journal.py ask THREAD` writes. It is merged as a message of the
+agent's with no body, so the thread waits on the user, and no reminder
+is sent for it. (It was `"via": "terminal", "status": "open"`, written by
+`block THREAD --terminal`, until the states were renamed: "A thread's
+state is whose move it is" below.)
 
 **Something shown there, with nothing asked, is marked on its reply**
 (the user's ask in review, 2026-12-08): `reply THREAD TEXT --terminal`,
 or `resolve THREAD --terminal` when the thread has no other reply, writes
-`via` without the open status. The merge tells the two apart on the
-message (`asked`, set when the event blocks the thread), and the row
+`via` and asks nothing. The merge tells the two apart on the
+message (`asked`, set by an ask), and the row
 after the reply's words reads "Shown in the terminal" where a question's
 reads "Asked in the terminal". Only a question is counted in the bar.
 Left out: AgentTerm finding each thread's reference in the terminal's
@@ -2622,8 +2623,8 @@ shown: a thread with a question and something shown both still in the
 buffer is led to the later of the two by either row. A reference that is
 not there (the agent's event came before its
 words, or the output has left the buffer) is said. The view's bar counts
-these threads before what is unsent ("1 asked in the terminal"), and the
-count's press stops at each.
+these threads before what is unsent (as "needs you" since the rename),
+and the count's press stops at each.
 
 **In the terminal the reference is a link** (`thread_ref` in `patterns`),
 on the terminal's own rows and on the rows the dock draws, in the live
@@ -2674,9 +2675,10 @@ them. A full-screen CLI's alternate screen is not searched. Two copies of
 one document carry the same threads and numbers, and a number then leads
 to the copy read last. The agent's side is the guide in agent-threads
 (`md/user-intent.md`, "Threads and the terminal"), on that repo's main
-since 2026-12-08. It is in the document runbook alone: the contract is
-shared with reviews and says nothing of the terminal (the user's call in
-review). No real agent had been
+since 2026-12-08. It was in the document runbook alone, the contract
+being shared with reviews (the user's call in review), until reviews
+asked in the terminal too and it moved into the contract ("A thread's
+state is whose move it is"). No real agent had been
 run through it when this was written: the tests play the agent's part.
 None of this has been run on Windows or Linux.
 
@@ -2879,6 +2881,81 @@ from the terminal, the terminal's search, a comment on the terminal, the
 viewer selector, nothing open in the three columns and on the band's page,
 each back as it was), `test/review-commit-edit.test.js` (an armed block on
 Esc).
+
+## A thread's state is whose move it is (2026-12-08)
+
+The kit had `open` (the agent blocked on the user), `block` (the command
+that set it), a thread sent and not yet answered (no status), and a
+question asked in the terminal (`open` with `via`). The user asked
+whether they could be one thing. They are now four states named by whose
+move it is, and the words "open" and "blocked" are gone from the kit and
+the app:
+
+- **Unsent**: the user's words no Send has taken. AgentTerm's alone; the
+  agent never sees one.
+- **Sent**: the agent's move. No status, the user's word last; derived,
+  never written.
+- **Asked**: the user's move. `{"status": "asked"}` in the journal,
+  written by `journal.py ask THREAD`, which takes no text: the question
+  is always in the terminal, under the thread's reference (the user's
+  call: the agent asks only there, never in the thread).
+- **Resolved**: done, as before.
+
+`via` is now only for something shown in the terminal with nothing asked
+(`reply … --terminal`, `resolve … --terminal`). The bar counts asked
+threads once, as "needs you", wherever the question is; "asked in the
+terminal" is no longer a count of its own. The kit's tools are
+`md/threads.py` and `code/threads.py` (they were `open-threads.py`) and
+print each thread's state by these names. Review decisions waiting on a
+confirm stay apart: they are the document's and the review's content, not
+threads (the user's call).
+
+**Reviews ask in the terminal too** (the user's call): the terminal is
+beside a review in the three columns as it is beside a document, and one
+rule for both surfaces keeps one `ask`. So a review's Send numbers each
+thread it hands over, as a document's does (`rv-send-to-agent` in
+`src/main.js`), with the same counter, and records it at the review's
+link, `review://<package>`, which is what opens it (`reviewRefDoc`; a
+store read puts records back as a document's does). The card has the
+row, "Asked in the terminal" or "Shown in the terminal", which marks the
+reference in the terminal (`rv-reveal-ref` to the host, which says when
+the passage is gone). A reference pressed in the terminal opens the
+review where the reader is if it is not the one up, brings the band back
+if it was rolled up, and shows the card: opened from its fold, in the
+middle of the page and pulsed, with the keyboard left in the terminal
+(`showThread` in `src/web-viewer.js`, `rv-show-thread` to the page). Two
+things had to give way for that: the band's show takes `keepKeyboard`
+(`src/viewer-band.js`), and the reader's place, which a change of view
+keeps for 1.5 s as the page takes its width (`KEEP_PLACE`), stands down
+for a thread shown in that time, which the page then centres again as it
+settles. The terminal section of the agent's guide moved from the
+document runbook into the contract, written for both surfaces.
+
+Older journals are not read for the old words: a thread an agent set
+`open` on before the rename shows as sent until the agent asks again (no
+support for older code, the user's rule).
+
+Open, from the user, to settle when it comes up:
+
+- **A long answer in the terminal** is something shown, not asked, and
+  the agent's turn may go on past it. The user's suggestion: treat it as
+  an ask, the agent ending its turn there, and the user saying continue.
+  That fits these states as they are (the thread would be asked).
+- **New threads sent while a question waits.** The Send goes to the
+  prompt as any Send does, and the agent's turn on them is a new turn; the
+  question stays asked, counted, with its row leading to it. Whether to
+  hold such a Send, and whether the agent's hand-back should name the
+  questions still waiting, was put to the user on 2026-12-08.
+
+Tests: `test/agent-journal.test.js` (the ask, with no words),
+`test/markdown-column-view.test.js` and `test/markdown-terminal-thread.test.js`
+(one count, the row after a reply's words). In the app,
+`test/e2e/review-terminal-thread.mjs` sends a review comment for real and
+reads its number and its record at the review's link, writes the agent's
+ask, reads the card's row and the bar's count, goes from the row to the
+reference and from the reference to the card with the view up, with the
+terminal alone and with the review closed, and reads what is said when
+the passage is gone.
 
 ## Open questions
 

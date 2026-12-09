@@ -93,7 +93,7 @@ fs.writeFileSync(path.join(dir, 'main-comments.json'), JSON.stringify({ version:
   { id: 'on-new', anchor: { path: 'limits.py', side: 'new', line: '5', snippet: 'burst = 2' }, anchor_status: 'ok', messages: [message('Is two enough?')] },
 ] }));
 // The agent has answered the first and handed it back: it is the reader's move.
-fs.writeFileSync(path.join(dir, 'main-agent.jsonl'), JSON.stringify({ thread: 'on-old', body: 'A minute was the old billing window. Keep thirty?', status: 'open', ts: Date.now() - 30_000, turn: 1 }) + '\n');
+fs.writeFileSync(path.join(dir, 'main-agent.jsonl'), JSON.stringify({ thread: 'on-old', status: 'asked', ts: Date.now() - 30_000, turn: 1 }) + '\n');
 // What a Send writes to the terminal is read from here: a program in the
 // shell that keeps every byte it is given (a paste clears the prompt first,
 // with keys that would end anything reading by the line).

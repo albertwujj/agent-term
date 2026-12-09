@@ -16,7 +16,7 @@ const SOURCE = '# Reply fit\n\n' + Array.from({ length: 30 }, (_, i) =>
   `Paragraph ${i} carries enough ordinary text to wrap across a couple of lines in the page.`).join('\n\n');
 const THREADS = [{
   id: 'tall-thread',
-  status: 'open',
+  status: 'asked',
   anchor: { snippet: 'Paragraph 14 carries enough ordinary text', context: '', wholeBlock: false, heading: 'Reply fit' },
   messages: [
     { author: 'user', body: 'Is this clear?', ts: 1 },

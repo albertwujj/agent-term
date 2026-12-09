@@ -62,7 +62,7 @@ function ensureWebStyles() {
 // has inside it.
 function createWebViewer({
   onOpen, onClose, onDeviceAuthBlock, onShortcut, getTerminalGrid, getPreloadUrl, focusTerminal, platform,
-  terminalDock, terminalComments, closeSearch,
+  terminalDock, terminalComments, terminalRefs, closeSearch,
 } = {}) {
   let view = null;
   let viewPreloadKind = null;
@@ -108,7 +108,7 @@ function createWebViewer({
     // Shown again (the chord, a press on the handle, the agent's content):
     // in the three columns, if that is the reader's view of reviews. The
     // agent's content leaves the keyboard where the user has it.
-    onShow: ({ byAgent = false } = {}) => { resumeColumn({ keepKeyboard: byAgent }); },
+    onShow: ({ byAgent = false, keepKeyboard = false } = {}) => { resumeColumn({ keepKeyboard: byAgent || keepKeyboard }); },
     // Rolling up hides the page, so its find bar — absolutely positioned over the
     // band — must not stay floating over the collapsed strip. The three
     // columns are left with it, to come back to (onShow).
@@ -393,6 +393,8 @@ function createWebViewer({
     }
     if (!kept) return false;
     const put = () => {
+      // A thread shown meanwhile (showThread) is the place now.
+      if (Date.now() - Number(document.documentElement.dataset.rvThreadShown || 0) < 2000) return;
       let el = kept.el;
       // An unchanged line is written once in a diff of one column.
       if (!el.getBoundingClientRect().height && el.parentElement) {
@@ -504,6 +506,7 @@ function createWebViewer({
       try { view.insertCSS(GUEST_SCROLLBAR_CSS).catch(() => {}); } catch {}
       pushWorkingState(true);
       column.pageLoaded();
+      sendShownThread();
     });
     // In-page find results → update the count.
     view.addEventListener('found-in-page', (e) => {
@@ -521,6 +524,15 @@ function createWebViewer({
         if (typeof message === 'string') window.pty.reportDiagnostic('webview ' + message);
       }
       if (e.channel === 'rv-find' && band.isOpen()) openFind();
+      // A thread's row asks for its reference in the terminal; the page is
+      // told whether it was there, and says so when it is not.
+      if (e.channel === 'rv-reveal-ref') {
+        const number = e.args && e.args[0];
+        let found = false;
+        try { found = !!(terminalRefs && typeof terminalRefs.reveal === 'function' && terminalRefs.reveal(number)); } catch {}
+        try { view.send('rv-reveal-result', { number, found }); } catch {}
+      }
+      if (e.channel === 'rv-thread-shown' && shownThread === (e.args && e.args[0])) shownThread = null;
       // Esc in the page with nothing of the page's open (the review overlay's
       // bindEscape): the find bar closes first, then the view goes as on a
       // document: the three columns for the terminal alone, the band's page
@@ -754,6 +766,25 @@ function createWebViewer({
     else land(LAND_TRIES);
   }
 
+  // A thread's reference was pressed in the terminal (renderer.js,
+  // openThreadRef): the band comes up if it was rolled up, and the page shows
+  // the thread's card once it has its threads (the page holds the ask until
+  // then, and a page still loading is asked again when it is ready). The
+  // keyboard stays where it was with keepKeyboard.
+  let shownThread = null;
+  function sendShownThread() {
+    if (!shownThread || !view || viewPreloadKind !== 'review') return;
+    try { view.send('rv-show-thread', shownThread); } catch {}
+  }
+  function showThread(threadId, { keepKeyboard = false } = {}) {
+    if (!threadId || !view) return false;
+    if (!band.isOpen()) band.show({ keepKeyboard });
+    shownThread = String(threadId);
+    sendShownThread();
+    if (!keepKeyboard) focusPage();
+    return true;
+  }
+
   // Returning to the window nudges the overlay to re-read the comment store.
   window.addEventListener('focus', () => { if (band.isOpen()) pingReviewRefresh(); });
 
@@ -777,6 +808,7 @@ function createWebViewer({
     // asks whichever viewer has the window).
     enterColumn,
     isColumnView: () => column.isOn(),
+    showThread,
     sendWaiting,
     // The page's threads no Send has taken, beside the terminal: the count
     // a Send all there adds (the terminal's composer says it).

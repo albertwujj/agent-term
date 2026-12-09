@@ -387,7 +387,7 @@ async function run() {
     // The agent asks back on the comment at "No".
     const asked = store.threads.find((t) => t.messages[0].body === 'b');
     asked.messages.push({ author: 'agent', body: 'Which release?', ts: 99, turn: store.turn });
-    asked.status = 'open';
+    asked.status = 'asked';
     await sleep(1400); // one poll
     check('a thread the agent asked back on stands open under its row, without a click',
       inGap().join() === 'card@2,1' && parted().join() === '2', [inGap(), parted()]);

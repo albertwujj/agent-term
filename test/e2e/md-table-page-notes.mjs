@@ -229,7 +229,7 @@ try {
     const asked = s.threads.find((thread) => thread.messages[0].body === 'low on the page');
     asked.messages.push({ author: 'agent', ts: Date.now(), turn: s.turn + 1,
       body: 'A question from the agent that is long enough to wrap onto more lines of its card than there is room for under the last row of the page, so that the card has to begin on the next page.' });
-    asked.status = 'open';
+    asked.status = 'asked';
     globalThis.__store = { ...s, turn: s.turn + 1 };
   });
   await page.waitForFunction(() => !!document.querySelector('.primary .md-thread-card.md-in-gap'), null, { timeout: 15_000 });

@@ -168,9 +168,9 @@ try {
   assert.equal(readStore(), beforeRemind);
   console.log('PASS a terminal draft receives the reminder without submission');
 
-  fs.appendFileSync(journalPath, JSON.stringify({ thread: 'second', body: 'Which value do you want?', status: 'open', ts: Date.now(), turn: 1 }) + '\n');
+  fs.appendFileSync(journalPath, JSON.stringify({ thread: 'second', status: 'asked', ts: Date.now(), turn: 1 }) + '\n');
   await app.evaluate(({ webContents }) => {
-    globalThis.__reviewRead.data.threads.find(t => t.id === 'second').status = 'open';
+    globalThis.__reviewRead.data.threads.find(t => t.id === 'second').status = 'asked';
     const guest = webContents.getAllWebContents().find(w => w.getType() === 'webview');
     guest.send('rv-refresh');
   });
@@ -193,11 +193,11 @@ try {
       messages: [{ author: 'user', body: 'Please check the first paragraph.', ts: 10, turn: 1 }] },
     { id: 'md-edit', anchor: { snippet: 'Second paragraph uses vague wording.', wholeBlock: true },
       messages: [{ author: 'user', body: '[Edit] Second paragraph uses <del>vague</del><ins>clear</ins> wording. [/Edit]', ts: 10, turn: 1 }] },
-    { id: 'md-blocked', anchor: { snippet: 'Third paragraph needs your choice.' },
+    { id: 'md-asked', anchor: { snippet: 'Third paragraph needs your choice.' },
       messages: [{ author: 'user', body: 'Please check the third paragraph.', ts: 10, turn: 1 }] },
   ];
   fs.writeFileSync(mdStore, JSON.stringify({ version: 1, turn: 1, threads: mdThreads }));
-  fs.writeFileSync(mdJournal, JSON.stringify({ thread: 'md-blocked', body: 'Which choice?', status: 'open', ts: 20, turn: 1 }) + '\n');
+  fs.writeFileSync(mdJournal, JSON.stringify({ thread: 'md-asked', status: 'asked', ts: 20, turn: 1 }) + '\n');
   await write('\x03');
   await sleep(1000);
   // The exit hands the window a fresh shell for the next session, so the fake
@@ -216,7 +216,7 @@ try {
   await waitFor(() => page.locator(mdRow('md-first')).count(), 'markdown thread did not load');
   await mdOpen('md-first');
   assert.deepEqual(await page.locator(`${mdRow('md-first')} .md-thread-actions button`).allTextContents(), ['Reply', 'Remind agent']);
-  assert.equal(await page.locator(`${mdRow('md-blocked')} .md-thread-remind`).count(), 0);
+  assert.equal(await page.locator(`${mdRow('md-asked')} .md-thread-remind`).count(), 0);
   const mdBefore = fs.readFileSync(mdStore, 'utf8');
   const mdJournalBefore = fs.readFileSync(mdJournal, 'utf8');
   const atMdRemind = input().length;

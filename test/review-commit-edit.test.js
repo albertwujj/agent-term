@@ -266,7 +266,7 @@ async function run() {
   // — decoration from stored threads —
   const editThread = {
     id: 'e1',
-    status: 'open',
+    status: 'asked',
     anchor_status: 'ok',
     anchor: { path: '(commit message)', snippet: P1, wholeBlock: true, heading: 'Commit message' },
     messages: [{ author: 'user', body: '[Edit]\nThe polling <del>utilizes </del><ins>uses </ins>a timer to refill tokens.\n[/Edit]', ts: 5 }],
@@ -356,7 +356,7 @@ async function run() {
   // — dissolving every mark on a revisit discards the thread —
   const insThread = {
     id: 'e2',
-    status: 'open',
+    status: 'asked',
     anchor_status: 'ok',
     anchor: { path: '(commit message)', snippet: P2, wholeBlock: true, heading: 'Commit message' },
     messages: [{ author: 'user', body: '[Edit]\nSecond paragraph of rationale here.<ins> Extra.</ins>\n[/Edit]', ts: 7 }],
@@ -574,7 +574,7 @@ async function run() {
 
     // A reopenable edit: a click on its marks reopens it at the click; Revert discards it.
     ctl.decorateEditThreads([{
-      id: 'e9', status: 'open', anchor_status: 'ok',
+      id: 'e9', status: 'asked', anchor_status: 'ok',
       messages: [{ author: 'user', body: '[Edit]\nSecond paragraph of <ins>extra </ins>rationale here.\n[/Edit]', ts: 1, turn: 1 }],
     }]);
     const ins9 = p2.querySelector('ins.md-pending-ins');

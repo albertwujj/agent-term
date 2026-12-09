@@ -33,14 +33,14 @@ check('words added after the confirm keep it waiting', () => {
 
 check('it joins a conversation the agent left open on the heading', () => {
   const t = thread([{ author: 'user', body: 'why 10/s?', ts: 10 }, confirm(30)],
-    [{ thread: 't', body: 'p99 burst. Keep it?', status: 'open', ts: 20 }]);
+    [{ thread: 't', status: 'asked', ts: 20 }]);
   assert.strictEqual(t.messages.map((m) => m.author).join(), 'user,agent,user');
   assert.ok(pendingConfirm(t));
 });
 
 check('an agent reply or status after the confirm hands the state back to the package', () => {
   assert.strictEqual(pendingConfirm(thread([confirm(10)], [{ thread: 't', status: 'resolved', ts: 20 }])), null);
-  assert.strictEqual(pendingConfirm(thread([confirm(10)], [{ thread: 't', body: 'Which one?', status: 'open', ts: 20 }])), null);
+  assert.strictEqual(pendingConfirm(thread([confirm(10)], [{ thread: 't', status: 'asked', ts: 20 }])), null);
 });
 
 check('a recorded confirm stays recorded when a later follow-up reopens the thread', () => {

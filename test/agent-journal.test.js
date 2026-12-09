@@ -116,10 +116,10 @@ check('the agent\'s reply to a follow-up leaves it reopened until its status', (
     { author: 'user', body: 'q', ts: 10 },
     { author: 'user', body: 'and another thing', ts: 40 },
   ] }] };
-  const blocked = [{ thread: 't1', body: 'which thing?', status: 'open', ts: 20 }];
-  assert.strictEqual(mergeStoreWithJournal(store, blocked).threads[0].status, undefined,
-    'a follow-up takes back a blocked status too');
-  const explained = blocked.concat([{ thread: 't1', body: 'Adding it now.', ts: 50 }]);
+  const asked = [{ thread: 't1', status: 'asked', ts: 20 }];
+  assert.strictEqual(mergeStoreWithJournal(store, asked).threads[0].status, undefined,
+    'a follow-up takes back an asked status too');
+  const explained = asked.concat([{ thread: 't1', body: 'Adding it now.', ts: 50 }]);
   assert.strictEqual(mergeStoreWithJournal(store, explained).threads[0].status, undefined,
     'the reply explains the edit to come');
   const done = explained.concat([{ thread: 't1', status: 'resolved', ts: 60 }]);
@@ -146,14 +146,14 @@ check('resolution history survives a refinement reopening the conversation', () 
   assert.strictEqual(threadHasBeenResolved(refining), true);
   assert.strictEqual(threadAwaitsAgent(refining), true);
   assert.strictEqual(store.threads[0].resolved_ts, undefined, 'completion is derived, never written to the user store');
-  const blockedAgain = mergeStoreWithJournal(store, completed.concat([
-    { thread: 't1', body: 'Which refinement?', status: 'open', ts: 50 },
+  const askedAgain = mergeStoreWithJournal(store, completed.concat([
+    { thread: 't1', status: 'asked', ts: 50 },
   ])).threads[0];
-  assert.strictEqual(blockedAgain.status, 'open');
-  assert.strictEqual(threadHasBeenResolved(blockedAgain), true);
+  assert.strictEqual(askedAgain.status, 'asked');
+  assert.strictEqual(threadHasBeenResolved(askedAgain), true);
   assert.strictEqual(threadHasBeenResolved(mergeStoreWithJournal(store, [
-    { thread: 't1', body: 'Which original edit?', status: 'open', ts: 20 },
-  ]).threads[0]), false, 'a blocked reply does not complete the original edit');
+    { thread: 't1', status: 'asked', ts: 20 },
+  ]).threads[0]), false, 'an ask does not complete the original edit');
 });
 
 check('threadHasAgentEvents is what seals a thread against Discard', () => {
@@ -194,8 +194,8 @@ check('a thread waits on the agent until it sets a status on the user\'s sent wo
   // A reply alone explains the edit to come: still the agent's.
   const replied = mergeStoreWithJournal(store, [{ thread: 't1', body: 'Tightening it.', ts: 20 }]);
   assert.strictEqual(threadAwaitsAgent(replied.threads[0]), true);
-  const blocked = mergeStoreWithJournal(store, [{ thread: 't1', body: 'which one?', status: 'open', ts: 20 }]);
-  assert.strictEqual(threadAwaitsAgent(blocked.threads[0]), false);
+  const asked = mergeStoreWithJournal(store, [{ thread: 't1', status: 'asked', ts: 20 }]);
+  assert.strictEqual(threadAwaitsAgent(asked.threads[0]), false);
   const resolved = mergeStoreWithJournal(store, [{ thread: 't1', status: 'resolved', ts: 20 }]);
   assert.strictEqual(threadAwaitsAgent(resolved.threads[0]), false);
   // A follow-up after the resolve reopens it, waiting again.
@@ -212,14 +212,14 @@ check('a thread taken to the terminal has a message of the agent\'s that says so
   const sent = { author: 'user', body: 'per request or per session?', ts: 10, turn: 1 };
   const store = { turn: 1, threads: [{ id: 't1', ref: 14, messages: [sent] }] };
   const events = parseJournal([
-    JSON.stringify({ thread: 't1', via: 'terminal', status: 'open', ts: 20, turn: 1 }),
+    JSON.stringify({ thread: 't1', status: 'asked', ts: 20, turn: 1 }),
     JSON.stringify({ thread: 't1', via: 'elsewhere', ts: 21 }), // not an action
   ].join('\n'));
   assert.strictEqual(events.length, 1);
   const asked = mergeStoreWithJournal(store, events).threads[0];
   assert.deepStrictEqual(asked.messages[1], { author: 'agent', body: '', ts: 20, via: 'terminal', asked: true, turn: 1 });
-  // Blocked on the user, there: the agent's turn on it is over.
-  assert.strictEqual(asked.status, 'open');
+  // Asked, there: the user's move, the agent's turn on it over.
+  assert.strictEqual(asked.status, 'asked');
   assert.strictEqual(threadAwaitsAgent(asked), false);
   assert.strictEqual(asked.ref, 14);
   // Settled: the outcome is an ordinary reply after it.
@@ -236,9 +236,9 @@ check('a thread taken to the terminal has a message of the agent\'s that says so
   assert.strictEqual(shown.status, 'resolved');
   const shownOnly = mergeStoreWithJournal(store, [{ thread: 't1', via: 'terminal', status: 'resolved', ts: 20 }]).threads[0];
   assert.deepStrictEqual([shownOnly.messages[1].via, shownOnly.messages[1].asked, shownOnly.status], ['terminal', undefined, 'resolved']);
-  // Words and the way there in one event.
-  const both = mergeStoreWithJournal(store, [{ thread: 't1', body: 'Two readings.', via: 'terminal', status: 'open', ts: 20 }]).threads[0];
-  assert.deepStrictEqual([both.messages[1].body, both.messages[1].via], ['Two readings.', 'terminal']);
+  // Words and the way there in one event, nothing asked.
+  const both = mergeStoreWithJournal(store, [{ thread: 't1', body: 'Two readings.', via: 'terminal', ts: 20 }]).threads[0];
+  assert.deepStrictEqual([both.messages[1].body, both.messages[1].via, both.messages[1].asked, both.status], ['Two readings.', 'terminal', undefined, undefined]);
 });
 
 check('the repoints key moves with a repoint and with nothing else', () => {
