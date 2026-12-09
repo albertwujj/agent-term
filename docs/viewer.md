@@ -26,7 +26,7 @@ You can comment on documents, reviews and terminal output in the same way ([comm
 
 Links behave differently in documents, reviews, and ordinary web pages; [what a click does](clicks.md#inside-viewers) covers where they take you.
 
-In markdown, if you have a comment, reply or edit waiting to send, following a file link is blocked until you send or discard it; then follow the link again. Leaving the document for the terminal keeps what is waiting, and the terminal shows a reminder of it until it is sent. Web links leave the markdown document open while you visit the browser.
+In markdown, if you have a comment, reply or edit waiting to send, following a file link is blocked until you send or discard it; then follow the link again. Leaving the document for the terminal keeps what is waiting, and the terminal shows a reminder of it until it is sent.
 
 ## Hide or resize
 
