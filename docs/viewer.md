@@ -16,7 +16,7 @@ A markdown document opens rendered, as two pages side by side that you turn inst
 
 To work on one passage, open the document in three columns. The document scrolls in the middle, with the live terminal on one side and the terminal's scrollback on the other. You can ask the agent about the passage and read the answer without leaving it. The terminal stays faint while you read, and comes back when you point at it or type in it, or when the agent asks you something. Your comments on the document and on the terminal go to the agent together.
 
-A table or an image can also open on its own and fill the window. You can comment on and edit a table one cell at a time, as in a spreadsheet, and each note stays with its cell. Images can be zoomed and panned.
+A table or an image can also open on its own and fill the window. You can comment on and edit a table one cell at a time, as in a spreadsheet.
 
 A curated review lets you move between the agent's explanation and the files it wants you to look at. It opens in three columns too.
 
