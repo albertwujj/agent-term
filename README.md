@@ -60,7 +60,7 @@ In the [combined view](docs/viewer.md#combined-view-and-full-view), the document
 
 ### Review changes with context
 
-The agent hands you a **[curated review, rendered](docs/review.md)**, with a narrative you can follow and the parts that need your attention called out; you comment inline, it fixes and replies in place. Like a document, a review has the combined view pictured above, with the terminal on both sides (not shown below).
+The agent hands you a **[curated review, rendered](docs/review.md)**, with a narrative you can follow and the parts that need your attention called out; you comment inline, it fixes and replies in place. Like a document, a review supports the combined view pictured above, with the terminal on both sides (not shown below).
 
 It can leave out routine changes and decisions you have already settled, and flag trade-offs for you to confirm. You can ask the agent to expand any part, or include all changes in the review, with the parts that most need your judgment first.
 
