@@ -4,15 +4,15 @@ The viewer band sits above the prompt and shows what you are working on: the age
 
 You can copy an open image to paste into chat, email, or other apps.
 
-## Open something
+## Find and open a file
 
 Clicking what the agent prints is the usual way in ([what a click does](clicks.md)). `Ctrl/Cmd+Shift+U` opens one without a click: a list of what you opened and what the session has shown, filtered as you type.
 
 Typing also reaches past the session: type a name and nearby files are searched as well, the repo's first, so a file the session never showed can still be opened.
 
-## Find your way around
+## Two or three columns
 
-A markdown document opens rendered, as two pages side by side that you turn instead of scroll.
+A markdown document opens rendered in two columns, as two pages side by side that you turn instead of scroll.
 
 To work on one passage, open the document in three columns. The document scrolls in the middle, with the live terminal on one side and the terminal's scrollback on the other. You can ask the agent about the passage and read the answer without leaving it. The terminal stays faint while you read, and comes back when you point at it or type in it, or when the agent asks you something. Your comments on the document and on the terminal go to the agent together.
 
