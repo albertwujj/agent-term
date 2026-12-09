@@ -326,9 +326,11 @@ function ensureStyles() {
     }
     .${FOCUS_CLASS} > .md-full-view-bar { grid-column: 1; grid-row: 3; }
     .md-full-view-terminal:empty { display: none; }
+    /* 32 px: buttons of 23 with 4.5 above and below. (39 until 2026-12-09,
+       a band heavier than its few buttons.) */
     .md-full-view-bar {
       display: flex; align-items: center; flex: 0 0 auto; gap: 10px;
-      min-height: 26px; padding: 7px 10px; background: #30343c; color: #f0f2f5;
+      min-height: 26px; padding: 4.5px 10px; background: #30343c; color: #f0f2f5;
       font: 13px system-ui, sans-serif;
     }
     .md-full-view-bar .md-bar-hint { padding: 0 2px; font-size: 13px; }
@@ -365,7 +367,7 @@ function ensureStyles() {
        fold a label of two words onto two lines and make the bar taller. */
     .md-full-view-bar button {
       flex: 0 0 auto; white-space: nowrap;
-      padding: 4px 9px; border: 1px solid #696f79; border-radius: 4px;
+      padding: 3px 9px; border: 1px solid #696f79; border-radius: 4px;
       background: #454b55; color: inherit; cursor: pointer; font: inherit; line-height: 15px;
     }
     .md-full-view-bar button:hover { background: #565e6a; }
@@ -378,13 +380,13 @@ function ensureStyles() {
        are this bar's size. */
     .vb-shell.vb-full:not(.hidden) .vb-bar .at-view-sign { width: 15px; height: 15px; }
     .vb-shell.vb-full:not(.hidden) .vb-btn:has(> .at-view-sign) { gap: 5px; }
-    .vb-shell.vb-full:not(.hidden) .vb-btn:has(> .at-view-sign):not(:has(> .at-view-back)) { padding: 4px 8px; }
+    .vb-shell.vb-full:not(.hidden) .vb-btn:has(> .at-view-sign):not(:has(> .at-view-back)) { padding: 3px 8px; }
     .md-full-view-bar button:has(> .at-view-sign):not([hidden]) { display: inline-flex; align-items: center; gap: 5px; }
-    .md-full-view-bar button:has(> .at-view-sign):not(:has(> .at-view-back)) { padding: 4px 8px; }
+    .md-full-view-bar button:has(> .at-view-sign):not(:has(> .at-view-back)) { padding: 3px 8px; }
     /* The band's own buttons, here while the view is over its bar: at this
        bar's size, over the band's rules for each of them. */
     .md-full-view-bar button.vb-btn {
-      width: auto; height: auto; padding: 4px 9px; font: inherit; line-height: 15px;
+      width: auto; height: auto; padding: 3px 9px; font: inherit; line-height: 15px;
       background: #454b55; border-color: #696f79; color: inherit;
     }
     .md-full-view-bar button.vb-btn:hover { background: #565e6a; }

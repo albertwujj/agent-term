@@ -49,16 +49,17 @@ const CSS = `
   box-sizing: border-box;
   opacity: 0.55;
 }
-/* A document or a page filling the window has its bar along the window's
-   bottom (src/viewer-band.js at full, src/full-view.js): the dot is at the
+/* A document, a page or an image filling the window has its bar along the
+   window's bottom (src/viewer-band.js at full, src/full-view.js,
+   src/fullscreen-viewer.js): the dot is at the
    bar's end, level with its buttons, and the bar leaves it room; a toast
    comes up over the bar. */
 body:has(.vb-shell.vb-full.open:not(.hidden), .at-fullscreen-surface) .at-stream-dot {
-  bottom: 15.5px; right: 10px;
+  bottom: 12px; right: 10px;
 }
 :root.at-stream-dot-on .vb-shell.vb-full.open:not(.hidden) .vb-bar,
-:root.at-stream-dot-on .md-full-view-bar { padding-right: 28px; }
-body:has(.vb-shell.vb-full.open:not(.hidden), .at-fullscreen-surface) .at-stream-toast { bottom: 55px; }
+:root.at-stream-dot-on :is(.md-full-view-bar, .at-fullscreen-toolbar) { padding-right: 28px; }
+body:has(.vb-shell.vb-full.open:not(.hidden), .at-fullscreen-surface) .at-stream-toast { bottom: 48px; }
 .at-stream-toast {
   position: fixed;
   bottom: 24px;

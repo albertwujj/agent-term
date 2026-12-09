@@ -288,13 +288,13 @@ function ensureBandStyles() {
     .vb-shell.vb-full:not(.hidden) .vb-bar {
       /* The hue's line is over it: a pixel under the buttons as well keeps
          them level with the full views'. */
-      flex-basis: 39px; gap: 10px; padding: 0 10px 1px; border-bottom: 0;
+      flex-basis: 32px; gap: 10px; padding: 0 10px 1px; border-bottom: 0;
       font: 13px system-ui, sans-serif;
     }
     .vb-shell.vb-full:not(.hidden) .vb-bar.vb-hot { background: #3a3f48; }
     .vb-shell.vb-full:not(.hidden) :is(.vb-bar-left, .vb-bar-right) { gap: 10px; }
     .vb-shell.vb-full:not(.hidden) .vb-btn {
-      width: auto; height: auto; padding: 4px 9px;
+      width: auto; height: auto; padding: 3px 9px;
       border-color: #696f79; background: #454b55; color: #f0f2f5;
       font: inherit; line-height: 15px;
     }

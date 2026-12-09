@@ -1,3 +1,5 @@
+const { raiseAll } = require('./top-layer');
+
 function createFullscreenViewer() {
   let current = null;
 
@@ -62,6 +64,7 @@ function createFullscreenViewer() {
     if (window.pty?.viewsFillWindow && typeof panel.showPopover === 'function') {
       panel.setAttribute('popover', 'manual');
       panel.showPopover();
+      raiseAll(); // the hub's dot and a toast are over it, as over a view
     } else {
       panel.requestFullscreen?.().catch(() => {});
     }
@@ -89,11 +92,11 @@ function ensureStyles() {
     .at-fullscreen-viewer:popover-open { top: var(--at-view-top, 0px); }
     .at-fullscreen-toolbar {
       display: flex; align-items: center; justify-content: flex-end;
-      flex-wrap: wrap; flex: 0 0 auto; gap: 6px; padding: 7px 10px; background: #30343c;
+      flex-wrap: wrap; flex: 0 0 auto; gap: 6px; padding: 4.5px 10px; background: #30343c;
     }
     .at-fullscreen-toolbar button {
-      padding: 4px 9px; border: 1px solid #696f79; border-radius: 4px;
-      background: #454b55; color: inherit; cursor: pointer; font: inherit;
+      padding: 3px 9px; border: 1px solid #696f79; border-radius: 4px;
+      background: #454b55; color: inherit; cursor: pointer; font: inherit; line-height: 15px;
     }
     .at-fullscreen-toolbar button:hover { background: #565e6a; }
   `;

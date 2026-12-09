@@ -2737,6 +2737,14 @@ is one place on the screen. The hub's dot (`src/stream/stream-indicator.js`),
 whose corner the bar now covers, is at the bar's end over either view,
 level with the buttons, with room left for it; it and its toasts are
 raised over a full view (`src/top-layer.js`).
+
+The bar is 32 px since later that day, with buttons of 23: at 39, with
+the same buttons in it, it was a heavier dark band under the light page
+than its three or four buttons needed (the user asked for it narrower;
+34, 32 and 30 were tried on the demo frame, and at 30 the buttons' text
+was squeezed). The image's bar (`src/fullscreen-viewer.js`) is the same
+size, and the dot is raised over it too and has room at its end, which
+it lacked before: the image used to cover it.
 In code, "column" is still the document's column in that view
 (`md-column-focus`, `enterColumnFocus`, `isColumnView`), which it is.
 
