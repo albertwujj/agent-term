@@ -4,7 +4,7 @@ The viewer band sits above the prompt and shows what you are working on: the age
 
 You can copy an open image to paste into chat, email, or other apps.
 
-## How to open
+## Find and open a file
 
 Clicking what the agent prints is the usual way in ([what a click does](clicks.md)). `Ctrl/Cmd+Shift+U` opens one without a click: a list of what you opened and what the session has shown, filtered as you type.
 
