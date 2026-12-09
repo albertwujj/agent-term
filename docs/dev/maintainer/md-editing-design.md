@@ -2755,6 +2755,17 @@ width by its own stylesheet
 one column"), and its place is kept across the change of width
 (`KEEP_PLACE`: the first block in sight is put back where it was).
 
+A double click on the review page's ground, beside its cards, is the
+document's double click beside its text (2026-12-09): the three columns
+with the block it was level with in their middle, and in them that block
+brought to the middle, smoothly. The page finds the block (of those the
+height crosses, the nearest across, so beside a change shown side by side
+it is the click's side and not a thread under the other side's line) and
+holds it; the host opens the view and says when (`rv-column-at`,
+`rv-centre`). The place kept across the change of width stands down for it,
+as for a thread shown (`rvPlaceGiven`, which was `rvThreadShown`). The
+centre is the browser's, under the page's own `scroll-padding-top`.
+
 **The view is the reader's, across both viewers.** Asked for, it is how
 reviews open until the band's page is asked for again: the band rolled up
 comes back in it, and the next review opens in it. A review opened while a

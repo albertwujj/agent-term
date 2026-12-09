@@ -228,7 +228,7 @@ function createWebViewer({
     band.barRight.appendChild(imageCopy.button);
     // A review's other view (web-column-view.js); shown for a review only.
     columnBtn = signViewButton(band.makeBtn('',
-      `${VIEW_NAMES.column}: the review in one column, with the terminal on both sides`,
+      `${VIEW_NAMES.column}: the review in one column, with the terminal on both sides (or double-click beside a block)`,
       () => { enterColumn(); }), 'column');
     columnBtn.classList.add('web-three-columns');
     columnBtn.hidden = true;
@@ -391,8 +391,9 @@ function createWebViewer({
     }
     if (!kept) return false;
     const put = () => {
-      // A thread shown meanwhile (showThread) is the place now.
-      if (Date.now() - Number(document.documentElement.dataset.rvThreadShown || 0) < 2000) return;
+      // A place given meanwhile (a thread shown, a block double-clicked
+      // beside: web-viewer-preload.js) is the place now.
+      if (Date.now() - Number(document.documentElement.dataset.rvPlaceGiven || 0) < 2000) return;
       let el = kept.el;
       // An unchanged line is written once in a diff of one column.
       if (!el.getBoundingClientRect().height && el.parentElement) {
@@ -433,6 +434,22 @@ function createWebViewer({
       return true;
     });
     return true;
+  }
+  // A double click on the page's ground beside a block ('rv-column-at'):
+  // the three columns with the block in their middle, as beside a
+  // document's text (markdown-viewer.js, blockBeside); in them it comes to
+  // the middle. The page holds the block and puts it there when told.
+  function columnAt() {
+    if (column.isOn()) {
+      try { view.send('rv-centre', { smooth: true }); } catch {}
+      return;
+    }
+    if (!enterColumn() || !entering) return;
+    const target = view;
+    entering.then((on) => {
+      if (!on || view !== target || !column.isOn()) return;
+      try { view.send('rv-centre', { smooth: false }); } catch {}
+    });
   }
   function resumeColumn(options) {
     if (reviewLayout !== 'column') return false;
@@ -522,6 +539,7 @@ function createWebViewer({
         if (typeof message === 'string') window.pty.reportDiagnostic('webview ' + message);
       }
       if (e.channel === 'rv-find' && band.isOpen()) openFind();
+      if (e.channel === 'rv-column-at' && band.isOpen() && isReview()) columnAt();
       // A thread's row asks for its reference in the terminal; the page is
       // told whether it was there, and says so when it is not.
       if (e.channel === 'rv-reveal-ref') {

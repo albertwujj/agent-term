@@ -576,6 +576,67 @@ try {
   await shot('04-back-in-columns');
   console.log('PASS left for the terminal alone, the review comes back in the three columns');
 
+  // --- a double click beside a block: the three columns, with it in their middle ---
+  {
+    // Where a block is level with the page's ground, beside its card: the
+    // point, and whether the ground is what is there.
+    const beside = (selector, side) => inReview(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      const r = el.getBoundingClientRect();
+      const card = el.closest('.card').getBoundingClientRect();
+      const x = ${JSON.stringify(side)} === 'left' ? card.left / 2 : (card.right + document.documentElement.clientWidth) / 2;
+      const y = r.top + r.height / 2;
+      const hit = document.elementFromPoint(x, y);
+      return { x, y, ground: !!hit && (hit === document.body || hit.tagName === 'MAIN') };
+    })()`);
+    // How far the block's middle is from the middle of what the page shows:
+    // over a scrollbar along its bottom, if it has one, and under the
+    // page's own scroll padding at its top.
+    const offCentre = (selector) => inReview(`(() => {
+      const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+      const pad = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+      return Math.round(r.top + r.height / 2 - (pad + (document.documentElement.clientHeight - pad) / 2));
+    })()`);
+    await page.locator('.vb-content .md-full-view-pages').click();
+    await waitFor(async () => { const y = await state(); return !y.column && y.open; }, 'not on the band\'s page');
+    await waitFor(async () => (await layout()).width > 900, 'the page did not get the band\'s width back');
+    // The page has settled into it: the reader's place is kept for a moment
+    // after a change of width (web-viewer.js, KEEP_PLACE).
+    await sleep(1700);
+    const LINE = 'td.code[data-side="new"][data-line="9"]';
+    // The line low on the page, away from its middle.
+    await inReview(`(() => {
+      const r = document.querySelector(${JSON.stringify(LINE)}).getBoundingClientRect();
+      scrollBy(0, r.top - innerHeight * 0.8);
+      return 1;
+    })()`);
+    assert.ok(Math.abs(await offCentre(LINE)) > 40, 'the line is away from the middle to begin with');
+    let at = await beside(LINE, 'right');
+    assert.ok(at.ground, `beside the line, right of its card, is the page's ground (${JSON.stringify(at)})`);
+    s = await state();
+    // The pointer comes onto the page before it presses, as a hand's does:
+    // here a press as the pointer arrives from the window does not reach it.
+    await page.mouse.move(s.page.left + at.x - 40, s.page.top + at.y);
+    await sleep(150);
+    await page.mouse.move(s.page.left + at.x, s.page.top + at.y);
+    await sleep(150);
+    await page.mouse.dblclick(s.page.left + at.x, s.page.top + at.y);
+    s = await waitFor(async () => { const x = await state(); return x.column && x.docked && x; }, 'a double click beside a block did not open the three columns');
+    await waitFor(async () => Math.abs(await offCentre(LINE)) <= 2, `the block is not in the middle of the column (${await offCentre(LINE)})`, 5000);
+    assert.equal(await inReview('String(getSelection())'), '', 'nothing is selected by it');
+    await shot('06-double-click-beside');
+    // In the columns: another block comes to the middle.
+    const OTHER = 'td.code[data-side="old"][data-line="3"]';
+    at = await beside(OTHER, 'left');
+    assert.ok(at.ground, `in the column, left of the card, is the page's ground (${JSON.stringify(at)})`);
+    assert.ok(Math.abs(await offCentre(OTHER)) > 40, 'the other block is away from the middle to begin with');
+    s = await state();
+    await page.mouse.dblclick(s.page.left + at.x, s.page.top + at.y);
+    await waitFor(async () => Math.abs(await offCentre(OTHER)) <= 2, `in the columns the block did not come to the middle (${await offCentre(OTHER)})`, 5000);
+    assert.ok((await state()).column, 'and the columns stay');
+    console.log('PASS a double click beside a block opens the three columns with it in their middle, and in them brings it there');
+  }
+
   assert.deepEqual(errors, [], 'no page errors');
   console.log('PASS review-column');
 } finally {

@@ -115,6 +115,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     bindSelection();
     keepDragAnchor();
     bindDoubleClick();
+    bindDoubleClickBeside();
     bindCommitEditing();
     bindSymbolScan();
     bindEscape();
@@ -366,6 +367,66 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       sel.addRange(range);
       refreshQuoteButton();
     });
+  }
+
+  // A double click on the page's ground, beside its cards and headings, asks
+  // for the three columns with the block it was level with in their middle,
+  // and in them brings that block there: the document's double click beside
+  // its text (markdown-viewer.js, blockBeside). The host opens the columns,
+  // or is in them, and says when ('rv-centre'); until then the block is held.
+  // On the text itself a double click stays the paragraph's (bindDoubleClick).
+  let besideBlock = null;
+  function bindDoubleClickBeside() {
+    document.addEventListener('dblclick', function (e) {
+      if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target;
+      if (!(t === document.body || t === document.documentElement || (t && t.tagName === 'MAIN'))) return;
+      const block = blockLevelWith(e.clientX, e.clientY);
+      if (!block) return;
+      e.preventDefault();
+      try { window.getSelection().removeAllRanges(); } catch (_) {}
+      besideBlock = { el: block, at: Date.now() };
+      // The host keeps the reader's place across the change of width
+      // (web-viewer.js, KEEP_PLACE): this block is the place instead.
+      document.documentElement.dataset.rvPlaceGiven = String(Date.now());
+      try { ipcRenderer.sendToHost('rv-column-at'); } catch (_) {}
+    });
+    ipcRenderer.on('rv-centre', function (_e, opts) {
+      const held = besideBlock;
+      besideBlock = null;
+      if (!held || Date.now() - held.at > 5000 || !held.el.isConnected) return;
+      const el = held.el;
+      document.documentElement.dataset.rvPlaceGiven = String(Date.now());
+      el.scrollIntoView({ block: 'center', behavior: opts && opts.smooth ? 'smooth' : 'auto' });
+      // A page that has just been given the columns' width is still laying
+      // itself out: it is centred again as it settles.
+      const recentre = function () {
+        requestAnimationFrame(function () { if (el.isConnected) el.scrollIntoView({ block: 'center' }); });
+      };
+      window.addEventListener('resize', recentre);
+      setTimeout(function () { window.removeEventListener('resize', recentre); }, 1500);
+    });
+  }
+  // The block level with the point (x, y), beside the cards: of those the
+  // height crosses, the nearest across, so that beside a change shown side
+  // by side it is the side the click is on (a thread under a line of the
+  // other side can be level with it); of those as near, the deepest, which
+  // comes last. Failing any, the nearest on the screen.
+  function blockLevelWith(x, y) {
+    let crossing = null;
+    let nearest = null;
+    for (const el of document.querySelectorAll('main :is(h1,h2,h3,h4,h5,h6,p,li,pre,td.code,.rv-thread)')) {
+      const r = el.getBoundingClientRect();
+      if (!r.height || r.bottom <= 0 || r.top >= window.innerHeight) continue;
+      const across = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+      if (y >= r.top && y <= r.bottom) {
+        if (!crossing || across <= crossing.across + 1) crossing = { el, across: Math.min(across, crossing ? crossing.across : across) };
+        continue;
+      }
+      const away = y < r.top ? r.top - y : y - r.bottom;
+      if (!nearest || away < nearest.away) nearest = { el, away };
+    }
+    return crossing ? crossing.el : nearest && nearest.el;
   }
 
   // In this <webview>, Chromium can lose a drag's starting point when the
@@ -895,7 +956,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     if (!card) return;
     // The reader's place kept across a change of view (web-viewer.js,
     // KEEP_PLACE) gives way to the card.
-    document.documentElement.dataset.rvThreadShown = String(Date.now());
+    document.documentElement.dataset.rvPlaceGiven = String(Date.now());
     card.scrollIntoView({ block: 'center' });
     pulseEl(card);
     // A page brought up for it is still taking its width (the three
