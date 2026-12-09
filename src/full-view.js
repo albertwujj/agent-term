@@ -56,15 +56,17 @@ const { raiseAll } = require('./top-layer');
 const VIEW_NAMES = { pages: 'Two columns', column: 'Three columns', table: 'Table only', terminal: 'Terminal only' };
 // A button that goes to a view wears the view's sign, where it wore its
 // name (until 2026-12-07): a prompt for the terminal, an open book for the
-// two pages that turn, a page between two columns for the three, a grid
-// for a table alone. Four words in a row of buttons were a line to read at
+// two pages that turn, a frame in three panes, the middle the widest, for
+// the three (a page between two loose strokes until 2026-12-09, which read
+// as stray marks beside the closed shapes of the rest), a grid for a table
+// alone. Four words in a row of buttons were a line to read at
 // each glance; a sign is found where it was last time. The name is still
 // the button's (aria-label) and the first words of its hint. Drawn on a 16
 // by 16 grid in the ink of the button they are on.
 const VIEW_SIGNS = {
   terminal: '<rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M4.5 6l2.5 2-2.5 2M8.5 10.5h3"/>',
   pages: '<path d="M8 4.2C6.6 3.2 4.6 2.8 1.8 3v9.6c2.8-.2 4.8.2 6.2 1.2 1.4-1 3.4-1.4 6.2-1.2V3c-2.8-.2-4.8.2-6.2 1.2zM8 4.2v9.6"/>',
-  column: '<rect x="4.8" y="1.5" width="6.4" height="13" rx="1.4"/><path d="M6.9 6h2.2M6.9 10h2.2M2 3.5v9M14 3.5v9"/>',
+  column: '<rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M5 2.5v11M11 2.5v11"/>',
   table: '<rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M1.5 6.5h13M6 2.5v11"/>',
 };
 function viewSign(view) {

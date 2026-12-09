@@ -2712,9 +2712,16 @@ document, the terminal. The views are named for what is on the screen
 both of the terminal's columns (under about 1,480 points at the default
 font) the view has the document and one column of the terminal, and keeps
 its name: the alternative was a name that changes with the window. The sign
-is the old one, a page, between two strokes (`VIEW_SIGNS`); three bars of
-equal weight read as three columns of anything, and a frame cut in three
-read as the table's sign. The band button's class is `md-three-columns`.
+was the old one, a page between two strokes, until 2026-12-09, when the
+user found it did not look right: the loose strokes read as stray marks
+beside the bar's closed shapes. It is now a frame in three panes, the
+middle the widest (`VIEW_SIGNS`). Rendered beside the table's sign in the
+bar it stays apart from it, vertical panes against a header row and a
+column. Not taken: three panes apart and three bars of near weight (read
+as bars of anything), a taller middle page between two short panels
+(reads as a phone buzzing), the middle pane shaded (the one filled sign
+among line drawings), text lines in the middle (crowded at 15 px). The
+band button's class is `md-three-columns`.
 In code, "column" is still the document's column in that view
 (`md-column-focus`, `enterColumnFocus`, `isColumnView`), which it is.
 
