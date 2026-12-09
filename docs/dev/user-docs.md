@@ -24,6 +24,7 @@ When unsure, leave it out. The reader will find it on screen, and a page that co
 ## How to write it
 
 - Use plain, ordinary sentences, the way you would say it to someone. If the plain way takes a few more words, use them. Keep the page short by leaving details out, not by packing sentences.
+- Say what happens, not what doesn't. "Read the answer without leaving it" makes the reader work out what happens from what doesn't; "see the agent's changes and replies right there" says it.
 - Say one thing per sentence. A sentence that needs a colon, a semicolon and a parenthesis to hold together should be split, or trimmed.
 - Choose the specific word. A review shows "the code" the agent wants you to look at, not "the files".
 
