@@ -1459,16 +1459,15 @@ function createMarkdownViewer({
   requestRunbookClone,
   readMarkdownThreads,
   addMarkdownThreadMessage,
-  remindMarkdownThread,
-  // terminalRefs: reveal(number) shows a reference in the terminal;
-  // asked(source, keys, { baseline }) hears what the agent has asked, for
-  // the terminal's sides beside the view (asked-wake.js).
+  // terminalRefs: reveal(number) shows a reference in the terminal.
   // The terminal beside a view's document (renderer.js): state() is what
   // the view's bar says of it, { paused, waiting, comments, reachable };
   // next() opens the next comment waiting on it, send() sends them when
   // nothing of the document's goes with them, resume() lets held output go.
   terminalComments,
   terminalRefs,
+  // Is the agent in the terminal at work on a turn (main's isWorking)?
+  agentWorking = () => false,
   showToast: showAppToast,
   openURL,
   openDocPath,
@@ -1511,8 +1510,8 @@ function createMarkdownViewer({
     replyDrafts: new Map(), // thread id → reply text typed and clicked away (rests as a row in the card)
     resolvedExpanded: new Set(), // block anchorIds whose resolved history is unfolded to lines
     expandedThreads: new Set(), // thread ids opened from a resolved/waiting line into a full card
+    foldedFresh: new Set(), // thread ids whose new answer was folded by hand (answerShowsCard)
     cellGaps: new Set(), // table cells (editKey) whose notes were opened under their row by hand
-    remindingThreads: new Set(), // open-token + thread id; shared by both article copies
     editing: null, // open block-editor session
     // A user edit is a comment: strike-in-place marks (<del>/<ins>) over the
     // FROZEN rendered block. The document source is never mutated by an edit. The
@@ -3275,6 +3274,7 @@ function createMarkdownViewer({
       state.threadStoreSig = sig;
       state.threadStore = data;
       syncChangeAgeToStoreTurn(data);
+      noteSessionTurn(data);
       // The agent's new words are new content; the first read after an open
       // only sets the baseline.
       const marks = agentMarks(data);
@@ -3329,6 +3329,19 @@ function createMarkdownViewer({
     state.threadStoreSig = JSON.stringify(data);
     state.agentMarks = agentMarks(data);
     syncChangeAgeToStoreTurn(data);
+    noteSessionTurn(data);
+  }
+
+  // The store's turn, and the time, when this window first read each
+  // document: a later turn means you sent from here since, and an answer
+  // written later came while you were here (answerIsFresh). Kept across
+  // closing and reopening the document, as the review's is in main
+  // (reviewSendState).
+  const sessionBase = new Map();
+  function noteSessionTurn(store) {
+    const doc = state.resolvedPath || state.filePath;
+    if (!doc || !store || sessionBase.has(doc)) return;
+    sessionBase.set(doc, { turn: Number.isFinite(store.turn) ? store.turn : 0, at: Date.now() });
   }
 
   // { struck: true } counts struck text too: on-screen text, the editing
@@ -5689,6 +5702,7 @@ function createMarkdownViewer({
     unseen.reset();
     state.threadRenderPending = false;
     state.resolvedExpanded = new Set();
+    state.foldedFresh = new Set();
     state.cellGaps = new Set();
     state.editing = null;
     state.blockOverlays = new Map();
@@ -8052,18 +8066,28 @@ function createMarkdownViewer({
     return !!(first && first.author === 'user' && parseEditEnvelope(first.body));
   }
 
-  // Sent edits stay in place until the agent answers them. That completion
-  // survives a follow-up sending the conversation back: its old suggestion
-  // must never cover the current document again.
+  // Sent edits stay in place until the agent is done with them. It replies
+  // as soon as it is ready, before its change if need be (contract.md), so
+  // an edit first answered in the round under way keeps its marks while
+  // the agent is still at work; one it declines clears when its turn ends.
+  // The marks give way to the change itself as soon as it lands: they no
+  // longer fit the block's text, and a block written after you sent the
+  // edit gets no box over it either (editLandedIn). A write elsewhere in
+  // the document leaves them. That completion survives a follow-up sending
+  // the conversation back: its old suggestion must never cover the current
+  // document again.
   function isUnconsumedEditThread(thread) {
     if (!isEditThread(thread)) return false;
-    return !threadHasBeenAnswered(thread);
+    if (!threadHasBeenAnswered(thread)) return true;
+    const first = thread.messages.find((m) => m && m.author === 'agent');
+    const store = state.threadStore;
+    const turn = store && Number.isFinite(store.turn) ? store.turn : 0;
+    return first.turn === turn && agentWorking();
   }
 
   // Has the document been written, at `mtimeMs`, since the user sent this
-  // edit? The agent changes the document, then replies (contract.md), so
-  // the change can be on the page a moment before the reply: from then the
-  // page shows the document as written, not the edit's box over it.
+  // edit? From then the page shows the document as written, not the
+  // edit's marks or its box over it.
   function editLandedIn(thread, mtimeMs) {
     if (!Number.isFinite(mtimeMs)) return false;
     const msgs = Array.isArray(thread.messages) ? thread.messages : [];
@@ -8075,15 +8099,47 @@ function createMarkdownViewer({
   }
 
   // An open thread, awaiting the agent, rests as a line, and shows its full
-  // card once opened by hand.
+  // card once opened by hand; a fresh answer stands as its card.
   function openThreadShowsCard(thread) {
-    return state.expandedThreads.has(thread.id);
+    return state.expandedThreads.has(thread.id) || answerShowsCard(thread);
+  }
+
+  // An answer in the latest round that you have not read: the agent's
+  // latest reply carries the store's current turn, and either a send of
+  // yours from this window moved the turn past where it stood when the
+  // window first read the document, or the reply came after that read,
+  // while you were here. The agent replies as soon as it is ready, before
+  // its change if need be (contract.md), so the answer is what you came
+  // back for: it keeps its card until your next Send, then folds into its
+  // block's history, the rule a review's answers follow
+  // (web-viewer-preload.js). An answer already there when the window first
+  // read the document starts folded.
+  function answerIsFresh(thread) {
+    if (!isThreadResolved(thread)) return false;
+    const store = state.threadStore;
+    const turn = store && Number.isFinite(store.turn) ? store.turn : 0;
+    const base = sessionBase.get(state.resolvedPath || state.filePath);
+    if (!base) return false;
+    const msgs = Array.isArray(thread.messages) ? thread.messages : [];
+    const reply = msgs.slice().reverse().find((m) => m && m.author === 'agent');
+    if (!reply || reply.turn !== turn) return false;
+    return turn > base.turn || (Number.isFinite(reply.ts) && reply.ts > base.at);
+  }
+
+  // A fresh answer stands as its card unless you folded it by hand.
+  function answerShowsCard(thread) {
+    return answerIsFresh(thread) && !state.foldedFresh.has(thread.id);
   }
 
   // Open or fold one thread by hand. A row opens into its card.
   function setThreadCardOpen(thread, open) {
-    if (open) state.expandedThreads.add(thread.id);
-    else state.expandedThreads.delete(thread.id);
+    if (open) {
+      state.expandedThreads.add(thread.id);
+      state.foldedFresh.delete(thread.id);
+    } else {
+      state.expandedThreads.delete(thread.id);
+      if (answerIsFresh(thread)) state.foldedFresh.add(thread.id);
+    }
   }
 
   // A Send moves no band, and ends its wait on the agent's earlier writes
@@ -8562,47 +8618,7 @@ function createMarkdownViewer({
       openThreadReply(card, thread);
     });
     actions.append(reply);
-    if (!composing && threadAwaitsAgent(thread) && typeof remindMarkdownThread === 'function') {
-      const remind = document.createElement('button');
-      remind.type = 'button';
-      remind.className = 'md-thread-remind';
-      remind.dataset.mdRemindThread = thread.id;
-      remind.textContent = 'Remind agent';
-      remind.disabled = state.remindingThreads.has(`${state.openToken}:${thread.id}`);
-      remind.addEventListener('click', (event) => {
-        event.stopPropagation();
-        remindThread(thread);
-      });
-      actions.append(remind);
-    }
     return actions;
-  }
-
-  async function remindThread(thread) {
-    const openToken = state.openToken;
-    const key = `${openToken}:${thread.id}`;
-    if (state.remindingThreads.has(key)) return;
-    state.remindingThreads.add(key);
-    const disable = (value) => {
-      for (const button of state.shell.querySelectorAll('.md-thread-remind')) {
-        if (button.dataset.mdRemindThread === thread.id) button.disabled = value;
-      }
-    };
-    disable(true);
-    try {
-      const result = await remindMarkdownThread({ docPath: state.resolvedPath || state.filePath, threadId: thread.id });
-      if (!isOpen() || state.openToken !== openToken) return;
-      if (!result || !result.success) throw new Error((result && result.error) || 'Could not remind agent');
-      adoptThreadStore(result.data);
-      scheduleThreadLayerRender();
-      if (typeof showToast === 'function') showToast(!result.sent ? 'Thread updated'
-        : result.toPrompt ? 'In the prompt — finish and press Enter' : 'Reminder sent');
-    } catch (e) {
-      if (isOpen() && state.openToken === openToken && typeof showToast === 'function') showToast(e.message || 'Could not remind agent');
-    } finally {
-      state.remindingThreads.delete(key);
-      if (state.openToken === openToken) disable(false);
-    }
   }
 
   function refreshThreadFoot(card, thread, opts) {
@@ -8702,7 +8718,7 @@ function createMarkdownViewer({
               // waiting comment, so it rests as the same bordered row (click reads
               // the thread back; the card folds again on click). The row and the
               // seal pulse together while the agent works. Even without a note,
-              // the row gives access to Reply and Remind agent.
+              // the row gives access to Reply.
               sealed.classList.add('md-await-agent');
               insertCommentFlowElementAfterTarget(target, stampThreadCell(
                 stampKeepKey(nameRowCell(buildOpenThreadElement(thread, false, { skipEnvelope: true }), target, sealed), `thread:${thread.id}`),
@@ -8728,19 +8744,22 @@ function createMarkdownViewer({
               continue;
             }
           }
-          // Threads asking the user render in full — that is the
-          // user's worklist; ones awaiting the agent rest as a line. Resolved
-          // ones are held back and emitted below, grouped per block.
-          if (isThreadResolved(thread)) {
+          // Threads awaiting the agent rest as a line, and a fresh answer
+          // stands as its card (answerIsFresh). Other answered ones are held
+          // back and emitted below, grouped per block.
+          const answered = isThreadResolved(thread);
+          if (answered && !answerShowsCard(thread)) {
             const key = (target && getAnchorIdForTarget(target)) || ORPHAN_THREAD_KEY;
             if (!resolvedByBlock.has(key)) resolvedByBlock.set(key, { target, threads: [] });
             resolvedByBlock.get(key).threads.push(thread);
             continue;
           }
-          // In a table, the cell an open thread is about wears the sent mark,
+          // Sent again: a fold by hand was of the answer before.
+          if (!answered) state.foldedFresh.delete(thread.id);
+          // In a table, the cell a sent thread is about wears the sent mark,
           // and the thread opens under that cell's row.
           const about = target ? threadCellIn(target, thread) : null;
-          if (target) markSentCell(about, thread, true);
+          if (target && !answered) markSentCell(about, thread, true);
           const el = stampThreadCell(stampKeepKey(buildOpenThreadElement(thread, !target), `thread:${thread.id}`),
             thread, target, about);
           // Card-on-show is buildOpenThreadElement's own condition: the
@@ -9194,6 +9213,7 @@ function createMarkdownViewer({
     unseen.reset();
     state.threadRenderPending = false;
     state.resolvedExpanded = new Set();
+    state.foldedFresh = new Set();
     state.cellGaps = new Set();
     state.editing = null;
     state.blockOverlays = new Map();
@@ -11697,6 +11717,9 @@ function createMarkdownViewer({
     // The terminal in the view has something else to say in the view's bar
     // (terminalComments.state).
     terminalChanged: () => syncFullViewPending(),
+    // The agent's turn started or ended: a sent edit answered in it gives
+    // way once the turn ends (isUnconsumedEditThread).
+    agentWorkingChanged: () => { if (state.shell && band.isOpen()) scheduleThreadLayerRender(); },
     // A press on the terminal beside the document settles a comment being
     // written in it as a click elsewhere in the document does (renderer.js).
     restOpenComment: () => { if (state.shell && band.isOpen()) settleActiveCardForClick(); },

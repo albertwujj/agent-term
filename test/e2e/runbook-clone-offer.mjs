@@ -224,14 +224,13 @@ async function main() {
     fs.appendFileSync(store.replace(/-comments\.json$/, '-agent.jsonl'), JSON.stringify({
       thread: threadId, body: 'Tightened it.', ts: Date.now(), turn: data.turn,
     }) + '\n');
-    // Answered, the thread rests as its line: open its card for its Reply.
-    const answeredLine = page.locator(`.md-spread-pane.primary .md-thread-resolved-line[data-md-keep-key="thread:${threadId}"]`);
-    await answeredLine.waitFor();
+    // Answered while the reader is here, it stands as its card, Reply on it.
+    const answeredCard = page.locator(`.md-spread-pane.primary .md-thread-card[data-md-keep-key="thread:${threadId}"]`);
+    await answeredCard.waitFor();
     if (!(await bandFull())) {
       await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('viewer-shortcut', 'size'));
       await sleep(400);
     }
-    await answeredLine.click();
     const replyButton = page.locator('.md-spread-pane.primary .md-thread-card button', { hasText: /^Reply$/ });
     await replyButton.waitFor();
     await replyButton.click();

@@ -57,6 +57,9 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   // thread missing from this set was answered after the user last handed
   // work over, so they have not read it yet.
   let answeredAtSend = new Set();
+  // When this session first read the review (main.js reviewSendState): an
+  // answer written after it arrived while the user was here.
+  let sessionStart = 0;
 
   // The store's own send counter, ticked once per user send (md's `turn`).
   function storeTurn() { return Number.isFinite(store.turn) ? store.turn : 0; }
@@ -84,7 +87,6 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   // disclosure by default (less clutter); this remembers the ones clicked open.
   // Guest-local, so a full reload re-collapses them — the intended default.
   const expandedSet = new Set();
-  const remindingThreads = new Set();
   // Resolved threads the user folded by hand, overriding the keep-open below.
   // Guest-local like expandedSet, and cleared by a full reload the same way.
   const collapsedSet = new Set();
@@ -189,6 +191,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       if (res && res.success) {
         sessionFirstTurn = res.sessionFirstTurn || 0;
         answeredAtSend = new Set(res.answeredAtSend || []);
+        sessionStart = res.sessionStart || 0;
       }
       renderAndTrack(opts && opts.pulse);
     }).catch(function () { renderAndTrack(false); });
@@ -1294,7 +1297,12 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     // A decision's confirm has nothing to read in its answer: the package
     // records it, and the agent's reply only acknowledges it.
     const answeredWord = (t.messages || []).filter(function (m) { return (m.author || 'user') === 'user'; }).pop();
-    const answeredUnread = answered && !!sessionFirstTurn && !answeredAtSend.has(t.id)
+    // An answer that came while the user was here, with no send this
+    // session, is unread too: one to a correction typed in the terminal,
+    // or to a send from before a relaunch.
+    const answer = (t.messages || []).filter(function (m) { return m.author === 'agent'; }).pop();
+    const arrivedHere = !!answer && Number.isFinite(answer.ts) && sessionStart > 0 && answer.ts > sessionStart;
+    const answeredUnread = answered && (!!sessionFirstTurn || arrivedHere) && !answeredAtSend.has(t.id)
       && !collapsedSet.has(t.id) && !isConfirmMessage(answeredWord);
     // Words of the user's still to send keep the card open, answered or not:
     // a follow-up typed, or a decision's confirm that joined the thread.
@@ -1342,8 +1350,8 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     // newer than the sent boundary): moving away from a composer commits the
     // comment to the store with no composer left, so the card must offer the
     // ping. Once covered by a send it rests as "awaiting agent" — the md
-    // viewer's model. Remind agent retries a sent thread explicitly; a fresh
-    // follow-up moves past the boundary and brings Send back.
+    // viewer's model. A follow-up moves past the boundary and brings Send
+    // back.
     // Discard is the way back out of a comment you did not mean to leave:
     // click-away commits to the store with no composer left behind, so the
     // card has to carry the undo — there is no empty-the-box delete here the
@@ -1361,8 +1369,6 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     div.innerHTML = badge + lost + moved + quote + msgs
       + '<div class="rv-thread-actions">'
       + '<button class="rv-link" data-act="' + (editable ? 'edit' : 'comment') + '">' + (editable ? 'Edit' : 'Comment') + '</button>'
-      + (waiting && threadAwaitsAgent(t) ? '<button class="rv-link" data-act="remind"'
-        + (remindingThreads.has(t.id) ? ' disabled' : '') + '>Remind agent</button>' : '')
       + (needsSend ? '<button class="rv-link" data-act="send">' + esc(sendLabel(0)) + '</button>' : '')
       + (needsSend ? '<button class="rv-link" data-act="toprompt" title="' + esc(toPromptAction(function(){}).title) + '">To prompt</button>' : '')
       + (discardable ? '<button class="rv-link" data-act="discard">' + (editParsed ? 'Discard edit' : 'Discard') + '</button>' : '')
@@ -1389,8 +1395,6 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
         try { ipcRenderer.sendToHost('rv-reveal-ref', t.ref); } catch {}
       };
     });
-    const remindBtn = div.querySelector('[data-act=remind]');
-    if (remindBtn) remindBtn.onclick = function () { remindThread(t.id, remindBtn); };
     const editBtn = div.querySelector('[data-act=edit]');
     if (editBtn) editBtn.onclick = function () { openPendingEdit(div, t); };
     const sendBtn = div.querySelector('[data-act=send]');
@@ -1640,31 +1644,6 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     toast(okMsg);
     try { ipcRenderer.sendToHost(channel, detail || {}); } catch {}
     return true;
-  }
-
-  async function remindThread(threadId, button) {
-    if (remindingThreads.has(threadId)) return;
-    remindingThreads.add(threadId);
-    button.disabled = true;
-    try {
-      const res = await ipcRenderer.invoke('rv-remind-agent', { commentsUrl: commentsUrl, threadId: threadId });
-      if (!res || !res.success) { toast((res && res.error) || 'Could not remind agent'); return; }
-      store = res.data;
-      renderAndTrack(false);
-      if (!res.sent) { toast('Thread updated'); return; }
-      pingFinished(res, res.toPrompt ? 'rv-to-prompt' : 'rv-nudged',
-        res.toPrompt ? 'In the prompt — finish and press Enter' : 'Reminder sent');
-    } catch (e) {
-      toast(e.message || 'Could not remind agent');
-    } finally {
-      remindingThreads.delete(threadId);
-      // The refreshed card may have replaced the original button.
-      document.querySelectorAll('.rv-thread').forEach(function (card) {
-        if (card.getAttribute('data-rv-tid') !== threadId) return;
-        const current = card.querySelector('[data-act=remind]');
-        if (current) current.disabled = false;
-      });
-    }
   }
 
   // Ping the agent: pastes a pointer prompt ("read the N open threads in

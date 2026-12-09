@@ -3004,9 +3004,8 @@ in the terminal untracked. A thread has no status now (agent-threads'
 
 - **Sent**: the user's last sent word is the newest. The agent's move.
 - **Answered**: the agent's reply came after it (`threadIsAnswered`,
-  `src/agent-journal.js`). The agent replies last, after its change and its
-  anchor, so the reply is its word that it is done; a review's replies wait
-  for its commit.
+  `src/agent-journal.js`). The agent replies as soon as it is ready, before
+  its change or after it (see "A reply comes when it is ready", below).
 
 An unsent word, a review draft with no `turn`, counts for neither.
 `journal.py` lost `ask` and `resolve`; `reply THREAD --terminal` with no
@@ -3020,9 +3019,7 @@ as before; a review card holding words still to send stays open, since a
 decision's confirm can join an answered thread. The bar counts only what a
 Send would take and what waits to be confirmed: "needs you" is gone, as is
 the amber card, the asked cell's corner, and the "explaining" card a reply
-used to stand in before its status. A sent edit's box gives way once the
-document is written after the user sent it (`editLandedIn`): the change
-comes before the reply now.
+used to stand in before its status.
 
 **The terminal lights from a reference.** The agent starts what it says
 about a thread in the terminal with the reference alone on a line, its own
@@ -3066,6 +3063,52 @@ answered). In the app, `test/e2e/md-terminal-thread.mjs` and
 `test/e2e/review-terminal-thread.mjs` print the agent's reference line with
 the reader in the page and read the light start after it, a wheel leave it
 and a press put it out.
+
+## A reply comes when it is ready (2026-12-09)
+
+The user's call, on the agent-threads review: the agent's words are best
+shown as they come, so it replies as soon as it knows what it is changing
+and why, rather than last. A reply can then land before its change, and
+three things answer for that:
+
+- **An answer stands until the next Send.** An answer in the latest round
+  that the reader has not read keeps its card until their next Send, then
+  folds into its block's history (`answerIsFresh`), as a review's answers
+  do (`answeredUnread`, `web-viewer-preload.js`). Unread: the agent's latest
+  reply carries the store's current turn, and either a Send from this
+  window moved the turn past where it stood at the window's first read of
+  the document, or the reply was written after that read, while the reader
+  was there (a reply to a correction typed in the terminal, or to a Send
+  from before a relaunch). An answer already there at the first read
+  starts folded. The first read's turn and time are kept per document
+  across closing and reopening it (`sessionBase`); a review's are main's
+  (`reviewSendState`, `sessionStart`), since its page is a webview in its
+  own process that reloads on every re-render. A fold by hand is
+  remembered until the thread is sent again.
+- **A suggested edit keeps its marks until its change lands.** An edit
+  answered in the round under way stays marked while the agent is at work
+  (`isUnconsumedEditThread`, with `agentWorking` from the window's
+  chrome-state `isWorking`); the change replaces the marks as it lands,
+  since they no longer fit the block, and no box goes over a block written
+  after the send (`editLandedIn`). A write elsewhere leaves them. An edit
+  the agent declines clears when its turn ends (`agentWorkingChanged`). A
+  false end of turn, from typing during one, clears the marks early; only
+  how the page looks is affected.
+- **The agent checks the round before handing back.** `threads.py --round`
+  lists the threads the latest send handed over, answered ones included,
+  so a round cut short between a reply and its change is caught.
+
+The viewer still comes up when the last reply lands, which can now be a
+moment before the last change; the change then lands in view.
+
+**No reminder.** Remind agent is gone from both viewers, with its IPC. The
+user's reasoning: the agent follows a thread up by itself, and after an
+interrupt a comment on the thread sends it again.
+
+**One question at a time** is the agent's (agent-threads' `contract.md`):
+it asks the one question to settle now and holds the rest, giving each held
+thread a reply that says a question comes in the terminal, so no thread is
+left sent. The app needs nothing for it: one question is one lit passage.
 
 ## Open questions
 

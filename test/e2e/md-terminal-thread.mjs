@@ -218,7 +218,8 @@ try {
   assert.ok(refRow && refRow.y < s.veil.bottom, `the reference stays faint, under the veil (${JSON.stringify([refRow, s.veil])})`);
   assert.ok(question && question.y > s.veil.bottom, `what follows it is at full contrast (${JSON.stringify([question, s.veil])})`);
   journal({ thread: sent[0].id, via: 'terminal' });
-  s = await until((x) => x.thread && x.thread.kind === 'resolved line' && /in the terminal/.test(x.thread.text), 'the thread is answered, and its line says where');
+  // Sent from this window, its answer stands as its card until the next Send.
+  s = await until((x) => x.thread && x.thread.kind === 'card' && x.via, 'the thread is answered, and stands as its card with the way there');
   assert.equal(s.count, '', 'nothing waits on the reader in the bar');
   await shot('01-lit-from-reference');
   // A wheel over the document is reading on: the light stays.
@@ -229,17 +230,24 @@ try {
   // A press in the document is the reader back in it.
   await page.evaluate(() => document.querySelector('.primary [data-md-keep-key^="thread:"]').scrollIntoView({ block: 'center' }));
   await page.waitForTimeout(300);
-  const line = await page.evaluate(() => {
-    for (const el of document.querySelectorAll('[data-md-keep-key^="thread:"].md-thread-resolved-line')) {
+  // The point on a thread's row or card, in the copy that is really there.
+  const onThread = (selector) => page.evaluate((selector) => {
+    for (const el of document.querySelectorAll(selector)) {
       const r = el.getBoundingClientRect();
-      const x = r.left + 30, y = r.top + r.height / 2;
+      const x = r.left + 30, y = r.top + Math.min(r.height / 2, 12);
       if (r.width && el.contains(document.elementFromPoint(x, y))) return { x, y };
     }
     return null;
-  });
+  }, selector);
+  const card = await onThread('[data-md-keep-key^="thread:"].md-thread-card .md-thread-msg');
+  assert.ok(card, 'the thread\'s card is on the screen');
+  await page.mouse.click(card.x, card.y);
+  s = await until((x) => !x.lit && x.thread && x.thread.kind === 'resolved line' && /in the terminal/.test(x.thread.text),
+    'a press in the page puts the light out; on the card, it folds to its line, which says where');
+  const line = await onThread('[data-md-keep-key^="thread:"].md-thread-resolved-line');
   assert.ok(line, 'the thread\'s line is on the screen');
   await page.mouse.click(line.x, line.y);
-  s = await until((x) => !x.lit && x.thread && x.thread.kind === 'card', 'a press in the page puts the light out, and opens the thread');
+  s = await until((x) => x.thread && x.thread.kind === 'card', 'and its line opens it again');
   assert.deepEqual(s.thread.messages, ['per request, or per session?', 'agentIn the terminal'], 'the agent\'s message is the way there, with no words said twice');
   assert.equal(s.via.tag, 'BUTTON', 'and is a button');
   await shot('02-faint-again');

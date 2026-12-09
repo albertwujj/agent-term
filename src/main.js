@@ -6126,13 +6126,18 @@ ipcMain.handle('resolve-file-url', async (event, filePath, context) => {
 // click-away, so it needs the stamp to say the same thing.
 //
 // answeredAtSend (ids already answered at the latest send) stays session memory:
-// it tracks what the USER has read, not what the agent received.
+// it tracks what the USER has read, not what the agent received. So does
+// sessionStart, when this session first read the review: an answer written
+// after it arrived while the user was there to read it.
 const reviewSends = new Map();
+const reviewFirstReads = new Map();
 function reviewSendState(p) {
   const s = reviewSends.get(p);
+  if (!reviewFirstReads.has(p)) reviewFirstReads.set(p, Date.now());
   return {
     sessionFirstTurn: (s && s.firstTurn) || 0,
     answeredAtSend: (s && s.answeredAtSend) || [],
+    sessionStart: reviewFirstReads.get(p),
   };
 }
 
@@ -6517,35 +6522,6 @@ ipcMain.handle('rv-send-to-agent', async (event, { commentsUrl, toPrompt = false
   return { success: true, ...reviewSendState(p) };
 });
 
-// A reminder retries one sent thread without adding a message or a send wave.
-// Both viewers use the same fresh-state check and terminal-draft protection.
-async function remindCommentThread(p, agentPath, runbook, threadId, { doc, kind = 'review comment' } = {}) {
-  const { holdsInput } = await readPromptTarget();
-  // Read after the probes: the agent may have answered since the card loaded.
-  const { merged } = await mergedCommentStore(p);
-  const thread = merged.threads.find((t) => t.id === threadId);
-  if (!threadAwaitsAgent(thread)) return { success: true, sent: false, data: merged };
-  const text = (doc ? `Markdown document: ${doc}\n` : '')
-    + `Recheck ${kind} thread ${JSON.stringify(thread.id)} in ${agentPath} `
-    + `and address anything still needing attention${runbook ? ` per ${runbook}` : ''}.`;
-  // Preserve a terminal draft instead of submitting it along with the reminder.
-  const toPrompt = holdsInput || userComposing();
-  if (!pasteAgentPing(text, { toPrompt })) return { success: false, error: 'No active terminal process' };
-  return { success: true, sent: true, toPrompt, data: merged };
-}
-
-ipcMain.handle('rv-remind-agent', async (_event, { commentsUrl, threadId } = {}) => {
-  const p = commentsPathFromUrl(commentsUrl);
-  if (!validCommentsPath(p)) return { success: false, error: 'not a comments store' };
-  try {
-    const agentPath = agentPathFromCommentsUrl(commentsUrl);
-    const runbook = await resolveReviewRunbook(agentPath);
-    return await remindCommentThread(p, agentPath, runbook, threadId);
-  } catch (e) {
-    return { success: false, error: e.message };
-  }
-});
-
 // --- Markdown document threads (md viewer → sidecar store; the agent-facing
 // contract is ~/agent-threads/contract.md + md/user-intent.md) ---
 
@@ -6906,20 +6882,6 @@ ipcMain.handle('md-thread-ref', async (_event, { number } = {}) => {
   if (/^review:\/\/\//i.test(hit.doc)) return { success: true, data: { reviewUrl: hit.doc, threadId: hit.thread } };
   if (!hit.doc.startsWith('/') || !isMarkdownFilePath(hit.doc)) return { success: false };
   return { success: true, data: { docPath: hit.doc, threadId: hit.thread } };
-});
-
-// A manual retry for a sent document thread, under the same rules as review.
-ipcMain.handle('md-remind-agent', async (_event, { docPath, threadId } = {}) => {
-  const doc = String(docPath || '');
-  if (!doc.startsWith('/') || !isMarkdownFilePath(doc)) {
-    return { success: false, error: 'Not a markdown document path' };
-  }
-  try {
-    const agentPath = mdStorePosixPath(doc);
-    const p = await fsPathFromPosix(agentPath);
-    const runbook = await resolveMdRunbook(doc);
-    return await remindCommentThread(p, agentPath, runbook, threadId, { doc, kind: 'comment' });
-  } catch (e) { return { success: false, error: e.message }; }
 });
 
 // A follow-up on an existing thread. Same send semantics as a new batch —

@@ -20,7 +20,6 @@ contextBridge.exposeInMainWorld('pty', {
   mdReadThreads: (payload) => ipcRenderer.invoke('md-read-threads', payload),
   mdThreadRef: (payload) => ipcRenderer.invoke('md-thread-ref', payload),
   mdAddMessage: (payload) => ipcRenderer.invoke('md-add-message', payload),
-  mdRemindAgent: (payload) => ipcRenderer.invoke('md-remind-agent', payload),
   // Handoff write: the edited document, atomically (editing core).
   mdWriteFile: (payload) => ipcRenderer.invoke('md-write-file', payload),
   resize: (cols, rows) => ipcRenderer.send('pty-resize', { cols, rows }),

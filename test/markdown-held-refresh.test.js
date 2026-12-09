@@ -218,8 +218,8 @@ async function run() {
     !!mark && mark.previousElementSibling && mark.previousElementSibling.textContent.includes('Charlie paragraph'),
     mark && mark.previousElementSibling && mark.previousElementSibling.textContent);
 
-  // The agent's reply renders with the comment still queued: the thread
-  // answered, on its line.
+  // The agent's reply renders with the comment still queued: an answer to
+  // a Send from here, it stands as its card until the next Send.
   store = {
     ...store,
     threads: store.threads.map((t) => ({
@@ -229,7 +229,7 @@ async function run() {
   };
   await sleep(POLL);
   check("the agent's reply shows with a comment queued",
-    Array.from(primary().querySelectorAll('.md-thread-resolved-line')).some((c) => c.textContent.includes('the example to keep')));
+    Array.from(primary().querySelectorAll('.md-thread-card.resolved')).some((c) => c.textContent.includes('the example to keep')));
   check('the mark is still there', !!find('.md-queued-comment-mark'));
 
   // From here, a block on screen counts as seen, so only a held refresh keeps the hue.

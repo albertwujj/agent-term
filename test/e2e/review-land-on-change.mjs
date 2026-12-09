@@ -3,9 +3,8 @@
 // was. The review is long and both changes land near its end: a reply on a
 // thread there (the agent's journal), and new diff lines (the package's
 // re-render; a commit alone reloads the review where the band is). While
-// a sent thread waits on the agent, its explanation and its commit hold the
-// band; its status brings it up. Drives the real app and the real review
-// render.
+// a sent thread waits on the agent, its commit holds the band; its reply
+// brings it up. Drives the real app and the real review render.
 //
 // Run: npm run test:e2e
 import { execFileSync } from 'node:child_process';
@@ -49,8 +48,11 @@ fs.writeFileSync(path.join(dir, 'main-comments.json'), JSON.stringify({
   }],
 }, null, 2));
 const journal = path.join(dir, 'main-agent.jsonl');
-const reply = (body, status) => fs.appendFileSync(journal,
-  JSON.stringify({ thread: 't1', body, ...(status ? { status } : {}), ts: Date.now(), turn: 1 }) + '\n');
+const storePath = path.join(dir, 'main-comments.json');
+// The agent's reply answers the thread, stamped with the store's turn.
+const reply = (body) => fs.appendFileSync(journal, JSON.stringify({
+  thread: 't1', body, ts: Date.now(), turn: JSON.parse(fs.readFileSync(storePath, 'utf8')).turn,
+}) + '\n');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let failures = 0;
@@ -121,7 +123,7 @@ try {
   // A reply out of a roll-up: up full, scrolled to the reply.
   console.log('A reply, out of a roll-up');
   check('typing rolls the review up', await rollUpByTyping(), await band());
-  reply('Should it sit above instead?', 'open');
+  reply('Should it sit above instead?');
   check('the reply brings it up full', await waitFor(async () => (await band()) === 'full', 8000), await band());
   check('scrolled to the pulsing reply', await waitFor(() => inView('.rv-pulse'), 8000));
   check('which left the top', (await inReview('scrollY')) > 200, await inReview('scrollY'));
@@ -133,7 +135,7 @@ try {
   await toTop();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('viewer-shortcut', 'size'));
   check('the size chord splits', await waitFor(async () => (await band()) === 'golden', 2000), await band());
-  reply('And one more note.', 'open');
+  reply('And one more note.');
   check('the reply takes it full', await waitFor(async () => (await band()) === 'full', 8000), await band());
   await sleep(1500);
   check('the review stays at the top', (await inReview('scrollY')) < 1, await inReview('scrollY'));
@@ -161,10 +163,9 @@ try {
   }, 10_000));
 
   // The user follows up on the thread (a send stamps its turn). The agent
-  // explains, commits, then sets the status: the band holds through the
-  // explanation and the re-render, and the status brings it up on what pulses.
-  console.log('Explanation, commit, then status, out of a roll-up');
-  const storePath = path.join(dir, 'main-comments.json');
+  // commits, then replies: the band holds through the re-render while the
+  // thread waits on it, and the reply brings it up on what pulses.
+  console.log('A commit, then the reply, out of a roll-up');
   const s = JSON.parse(fs.readFileSync(storePath, 'utf8'));
   s.turn = 2;
   s.threads[0].messages.push({ author: 'user', body: 'And the next one?', ts: Date.now(), turn: 2 });
@@ -172,10 +173,6 @@ try {
   await sleep(2500); // main's poll has read the follow-up
   await toTop();
   check('typing rolls the review up once more', await rollUpByTyping(), await band());
-  reply('Adding d after c.');
-  await sleep(6000); // main's poll, and more than the rest after it
-  check('the explanation alone holds the band', await band() === 'hidden', await band());
-  check('a hidden explanation remains indicated', await unseen());
   fs.appendFileSync(path.join(repo, 'f.js'), 'export const d = 4;\n');
   git('commit', '-qam', 'Add d');
   fs.writeFileSync(pkg, pkgText(git('rev-parse', 'HEAD')));
@@ -183,8 +180,8 @@ try {
   await sleep(4000); // past the rest after the re-render
   check('the re-render holds the band while the thread waits', await band() === 'hidden', await band());
   check('unseen content survives a guest reload while hidden', await unseen());
-  reply('Added d. Should c go as well?', 'open');
-  check('the status brings it up full', await waitFor(async () => (await band()) === 'full', 8000), await band());
+  reply('Added d. Should c go as well?');
+  check('the reply brings it up full', await waitFor(async () => (await band()) === 'full', 8000), await band());
   check('scrolled to what pulses', await waitFor(() => inView('.rv-pulse'), 8000));
   check('which left the top', (await inReview('scrollY')) > 200, await inReview('scrollY'));
 } finally {

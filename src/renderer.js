@@ -82,9 +82,17 @@ chromeBar.mount({
 
 // Streaming indicator (status dot + toasts on transitions).
 streamIndicator.init();
+// Is the agent at work on a turn? A document's sent edit answered in the
+// turn keeps its marks until the turn ends (markdown-viewer.js).
+let agentWorking = false;
 window.pty.onChromeState((payload) => {
   chromeBar.update(payload);
   currentCli = (payload && payload.cli) || null;
+  const working = !!(payload && payload.isWorking);
+  if (working !== agentWorking) {
+    agentWorking = working;
+    if (markdownViewer) markdownViewer.agentWorkingChanged();
+  }
   // A CLI is starting here: the launcher strip has done its job.
   if (currentCli) launcherBand.destroy();
   // Re-fit the terminal in case the chrome height was applied (mac fallback path).
@@ -5228,6 +5236,7 @@ function getMarkdownViewer() {
       onOpen: dismissResumeHintOnViewerOpen,
       focusTerminal: () => { try { terminal.focus(); } catch {} },
       terminalDock,
+      agentWorking: () => agentWorking,
       readMarkdownFile: (filePath) => window.pty.readMarkdownFile(filePath),
       statMarkdownFile: (filePath, imagePaths) => window.pty.statMarkdownFile(filePath, imagePaths),
       submitMarkdownThreads: (payload) => submitMarkdownThreadsWithTerminal(payload),
@@ -5247,7 +5256,6 @@ function getMarkdownViewer() {
       requestRunbookClone: () => window.pty.mdRunbookClone(),
       readMarkdownThreads: (payload) => window.pty.mdReadThreads(payload),
       addMarkdownThreadMessage: (payload) => window.pty.mdAddMessage(payload),
-      remindMarkdownThread: (payload) => window.pty.mdRemindAgent(payload),
       writeMarkdownFile: (payload) => window.pty.mdWriteFile(payload),
       showToast,
       openURL: (url) => window.pty.openURL(url),
