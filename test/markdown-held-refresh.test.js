@@ -218,17 +218,18 @@ async function run() {
     !!mark && mark.previousElementSibling && mark.previousElementSibling.textContent.includes('Charlie paragraph'),
     mark && mark.previousElementSibling && mark.previousElementSibling.textContent);
 
-  // The agent's reply renders with the comment still queued.
+  // The agent's reply renders with the comment still queued: the thread
+  // answered, on its line.
   store = {
     ...store,
     threads: store.threads.map((t) => ({
-      ...t, status: 'asked',
+      ...t,
       messages: [...t.messages, { author: 'agent', body: 'Yes, it is the example to keep.', ts: 9, turn: store.turn }],
     })),
   };
   await sleep(POLL);
   check("the agent's reply shows with a comment queued",
-    Array.from(primary().querySelectorAll('.md-thread-card')).some((c) => c.textContent.includes('the example to keep')));
+    Array.from(primary().querySelectorAll('.md-thread-resolved-line')).some((c) => c.textContent.includes('the example to keep')));
   check('the mark is still there', !!find('.md-queued-comment-mark'));
 
   // From here, a block on screen counts as seen, so only a held refresh keeps the hue.
@@ -266,25 +267,31 @@ async function run() {
   check('the highlight follows the words', JSON.stringify(highlighted()) === '["plain","plain"]', highlighted());
 
   // When the rewrite drops the selected words, the write is held, and the
-  // thread layer with it: a thread the agent resolves in the same write keeps
-  // its card until the page can show the write it goes with.
-  const bravoThread = () => Array.from(primary().querySelectorAll('.md-thread-card'))
-    .some((c) => c.textContent.includes('the example to keep'));
-  check('the reply on the first comment rests as a card', bravoThread());
+  // thread layer with it: a thread the agent answers in the same write keeps
+  // its waiting row until the page can show the write it goes with.
+  const charlieId = store.threads[store.threads.length - 1].id;
+  const charlieRow = () => primary().querySelector(`[data-md-keep-key="thread:${charlieId}"]`);
+  const charlieWaits = () => !!charlieRow() && charlieRow().classList.contains('md-thread-waiting-line');
+  check('the comment sent on the rewritten block waits on the agent', charlieWaits(), charlieRow() && charlieRow().className);
   agentWrites(disk.replace('Delta paragraph, now longer, is still plain.', 'Delta paragraph says something else.'));
-  store = { ...store, threads: store.threads.map((t) => (t.id === 't-1-0' ? { ...t, status: 'resolved' } : t)) };
+  store = {
+    ...store,
+    threads: store.threads.map((t) => (t.id === charlieId
+      ? { ...t, messages: [...t.messages, { author: 'agent', body: 'Tightened it.', ts: 99, turn: store.turn }] }
+      : t)),
+  };
   await sleep(POLL);
   await seeAll();
   check('a rewrite dropping the selected words is held', shows('is still plain') && !shows('says something else'));
   check('the held write keeps the unseen hue', unseenHue());
   check('the holding comment says so on its mark, in both pages',
     JSON.stringify(heldNote()) === JSON.stringify(Array(2).fill('agent updated · reconciles on send')), heldNote());
-  check('the thread resolved in that write waits with it', bravoThread());
+  check('the thread answered in that write waits with it', charlieWaits());
   last = await sendQueued();
   check('Send sends the selection', last && last.threads[0].anchor.snippet === 'plain', last && last.threads[0].anchor);
   check('and lands the held write', shows('says something else'));
   check('the note goes with it', heldNote().length === 0, heldNote());
-  check('with the thread it goes with', !bravoThread());
+  check('with the thread it goes with, answered', !!charlieRow() && charlieRow().classList.contains('md-thread-resolved-line'), charlieRow() && charlieRow().className);
   await seeAll();
   check('once it is on screen the hue clears', !unseenHue());
 
@@ -320,7 +327,7 @@ async function run() {
   store = {
     ...store,
     threads: store.threads.map((t) => (t.id === edit.id
-      ? { ...t, status: 'resolved', messages: [...t.messages, { author: 'agent', body: 'Applied.', ts: mtime, turn: store.turn }] }
+      ? { ...t, messages: [...t.messages, { author: 'agent', body: 'Applied.', ts: mtime, turn: store.turn }] }
       : t)),
   };
   await sleep(POLL);

@@ -18,7 +18,7 @@ const SOURCE = `# Pagination\n\n${ANCHOR}\n\n${TARGET}\n\n`
 const STORE = {
   version: 1, turn: 1,
   threads: [{
-    id: 'seam-row', status: 'resolved', anchor: { snippet: ANCHOR },
+    id: 'seam-row', anchor: { snippet: ANCHOR },
     messages: [
       { author: 'user', body: 'Check this paragraph.', ts: 1, turn: 1 },
       { author: 'agent', body: 'Checked.', ts: 2, turn: 1 },

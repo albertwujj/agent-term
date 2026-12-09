@@ -48,14 +48,14 @@ I defaulted the refill to 10/s; 25/s never sheds but lets a flood reach auth.
 Three retries, then the caller sees the error.
 `;
 fs.writeFileSync(pkg, packageText('unconfirmed', 'unconfirmed'));
-// The agent already asked something on the second decision, in the terminal, and the answer is the user's move.
+// The agent already answered something on the second decision, in the terminal.
 const now = Date.now();
 fs.writeFileSync(storePath, JSON.stringify({ version: 1, turn: 1, threads: [{
   id: 'asked', anchor: { path: '(note 3)', side: '', line: '', snippet: 'Decision: retry budget', context: 'Decision: retry budget',
     wholeBlock: true, heading: '' }, anchor_status: 'ok',
   messages: [{ author: 'user', body: 'Why three?', ts: now - 60_000, turn: 1 }],
 }] }, null, 2));
-fs.writeFileSync(journalPath, JSON.stringify({ thread: 'asked', status: 'asked', ts: now - 30_000, turn: 1 }) + '\n');
+fs.writeFileSync(journalPath, JSON.stringify({ thread: 'asked', via: 'terminal', ts: now - 30_000, turn: 1 }) + '\n');
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function waitFor(fn, message) {
@@ -179,10 +179,10 @@ try {
   await clickMark(1);
   const joined = await waitFor(async () => { const d = await decision(1); return d.state === 'confirmed' ? d : false; }, 'joined confirm missing');
   const threads = readStore().threads;
-  assert.equal(threads.length, 2, 'the confirm should join the open thread on the heading');
+  assert.equal(threads.length, 2, 'the confirm should join the thread already on the heading');
   assert.deepEqual(threads.find(t => t.id === 'asked').messages.map(m => m.body), ['Why three?', '[Confirm] Decision: retry budget']);
-  assert.equal(joined.card, 'YouWhy three? | AgentAsked in the terminal | You✓ confirmed');
-  console.log('PASS a confirm joins the conversation already open on its heading');
+  assert.equal(joined.card, 'YouWhy three? | AgentIn the terminal | You✓ confirmed', 'the answered thread opens with the confirm in it');
+  console.log('PASS a confirm joins the conversation already on its heading');
 
   await inReview(`document.querySelectorAll('h2.rv-decision')[0].parentElement.querySelector('.rv-thread [data-act=send]').click()`);
   const sent = await waitFor(async () => { const d = await decision(0); return d.act === '' ? d : false; }, 'send did not seal the tick');
@@ -191,13 +191,13 @@ try {
   assert.equal((await decision(1)).act, '', 'one send covers every pending confirm');
   console.log('PASS a sent tick stays confirmed and can no longer be taken back');
 
-  // The agent records the first decision: package marker, then the resolved status.
+  // The agent records the first decision: package marker, then its reply.
   const id = confirmThreads()[0].id;
-  fs.appendFileSync(journalPath, JSON.stringify({ thread: id, status: 'resolved', ts: Date.now(), turn: readStore().turn }) + '\n');
+  fs.appendFileSync(journalPath, JSON.stringify({ thread: id, body: 'Confirmed.', ts: Date.now(), turn: readStore().turn }) + '\n');
   fs.writeFileSync(pkg, packageText('confirmed', 'unconfirmed'));
   const recorded = await waitFor(async () => { const d = await decision(0); return d.folded ? d : false; }, 'recorded decision did not fold its thread');
   assert.deepEqual([recorded.state, recorded.act], ['confirmed', '']);
-  assert.match(await inReview(`document.querySelector('.rv-thread.rv-collapsed').textContent`), /Resolved\s*Confirmed/);
+  assert.match(await inReview(`document.querySelector('.rv-thread.rv-collapsed').textContent`), /^\s*Confirmed\s*$/);
   console.log('PASS the agent\'s [confirmed] takes over and the thread folds');
 
   fs.writeFileSync(pkg, packageText('unconfirmed', 'unconfirmed'));

@@ -1,14 +1,16 @@
-// End-to-end: a review thread the agent asks about in the terminal.
+// End-to-end: a review thread the agent talks about in the terminal.
 //
 // As a document's (md-terminal-thread.mjs): a thread a Send hands over is
 // given a number (src/thread-ref-index.js), written on it in the review's
-// store and recorded at the review's link. The agent asks in the terminal,
-// under the thread's reference (`anchor:1`, src/thread-ref.js), and writes
-// only `ask` in its journal. From then the two lead to one another: the
-// card's row, "Asked in the terminal", marks the reference in the terminal
-// beside the page; and the reference in the terminal shows the card in the
-// review, opening the review where it is not up. The bar counts the thread
-// as needing you.
+// store and recorded at the review's link. The agent talks in the terminal
+// under the thread's reference alone on a line (`anchor:1`,
+// src/thread-ref.js), and replies in the thread with the way there. Beside
+// the page, what follows the reference is at full contrast until the reader
+// presses or types in the page (src/ref-line-light.js). From then the two
+// lead to one another: the card's row, "In the terminal", marks the
+// reference in the terminal beside the page; and the reference in the
+// terminal shows the card in the review, opening the review where it is not
+// up.
 //
 // Nothing of main's is stubbed: the send, the store, the numbering, the
 // journal's merge and the lookup are the app's. The shell runs `cat` while
@@ -132,6 +134,9 @@ try {
       docked: !!document.querySelector('.at-terminal-side.right'),
       // The terminal's sides at full contrast, and what calls them so.
       awake: !!document.querySelector('.at-terminal-side.right.awake'),
+      // Lit from a reference line, and the veil over what comes before it.
+      lit: !!document.querySelector('.at-terminal-side.right.lit'),
+      veil: (() => { const v = document.querySelector('.at-terminal-side.right.lit:not(.awake) .at-terminal-veil'); if (!v || !v.getClientRects().length) return null; const r = v.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; })(),
       calledBy: ((document.querySelector('.at-terminal-side.right') || {}).dataset || {}).calledBy || '',
       count: (() => { const c = content && content.querySelector('.md-full-view-pending:not([hidden]) .md-full-view-count'); return c ? c.textContent : ''; })(),
       keyboard: !active ? '' : active.tagName === 'WEBVIEW' ? 'page' : active.closest('.xterm') ? 'terminal' : active.tagName,
@@ -192,24 +197,32 @@ try {
   await sleep(500);
   console.log('PASS a Send numbers the review\'s thread and records it at the review');
 
-  // --- the agent asks in the terminal ---
-  await page.evaluate(() => window.pty.write('R=anchor; clear; echo "Worked your comment. It needs you:"; echo; echo "  $R:1  thirty seconds, or thirty requests?"\r'));
-  journal({ thread: 'on-window', status: 'asked' });
-  let c = await waitFor(async () => { const x = await card(); return x && x.via && x.via.waiting && x; }, 'the card does not say it was asked in the terminal');
-  assert.deepEqual(c.messages, ['YouWhy thirty?', 'AgentAsked in the terminal'], 'the agent\'s message is the way there, no words said twice');
-  assert.ok(/rv-asked/.test(c.classes), `the card is asked (${c.classes})`);
-  let s = await waitFor(async () => { const x = await state(); return x.count === '1 needs you' && x; }, 'the bar does not count the thread');
-  await shot('01-asked');
-  console.log('PASS the card says the question is in the terminal, and the bar counts it');
+  // --- the agent talks in the terminal, under the thread's reference ---
+  let s = await waitFor(async () => { const x = await state(); return !x.awake && !x.lit && x; }, 'the sides are not quiet before the agent writes');
+  await page.evaluate(() => window.pty.write('R=anchor; clear; echo "Worked your comment. One question:"; echo; echo "$R:1"; echo; echo "Thirty seconds, or thirty requests?"\r'));
+  s = await waitFor(async () => { const x = await state(); return x.lit && x.veil && x; }, 'the reference alone on a line does not light the terminal');
+  assert.ok(!s.awake, 'the sides are not woken whole');
+  const refRow = await inTerminal('anchor:1');
+  const question = await inTerminal('Thirty seconds, or thirty requests?');
+  assert.ok(refRow && refRow.y < s.veil.bottom, `the reference stays faint, under the veil (${JSON.stringify([refRow, s.veil])})`);
+  assert.ok(question && question.y > s.veil.bottom, `what follows it is at full contrast (${JSON.stringify([question, s.veil])})`);
+  journal({ thread: 'on-window', via: 'terminal' });
+  let c = await waitFor(async () => { const x = await card(); return x && x.via && x; }, 'the card does not say the matter is in the terminal');
+  assert.deepEqual(c.messages, ['YouWhy thirty?', 'AgentIn the terminal'], 'the agent\'s message is the way there, no words said twice');
+  assert.ok(/rv-answered/.test(c.classes), `the card is answered (${c.classes})`);
+  assert.equal((await state()).count, '', 'nothing waits on the reader in the bar');
+  await shot('01-lit-from-reference');
+  console.log('PASS the reference line lights the terminal from it, and the card is the way there');
 
-  // --- the question wakes the terminal's sides, and the page quiets them ---
-  // No agent's turn runs here: the question wakes them as it is read.
-  s = await waitFor(async () => { const x = await state(); return x.awake && x.calledBy === 'asked' && x; }, 'the agent\'s question does not wake the terminal\'s sides');
-  await shot('01b-asked-awake');
+  // --- a wheel in the page leaves the light; a press puts it out ---
   await inReview('window.dispatchEvent(new WheelEvent("wheel", { deltaY: 40 })); 1');
-  s = await waitFor(async () => { const x = await state(); return x.calledBy === '' && x; }, 'a wheel in the page does not quiet the sides');
-  if (s.keyboard !== 'terminal') assert.ok(!s.awake, 'quiet again with the reader in the page');
-  console.log('PASS the question wakes the terminal\'s sides, and the reader in the page quiets them');
+  await sleep(500);
+  assert.ok((await state()).lit, 'a wheel in the page leaves the light');
+  await inReview('window.dispatchEvent(new PointerEvent("pointerdown")); 1');
+  s = await waitFor(async () => { const x = await state(); return !x.lit && x; }, 'a press in the page does not put the light out');
+  assert.ok(!s.awake, 'the sides are faint again');
+  await shot('01b-faint-again');
+  console.log('PASS a press in the page puts the light out');
 
   // --- from the card to the terminal ---
   await inReview('document.querySelector(\'.rv-thread[data-rv-tid="on-window"] .rv-via\').click()');
@@ -254,15 +267,11 @@ try {
   // --- the review closed: the reference opens it ---
   await page.evaluate(() => document.querySelector('.vb-shell.vb-web .vb-close, .vb-shell.vb-web [title^="Close"]').click());
   await waitFor(async () => { const x = await state(); return !x.open && !x.hidden && x; }, 'the review did not close', 10_000);
-  // Asked again while the review is closed: nothing to wake as it opens.
-  journal({ thread: 'on-window', status: 'asked' });
   await sleep(900);
   ref = await waitFor(() => inTerminal('anchor:1'), 'the reference is not in the terminal');
   await page.mouse.click(ref.x, ref.y);
   await waitFor(async () => { const x = await state(); return x.open && x; }, 'the reference did not open the review', 30_000);
   c = await waitFor(async () => { const x = await card(); return x && x.pulsed && x.inSight && x; }, 'the reopened review does not show the card', 30_000);
-  await sleep(2500);
-  assert.ok(!(await state()).calledBy.includes('asked'), 'a question asked while the review was closed does not wake the sides as it opens');
   await shot('05-reopened');
   console.log('PASS the reference opens a closed review on the card');
 
@@ -273,15 +282,13 @@ try {
   await waitFor(async () => { const x = await card(); return x && x.toast.some((t) => t.includes('anchor:1 is not in the terminal\'s output')) && x; },
     'output that is gone is not said to be gone');
 
-  // --- settled: the count is gone, the question keeps its row ---
-  journal({ thread: 'on-window', body: 'Thirty seconds; the comment says so now.', status: 'resolved' });
-  s = await waitFor(async () => { const x = await state(); return x.count === '' && x; }, 'settled, the bar still counts the thread');
+  // --- settled there: the outcome is the thread's, after the way there ---
+  journal({ thread: 'on-window', body: 'Thirty seconds; the comment says so now.' });
   await inReview('(() => { const h = document.querySelector(\'.rv-thread[data-rv-tid="on-window"] .rv-resolved-head\'); if (h) h.click(); return 1; })()');
-  c = await waitFor(async () => { const x = await card(); return x && x.messages.length === 4 && x; }, 'the settled thread does not open');
-  // Asked twice (again while the review was closed): each question keeps its row.
-  assert.deepEqual(c.messages, ['YouWhy thirty?', 'AgentAsked in the terminal', 'AgentAsked in the terminal', 'AgentThirty seconds; the comment says so now.']);
-  assert.ok(c.via && !c.via.waiting, 'the question\'s row no longer waits');
-  console.log('PASS settled, the bar no longer counts it and the question keeps its row');
+  c = await waitFor(async () => { const x = await card(); return x && x.messages.length === 3 && x; }, 'the outcome is not on the thread');
+  assert.deepEqual(c.messages, ['YouWhy thirty?', 'AgentIn the terminal', 'AgentThirty seconds; the comment says so now.']);
+  assert.equal((await state()).count, '', 'nothing waits on the reader');
+  console.log('PASS settled, the outcome follows the way there');
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('PASS review-terminal-thread');

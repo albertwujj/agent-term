@@ -384,24 +384,6 @@ async function run() {
     await sleep(10);
     check('which folds the thread back to its corner', inGap().length === 0 && parted().length === 0
       && shut().join() === 'line@1,1,line@1,3,line@2,1', [inGap(), shut()]);
-    // The agent asks back on the comment at "No".
-    const asked = store.threads.find((t) => t.messages[0].body === 'b');
-    asked.messages.push({ author: 'agent', body: 'Which release?', ts: 99, turn: store.turn });
-    asked.status = 'asked';
-    await sleep(1400); // one poll
-    check('a thread the agent asked back on stands open under its row, without a click',
-      inGap().join() === 'card@2,1' && parted().join() === '2', [inGap(), parted()]);
-    check('its cell\'s corner is the yellowish one again', cell(2, 1).classList.contains('md-cell-asks') && cell(2, 1).classList.contains('md-cell-sent'));
-    check('the bar counts it, with nothing to send', waiting() === '1 needs you' && !sendShown(), [waiting(), sendShown()]);
-    press('.md-cell-gap-close');
-    await sleep(10);
-    check('its close folds the card by hand: the corner and the count stay', inGap().length === 0
-      && cell(2, 1).classList.contains('md-cell-asks') && waiting() === '1 needs you', [inGap(), waiting()]);
-    press('.md-full-view-count');
-    await sleep(10);
-    check('and the count opens it again', inGap().join() === 'card@2,1', inGap());
-    press('.md-cell-gap-close');
-    await sleep(10);
   }
 
   // --- Esc closes it last, and the cell armed here is armed on the page ---

@@ -222,14 +222,18 @@ async function main() {
     const data = JSON.parse(fs.readFileSync(store, 'utf8'));
     const threadId = data.threads[0].id;
     fs.appendFileSync(store.replace(/-comments\.json$/, '-agent.jsonl'), JSON.stringify({
-      thread: threadId, status: 'asked', ts: Date.now(), turn: data.turn,
+      thread: threadId, body: 'Tightened it.', ts: Date.now(), turn: data.turn,
     }) + '\n');
-    const replyButton = page.locator('.md-spread-pane.primary .md-thread-card.needs-user button', { hasText: /^Reply$/ });
-    await replyButton.waitFor();
+    // Answered, the thread rests as its line: open its card for its Reply.
+    const answeredLine = page.locator(`.md-spread-pane.primary .md-thread-resolved-line[data-md-keep-key="thread:${threadId}"]`);
+    await answeredLine.waitFor();
     if (!(await bandFull())) {
       await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('viewer-shortcut', 'size'));
       await sleep(400);
     }
+    await answeredLine.click();
+    const replyButton = page.locator('.md-spread-pane.primary .md-thread-card button', { hasText: /^Reply$/ });
+    await replyButton.waitFor();
     await replyButton.click();
     const reply = page.locator('.md-thread-reply textarea');
     await reply.fill('Use the shorter wording.');

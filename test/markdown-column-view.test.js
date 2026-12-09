@@ -341,25 +341,25 @@ async function run() {
     terminalCalls.length = 0;
   }
 
-  // --- a thread the agent is asking about in the terminal beside the column ---
+  // --- a thread the agent took to the terminal beside the column ---
   {
     store.threads.push({
-      id: 't-asked', ref: 14, status: 'asked', anchor: { snippet: paragraph(12).textContent }, anchor_status: 'ok',
-      messages: [{ author: 'user', body: 'which one?', ts: 1, turn: 1 }, { author: 'agent', body: '', via: 'terminal', asked: true, ts: 2, turn: 1 }],
+      id: 't-there', ref: 14, anchor: { snippet: paragraph(12).textContent }, anchor_status: 'ok',
+      messages: [{ author: 'user', body: 'which one?', ts: 1, turn: 1 }, { author: 'agent', body: '', via: 'terminal', ts: 2, turn: 1 }],
     });
     await sleep(1300); // the store's poll
-    check('a thread asked about in the terminal is counted in the bar, before what a Send would take',
-      waiting() === '1 needs you · 1 comment', waiting());
+    check('a thread answered in the terminal is not counted in the bar: only what a Send would take is',
+      waiting() === '1 comment', waiting());
     // The block armed above holds the threads' render, as for any reply.
-    check('its row waits while a block is armed', !copy(0).querySelector('.md-thread-via'));
+    check('its row waits while a block is armed', !copy(0).querySelector('.md-thread-resolved-line'));
     key(host(), { key: 'Escape' });
     await sleep(1300);
-    const way = copy(0).querySelector('.md-thread-via.waiting');
-    check('and then is the way there, under its block', inColumn() && !!way && way.textContent === 'Asked in the terminal', way && way.textContent);
-    store.threads[0].status = 'resolved';
-    store.threads[0].messages.push({ author: 'agent', body: 'The second; applied.', ts: 3, turn: 1 });
-    await sleep(1300);
-    check('settled, it is no longer counted', waiting() === '1 comment', waiting());
+    const line = copy(0).querySelector('.md-thread-resolved-line');
+    check('then it rests under its block as answered, saying where', inColumn() && !!line && /which one\?\s*agent\s*in the terminal/.test(line.textContent), line && line.textContent);
+    line.click();
+    await sleep(20);
+    const way = copy(0).querySelector('.md-thread-via');
+    check('opened, its card is the way there', !!way && way.textContent === 'In the terminal', way && way.textContent);
     store.threads.length = 0;
     await sleep(1300);
     await click(paragraph(8)); // armed again, as what follows found it

@@ -7,15 +7,10 @@
 //
 // Event shape (one line each): { "thread": "<id>", …one or more of:
 //   "body": "…"                     → an agent reply on that thread
-//   "status": "asked" | "resolved"  → the thread's disposition. Asked is the
-//                                     user's move, the question in the
-//                                     terminal under the thread's reference:
-//                                     a message of the agent's with no words
-//                                     needed (its `asked`), which the viewer
-//                                     shows as the way to the question
-//   "via": "terminal"               → something shown in the terminal, under
-//                                     the thread's reference, nothing asked:
-//                                     the same way to it, on the message
+//   "via": "terminal"               → a reply whose matter is in the
+//                                     terminal, under the thread's reference:
+//                                     the viewer shows the way there, on the
+//                                     message, which needs no words
 //   "title": "…"                    → the thread's short intent summary
 //   "anchor": { … }                 → fields merged into the thread's anchor
 //   "anchor_status": "ok|moved|lost"→ repointed a lost anchor
@@ -25,6 +20,10 @@
 // skipped, never an error: that tolerance is what makes appending safe to
 // interrupt. Events naming a thread the store doesn't hold are skipped the
 // same way (a discarded thread, or a typo'd id).
+//
+// A thread has no status (contract.md): it is sent while the user's last
+// sent word is its newest, and answered once the agent's reply is. The agent
+// replies last, after its change, so the reply is its word that it is done.
 
 const JOURNAL_SUFFIX = '-agent.jsonl';
 const STORE_SUFFIX_RE = /-comments\.json$/i;
@@ -48,7 +47,6 @@ function parseJournal(text) {
     if (!e || typeof e !== 'object' || typeof e.thread !== 'string' || !e.thread) continue;
     const hasAction = typeof e.body === 'string'
       || e.via === 'terminal'
-      || e.status === 'asked' || e.status === 'resolved'
       || typeof e.title === 'string'
       || (e.anchor && typeof e.anchor === 'object')
       || e.anchor_status === 'ok' || e.anchor_status === 'moved' || e.anchor_status === 'lost';
@@ -89,31 +87,16 @@ function mergeStoreWithJournal(store, events) {
   if (!Array.isArray(view.threads)) view.threads = [];
   if (!Array.isArray(events) || !events.length) return view;
   const byId = new Map(view.threads.map((t) => [t.id, t]));
-  const statusTs = new Map(); // thread id → newest journal status event's ts
   for (const e of events) {
     const t = byId.get(e.thread);
     if (!t) continue;
     const said = typeof e.body === 'string' && e.body.trim();
-    const asked = e.status === 'asked';
-    if (said || asked || e.via === 'terminal') {
+    if (said || e.via === 'terminal') {
       if (!Array.isArray(t.messages)) t.messages = [];
       const msg = { author: 'agent', body: said ? e.body : '', ts: Number.isFinite(e.ts) ? e.ts : undefined };
-      if (asked || e.via === 'terminal') {
-        msg.via = 'terminal';
-        if (asked) msg.asked = true;
-      }
+      if (e.via === 'terminal') msg.via = 'terminal';
       if (Number.isFinite(e.turn)) msg.turn = e.turn;
       insertByTs(t.messages, msg);
-    }
-    if (e.status === 'asked' || e.status === 'resolved') {
-      t.status = e.status;
-      statusTs.set(t.id, Math.max(statusTs.get(t.id) || 0, Number.isFinite(e.ts) ? e.ts : 0));
-      // A follow-up reopens the conversation, not an already completed edit.
-      // Keep resolution history on the merged view, independently of the
-      // current disposition. It is derived from the journal, never stored.
-      if (e.status === 'resolved') {
-        t.resolved_ts = Math.max(t.resolved_ts || 0, Number.isFinite(e.ts) ? e.ts : 0);
-      }
     }
     if (typeof e.title === 'string') t.title = e.title;
     if (e.anchor && typeof e.anchor === 'object') t.anchor = { ...(t.anchor || {}), ...e.anchor };
@@ -121,48 +104,49 @@ function mergeStoreWithJournal(store, events) {
       t.anchor_status = e.anchor_status;
     }
   }
-  // The merged `status` is the agent's disposition of the user's last word:
-  // `resolved`, or `asked`, the user's move. None is a sent thread, the
-  // agent's (contract.md: a thread's state). Status is a race between the
-  // two files, settled by time: a user message written to the store AFTER the
-  // agent's status takes it back (a follow-up IS the reopen — contract.md),
-  // leaving no status, so the thread is the agent's again even once it
-  // replies, since its reply explains the edit and the status comes last.
-  // A status that came after the user's words answers them and stands. A
-  // status event without ts counts as old, so the user's newer words win the
-  // ambiguous case. The status's time stays on the view as `status_ts` even
-  // when it is taken back, so a reader can still tell which of the user's
-  // words the agent had acted on (decision-confirm.js).
-  for (const t of view.threads) {
-    if (!statusTs.has(t.id)) continue;
-    t.status_ts = statusTs.get(t.id);
-    const u = lastUserMessage(t);
-    if (u && Number.isFinite(u.ts) && u.ts > statusTs.get(t.id)) delete t.status;
-  }
   return view;
 }
 
-function lastUserMessage(t) {
+// The index of the user's last sent word in a merged thread, or -1. A send
+// stamps the turn on every user message it hands over; an unstamped one is a
+// review draft the agent has not been asked about, which neither sends the
+// thread again nor counts against the agent's reply.
+function lastSentIndex(t) {
   const msgs = Array.isArray(t && t.messages) ? t.messages : [];
   for (let i = msgs.length - 1; i >= 0; i -= 1) {
-    if (msgs[i] && (msgs[i].author || 'user') === 'user') return msgs[i];
+    const m = msgs[i];
+    if (m && (m.author || 'user') === 'user' && Number.isFinite(m.turn)) return i;
   }
-  return null;
+  return -1;
 }
 
-// Does this thread, in the merged view, still wait on the agent? The user's
-// last word is sent and the agent has set no status since: a send stamps the
-// turn on every user message it hands over (an unstamped one is a review
-// draft the agent has not been asked about). Its reply alone leaves the
-// thread waiting. When none waits, the agent's turn on the threads is over
+function agentSpokeAfter(t, index) {
+  const msgs = Array.isArray(t && t.messages) ? t.messages : [];
+  for (let i = index + 1; i < msgs.length; i += 1) {
+    if (msgs[i] && msgs[i].author === 'agent') return true;
+  }
+  return false;
+}
+
+// Sent: the user's last sent word is the newest, so the thread waits on the
+// agent. When none waits, the agent's turn on the threads is over
 // (contract.md).
 function threadAwaitsAgent(t) {
-  const u = lastUserMessage(t);
-  return !!u && Number.isFinite(u.turn) && !t.status;
+  const i = lastSentIndex(t);
+  return i >= 0 && !agentSpokeAfter(t, i);
 }
 
-function threadHasBeenResolved(t) {
-  return !!t && (t.status === 'resolved' || Number.isFinite(t.resolved_ts));
+// Answered: the agent's reply came after the user's last sent word.
+function threadIsAnswered(t) {
+  const i = lastSentIndex(t);
+  return i >= 0 && agentSpokeAfter(t, i);
+}
+
+// Has the agent ever replied on this thread? A sent edit is done with once
+// it has: a follow-up sends the conversation back, never the old suggestion.
+function threadHasBeenAnswered(t) {
+  const msgs = Array.isArray(t && t.messages) ? t.messages : [];
+  return msgs.some((m) => m && m.author === 'agent');
 }
 
 // Has the agent said or set anything on this thread? What seals a thread
@@ -172,4 +156,4 @@ function threadHasAgentEvents(events, threadId) {
   return Array.isArray(events) && events.some((e) => e.thread === threadId);
 }
 
-module.exports = { journalPathForStore, parseJournal, repointsKey, mergeStoreWithJournal, threadAwaitsAgent, threadHasBeenResolved, threadHasAgentEvents };
+module.exports = { journalPathForStore, parseJournal, repointsKey, mergeStoreWithJournal, threadAwaitsAgent, threadIsAnswered, threadHasBeenAnswered, threadHasAgentEvents };

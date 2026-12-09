@@ -92,12 +92,12 @@ fs.writeFileSync(fake, `
         done();
       }, 300));
     } else if (/comments\\.json/.test(line) && !working) {
-      // Resolve every thread waiting on the agent in its journal, then keep
+      // Answer every thread waiting on the agent in its journal, then keep
       // working a while.
       work((done) => setTimeout(() => {
         const s = JSON.parse(fs.readFileSync(store, 'utf8'));
         const lines = s.threads.filter((t) => t.messages[t.messages.length - 1].author === 'user')
-          .map((t) => JSON.stringify({ thread: t.id, body: 'Tightened.', status: 'resolved', ts: Date.now(), turn: s.turn }) + '\\n');
+          .map((t) => JSON.stringify({ thread: t.id, body: 'Tightened.', ts: Date.now(), turn: s.turn }) + '\\n');
         fs.appendFileSync(store.replace(/-comments\\.json$/, '-agent.jsonl'), lines.join(''));
         setTimeout(done, 3000);
       }, 500));
@@ -207,7 +207,7 @@ try {
   await page.keyboard.press('Enter');
   const answeredAt = Date.now() + 8000;
   const answered = () => {
-    try { return /"status":"resolved"/.test(fs.readFileSync(store.replace(/-comments\.json$/, '-agent.jsonl'), 'utf8')); }
+    try { return /"body":"Tightened\."/.test(fs.readFileSync(store.replace(/-comments\.json$/, '-agent.jsonl'), 'utf8')); }
     catch { return false; }
   };
   // Every size the band shows from the Send until the answer has landed.

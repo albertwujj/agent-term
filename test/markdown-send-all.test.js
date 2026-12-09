@@ -49,7 +49,6 @@ const blocked = {
   id: 't-needs',
   anchor: { snippet: 'First paragraph carries the thread blocked on the user.' },
   anchor_status: 'ok',
-  status: 'asked',
   messages: [
     { author: 'user', body: 'Is the first one right?', ts: 1, turn: 1 },
     { author: 'agent', body: 'Which half do you mean?', ts: 2, turn: 2 },
@@ -133,6 +132,16 @@ function check(name, cond, detail) {
   else { failed++; console.log(`FAIL ${name}${detail !== undefined ? `  ${JSON.stringify(detail)}` : ''}`); }
 }
 
+// An answered thread rests as its line: open its card, then its Reply.
+async function openReplyOn(id) {
+  const row = () => primary().querySelector(`[data-md-keep-key="thread:${id}"]`);
+  if (row() && row().classList.contains('md-thread-resolved-line')) {
+    click(row());
+    await sleep(20);
+  }
+  click(Array.from(row().querySelectorAll('button')).find((b) => b.textContent === 'Reply'));
+}
+
 async function run() {
   await viewer.open({ filePath: '/fake/doc.md' });
   await sleep(40);
@@ -152,7 +161,7 @@ async function run() {
   check('the comment rests queued', !find('.md-comment-card textarea'));
 
   // A reply typed while that waits is a Send all.
-  click(Array.from(find('.md-thread-card.needs-user').querySelectorAll('button')).find((b) => b.textContent === 'Reply'));
+  await openReplyOn('t-needs');
   await sleep(20);
   const replyBox = find('.md-thread-reply textarea');
   check('Reply opens the composer', !!replyBox);
@@ -170,24 +179,23 @@ async function run() {
   check('the composer closed', !find('.md-thread-reply'));
   check('the Send left the band at full', isFull());
 
-  // The agent answers both: the thread it was blocked on resolved, a question
-  // on the new comment that blocks it. Statuses on both leave no thread
-  // waiting, the round's last write, so a split picked by hand to watch the
-  // agent comes back up full at once.
+  // The agent answers both. Replies on both leave no thread waiting, the
+  // round's last write, so a split picked by hand to watch the agent comes
+  // back up full at once.
   viewer.toggleFullSize();
   check('the size chord drops to golden', isGolden());
   store = {
     version: 1,
     turn: store.turn,
     threads: store.threads.map((t) => (t.id === 't-needs'
-      ? { ...t, status: 'resolved', messages: [...t.messages, { author: 'agent', body: 'Done.', ts: 4, turn: store.turn }] }
-      : { ...t, status: 'asked', messages: [...t.messages, { author: 'agent', body: 'Which word?', ts: 4, turn: store.turn }] })),
+      ? { ...t, messages: [...t.messages, { author: 'agent', body: 'Done.', ts: 4, turn: store.turn }] }
+      : { ...t, messages: [...t.messages, { author: 'agent', body: 'Tightened it.', ts: 4, turn: store.turn }] })),
   };
   await sleep(1300); // the store poll
-  check("the agent's last status returns to full", isFull());
+  check("the agent's last reply returns to full", isFull());
 
   // A reply with nothing waiting is a plain Send, and moves nothing either.
-  click(Array.from(find('.md-thread-card.needs-user').querySelectorAll('button')).find((b) => b.textContent === 'Reply'));
+  await openReplyOn('t-needs');
   await sleep(20);
   check('with nothing waiting it is a plain Send', !!replyButton('Send') && !replyButton('Send all'));
   typeInto(find('.md-thread-reply textarea'), 'the verb');
@@ -198,7 +206,7 @@ async function run() {
 
   // A reply draft resting in its card rides the next Send, whatever the Send.
   await sleep(1300); // the store poll picks up the sent reply
-  click(Array.from(find('.md-thread-card.needs-user').querySelectorAll('button')).find((b) => b.textContent === 'Reply'));
+  await openReplyOn('t-needs');
   await sleep(20);
   typeInto(find('.md-thread-reply textarea'), 'a resting thought');
   clickBlock('Third paragraph');
@@ -225,7 +233,7 @@ async function run() {
   check('one batch carries the comment and the draft', calls.batches.length === 2
     && last.threads.length === 1 && last.followUps.length === 1 && last.followUps[0].body === 'a resting thought',
     last && last.followUps);
-  // The one card awaiting the user is the thread the plain reply went to.
+  // The card the draft rested in is the thread the plain reply went to.
   check('to the thread it was written on', last.followUps[0].threadId === calls.replies[0].threadId,
     [last.followUps[0].threadId, calls.replies[0].threadId]);
   check('and the draft row is gone', !find('.md-thread-draft-mark'));
@@ -242,7 +250,7 @@ async function run() {
     store = { version: 1, turn: 2, threads: [blocked] };
     await viewer.open({ filePath: '/fake/doc.md' });
     await sleep(40);
-    click(Array.from(find('.md-thread-card.needs-user').querySelectorAll('button')).find((b) => b.textContent === 'Reply'));
+    await openReplyOn('t-needs');
     typeInto(find('.md-thread-reply textarea'), 'the second half');
     check('the regression case is a standalone reply', !!replyButton('Send') && !replyButton('Send all'));
   }

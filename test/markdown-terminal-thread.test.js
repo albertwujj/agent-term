@@ -45,7 +45,7 @@ const raw = {
   version: 1,
   turn: 3,
   threads: [
-    { id: 't-asked', ref: 14, anchor: { snippet: 'The retry budget is three attempts.' }, anchor_status: 'ok',
+    { id: 't-there', ref: 14, anchor: { snippet: 'The retry budget is three attempts.' }, anchor_status: 'ok',
       messages: [{ author: 'user', body: 'Per request or per session?', ts: 10, turn: 3 }] },
     { id: 't-settled', ref: 9, anchor: { snippet: 'The fallback covers the offline case.' }, anchor_status: 'ok',
       messages: [{ author: 'user', body: 'Do we still need this?', ts: 1, turn: 1 }] },
@@ -54,17 +54,19 @@ const raw = {
       messages: [{ author: 'user', body: 'Why a week?', ts: 11, turn: 3 }] },
     { id: 't-shown', ref: 21, anchor: { snippet: 'The limit is counted per tenant.' }, anchor_status: 'ok',
       messages: [{ author: 'user', body: 'Show me the change.', ts: 12, turn: 3 }] },
+    { id: 't-sent', ref: 22, anchor: { snippet: 'Nothing is attached to this paragraph.' }, anchor_status: 'ok',
+      messages: [{ author: 'user', body: 'Attach something?', ts: 13, turn: 3 }] },
   ],
 };
+// The agent's replies (contract.md): the way to the terminal, with or
+// without words of its own, and, for a talk settled there, the outcome
+// after it.
 const journal = [
-  { thread: 't-settled', status: 'asked', ts: 2, turn: 1 },
-  { thread: 't-settled', body: 'Kept: it is the only offline path.', status: 'resolved', ts: 3, turn: 1 },
-  { thread: 't-asked', status: 'asked', ts: 20, turn: 3 },
-  { thread: 't-unnumbered', body: 'Two reasons, laid out there.', ts: 21, turn: 3 },
-  { thread: 't-unnumbered', status: 'asked', ts: 22, turn: 3 },
-  // Something shown there, with nothing asked: the reply carries the way to it.
+  { thread: 't-settled', via: 'terminal', ts: 2, turn: 1 },
+  { thread: 't-settled', body: 'Kept: it is the only offline path.', ts: 3, turn: 1 },
+  { thread: 't-there', via: 'terminal', ts: 20, turn: 3 },
+  { thread: 't-unnumbered', body: 'Two reasons, laid out there.', via: 'terminal', ts: 21, turn: 3 },
   { thread: 't-shown', body: 'Tightened it; the diff is there.', via: 'terminal', ts: 30, turn: 3 },
-  { thread: 't-shown', status: 'resolved', ts: 31, turn: 3 },
 ];
 const store = mergeStoreWithJournal(raw, journal);
 
@@ -109,22 +111,24 @@ async function run() {
   await viewer.open({ filePath: '/fake/plan.md' });
   await sleep(60);
 
-  // --- the thread the agent is asking about in the terminal ---
-  const asked = row('t-asked');
-  check('a thread asked about in the terminal shows its card, as any thread that needs the user does',
-    !!asked && asked.classList.contains('md-thread-card'), asked && asked.className);
-  check('the agent\'s message is the way there and no words of its own',
-    messages('t-asked').join('|') === 'Per request or per session?|agentAsked in the terminal', messages('t-asked'));
-  const way = asked.querySelector('.md-thread-via');
-  check('it is a button, marked as waiting on the user', way.tagName === 'BUTTON' && way.classList.contains('waiting')
-    && way.title === 'Show anchor:14 in the terminal', [way.tagName, way.className, way.title]);
+  // --- a thread the agent took to the terminal ---
+  check('a thread answered in the terminal rests as a line, saying where',
+    row('t-there').classList.contains('md-thread-resolved-line') && /Per request or per session\?\s*agent\s*in the terminal/.test(row('t-there').textContent),
+    [row('t-there').className, row('t-there').textContent]);
+  check('a thread the agent has not answered yet rests as its waiting line', row('t-sent').classList.contains('md-thread-waiting-line'), row('t-sent').className);
+  click(row('t-there'));
+  await sleep(20);
+  check('opened, the agent\'s message is the way there and no words of its own',
+    messages('t-there').join('|') === 'Per request or per session?|agentIn the terminal', messages('t-there'));
+  const way = row('t-there').querySelector('.md-thread-via');
+  check('it is a button', way.tagName === 'BUTTON' && way.title === 'Show anchor:14 in the terminal', [way.tagName, way.title]);
   click(way);
   await sleep(20);
   check('pressed, the terminal is asked for the thread\'s reference', reveals.join() === '14', reveals);
-  check('and the card stays open under the press', !!row('t-asked') && row('t-asked').classList.contains('md-thread-card') && toasts.length === 0, toasts);
+  check('and the card stays open under the press', !!row('t-there') && row('t-there').classList.contains('md-thread-card') && toasts.length === 0, toasts);
 
   inTerminal = false;
-  click(row('t-asked').querySelector('.md-thread-via'));
+  click(row('t-there').querySelector('.md-thread-via'));
   await sleep(20);
   check('output that is gone is said, by the reference', toasts.join('|') === 'anchor:14 is not in the terminal\'s output', toasts);
   inTerminal = true;
@@ -132,47 +136,47 @@ async function run() {
   reveals.length = 0;
 
   // --- a thread with no number, and words with the way ---
+  click(row('t-unnumbered'));
+  await sleep(20);
   const plain = row('t-unnumbered').querySelector('.md-thread-via');
   check('a thread sent before threads were numbered has the words and no button', plain.tagName === 'SPAN', plain.tagName);
-  check('words the agent did give come before them', messages('t-unnumbered').join('|') === 'Why a week?|agentTwo reasons, laid out there.|agentAsked in the terminal', messages('t-unnumbered'));
+  check('words the agent did give come before them', messages('t-unnumbered').join('|') === 'Why a week?|agentTwo reasons, laid out there. In the terminal', messages('t-unnumbered'));
 
   // --- a reference pressed in the terminal: its thread, opened ---
-  check('a settled thread rests as a line', row('t-settled').classList.contains('md-thread-resolved-line'), row('t-settled').className);
+  check('a settled thread rests as a line, with the outcome', row('t-settled').classList.contains('md-thread-resolved-line')
+    && /Kept: it is the only offline path/.test(row('t-settled').textContent), row('t-settled').className);
   const shown = await viewer.showThread({ filePath: '/fake/plan.md', threadId: 't-settled' });
   await sleep(30);
   const settled = row('t-settled');
   check('shown from its reference, its card opens', shown === true && settled.classList.contains('md-thread-card'), [shown, settled.className]);
   check('with the way back and the outcome the agent recorded',
-    messages('t-settled').join('|') === 'Do we still need this?|agentAsked in the terminal|agentKept: it is the only offline path.', messages('t-settled'));
+    messages('t-settled').join('|') === 'Do we still need this?|agentIn the terminal|agentKept: it is the only offline path.', messages('t-settled'));
   check('and is marked for a moment', settled.classList.contains('md-thread-shown'));
-  check('the way back of a settled thread is not counted as waiting', !settled.querySelector('.md-thread-via').classList.contains('waiting'));
   click(settled.querySelector('.md-thread-via'));
   check('and still leads to the passage', reveals.join() === '9', reveals);
 
-  // --- something shown in the terminal, with nothing asked ---
-  check('a thread shown something rests as a line: it needs nothing from the user', row('t-shown').classList.contains('md-thread-resolved-line'), row('t-shown').className);
+  // --- something shown in the terminal, with words ---
   reveals.length = 0;
   await viewer.showThread({ filePath: '/fake/plan.md', threadId: 't-shown' });
   await sleep(30);
-  check('its reply has the way to what was shown, in those words',
-    messages('t-shown').join('|') === 'Show me the change.|agentTightened it; the diff is there. Shown in the terminal', messages('t-shown'));
+  check('its reply has the way to what was shown, after its words',
+    messages('t-shown').join('|') === 'Show me the change.|agentTightened it; the diff is there. In the terminal', messages('t-shown'));
   const shownWay = row('t-shown').querySelector('.md-thread-via');
-  check('a button that waits on nobody', shownWay.tagName === 'BUTTON' && !shownWay.classList.contains('waiting')
-    && shownWay.title === 'Show anchor:21 in the terminal', [shownWay.tagName, shownWay.className, shownWay.title]);
+  check('a button to the passage', shownWay.tagName === 'BUTTON' && shownWay.title === 'Show anchor:21 in the terminal', [shownWay.tagName, shownWay.title]);
   click(shownWay);
-  check('and leads to the passage as a question\'s does', reveals.join() === '21', reveals);
+  check('and leads to it', reveals.join() === '21', reveals);
 
-  const again = await viewer.showThread({ filePath: '/fake/plan.md', threadId: 't-asked' });
+  const again = await viewer.showThread({ filePath: '/fake/plan.md', threadId: 't-there' });
   await sleep(30);
-  check('a thread already open is shown where it is', again === true && row('t-asked').classList.contains('md-thread-shown'));
+  check('a thread already open is shown where it is', again === true && row('t-there').classList.contains('md-thread-shown'));
   // The rows are built again by every render of the threads (the band
   // coming up is one), and the mark has to be on the new row.
-  const first = row('t-asked');
+  const first = row('t-there');
   viewer.hide();
   viewer.toggle();
   await sleep(30);
-  check('the mark is on the row a later render builds', row('t-asked') !== first && row('t-asked').classList.contains('md-thread-shown'),
-    [row('t-asked') !== first, row('t-asked').className]);
+  check('the mark is on the row a later render builds', row('t-there') !== first && row('t-there').classList.contains('md-thread-shown'),
+    [row('t-there') !== first, row('t-there').className]);
 
   check('a thread is shown in the column, where the terminal is beside it', viewer.isColumnView());
   const gone = await viewer.showThread({ filePath: '/fake/plan.md', threadId: 't-nowhere' });

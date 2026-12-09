@@ -31,27 +31,22 @@ check('words added after the confirm keep it waiting', () => {
   assert.ok(pendingConfirm(thread([confirm(10), { author: 'user', body: 'and rename it', ts: 11 }])));
 });
 
-check('it joins a conversation the agent left open on the heading', () => {
+check('it joins a conversation the agent answered on the heading', () => {
   const t = thread([{ author: 'user', body: 'why 10/s?', ts: 10 }, confirm(30)],
-    [{ thread: 't', status: 'asked', ts: 20 }]);
+    [{ thread: 't', body: 'It matches the burst limit.', ts: 20 }]);
   assert.strictEqual(t.messages.map((m) => m.author).join(), 'user,agent,user');
   assert.ok(pendingConfirm(t));
 });
 
-check('an agent reply or status after the confirm hands the state back to the package', () => {
-  assert.strictEqual(pendingConfirm(thread([confirm(10)], [{ thread: 't', status: 'resolved', ts: 20 }])), null);
-  assert.strictEqual(pendingConfirm(thread([confirm(10)], [{ thread: 't', status: 'asked', ts: 20 }])), null);
+check('an agent reply after the confirm hands the state back to the package', () => {
+  assert.strictEqual(pendingConfirm(thread([confirm(10)], [{ thread: 't', body: 'Confirmed.', ts: 20 }])), null);
+  assert.strictEqual(pendingConfirm(thread([confirm(10)], [{ thread: 't', via: 'terminal', ts: 20 }])), null);
 });
 
-check('a recorded confirm stays recorded when a later follow-up reopens the thread', () => {
+check('a recorded confirm stays recorded when a later follow-up sends the thread again', () => {
   const t = thread([confirm(10), { author: 'user', body: 'actually, wait', ts: 40 }],
-    [{ thread: 't', status: 'resolved', ts: 20 }]);
-  assert.strictEqual(t.status, undefined, 'the follow-up reopened it');
+    [{ thread: 't', body: 'Confirmed.', ts: 20 }]);
   assert.strictEqual(pendingConfirm(t), null);
-});
-
-check('a status without ts is old, like the merge reads it', () => {
-  assert.ok(pendingConfirm(thread([confirm(10)], [{ thread: 't', status: 'resolved' }])));
 });
 
 console.log(`decision-confirm: ${passed} checks passed`);

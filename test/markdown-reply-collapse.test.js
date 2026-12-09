@@ -32,7 +32,7 @@ const { createMarkdownViewer } = require('../src/markdown-viewer');
 const FIXTURE = [
   '# Heading Words Here',
   '',
-  'First paragraph carries the thread blocked on the user.',
+  'First paragraph carries the thread the agent answered.',
   '',
   'Second paragraph is plain text with nothing attached to it.',
   '',
@@ -44,10 +44,9 @@ const store = {
   turn: 2,
   threads: [
     {
-      id: 't-needs',
-      anchor: { snippet: 'First paragraph carries the thread blocked on the user.' },
+      id: 't-answered',
+      anchor: { snippet: 'First paragraph carries the thread the agent answered.' },
       anchor_status: 'ok',
-      status: 'asked',
       messages: [
         { author: 'user', body: 'Is the first one right?', ts: 1, turn: 1 },
         { author: 'agent', body: 'Which half do you mean?', ts: 2, turn: 2 },
@@ -92,7 +91,7 @@ function clickBlock(matchText) {
   return el;
 }
 function openReply() {
-  const btn = Array.from(find('.md-thread-card.needs-user').querySelectorAll('button')).find((b) => b.textContent === 'Reply');
+  const btn = Array.from(find('.md-thread-card.resolved').querySelectorAll('button')).find((b) => b.textContent === 'Reply');
   click(btn);
   return find('.md-thread-reply textarea');
 }
@@ -112,7 +111,10 @@ function check(name, cond, detail) {
 async function run() {
   await viewer.open({ filePath: '/fake/doc.md' });
   await sleep(40);
-  check('the blocked thread renders as a card', !!find('.md-thread-card.needs-user'));
+  check('the answered thread rests as its line', !!find('.md-thread-resolved-line'));
+  click(find('.md-thread-resolved-line'));
+  await sleep(20);
+  check('and opens as a card', !!find('.md-thread-card.resolved'));
 
   // --- click-away with text: collapse to a draft row, the click still acts ---
   let ta = openReply();
@@ -124,7 +126,7 @@ async function run() {
   check('the click still armed its block', armed());
   check('the typed text rests as a draft row in both copies',
     draftRows().every((r) => r && r.textContent === 'ab'), draftRows().map((r) => r && r.textContent));
-  check('the Reply button gave way to the row', !find('.md-thread-card.needs-user .md-thread-actions'));
+  check('the Reply button gave way to the row', !find('.md-thread-card.resolved .md-thread-actions'));
 
   // --- keys land on the page again: a letter on the armed block opens a comment ---
   key('a');
@@ -155,7 +157,7 @@ async function run() {
   clickBlock('Third paragraph');
   await sleep(20);
   check('an emptied draft clicked away is gone', !find('.md-thread-draft-mark'));
-  check('and the Reply button is back', !!find('.md-thread-card.needs-user .md-thread-actions button'));
+  check('and the Reply button is back', !!find('.md-thread-card.resolved .md-thread-actions button'));
   key('Escape');
   await sleep(20);
 

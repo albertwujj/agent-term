@@ -1,16 +1,18 @@
 // End-to-end: a document thread the agent takes to the terminal.
 //
 // A comment sent from the viewer is given a number (src/thread-ref-index.js),
-// written on its thread in the document's store. An agent that needs to ask
-// about it does so in the terminal, starting with the thread's reference
-// (`anchor:1`, src/thread-ref.js), and says so in its journal without
-// repeating itself (`"via": "terminal"`). From then the two lead to one
-// another: the thread's row in the document, "Asked in the terminal", goes
-// to the passage, scrolling the terminal to it when it is out of sight, and
-// marks the reference there until the next press or key; and
-// the reference in the terminal's rows, drawn beside the column or its own,
-// is a link that shows the thread in its document, with the keyboard left
-// in the terminal. The view's bar counts the thread while it waits there.
+// written on its thread in the document's store. An agent that talks about
+// it in the terminal starts with the thread's reference alone on a line
+// (`anchor:1`, src/thread-ref.js), and replies in the thread with the way
+// there (`"via": "terminal"`). Beside the column, what follows the reference
+// is at full contrast while the rest of the terminal stays faint, until the
+// reader presses or types in the page (src/ref-line-light.js). From then the
+// two lead to one another: the thread's row in the document, "In the
+// terminal", goes to the passage, scrolling the terminal to it when it is
+// out of sight, and marks the reference there until the next press or key;
+// and the reference in the terminal's rows, drawn beside the column or its
+// own, is a link that shows the thread in its document, with the keyboard
+// left in the terminal.
 //
 // Nothing of main's is stubbed: the send, the store, the numbering, the
 // journal's merge and the lookup are the app's. The shell runs `cat` while
@@ -92,12 +94,17 @@ try {
       docked: !!document.querySelector('.at-terminal-side.right'),
       // The terminal's sides at full contrast, and what calls them so.
       awake: !!document.querySelector('.at-terminal-side.right.awake'),
+      // Lit from a reference line: the rows after it at full contrast, the
+      // rest under the veil.
+      lit: !!document.querySelector('.at-terminal-side.right.lit'),
+      veil: box(document.querySelector('.at-terminal-side.right.lit:not(.awake) .at-terminal-veil')),
       calledBy: ((document.querySelector('.at-terminal-side.right') || {}).dataset || {}).calledBy || '',
       count: pending && !pending.hidden ? pending.querySelector('.md-full-view-count').textContent : '',
       keyboard: active ? (active.closest('#terminal') ? 'terminal' : (active.closest('.md-viewer-scroll') ? 'view' : active.tagName)) : 'none',
       thread: row ? {
         kind: row.classList.contains('md-thread-card') ? 'card' : (row.classList.contains('md-thread-resolved-line') ? 'resolved line' : 'line'),
         messages: [...row.querySelectorAll('.md-thread-msg')].map((m) => m.textContent),
+        text: row.textContent,
         flashed: row.classList.contains('md-thread-shown'),
         inSight: inside(box(row), box(pane)),
       } : null,
@@ -197,20 +204,45 @@ try {
   await page.keyboard.press('Control+d');
   await page.waitForTimeout(500);
 
-  // --- the agent asks in the terminal, and says only that in the thread ---
-  await typeInTerminal('R=anchor; clear; echo "Worked your comment. It needs you:"; echo; echo "  $R:1  per request, or per session?"');
-  // The reader back in the document, and the sides quiet, as the agent asks.
+  // --- the agent talks about the thread in the terminal, under its reference ---
+  // The reader back in the document, and the sides quiet, as the agent writes.
   await toggleChord();
-  let s = await until((x) => x.keyboard === 'view' && !x.awake, 'the keyboard in the document and the sides quiet');
-  journal({ thread: sent[0].id, status: 'asked' });
-  s = await until((x) => x.via && x.via.waiting, 'the thread says it was asked in the terminal');
-  // No agent's turn runs here: the question wakes the sides as it is read.
-  s = await until((x) => x.awake && x.calledBy === 'asked', 'the agent\'s question wakes the terminal\'s sides');
-  assert.equal(s.thread.kind, 'card', 'a thread that waits on the user shows its card');
-  assert.deepEqual(s.thread.messages, ['per request, or per session?', 'agentAsked in the terminal'], 'the agent\'s message is the way there, with no words said twice');
+  let s = await until((x) => x.keyboard === 'view' && !x.awake && !x.lit, 'the keyboard in the document and the sides quiet');
+  // What the agent prints, as a shell prints it: the reference alone on its
+  // line, then the question. (`$R` keeps the reference out of the command.)
+  await page.evaluate(() => window.pty.write('R=anchor; clear; echo "Worked your comment. One question:"; echo; echo "$R:1"; echo; echo "Per request, or per session? The two read differently."\r'));
+  s = await until((x) => x.lit && x.veil, 'the reference alone on a line lights the terminal from it');
+  assert.ok(!s.awake, 'the sides are not woken whole');
+  const refRow = await inTerminal('anchor:1');
+  const question = await inTerminal('Per request, or per session?');
+  assert.ok(refRow && refRow.y < s.veil.bottom, `the reference stays faint, under the veil (${JSON.stringify([refRow, s.veil])})`);
+  assert.ok(question && question.y > s.veil.bottom, `what follows it is at full contrast (${JSON.stringify([question, s.veil])})`);
+  journal({ thread: sent[0].id, via: 'terminal' });
+  s = await until((x) => x.thread && x.thread.kind === 'resolved line' && /in the terminal/.test(x.thread.text), 'the thread is answered, and its line says where');
+  assert.equal(s.count, '', 'nothing waits on the reader in the bar');
+  await shot('01-lit-from-reference');
+  // A wheel over the document is reading on: the light stays.
+  await page.mouse.move(p3.x, p3.y);
+  await page.mouse.wheel(0, 40);
+  await page.waitForTimeout(400);
+  assert.ok((await state()).lit, 'a wheel in the page leaves the light');
+  // A press in the document is the reader back in it.
+  await page.evaluate(() => document.querySelector('.primary [data-md-keep-key^="thread:"]').scrollIntoView({ block: 'center' }));
+  await page.waitForTimeout(300);
+  const line = await page.evaluate(() => {
+    for (const el of document.querySelectorAll('[data-md-keep-key^="thread:"].md-thread-resolved-line')) {
+      const r = el.getBoundingClientRect();
+      const x = r.left + 30, y = r.top + r.height / 2;
+      if (r.width && el.contains(document.elementFromPoint(x, y))) return { x, y };
+    }
+    return null;
+  });
+  assert.ok(line, 'the thread\'s line is on the screen');
+  await page.mouse.click(line.x, line.y);
+  s = await until((x) => !x.lit && x.thread && x.thread.kind === 'card', 'a press in the page puts the light out, and opens the thread');
+  assert.deepEqual(s.thread.messages, ['per request, or per session?', 'agentIn the terminal'], 'the agent\'s message is the way there, with no words said twice');
   assert.equal(s.via.tag, 'BUTTON', 'and is a button');
-  assert.equal(s.count, '1 needs you', 'the bar counts the thread that waits in the terminal');
-  await shot('01-asked');
+  await shot('02-faint-again');
 
   // --- from the document to the passage ---
   await page.mouse.click((s.via.box.left + s.via.box.right) / 2, (s.via.box.top + s.via.box.bottom) / 2);
@@ -259,9 +291,7 @@ try {
   // --- from the terminal alone ---
   await page.locator('.md-full-view-close').click();
   s = await until((x) => x.rolledUp && !x.docked, 'the column is left for the terminal');
-  // Asked again while the reader is at the terminal alone: nothing to wake.
-  journal({ thread: sent[0].id, status: 'asked' });
-  await page.waitForTimeout(2500);
+  await page.waitForTimeout(1000);
   const home = await inTerminal('anchor:1');
   assert.ok(home && !home.drawn, 'the reference is in the terminal\'s own rows there');
   await page.mouse.click(home.x, home.y);
@@ -271,7 +301,6 @@ try {
   s = await state();
   assert.equal(s.keyboard, 'terminal', 'and the keyboard still in the terminal');
   assert.ok(s.thread.inSight, 'the thread is on the screen');
-  assert.ok(!s.calledBy.includes('asked'), 'a question asked out of the view does not wake the sides when it comes up');
   await shot('05-from-terminal-alone');
 
   // --- from the two pages: the document rolls up for the terminal ---
@@ -289,7 +318,7 @@ try {
     }
     return null;
   });
-  assert.ok(paged, 'the thread\'s row is on the pages too');
+  assert.ok(paged, 'the thread\'s way to the terminal is on the pages too');
   await page.mouse.click(paged.x, paged.y);
   s = await until((x) => x.rolledUp && x.shown.length > 0, 'from the pages the document rolls up and the reference is marked in the terminal');
   await shot('06-from-the-pages');
@@ -315,28 +344,26 @@ try {
   await page.mouse.click((s.via.box.left + s.via.box.right) / 2, (s.via.box.top + s.via.box.bottom) / 2);
   await until((x) => x.toasts.some((t) => t.includes('anchor:1 is not in the terminal\'s output')), 'output that is gone is said to be gone');
 
-  // --- settled: the outcome is the thread's, and the count is gone ---
-  // The agent shows the change it made in the terminal and needs nothing
-  // back: the reply is marked, and the thread has the way to it.
-  await typeInTerminal('clear; echo "  $R:1  the change, as applied:"; echo "  - per request"; echo "  + per session"');
+  // --- settled there: the outcome is the thread's ---
+  // The reader answered at the prompt; the agent shows the change it made
+  // under the reference, and records the outcome with the way to it.
+  await typeInTerminal('clear; echo "$R:1"; echo; echo "The change, as applied:"; echo "  - per request"; echo "  + per session"');
   journal({ thread: sent[0].id, body: 'Per session; applied.', via: 'terminal' });
-  journal({ thread: sent[0].id, status: 'resolved' });
-  s = await until((x) => x.count === '' && x.thread && x.thread.kind !== 'card', 'settled, the thread folds and the bar no longer counts it', 6000);
-  assert.equal(s.thread.kind, 'resolved line');
-  await page.evaluate(() => document.querySelector('.primary [data-md-keep-key^="thread:"]').click());
-  s = await until((x) => x.thread && x.thread.kind === 'card', 'the settled thread opens from its line');
+  s = await until((x) => x.thread && x.thread.text.includes('Per session; applied.'), 'the outcome is on the thread', 6000);
+  assert.equal(s.count, '', 'nothing waits on the reader');
+  if (s.thread.kind !== 'card') await page.evaluate(() => document.querySelector('.primary [data-md-keep-key^="thread:"]').click());
+  s = await until((x) => x.thread && x.thread.kind === 'card', 'the thread opens');
   assert.deepEqual(s.thread.messages,
-    ['per request, or per session?', 'agentAsked in the terminal', 'agentAsked in the terminal', 'agentPer session; applied. Shown in the terminal'],
-    'the reply has the way to what was shown, and each question asked keeps its own');
+    ['per request, or per session?', 'agentIn the terminal', 'agentPer session; applied. In the terminal'],
+    'the outcome has the way to what was shown, after its words');
   const ways = await page.evaluate(() => [...document.querySelectorAll('.primary .md-thread-via')].map((el) => {
     const r = el.getBoundingClientRect();
-    return { text: el.textContent, waiting: el.classList.contains('waiting'), x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
+    return { text: el.textContent, x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
   }));
-  const shownWay = ways.find((w) => w.text === 'Shown in the terminal');
-  assert.ok(shownWay && !shownWay.waiting, 'the row of something shown waits on nobody');
+  const shownWay = ways[ways.length - 1];
   await page.mouse.click(shownWay.x, shownWay.y);
   s = await until((x) => x.shown.length > 0, 'a press on it marks the reference in the terminal');
-  await shot('07-shown-nothing-asked');
+  await shot('07-settled-shown');
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('PASS md-terminal-thread');

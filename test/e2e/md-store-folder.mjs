@@ -105,10 +105,10 @@ async function main() {
       id: 'edit-refine', anchor: { snippet: 'The document utilizes clear wording.' },
       messages: [{ author: 'user', body: '[Edit] The document <del>utilizes</del><ins>uses</ins> clear wording. [/Edit]', ts: openedAt, turn: 1 }],
     }] }));
-    fs.writeFileSync(refineStore.replace('-comments.json', '-agent.jsonl'), JSON.stringify({
-      thread: 'edit-refine', body: 'Changed it to uses.', status: 'resolved',
-      anchor: { snippet: applied }, ts: openedAt + 1000, turn: 1,
-    }) + '\n');
+    fs.writeFileSync(refineStore.replace('-comments.json', '-agent.jsonl'), [
+      { thread: 'edit-refine', anchor: { snippet: applied }, ts: openedAt + 900, turn: 1 },
+      { thread: 'edit-refine', body: 'Changed it to uses.', ts: openedAt + 1000, turn: 1 },
+    ].map((e) => JSON.stringify(e) + '\n').join(''));
     const terminal = page.locator('.xterm-helper-textarea');
     const openRefinement = async () => {
       await terminal.focus();
@@ -126,7 +126,7 @@ async function main() {
     await page.locator('.primary .md-thread-reply textarea').press('Enter');
     await page.waitForSelector('.vb-md .primary .md-thread-waiting-line');
     const readRefinement = await page.evaluate(async (docPath) => window.pty.mdReadThreads({ docPath }), refineDoc);
-    check('the follow-up reopens the conversation through real IPC', readRefinement.success
+    check('the follow-up sends the conversation again through real IPC', readRefinement.success
       && !readRefinement.data.threads[0].status
       && readRefinement.data.threads[0].messages.at(-1).body === 'Refine that wording further.');
     check('the document keeps the applied text in both viewer pages', await page.locator('.vb-md .md-viewer-body').evaluateAll((articles, applied) =>

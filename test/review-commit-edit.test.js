@@ -32,7 +32,7 @@ Object.defineProperty(globalThis, 'navigator', {
 });
 
 const { createCommitEditController } = require('../src/review-commit-edit');
-const { mergeStoreWithJournal } = require('../src/agent-journal');
+const { mergeStoreWithJournal, threadAwaitsAgent } = require('../src/agent-journal');
 
 const SUBJECT = 'Fix limiter rounding';
 const P1 = 'The polling utilizes a timer to refill tokens.';
@@ -266,7 +266,6 @@ async function run() {
   // — decoration from stored threads —
   const editThread = {
     id: 'e1',
-    status: 'asked',
     anchor_status: 'ok',
     anchor: { path: '(commit message)', snippet: P1, wholeBlock: true, heading: 'Commit message' },
     messages: [{ author: 'user', body: '[Edit]\nThe polling <del>utilizes </del><ins>uses </ins>a timer to refill tokens.\n[/Edit]', ts: 5 }],
@@ -288,22 +287,22 @@ async function run() {
   key(p1, { key: 'Backspace' });
   check('a sent block refuses a new edit session', !ctl.isEditing());
 
-  // — resolved / gone threads restore the block —
+  // — answered / gone threads restore the block —
   ctl.decorateEditThreads([]);
   check('removing the thread restores the block verbatim', p1.innerHTML === P1, p1.innerHTML);
 
-  // Resolving can mean keeping the current text after considering an edit.
+  // An answer can mean keeping the current text after considering an edit.
   // A later refinement must not re-strike that completed suggestion even when
   // its original text still matches the current commit message.
-  const resolvedEvents = [{ thread: 'e1', status: 'resolved', ts: 10 }];
+  const resolvedEvents = [{ thread: 'e1', body: 'Kept the wording.', ts: 10 }];
   const completed = mergeStoreWithJournal({ threads: [editThread] }, resolvedEvents).threads[0];
   placed = ctl.decorateEditThreads([completed]);
   check('a completed commit edit leaves the current text clean', !placed.has('e1') && p1.innerHTML === P1);
   const refining = mergeStoreWithJournal({ threads: [{ ...editThread, messages: [
-    ...editThread.messages, { author: 'user', body: 'Try a shorter phrase instead.', ts: 20 },
+    ...editThread.messages, { author: 'user', body: 'Try a shorter phrase instead.', ts: 20, turn: 2 },
   ] }] }, resolvedEvents).threads[0];
   placed = ctl.decorateEditThreads([refining]);
-  check('a follow-up reopens the commit conversation', !refining.status);
+  check('a follow-up sends the commit conversation again', threadAwaitsAgent(refining));
   check('a follow-up does not restore the completed commit edit', !placed.has('e1') && p1.innerHTML === P1);
   ctl.decorateEditThreads([]);
 
@@ -356,7 +355,6 @@ async function run() {
   // — dissolving every mark on a revisit discards the thread —
   const insThread = {
     id: 'e2',
-    status: 'asked',
     anchor_status: 'ok',
     anchor: { path: '(commit message)', snippet: P2, wholeBlock: true, heading: 'Commit message' },
     messages: [{ author: 'user', body: '[Edit]\nSecond paragraph of rationale here.<ins> Extra.</ins>\n[/Edit]', ts: 7 }],
@@ -574,7 +572,7 @@ async function run() {
 
     // A reopenable edit: a click on its marks reopens it at the click; Revert discards it.
     ctl.decorateEditThreads([{
-      id: 'e9', status: 'asked', anchor_status: 'ok',
+      id: 'e9', anchor_status: 'ok',
       messages: [{ author: 'user', body: '[Edit]\nSecond paragraph of <ins>extra </ins>rationale here.\n[/Edit]', ts: 1, turn: 1 }],
     }]);
     const ins9 = p2.querySelector('ins.md-pending-ins');

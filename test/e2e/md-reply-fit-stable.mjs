@@ -16,10 +16,9 @@ const SOURCE = '# Reply fit\n\n' + Array.from({ length: 30 }, (_, i) =>
   `Paragraph ${i} carries enough ordinary text to wrap across a couple of lines in the page.`).join('\n\n');
 const THREADS = [{
   id: 'tall-thread',
-  status: 'asked',
   anchor: { snippet: 'Paragraph 14 carries enough ordinary text', context: '', wholeBlock: false, heading: 'Reply fit' },
   messages: [
-    { author: 'user', body: 'Is this clear?', ts: 1 },
+    { author: 'user', body: 'Is this clear?', ts: 1, turn: 1 },
     { author: 'agent', body: Array.from({ length: 150 }, () => 'The agent answer runs long enough to make the card taller than a page.').join(' '), ts: 2 },
   ],
 }];
@@ -50,6 +49,20 @@ try {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('open-recent-viewer-url'));
   await page.waitForSelector('.vb-shell.vb-md.open .md-viewer-body h1');
   await page.waitForTimeout(500);
+
+  // Answered, the thread rests as its line: open its card.
+  const line = await page.evaluate(() => {
+    for (const el of document.querySelectorAll('[data-md-keep-key="thread:tall-thread"].md-thread-resolved-line')) {
+      const rect = el.getBoundingClientRect();
+      const x = rect.left + 20;
+      const y = rect.top + rect.height / 2;
+      if (rect.width && el.contains(document.elementFromPoint(x, y))) return { x, y };
+    }
+    return null;
+  });
+  assert.ok(line, 'the answered thread rests as its line, on screen');
+  await page.mouse.click(line.x, line.y);
+  await page.waitForTimeout(400);
 
   // The card runs past its first page, so its Reply may sit pages later: flip
   // until a copy of it is really on screen.

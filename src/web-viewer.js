@@ -277,14 +277,12 @@ function createWebViewer({
   }
 
   // What waits in the review, as its page says ('rv-pending'): the decisions
-  // not confirmed, the threads handed back to the reader, the threads no
-  // Send has taken. The bar counts them with the comments waiting on the
+  // not confirmed and the threads no Send has taken. The bar counts them with the comments waiting on the
   // terminal beside the page, as a document's view counts its own.
-  let pendingInPage = { confirm: 0, needsYou: 0, unsent: 0 };
+  let pendingInPage = { confirm: 0, unsent: 0 };
   function setPendingInPage(said) {
     pendingInPage = {
       confirm: (said && said.confirm) || 0,
-      needsYou: (said && said.needsYou) || 0,
       unsent: (said && said.unsent) || 0,
     };
     column.setPending(pendingInPage);
@@ -307,7 +305,7 @@ function createWebViewer({
   function stepWaiting() {
     const canStep = terminalWaiting() > 0 && typeof terminalComments.next === 'function';
     if (canStep && terminalLeft > 0) { stepTerminal(); return; }
-    const inPage = pendingInPage.confirm + pendingInPage.needsYou + pendingInPage.unsent;
+    const inPage = pendingInPage.confirm + pendingInPage.unsent;
     if (!inPage || !view) { if (canStep) stepTerminal(); return; }
     try { view.send('rv-step-waiting'); } catch {}
   }
@@ -555,15 +553,8 @@ function createWebViewer({
       if (e.channel === 'rv-sent' || e.channel === 'rv-to-prompt') pageSent(e.args && e.args[0], 'sent');
       if (e.channel === 'rv-send-started') for (const wait of sendWaits) wait.acked = true;
       if (e.channel === 'rv-send-failed') pageSent(null, e.args && e.args[0] && e.args[0].nothing ? 'nothing' : 'failed');
-      if (e.channel === 'rv-pending') {
-        const said = e.args && e.args[0];
-        setPendingInPage(said);
-        // What the agent has asked, for the terminal's sides (asked-wake.js).
-        if (said && said.review && terminalRefs && typeof terminalRefs.asked === 'function') {
-          try { terminalRefs.asked(said.review, said.asked || [], { baseline: !!said.baseline }); } catch {}
-        }
-      }
-      // The reader in the page: what woke the terminal's sides goes quiet.
+      if (e.channel === 'rv-pending') setPendingInPage(e.args && e.args[0]);
+      // The reader in the page: what the terminal's sides show goes faint.
       if (e.channel === 'rv-input' && terminalRefs && typeof terminalRefs.pageInput === 'function') {
         try { terminalRefs.pageInput(); } catch {}
       }

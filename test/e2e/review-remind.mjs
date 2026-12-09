@@ -142,20 +142,20 @@ try {
   console.log('PASS reminder targets one thread once and leaves the conversation and other drafts unchanged');
 
   // Freeze the viewer's read response at its last snapshot, then let the
-  // agent resolve on disk. A click on that stale card must use the real files.
+  // agent answer on disk. A click on that stale card must use the real files.
   await app.evaluate(({ ipcMain }, data) => {
-    globalThis.__reviewRead = { success: true, data, sessionFirstTurn: 1, resolvedAtSend: [] };
+    globalThis.__reviewRead = { success: true, data, sessionFirstTurn: 1, answeredAtSend: [] };
     ipcMain.removeHandler('read-review-comments');
     ipcMain.handle('read-review-comments', () => globalThis.__reviewRead);
   }, JSON.parse(beforeRemind));
-  fs.appendFileSync(journalPath, JSON.stringify({ thread: 'first', status: 'resolved', ts: Date.now(), turn: 1 }) + '\n');
+  fs.appendFileSync(journalPath, JSON.stringify({ thread: 'first', body: 'Done.', ts: Date.now(), turn: 1 }) + '\n');
   const beforeStale = input();
   await click('first', 'remind');
   await waitFor(() => inReview('!document.querySelector("[data-rv-tid=first] [data-act=remind]")'), 'stale card did not refresh');
-  await app.evaluate(() => { globalThis.__reviewRead.data.threads.find(t => t.id === 'first').status = 'resolved'; });
+  await app.evaluate(() => { globalThis.__reviewRead.data.threads.find(t => t.id === 'first').messages.push({ author: 'agent', body: 'Done.', ts: Date.now(), turn: 1 }); });
   assert.equal(input(), beforeStale, 'stale reminder reached the CLI');
   assert.equal(readStore(), beforeRemind);
-  console.log('PASS a stale card refreshes without reminding about a resolved thread');
+  console.log('PASS a stale card refreshes without reminding about an answered thread');
 
   // Typed terminal text must never be submitted by a reminder's Enter.
   await write('half written user draft');
@@ -168,15 +168,15 @@ try {
   assert.equal(readStore(), beforeRemind);
   console.log('PASS a terminal draft receives the reminder without submission');
 
-  fs.appendFileSync(journalPath, JSON.stringify({ thread: 'second', status: 'asked', ts: Date.now(), turn: 1 }) + '\n');
+  fs.appendFileSync(journalPath, JSON.stringify({ thread: 'second', via: 'terminal', ts: Date.now(), turn: 1 }) + '\n');
   await app.evaluate(({ webContents }) => {
-    globalThis.__reviewRead.data.threads.find(t => t.id === 'second').status = 'asked';
+    globalThis.__reviewRead.data.threads.find(t => t.id === 'second').messages.push({ author: 'agent', body: '', via: 'terminal', ts: Date.now(), turn: 1 });
     const guest = webContents.getAllWebContents().find(w => w.getType() === 'webview');
     guest.send('rv-refresh');
   });
-  await waitFor(() => inReview('!document.querySelector("[data-rv-tid=second] [data-act=remind]")'), 'blocked thread still offered reminder');
+  await waitFor(() => inReview('!document.querySelector("[data-rv-tid=second] [data-act=remind]")'), 'an answered thread still offered reminder');
   assert.ok(!JSON.parse(readStore()).threads[2].messages[0].turn, 'other draft was marked sent');
-  console.log('PASS threads waiting on the user have no reminder action');
+  console.log('PASS answered threads have no reminder action');
 
   // The markdown viewer shares the same handler logic, including edit threads
   // whose sealed block used to have no row when there was no attached note.
@@ -197,7 +197,7 @@ try {
       messages: [{ author: 'user', body: 'Please check the third paragraph.', ts: 10, turn: 1 }] },
   ];
   fs.writeFileSync(mdStore, JSON.stringify({ version: 1, turn: 1, threads: mdThreads }));
-  fs.writeFileSync(mdJournal, JSON.stringify({ thread: 'md-asked', status: 'asked', ts: 20, turn: 1 }) + '\n');
+  fs.writeFileSync(mdJournal, JSON.stringify({ thread: 'md-asked', via: 'terminal', ts: 20, turn: 1 }) + '\n');
   await write('\x03');
   await sleep(1000);
   // The exit hands the window a fresh shell for the next session, so the fake
@@ -251,13 +251,13 @@ try {
     ipcMain.removeHandler('md-read-threads');
     ipcMain.handle('md-read-threads', () => ({ success: true, data }));
   }, { version: 1, turn: 1, threads: mdThreads });
-  fs.appendFileSync(mdJournal, JSON.stringify({ thread: 'md-first', status: 'resolved', ts: 30, turn: 1 }) + '\n');
+  fs.appendFileSync(mdJournal, JSON.stringify({ thread: 'md-first', body: 'Checked.', ts: 30, turn: 1 }) + '\n');
   const beforeMdStale = input();
   await page.locator(`${mdRow('md-first')} .md-thread-remind`).evaluate(el => el.click());
   await waitFor(() => page.locator(`${mdRow('md-first')} .md-thread-remind`).count().then(n => n === 0), 'stale markdown card did not refresh');
   assert.equal(input(), beforeMdStale, 'stale markdown reminder reached the agent');
   assert.equal(fs.readFileSync(mdStore, 'utf8'), mdBefore);
-  console.log('PASS a resolved markdown thread refreshes without sending a stale reminder');
+  console.log('PASS an answered markdown thread refreshes without sending a stale reminder');
 } catch (error) {
   console.error('Last CLI input:', JSON.stringify(input().slice(-1800)));
   const page = await app.firstWindow();

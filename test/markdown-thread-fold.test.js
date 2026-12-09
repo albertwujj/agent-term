@@ -47,7 +47,7 @@ const FIXTURE = [
   'Fourth paragraph carries three resolved threads, one of them an edit.',
 ].join('\n');
 
-// A resolved thread (rests as a line, click opens the card) and one still
+// An answered thread (rests as a line, click opens the card) and one still
 // awaiting the agent (the other row shape).
 let store = {
   version: 1,
@@ -57,7 +57,6 @@ let store = {
       id: 't-resolved',
       anchor: { snippet: 'First paragraph carries the resolved thread.' },
       anchor_status: 'ok',
-      status: 'resolved',
       messages: [
         { author: 'user', body: 'Is the first one right?', ts: 1, turn: 1 },
         { author: 'agent', body: 'Fixed.', ts: 2, turn: 2 },
@@ -75,7 +74,6 @@ let store = {
       id: 'r-old',
       anchor: { snippet: 'three resolved threads' },
       anchor_status: 'ok',
-      status: 'resolved',
       messages: [
         { author: 'user', body: 'Oldest ask on the fourth.', ts: 10, turn: 1 },
         { author: 'agent', body: 'Done, oldest.', ts: 11, turn: 2 },
@@ -87,7 +85,6 @@ let store = {
       // selection, so opening its card reads that text back.
       anchor: { snippet: 'one of them an edit' },
       anchor_status: 'ok',
-      status: 'resolved',
       messages: [
         { author: 'user', body: '[Edit] Fourth paragraph carries three resolved threads, one of them <del>an edit</del><ins>a change</ins>. [/Edit]', ts: 50, turn: 3 },
         { author: 'agent', body: 'Kept as it was.', ts: 51, turn: 4 },
@@ -98,7 +95,6 @@ let store = {
       // An edit still anchored to its whole block: a locator, no readback.
       anchor: { snippet: 'Fourth paragraph carries three resolved threads, one of them an edit.' },
       anchor_status: 'ok',
-      status: 'resolved',
       messages: [
         { author: 'user', body: '[Edit] Fourth paragraph <del>carries</del><ins>holds</ins> three resolved threads, one of them an edit. [/Edit]', ts: 30, turn: 2 },
         { author: 'agent', body: 'Applied, middle.', ts: 31, turn: 3 },
@@ -206,45 +202,15 @@ async function run() {
   // poll asks for it again.
   clickBlock('Third paragraph');
   await sleep(20);
-  store.threads[1].messages.push({ author: 'agent', body: 'Which half?', ts: 4, turn: 3 });
-  store.threads[1].status = 'asked'; // the user's move
+  store.threads[1].messages.push({ author: 'agent', body: 'Both halves now say it.', ts: 4, turn: 3 });
+  const answeredRow = () => Array.from(document.querySelectorAll('.md-thread-resolved-line'))
+    .find((el) => /Both halves now say it/.test(el.textContent));
   await sleep(1400); // one poll tick
-  check('the agent reply is held while the block is armed', !find('.md-thread-card.needs-user'));
+  check('the agent reply is held while the block is armed', !answeredRow() && !!find('.md-thread-waiting-line'));
   document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { bubbles: true, key: 'Escape' }));
   await sleep(1400); // the next tick flushes what was held
-  check('and lands once the block is disarmed', !!find('.md-thread-card.needs-user'));
-
-  // --- a card that stands on its own folds by hand, until the agent speaks ---
-  // It used to have no fold at all, so a thread longer than the page could not
-  // be put away.
-  const needsCard = () => find('.md-thread-card.needs-user');
-  const needsRow = () => find('.md-thread-waiting-line.needs-user');
-  clickSel('.md-thread-card.needs-user');
-  await sleep(20);
-  check('a card that needs the user folds to its row on click', !needsCard() && !!needsRow());
-  check('the row is the thread\'s own hook', /Take a look at the second one/.test(needsRow()?.textContent || ''));
-  clickSel('.md-thread-resolved-line');
-  await sleep(20);
-  clickSel('.md-thread-card.resolved');
-  await sleep(20);
-  check('the fold holds across a re-render', !needsCard() && !!needsRow());
-  clickSel('.md-thread-waiting-line.needs-user');
-  await sleep(20);
-  check('clicking the row opens the card again', !!needsCard() && !needsRow());
-  clickSel('.md-thread-card.needs-user');
-  await sleep(20);
-  store.threads[1].messages.push({ author: 'agent', body: 'The first half, or the second?', ts: 5, turn: 3 });
-  await sleep(1400);
-  check('the agent\'s next word opens a card folded by hand', !!needsCard() && !needsRow());
-  delete store.threads[1].status; // the agent's explanation, its status still to come
-  await sleep(1400);
-  clickSel('.md-thread-card.waiting');
-  await sleep(20);
-  check('an explanation waiting on its status folds to the waiting row',
-    !find('.md-thread-card.waiting') && !!find('.md-thread-waiting-line:not(.needs-user)'));
-  store.threads[1].status = 'asked';
-  await sleep(1400);
-  check('and the status it waited on opens the card', !!needsCard());
+  check('and lands once the block is disarmed, the thread answered and folded to its line', !!answeredRow());
+  check('the line is the thread\'s own hook, then the reply', /Take a look at the second one.*Both halves now say it/.test(answeredRow()?.textContent || ''));
 
   // --- a block's resolved history: newest first, folded to the newest ---
   document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { bubbles: true, key: 'Escape' }));
@@ -318,8 +284,10 @@ async function run() {
     id: 'edit-refine', anchor: { snippet: 'The document utilizes clear wording.' },
     messages: [{ author: 'user', body: '[Edit] The document <del>utilizes</del><ins>uses</ins> clear wording. [/Edit]', ts: 10, turn: 1 }],
   }] };
-  const journal = [{ thread: 'edit-refine', body: 'Changed it to uses.', status: 'resolved',
-    anchor: { snippet: updated }, ts: 20, turn: 1 }];
+  const journal = [
+    { thread: 'edit-refine', anchor: { snippet: updated }, ts: 19, turn: 1 },
+    { thread: 'edit-refine', body: 'Changed it to uses.', ts: 20, turn: 1 },
+  ];
   store = mergeStoreWithJournal(raw, journal);
   addReply = ({ threadId, body }) => {
     raw.turn++;
@@ -349,13 +317,14 @@ async function run() {
   check('the refinement preserves the updated text after reopening', find('p')?.textContent === updated);
   viewer.close();
 
-  // An asked edit was never completed: its suggestion still belongs in place
-  // while the user clarifies it. An agent reply alone must not consume it.
+  // An edit the agent has not answered yet: its suggestion still belongs in
+  // place.
   liveSource = '# Refine\n\nThe document utilizes clear wording.';
-  store = mergeStoreWithJournal(raw, [{ thread: 'edit-refine', status: 'asked', ts: 20 }]);
+  store = mergeStoreWithJournal({ version: 1, turn: 1, threads: [{ ...raw.threads[0], anchor: { snippet: 'The document utilizes clear wording.' },
+    messages: raw.threads[0].messages.slice(0, 1) }] }, []);
   await viewer.open({ filePath: '/fake/doc.md' });
   await sleep(40);
-  check('an unfinished edit still shows its sent marks after clarification', !!find('p.md-sealed del.md-sent-del'));
+  check('an edit not answered yet still shows its sent marks', !!find('p.md-sealed del.md-sent-del'));
   viewer.close();
   console.log(`\n--- Results: ${passed} passed, ${failed} failed ---`);
   process.exit(failed ? 1 : 0);

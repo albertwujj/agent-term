@@ -67,7 +67,7 @@ const { isConversationDocPath } = require('./conversation-doc-path');
 const { gitDiffSidePath } = require('./git-diff-header');
 const { userIsTyping, setTypingProbe, setUserAway } = require('./viewer-band');
 const { createTerminalDock } = require('./terminal-dock');
-const { createAskedWake } = require('./asked-wake');
+const { createRefLineLight } = require('./ref-line-light');
 const { raise } = require('./top-layer');
 
 // Custom title-bar / chrome bar — replaces the old session-banner row and
@@ -84,7 +84,6 @@ chromeBar.mount({
 streamIndicator.init();
 window.pty.onChromeState((payload) => {
   chromeBar.update(payload);
-  askedWake.working(!!(payload && payload.isWorking));
   currentCli = (payload && payload.cli) || null;
   // A CLI is starting here: the launcher strip has done its job.
   if (currentCli) launcherBand.destroy();
@@ -306,7 +305,6 @@ function getWebViewer() {
       // as a document's does.
       terminalRefs: {
         reveal: (number) => revealThreadRefInTerminal(number),
-        asked: (source, keys, options) => askedWake.asked(source, keys, options),
         pageInput: () => pageInputInView(),
       },
       terminalComments: {
@@ -1364,32 +1362,29 @@ const terminalDock = createTerminalDock({
   onUndock: () => { try { hideTerminalSelectionCommentHint(); syncTerminalPauseNotice(); updateTerminalCommentFooter(); } catch {} },
 });
 
-// The agent has asked while the reader is in the three columns: its turn
-// over with a thread newly asked (asked-wake.js), the sides wake, since the
-// question is in the terminal. They go quiet again at the reader's next
-// press, key or wheel in the page, which is the reader back in it: on the
-// window for a document, and from a review's own process ('rv-input',
-// pageInputInView). On a side, it is still the terminal's.
-const askedWake = createAskedWake({
-  inView: () => terminalDock.isDocked(),
-  wake: () => wakeSidesForAsk(),
-});
-function wakeSidesForAsk() {
-  terminalDock.wake('asked');
-  for (const type of ['pointerdown', 'keydown', 'wheel']) window.addEventListener(type, restSidesOnPageInput, true);
+// What the agent says under a thread's reference alone on a row is for the
+// reader now (ref-line-light.js): beside a document or a review the dock
+// shows the rows after it at full contrast. It stays lit across views, and
+// goes faint when the reader is back in the page, in any view of it: a
+// press or a key in a viewer's band (on the window for a document, from a
+// review's own process: 'rv-input', pageInputInView). A wheel is reading
+// and leaves it. What is the terminal's keeps it: the terminal at home, a
+// side, the comment on its output, the search in it.
+const refLight = createRefLineLight({ terminal, onChange: (marker) => terminalDock.light(marker) });
+function readerInPage(e) {
+  const target = e && e.target;
+  if (!target || !target.closest || !target.closest('.vb-shell')) return;
+  if (terminalDock.inSide(target)) return;
+  if (target.closest('.terminal-comment-bubble')
+    || (searchState.scope === 'terminal' && target.closest('#search-bar'))) return;
+  refLight.clear();
 }
-function restSidesAfterAsk() {
-  terminalDock.rest('asked');
-  for (const type of ['pointerdown', 'keydown', 'wheel']) window.removeEventListener(type, restSidesOnPageInput, true);
-}
-function restSidesOnPageInput(e) {
-  if (e && terminalDock.inSide(e.target)) return;
-  restSidesAfterAsk();
-}
-// A press, a key or a wheel in a review's page, which the window does not
-// hear: what woke the sides goes, the asked and the reference marked alike.
+window.addEventListener('pointerdown', readerInPage, true);
+window.addEventListener('keydown', readerInPage, true);
+// A press or a key in a review's page, which the window does not hear: the
+// light goes, and the reference marked.
 function pageInputInView() {
-  restSidesAfterAsk();
+  refLight.clear();
   clearShownThreadRef();
 }
 // A search in the terminal from the view marks what it finds in the sides,
@@ -5244,11 +5239,9 @@ function getMarkdownViewer() {
         send: (options) => submitTerminalCommentBatch(options),
         resume: () => cancelTerminalFreeze('view-bar'),
       },
-      // A thread the agent took to the terminal: the way to its passage, and
-      // what the agent has asked, for the sides beside the view.
+      // A thread the agent took to the terminal: the way to its passage.
       terminalRefs: {
         reveal: (number) => revealThreadRefInTerminal(number),
-        asked: (source, keys, options) => askedWake.asked(source, keys, options),
       },
       preflightMarkdownRunbook: (payload) => window.pty.mdRunbookPreflight(payload),
       requestRunbookClone: () => window.pty.mdRunbookClone(),

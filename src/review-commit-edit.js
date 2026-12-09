@@ -24,7 +24,7 @@
 // Electron-free: the host supplies IO; esbuild bundles this into the preload.
 
 const { createComposer, normWS, toPromptAction, modKeyLabel, isModKey } = require('./comment-ui');
-const { threadHasBeenResolved } = require('./agent-journal');
+const { threadHasBeenAnswered } = require('./agent-journal');
 const {
   isPlainCommentKey,
   isEditEntryKey,
@@ -898,7 +898,7 @@ function createCommitEditController(io) {
     revisitInfo.clear();
     const blocks = commitBlocks();
     for (const t of (threads || [])) {
-      if (threadHasBeenResolved(t)) continue;
+      if (threadHasBeenAnswered(t)) continue;
       if (t.anchor_status === 'lost') continue;
       const first = t.messages && t.messages[0];
       if (!first || (first.author || 'user') !== 'user') continue;

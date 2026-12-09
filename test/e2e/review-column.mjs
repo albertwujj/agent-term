@@ -92,8 +92,8 @@ fs.writeFileSync(path.join(dir, 'main-comments.json'), JSON.stringify({ version:
   { id: 'on-old', anchor: { path: 'limits.py', side: 'old', line: '4', snippet: 'window = 60' }, anchor_status: 'ok', messages: [message('Why was it sixty?')] },
   { id: 'on-new', anchor: { path: 'limits.py', side: 'new', line: '5', snippet: 'burst = 2' }, anchor_status: 'ok', messages: [message('Is two enough?')] },
 ] }));
-// The agent has answered the first and handed it back: it is the reader's move.
-fs.writeFileSync(path.join(dir, 'main-agent.jsonl'), JSON.stringify({ thread: 'on-old', status: 'asked', ts: Date.now() - 30_000, turn: 1 }) + '\n');
+// The agent has answered the first.
+fs.writeFileSync(path.join(dir, 'main-agent.jsonl'), JSON.stringify({ thread: 'on-old', body: 'Sixty was the old default.', ts: Date.now() - 30_000, turn: 1 }) + '\n');
 // What a Send writes to the terminal is read from here: a program in the
 // shell that keeps every byte it is given (a paste clears the prompt first,
 // with keys that would end anything reading by the line).
@@ -327,7 +327,7 @@ try {
 
   // --- the bar counts what waits, steps through it, and sends it ---
   {
-    s = await waitFor(async () => { const x = await state(); return x.count === '1 decision to confirm · 1 needs you · 1 unsent' && x; },
+    s = await waitFor(async () => { const x = await state(); return x.count === '1 decision to confirm · 1 unsent' && x; },
       'the bar does not count what waits in the page');
     assert.ok(s.send, 'with a Send for what is unsent');
     // The count's press: each in the page's order, round and round.
@@ -347,11 +347,11 @@ try {
       assert.ok(at.seen, `what it goes to is in sight (${at.what})`);
       order.push(at.what);
     }
-    assert.deepEqual(order, ['on-old', 'on-new', 'Decision: a burst of two', 'on-old'], 'the count steps through what waits, in the page\'s order');
+    assert.deepEqual(order, ['on-new', 'Decision: a burst of two', 'on-new', 'Decision: a burst of two'], 'the count steps through what waits, in the page\'s order');
     await shot('03b-count');
     // The decision confirmed is a tick that goes with the next Send.
     await inReview('document.querySelector(".rv-decision-unconfirmed > .rv-decision-mark").click(); 1');
-    s = await waitFor(async () => { const x = await state(); return x.count === '1 needs you · 2 unsent' && x; }, 'the bar did not follow the confirm');
+    s = await waitFor(async () => { const x = await state(); return x.count === '2 unsent' && x; }, 'the bar did not follow the confirm');
     // A comment on the terminal's scrollback, beside the page.
     // (The Esc pressed in the shell above is still its line editor's prefix
     // for the next key: Ctrl+C first, for a clean line.)
@@ -362,7 +362,7 @@ try {
       'the program that keeps what the terminal is sent did not start');
     await sleep(1800); // settled: nothing has come for longer than output counts as arriving
     await commentOnScrollback(3, 'why this line');
-    s = await waitFor(async () => { const x = await state(); return x.count === '1 needs you · 2 unsent · 1 on the terminal' && x; }, 'the bar does not count the comment on the terminal');
+    s = await waitFor(async () => { const x = await state(); return x.count === '2 unsent · 1 on the terminal' && x; }, 'the bar does not count the comment on the terminal');
     await shot('03c-terminal-comment');
     // One Send: the terminal's comment, then the review's pointer.
     await page.locator('.vb-content .md-full-view-send').click();
@@ -371,7 +371,7 @@ try {
     const pointer = text.indexOf(`review://${pkg}`);
     assert.ok(said >= 0 && pointer > said && /output/.test(text.slice(0, said)), `the terminal's comment with its passage, before the review's pointer: ${JSON.stringify(text)}`);
     assert.equal(text.split('why this line').length, 2, 'said once');
-    s = await waitFor(async () => { const x = await state(); return x.bubble === null && x.count === '1 needs you' && x; }, 'the bar and the terminal did not follow the Send');
+    s = await waitFor(async () => { const x = await state(); return x.bubble === null && x.count === '' && x; }, 'the bar and the terminal did not follow the Send');
     assert.ok(!s.send, 'nothing is left to send');
     assert.ok(await inReview('document.querySelector(\'.rv-thread[data-rv-tid="on-new"]\').classList.contains("rv-waiting")'),
       'the page\'s thread is sent, and waits on the agent');
@@ -385,7 +385,7 @@ try {
     // A press on the page sets it aside, as a press on a document does.
     s = await state();
     await page.mouse.click(s.page.left + 300, s.page.top + 300);
-    s = await waitFor(async () => { const x = await state(); return x.bubble === null && x.count === '1 needs you · 1 on the terminal' && x; },
+    s = await waitFor(async () => { const x = await state(); return x.bubble === null && x.count === '1 on the terminal' && x; },
       'a press on the page did not set the comment aside on the terminal');
     assert.equal(s.keyboard, 'page', 'and the keyboard is the page\'s');
     // A comment on a line of the page, sent from its own composer.
@@ -400,7 +400,7 @@ try {
     const text = await waitFor(() => { const t = sent().slice(before); return t.includes(`review://${pkg}`) && t; }, 'the page\'s Send wrote nothing to the terminal');
     assert.ok(text.includes('second note') && text.indexOf('second note') < text.indexOf(`review://${pkg}`),
       `the terminal's comment before the review's pointer: ${JSON.stringify(text)}`);
-    s = await waitFor(async () => { const x = await state(); return x.count === '1 needs you' && x; }, 'the comment is still waiting on the terminal');
+    s = await waitFor(async () => { const x = await state(); return x.count === '' && x; }, 'the comment is still waiting on the terminal');
     console.log('PASS a Send in the page takes the comments waiting on the terminal');
   }
 
@@ -416,7 +416,7 @@ try {
       document.querySelector('.page-head h1').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
       return 1;
     })()`);
-    s = await waitFor(async () => { const x = await state(); return x.count === '1 needs you · 1 unsent' && x; }, 'the comment set aside in the page is not counted');
+    s = await waitFor(async () => { const x = await state(); return x.count === '1 unsent' && x; }, 'the comment set aside in the page is not counted');
     await commentOnScrollback(9, 'third note');
     assert.equal(await page.evaluate(() => {
       const b = [...document.querySelectorAll('.terminal-comment-bubble button')].find((x) => /^Send/.test(x.textContent));
@@ -426,7 +426,7 @@ try {
     const text = await waitFor(() => { const t = sent().slice(before); return t.includes(`review://${pkg}`) && t; }, 'Enter in the terminal\'s composer wrote nothing to the terminal');
     assert.ok(text.includes('third note') && text.indexOf('third note') < text.indexOf(`review://${pkg}`),
       `the terminal's comment before the review's pointer: ${JSON.stringify(text)}`);
-    s = await waitFor(async () => { const x = await state(); return x.bubble === null && x.count === '1 needs you' && x; }, 'the page\'s comment was not sent with it');
+    s = await waitFor(async () => { const x = await state(); return x.bubble === null && x.count === '' && x; }, 'the page\'s comment was not sent with it');
     console.log('PASS Enter in the terminal\'s composer takes what waits in the page');
   }
 
@@ -436,7 +436,7 @@ try {
     await commentOnScrollback(12, 'fourth note');
     s = await state();
     await page.mouse.click(s.page.left + 300, s.page.top + 300);
-    await waitFor(async () => (await state()).count === '1 needs you · 1 on the terminal', 'the comment is not waiting on the terminal');
+    await waitFor(async () => (await state()).count === '1 on the terminal', 'the comment is not waiting on the terminal');
     const editing = await inReview(`(() => {
       const subject = document.querySelector('.commit-subject');
       const node = document.createTreeWalker(subject, 4).nextNode();
@@ -459,7 +459,7 @@ try {
     }, 'the edit was not stored and sent');
     assert.ok(/^\[Edit\]/.test(edit.messages[0].body) && /<del>/.test(edit.messages[0].body), `as an edit, its strike in it: ${edit.messages[0].body}`);
     assert.ok(!(await inReview('!!document.querySelector(".rv-edit-compose")')), 'and the editor is closed');
-    await waitFor(async () => (await state()).count === '1 needs you', 'the bar did not follow the Send');
+    await waitFor(async () => (await state()).count === '', 'the bar did not follow the Send');
     console.log('PASS the bar\'s Send takes an open edit of the commit message, with the terminal\'s comment');
   }
 

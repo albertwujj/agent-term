@@ -12,7 +12,7 @@ Typing also reaches past the session: type a name and nearby files are searched 
 
 ## Combined view and full view
 
-The combined view is the main view for working on a document. The document scrolls in the middle, with the live terminal on one side and the terminal's scrollback on the other. You can suggest changes in place, by commenting or by writing on the document, and see the agent's changes and replies right there. The terminal stays faint while you read, and comes back when you point at it or type in it, or when the agent asks you something. Your comments on the document and on the terminal go to the agent together.
+The combined view is the main view for working on a document. The document scrolls in the middle, with the live terminal on one side and the terminal's scrollback on the other. You can suggest changes in place, by commenting or by writing on the document, and see the agent's changes and replies right there. The terminal stays faint while you read, and comes back when you point at it or type in it. When the agent talks to you there about one of your comments, what it says stays clear until you click or type in the document again. Your comments on the document and on the terminal go to the agent together.
 
 You can also switch to the full view, which shows more of the document on one screen: two pages side by side that you turn instead of scroll. A table or an image can also open on its own and fill the window. You can comment on and edit a table one cell at a time, as in a spreadsheet.
 

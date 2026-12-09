@@ -231,6 +231,25 @@ function ensureStyles() {
       opacity: 1; transition-duration: ${QUIET_IN_MS}ms;
     }
     .at-terminal-side.awake > .at-terminal-text.at-terminal-carry { filter: var(--at-turn); }
+    /* Lit: what the agent says under a thread's reference is for the reader
+       now (light), so the rows after the reference are at full contrast and
+       the rest stays faint under a veil of the terminal's own ground, as
+       faint as the side at rest: the veil over the ink at 1 - ink is the
+       ink at ink over the ground. Into and out of it at once, since a veil
+       that came and went at a different pace than the ink would show the
+       old rows bright for the length of the fade. */
+    .at-terminal-side.lit:not(.awake) .at-terminal-body { filter: var(--at-turn); transition: none; }
+    .at-terminal-side.lit:not(.awake)::after { background: #f4f8fe; transition: none; }
+    .at-terminal-side.lit:not(.awake) .at-terminal-body > * { opacity: 1; transition: none; }
+    .at-terminal-side.unlit, .at-terminal-side.unlit *, .at-terminal-side.unlit::after { transition: none !important; }
+    .at-terminal-veil {
+      display: none; position: absolute; left: 0; right: 0; top: 0; z-index: 4;
+      background: var(--at-terminal-ground, #0c0c0c); pointer-events: none;
+    }
+    .at-terminal-side.lit:not(.awake) .at-terminal-body > .at-terminal-veil {
+      display: block; opacity: calc(1 - var(--at-quiet-ink)); backdrop-filter: grayscale(1); animation: none;
+    }
+    .at-terminal-side:not(.awake) > .at-terminal-text.at-terminal-carry.lit { opacity: 1; filter: var(--at-turn); transition: none; }
     .at-terminal-side.awake .at-terminal-strip { color: #6b7280; transition-duration: ${QUIET_IN_MS}ms; }
     .at-terminal-side.awake .at-terminal-strip-name { color: #4b5563; transition-duration: ${QUIET_IN_MS}ms; }
     /* Every row of the scrollback has the ink the right's have: what is on
@@ -512,6 +531,9 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     if (theme.foreground) el.style.setProperty('--at-terminal-ink', theme.foreground);
     const text = body.appendChild(document.createElement('div'));
     text.className = 'at-terminal-text';
+    // Ahead of the rows, as it is laid over them (z-index) and is no row.
+    const veil = body.insertBefore(document.createElement('div'), text);
+    veil.className = 'at-terminal-veil';
     // On the side whole: the frame under its sheet is the side's too.
     el.addEventListener('wheel', onSideWheel, { passive: false });
     el.addEventListener('mouseup', onSideUp);
@@ -528,7 +550,7 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     el.addEventListener('pointermove', point);
     el.addEventListener('wheel', point, { passive: true });
     el.addEventListener('pointerleave', () => { el.classList.remove('pointed'); hoverRest(); });
-    const side = { el, strip, note, body, text, lines: [], drawn: [], said: '' };
+    const side = { el, strip, note, body, text, veil, lines: [], drawn: [], said: '' };
     if (which === 'left') {
       // The line carried over from the right, under the sheet.
       side.carry = el.appendChild(document.createElement('div'));
@@ -715,6 +737,8 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
       }
     }
     placePick(); // the rows have moved under what is picked out
+    sides.carriedRow = top - above;
+    markLit();
   }
 
   // The link under the pointer in the drawn rows, { row, start, end,
@@ -828,7 +852,61 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
       if (called) side.el.dataset.calledBy = called;
       else delete side.el.dataset.calledBy;
     }
+    markLit();
   };
+
+  // Lit from a row (ref-line-light.js): the rows after it are at full
+  // contrast, on whichever side shows them, and the rows up to it, the
+  // reference's own included, stay faint under the side's veil. A side all
+  // of whose rows come after it is lit whole; one all of whose rows come up
+  // to it is at rest. Held across views, as the light is the terminal's.
+  let litFrom = null; // a marker on the row, or null
+  const litRow = () => (litFrom && !litFrom.isDisposed && litFrom.line >= 0 ? litFrom.line : null);
+  // The rows a side shows, first and last, by buffer row.
+  const sideRows = (side) => {
+    if (!side || side.from == null) return null;
+    if (side === sides.right) return { first: side.from, last: side.from + rowsEach - 1 };
+    return { first: side.from, last: side.from + side.lines.length - 1 };
+  };
+  // Where the bottom of buffer row `row` is in a side's body, in pixels from
+  // its top: one of its drawn rows, or one of the terminal's own.
+  const rowFootIn = (side, row) => {
+    const top = side.body.getBoundingClientRect().top;
+    const index = row - side.from;
+    if (index >= 0 && index < side.lines.length) return side.lines[index].getBoundingClientRect().bottom - top;
+    const screen = container.querySelector('.xterm-screen');
+    if (!screen || !cell) return 0;
+    return screen.getBoundingClientRect().top + (row - terminal.buffer.active.viewportY + 1) * cell.height - top;
+  };
+  function markLit() {
+    if (!sides) return;
+    const row = docked && cell ? litRow() : null;
+    for (const side of [sides.left, sides.right]) {
+      if (!side) continue;
+      const rows = row == null ? null : sideRows(side);
+      const lit = !!rows && rows.last > row;
+      const was = side.el.classList.contains('lit');
+      if (was && !lit) {
+        side.el.classList.add('unlit');
+        requestAnimationFrame(() => requestAnimationFrame(() => side.el.classList.remove('unlit')));
+      }
+      side.el.classList.toggle('lit', lit);
+      if (!lit) continue;
+      const foot = rows.first > row ? 0 : Math.max(0, Math.round(rowFootIn(side, row)));
+      const height = `${foot}px`;
+      if (side.veil.style.height !== height) side.veil.style.height = height;
+    }
+    if (sides.left) {
+      const carried = sides.carriedRow;
+      sides.left.carry.classList.toggle('lit', row != null && carried != null && carried > row);
+    }
+  }
+  // marker: what ref-line-light.js says the light starts after, or null.
+  function light(marker) {
+    if (litFrom === (marker || null)) return;
+    litFrom = marker || null;
+    markLit();
+  }
   const wake = (reason) => {
     if (!docked || calls.has(reason)) return;
     calls.add(reason);
@@ -1002,6 +1080,9 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
       && [sides.left, sides.right].some((side) => side && side.el.contains(target)),
     wake,
     rest,
+    light,
+    // The buffer row the light starts after, while it does, for tests.
+    litFrom: () => litRow(),
     isAwake: (reason) => (reason ? calls.has(reason) : !!(sides && sides.right && sides.right.el.classList.contains('awake'))),
     hasFocus: () => docked && container.contains(document.activeElement),
     // What the drawn rows show has changed without the buffer changing (a

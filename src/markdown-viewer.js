@@ -25,9 +25,8 @@ const { createViewerBand } = require('./viewer-band');
 const { createUnseenTracker, elementIsShown } = require('./viewer-updates');
 const { createComposer, toPromptAction, shiftModEnterLabel, modKeyLabel, isModKey, isMac, isPasteCommentShortcut } = require('./comment-ui');
 const { AGENT_THREADS_CLONE_PROMPT } = require('./loop-install');
-const { threadAwaitsAgent, threadHasBeenResolved } = require('./agent-journal');
+const { threadAwaitsAgent, threadIsAnswered, threadHasBeenAnswered } = require('./agent-journal');
 const { threadRefText, threadRefNumber } = require('./thread-ref');
-const { askedKeys } = require('./asked-wake');
 const {
   isPlainCommentKey,
   isCommentEntryKey,
@@ -835,16 +834,10 @@ function ensureStyles() {
       font-size: 0.8em;
       transition: background-color 200ms ease;
     }
-    /* Amber says one thing only: this needs you. A thread still awaiting the
-       agent asks nothing of the user, so it stays as quiet as a resolved one. */
-    .md-thread-card.needs-user { border-left-color: #d97706; cursor: pointer; }
     /* Every open card folds to its one-line row on click (a waiting card only
-       exists expanded-for-reading; one that needs you is folded by hand, which
-       is what puts away a thread longer than the page), so the whole card
-       affords. */
+       exists expanded-for-reading), so the whole card affords. */
     .md-thread-card.waiting { border-left-color: #94a3b8; cursor: pointer; }
-    /* Resolved = finished, no turn. Grey, so the one card asking you keeps
-       the only colored border on the block. */
+    /* Answered (the class keeps the old name): history, no turn. Grey. */
     .md-thread-card.resolved {
       border-left-color: #94a3b8;
       opacity: 0.78;
@@ -864,7 +857,7 @@ function ensureStyles() {
       50%      { border-left-color: #1e293b; box-shadow: -1.5px 0 0 rgba(30, 41, 59, 0.5); }
     }
     body.agent-working .md-thread-card.waiting,
-    body.agent-working .md-thread-waiting-line:not(.needs-user) {
+    body.agent-working .md-thread-waiting-line {
       animation: md-thread-working 1.6s ease-in-out infinite;
     }
     /* Sent edits awaiting the agent pulse the same way, so edit and comment read
@@ -1022,10 +1015,6 @@ function ensureStyles() {
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    /* A thread that needs you, folded by hand: the row keeps the card's amber,
-       so the one thing that wants action stays marked at a line's height. The
-       agent is not working on it, so it never takes the working pulse. */
-    .md-thread-waiting-line.needs-user { border-left-color: #d97706; }
     .md-thread-resolved-line:hover,
     .md-thread-waiting-line:hover,
     .md-pending-note-mark:hover,
@@ -1109,7 +1098,7 @@ function ensureStyles() {
        that shows, where a block's is a border. While the agent works the gray
        breathes over the range the waiting rows do. */
     @property --md-cell-mark { syntax: '<color>'; inherits: false; initial-value: transparent; }
-    .md-viewer-body :is(td, th):is(.md-cell-waiting, .md-cell-sent, .md-cell-asks) {
+    .md-viewer-body :is(td, th):is(.md-cell-waiting, .md-cell-sent) {
       background-image: linear-gradient(to bottom left, var(--md-cell-mark) 50%, transparent 50%);
       background-position: top right;
       background-size: 10px 10px;
@@ -1117,13 +1106,13 @@ function ensureStyles() {
     }
     .md-viewer-body :is(td, th).md-cell-sent { --md-cell-mark: #64748b; }
     /* Declared after: a cell with both shows what is yours to act on, which
-       is what is still to send and what the agent has asked back. */
-    .md-viewer-body :is(td, th):is(.md-cell-waiting, .md-cell-asks) { --md-cell-mark: #d97706; }
+       is what is still to send. */
+    .md-viewer-body :is(td, th).md-cell-waiting { --md-cell-mark: #d97706; }
     @keyframes md-cell-sent-working {
       0%, 100% { --md-cell-mark: #94a3b8; }
       50%      { --md-cell-mark: #1e293b; }
     }
-    body.agent-working .md-viewer-body :is(td, th).md-cell-sent.md-await-agent:not(.md-cell-waiting, .md-cell-asks) {
+    body.agent-working .md-viewer-body :is(td, th).md-cell-sent.md-await-agent:not(.md-cell-waiting) {
       animation: md-cell-sent-working 1.6s ease-in-out infinite;
     }
     /* What is said about a cell opens under the cell's row (syncCellGaps):
@@ -1522,7 +1511,6 @@ function createMarkdownViewer({
     replyDrafts: new Map(), // thread id → reply text typed and clicked away (rests as a row in the card)
     resolvedExpanded: new Set(), // block anchorIds whose resolved history is unfolded to lines
     expandedThreads: new Set(), // thread ids opened from a resolved/waiting line into a full card
-    foldedThreads: new Map(), // thread id → the agent's word (threadAgentWord) its card was folded under by hand
     cellGaps: new Set(), // table cells (editKey) whose notes were opened under their row by hand
     remindingThreads: new Set(), // open-token + thread id; shared by both article copies
     editing: null, // open block-editor session
@@ -2788,7 +2776,7 @@ function createMarkdownViewer({
   // What holds a thread-layer render. An armed block holds it as well: the
   // rebuild would drop its caret and hint. So does a document refresh held
   // back: the store and the document draw together, or a thread the agent
-  // resolved over its edit would drop the edit's seal from the old text.
+  // answered over its edit would drop the edit's seal from the old text.
   function renderHeld() {
     return hasBlockingMarkdownRefreshState() || !!state.activeTarget || !!state.pendingRefreshResult;
   }
@@ -3239,7 +3227,7 @@ function createMarkdownViewer({
   }
 
   // One tick reads the thread store, then the document, and draws the two
-  // together. The agent writes a change before the anchor and status that
+  // together. The agent writes a change before the anchor and reply that
   // follow it (contract.md), so a store read that sees those is followed by a
   // document read that sees the change: no tick shows a thread pointed at
   // text the page does not hold yet.
@@ -3280,33 +3268,20 @@ function createMarkdownViewer({
     }
   }
 
-  // What the agent has asked, for the terminal's sides beside the view: the
-  // first read after an open is what was already asked, and wakes nothing.
-  function reportAsked(data) {
-    if (!terminalRefs || typeof terminalRefs.asked !== 'function') return;
-    const baseline = state.askedReportedFor !== state.openToken;
-    state.askedReportedFor = state.openToken;
-    try {
-      terminalRefs.asked(state.resolvedPath || state.filePath, askedKeys(data && data.threads), { baseline });
-    } catch {}
-  }
-
   function adoptPolledThreadStore({ data, sig, gen }) {
     if (gen !== state.threadStoreGen || sig === state.threadStoreSig) return;
     try {
       state.threadStoreGen += 1;
       state.threadStoreSig = sig;
       state.threadStore = data;
-      reportAsked(data);
       syncChangeAgeToStoreTurn(data);
       // The agent's new words are new content; the first read after an open
-      // only sets the baseline. Ignore the user's follow-up clearing a status.
+      // only sets the baseline.
       const marks = agentMarks(data);
       const answered = state.agentMarks === null ? []
         : (data.threads || []).filter((t) => {
           const now = marks.get(t.id), before = state.agentMarks.get(t.id);
-          return now && ((now.messages !== (before ? before.messages : '[]'))
-            || (now.status && now.status !== (before && before.status)));
+          return now && now !== (before || '[]');
         });
       state.agentMarks = marks;
       // A document change read in this tick lands with the store, in one
@@ -3316,20 +3291,20 @@ function createMarkdownViewer({
         state.refreshDebounceTimer = null;
       }
       if (!applyPendingMarkdownRefreshIfReady()) scheduleThreadLayerRender();
-      // A view's bar counts from the store, so a thread the agent has taken
-      // to the terminal is counted even while its row waits on a held render.
       syncFullViewPending();
-      const status = answered.some((t) => t.status);
+      // A reply is the agent's last word on its thread (contract.md), so one
+      // that answers it can end the round.
+      const replied = answered.some(threadIsAnswered);
       for (const t of answered) {
         const messages = t.messages || [];
         const index = messages.findLastIndex((m) => m.author === 'agent');
         noteUnseen(`thread:${t.id}`, (article) => {
           const row = article.querySelector(`[data-md-keep-key="${escapeSelectorValue(`thread:${t.id}`)}"]`);
           if (!row) return null;
-          if (index < 0) return row; // status-only update
+          if (index < 0) return row;
           return row.querySelector(`[data-md-message-index="${index}"]`);
         });
-        agentWrote(() => resolveThreadTarget(state.article, t), { status });
+        agentWrote(() => resolveThreadTarget(state.article, t), { replied });
       }
       if (answered.length) band.flash();
     } catch {}
@@ -3354,7 +3329,6 @@ function createMarkdownViewer({
     state.threadStoreSig = JSON.stringify(data);
     state.agentMarks = agentMarks(data);
     syncChangeAgeToStoreTurn(data);
-    reportAsked(data);
   }
 
   // { struck: true } counts struck text too: on-screen text, the editing
@@ -7911,7 +7885,6 @@ function createMarkdownViewer({
       for (const { threadId } of followUps) {
         state.replyDrafts.delete(threadId);
         state.expandedThreads.delete(threadId);
-        state.foldedThreads.delete(threadId);
       }
       state.blockOverlays = new Map();
       closeActiveCard();
@@ -8064,14 +8037,11 @@ function createMarkdownViewer({
     return range ? [range] : [];
   }
 
-  // The agent owns this (contract.md): `resolved` means it finished the user's
-  // ask and needs nothing back, so the thread is history and folds into its
-  // block's count. Anything else is sent (the agent's move) or asked (the
-  // user's) and renders, because it is still a turn in play. The
-  // viewer no longer guesses from the logical clock: only the agent knows
-  // whether an ask is actually done.
+  // The agent has answered the user's last word (contract.md): the thread is
+  // history and folds into its block's count. A sent thread is the agent's
+  // move, and renders, since it is still a turn in play.
   function isThreadResolved(thread) {
-    return !!thread && thread.status === 'resolved';
+    return !!thread && threadIsAnswered(thread);
   }
 
   // The [Edit] envelope is the agent's wire format — never show it raw.
@@ -8082,82 +8052,38 @@ function createMarkdownViewer({
     return !!(first && first.author === 'user' && parseEditEnvelope(first.body));
   }
 
-  // Sent edits stay in place until the agent resolves them. That completion
-  // survives a follow-up reopening the conversation: its old suggestion must
-  // never cover the current document again. A reply without any resolution
-  // still leaves the original edit pending.
+  // Sent edits stay in place until the agent answers them. That completion
+  // survives a follow-up sending the conversation back: its old suggestion
+  // must never cover the current document again.
   function isUnconsumedEditThread(thread) {
     if (!isEditThread(thread)) return false;
-    return !threadHasBeenResolved(thread);
+    return !threadHasBeenAnswered(thread);
   }
 
-  // Has the agent's change for this edit landed in the document written at
-  // `mtimeMs`? The agent replies, then changes the document, then sets the
-  // status after its sweep (contract.md), so a write after its first reply
-  // to the user's last word is the edit applied: the page shows it from
-  // then, and the status only folds the thread.
+  // Has the document been written, at `mtimeMs`, since the user sent this
+  // edit? The agent changes the document, then replies (contract.md), so
+  // the change can be on the page a moment before the reply: from then the
+  // page shows the document as written, not the edit's box over it.
   function editLandedIn(thread, mtimeMs) {
     if (!Number.isFinite(mtimeMs)) return false;
     const msgs = Array.isArray(thread.messages) ? thread.messages : [];
-    let i = msgs.length - 1;
-    while (i >= 0 && msgs[i].author === 'agent') i -= 1;
-    const explained = msgs[i + 1];
-    return !!explained && Number.isFinite(explained.ts) && mtimeMs >= explained.ts;
+    let sent = null;
+    for (let i = msgs.length - 1; i >= 0 && !sent; i -= 1) {
+      if ((msgs[i].author || 'user') === 'user') sent = msgs[i];
+    }
+    return !!sent && Number.isFinite(sent.ts) && mtimeMs > sent.ts;
   }
 
-  // Does this thread need the user? That is the only question the page's one
-  // colour answers now. A thread the agent asked on the user's last word is
-  // the user's move (the merged status, agent-journal.js) — the single thing
-  // here that wants action. A thread still awaiting the agent needs
-  // nothing from them, and resolved needs nothing from anyone.
-  // ("Whose turn" was the clock model's question; amber meant awaiting-agent and
-  // green meant your-move, which painted the one card demanding action in the
-  // colour that says all-clear.)
-  function threadNeedsUser(thread) {
-    return thread.status === 'asked';
-  }
-
-  // The agent has replied to the user's last word and set no status yet: its
-  // reply explains the edit that follows it, and the status comes last
-  // (contract.md). Still the agent's, but there is something to read.
-  function threadAgentExplaining(thread) {
-    if (thread.status) return false;
-    const msgs = Array.isArray(thread.messages) ? thread.messages : [];
-    return msgs.length > 0 && msgs[msgs.length - 1].author === 'agent';
-  }
-
-  // The agent has something for the user to read: the thread is asked, or
-  // its explanation waits on its status. Such a thread shows its card
-  // without being asked.
-  function threadCardStands(thread) {
-    return threadNeedsUser(thread) || threadAgentExplaining(thread);
-  }
-
-  // What the agent has said on a thread, and the status it set. A standing
-  // card folded by hand rests only while this is unchanged: a new reply, a
-  // corrected one or a new status is something to read, and the card is back.
-  function threadAgentWord(thread) {
-    const replies = (Array.isArray(thread.messages) ? thread.messages : [])
-      .filter((m) => m && m.author === 'agent').map((m) => m.body || '');
-    return JSON.stringify([thread.status || '', replies]);
-  }
-
-  // An open thread shows its full card once opened by hand, and while its card
-  // stands unless folded by hand; awaiting the agent otherwise, it rests as a
-  // line.
+  // An open thread, awaiting the agent, rests as a line, and shows its full
+  // card once opened by hand.
   function openThreadShowsCard(thread) {
-    if (state.expandedThreads.has(thread.id)) return true;
-    return threadCardStands(thread) && state.foldedThreads.get(thread.id) !== threadAgentWord(thread);
+    return state.expandedThreads.has(thread.id);
   }
 
-  // Open or fold one thread by hand. A row opens into its card; a standing
-  // card folds under what the agent has said so far.
+  // Open or fold one thread by hand. A row opens into its card.
   function setThreadCardOpen(thread, open) {
-    state.expandedThreads.delete(thread.id);
-    state.foldedThreads.delete(thread.id);
-    if (open === threadCardStands(thread)) return;
     if (open) state.expandedThreads.add(thread.id);
-    else state.foldedThreads.set(thread.id, threadAgentWord(thread));
+    else state.expandedThreads.delete(thread.id);
   }
 
   // A Send moves no band, and ends its wait on the agent's earlier writes
@@ -8169,15 +8095,14 @@ function createMarkdownViewer({
     if (state.pendingRefreshResult) state.pendingRefreshBeforeSend = true;
   }
 
-  // The agent's marks on the store, per thread: its messages and whether a
-  // status of its own stands (it owns the status). Content signatures also
-  // notice a corrected reply or a status-only update.
+  // The agent's marks on the store, per thread: its messages. Content
+  // signatures also notice a corrected reply.
   function agentMarks(store) {
     const threads = store && Array.isArray(store.threads) ? store.threads : [];
     const marks = new Map();
     for (const t of threads) {
       const messages = (Array.isArray(t.messages) ? t.messages : []).filter((m) => m && m.author === 'agent');
-      if (messages.length || t.status) marks.set(t.id, { status: t.status || '', messages: JSON.stringify(messages) });
+      if (messages.length) marks.set(t.id, JSON.stringify(messages));
     }
     return marks;
   }
@@ -8185,13 +8110,13 @@ function createMarkdownViewer({
   // The agent wrote into the doc or its threads: the band comes up once the
   // agent is through, which is when no thread the user sent still waits on
   // it (viewer-band.js agentWrote). `target` resolves the element the write
-  // went to; `status` says the write set a thread's status, which ends the
-  // round when none waits after it.
-  function agentWrote(target, { status = false } = {}) {
+  // went to; `replied` says the write answered a thread, the agent's last
+  // word on it, which ends the round when none waits after it.
+  function agentWrote(target, { replied = false } = {}) {
     if (typeof target === 'function') state.agentLandTargets.push(target);
     const threads = (state.threadStore && Array.isArray(state.threadStore.threads)) ? state.threadStore.threads : [];
     const waiting = threads.some(threadAwaitsAgent);
-    band.agentWrote({ waiting, final: status && !waiting });
+    band.agentWrote({ waiting, final: replied && !waiting });
   }
 
   // Out of a roll-up the user was in the terminal, so the spread also turns
@@ -8280,7 +8205,7 @@ function createMarkdownViewer({
     caret.type = 'button';
     caret.className = 'md-resolved-caret';
     caret.textContent = expanded ? '▾' : '▸';
-    caret.title = expanded ? 'Fold resolved' : `Show ${hidden} earlier`;
+    caret.title = expanded ? 'Fold' : `Show ${hidden} earlier`;
     caret.addEventListener('mousedown', stop);
     caret.addEventListener('click', toggle);
     el.appendChild(caret);
@@ -8308,7 +8233,8 @@ function createMarkdownViewer({
     const first = (msgs[0] && msgs[0].body) || '';
     const isEdit = !!parseEditEnvelope(first);
     const note = msgs.find((m, i) => i > 0 && m.author === 'user');
-    const reply = msgs.find((m) => m.author === 'agent');
+    // The agent's latest word: what the thread was answered with.
+    const reply = msgs.slice().reverse().find((m) => m.author === 'agent');
     const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
     // ✎ marks an edit, so the list reads at a glance without opening anything.
     if (isEdit) {
@@ -8337,7 +8263,9 @@ function createMarkdownViewer({
       who.className = `md-anno-who${mine ? ' md-anno-who--after' : ''}`;
       who.textContent = 'agent';
       text.append(who);
-      text.append(document.createTextNode(clean(reply.body)));
+      // A reply whose matter is in the terminal may have no words here.
+      const said = clean(reply.body) || (reply.via === 'terminal' ? 'in the terminal' : '');
+      text.append(document.createTextNode(said));
       text.setAttribute('data-md-message-index', msgs.indexOf(reply));
     }
     if (!text.textContent) {
@@ -8384,14 +8312,12 @@ function createMarkdownViewer({
   // A sent thread awaiting the agent rests as the same one-line row a
   // queued draft collapses to, rather than restating words you just wrote.
   // Click reads it back (opens the full card; the card folds again on click).
-  // The working pulse rides this row while the agent runs. A thread that needs
-  // the user rests as this row only when folded by hand, and stays amber.
+  // The working pulse rides this row while the agent runs.
   function buildWaitingThreadLine(thread) {
-    const needsUser = threadNeedsUser(thread);
     const line = document.createElement('div');
-    line.className = `md-thread-waiting-line${needsUser ? ' needs-user' : ''}${threadAskedInTerminal(thread) ? ' via-terminal' : ''}`;
+    line.className = 'md-thread-waiting-line';
     fillThreadHook(line, thread);
-    line.title = needsUser ? 'Needs your reply — click to open' : 'Waiting for the agent — click to open';
+    line.title = 'Waiting for the agent — click to open';
     line.addEventListener('mousedown', (event) => event.stopPropagation());
     line.addEventListener('click', (event) => {
       event.preventDefault();
@@ -8425,22 +8351,16 @@ function createMarkdownViewer({
 
   function buildThreadCard(thread, lost, { skipEnvelope = false } = {}) {
     const card = document.createElement('div');
-    // Turn-color is for threads still in play — it says who owes the next move.
-    // Resolved is finished business with no turn at all, so it stays grey; if it
-    // wore the same green as a thread asking you, the one card that needs
-    // you would be camouflaged by the ones that don't.
-    const waiting = thread.status !== 'resolved' && !threadNeedsUser(thread);
-    card.className = `md-thread-card ${thread.status === 'resolved'
-      ? 'resolved'
-      : (waiting ? 'waiting' : 'needs-user')}`;
+    // Grey either way: a thread awaiting the agent needs nothing from the
+    // user, and an answered one is history (its class keeps the old name).
+    card.className = `md-thread-card ${isThreadResolved(thread) ? 'resolved' : 'waiting'}`;
     card.addEventListener('mousedown', (event) => event.stopPropagation());
     card.addEventListener('dblclick', (event) => event.stopPropagation());
     // Every card folds to its resting row on a click anywhere on it: a waiting
-    // or resolved card is the read-back state of that row, and a card that
-    // stands on its own (it needs the user, or the agent's explanation waits on
-    // its status) is put away by hand, which is the only way past one longer
-    // than the page. Guarded: buttons and the reply composer keep their
-    // clicks, and a text-selection drag is reading, not folding.
+    // or answered card is the read-back state of that row, and folding it is
+    // the only way past one longer than the page. Guarded: buttons and the
+    // reply composer keep their clicks, and a text-selection drag is reading,
+    // not folding.
     card.addEventListener('click', (event) => {
       if (event.target.closest && event.target.closest('button, .md-thread-reply')) return;
       const sel = window.getSelection && window.getSelection();
@@ -8452,12 +8372,10 @@ function createMarkdownViewer({
       bringThreadRowIntoSpread(thread);
     });
 
-    // No title (the first message IS the title), no `read` pill (that state is
-    // gone — only blocked-or-done can be acted on), and no fold control: the
-    // card's own surface folds it (above). A needs-user card never folds on
-    // its own, since that would hide the one thing that needs the user; folded
-    // by hand, its row stays amber and the agent's next word opens it again.
-    // The head exists only to carry a lost-anchor warning.
+    // No title (the first message IS the title), no state pill (the thread's
+    // state is who spoke last, which its messages show), and no fold control:
+    // the card's own surface folds it (above). The head exists only to carry
+    // a lost-anchor warning.
     if (lost) {
       const head = document.createElement('div');
       head.className = 'md-thread-head';
@@ -8503,7 +8421,7 @@ function createMarkdownViewer({
         }
         if (msg.via === 'terminal') {
           if (msg.body) row.appendChild(document.createTextNode(' '));
-          row.appendChild(buildViaTerminal(thread, !!msg.asked, threadNeedsUser(thread) && i === msgs.length - 1));
+          row.appendChild(buildViaTerminal(thread));
         }
       }
       card.appendChild(row);
@@ -8518,16 +8436,13 @@ function createMarkdownViewer({
   // back and forth are there, and are not said again here. The row is the
   // way to that passage, found by the thread's reference (thread-ref.js)
   // in what the terminal still holds. A thread with no number, or a page
-  // with no terminal to ask, has the words alone.
-  // asked: the message put a question there; otherwise it showed something
-  // and needs nothing back.
-  // waiting: the thread waits on the user there (the bar counts it).
-  function buildViaTerminal(thread, asked, waiting) {
+  // with no terminal, has the words alone.
+  function buildViaTerminal(thread) {
     const number = threadRefNumber(thread.ref);
     const can = !!number && !!terminalRefs && typeof terminalRefs.reveal === 'function';
     const el = document.createElement(can ? 'button' : 'span');
-    el.className = `md-thread-via${waiting ? ' waiting' : ''}`;
-    el.textContent = asked ? 'Asked in the terminal' : 'Shown in the terminal';
+    el.className = 'md-thread-via';
+    el.textContent = 'In the terminal';
     if (!can) return el;
     el.type = 'button';
     el.title = `Show ${threadRefText(number)} in the terminal`;
@@ -8540,12 +8455,6 @@ function createMarkdownViewer({
       if (!found) showToast(`${threadRefText(number)} is not in the terminal's output`);
     });
     return el;
-  }
-
-  // Threads the agent is asking about in the terminal: every asked one, as
-  // the agent asks only there (contract.md), its last word the way there.
-  function threadAskedInTerminal(thread) {
-    return threadNeedsUser(thread);
   }
 
   // A thread's reference was pressed in the terminal (renderer.js,
@@ -8735,21 +8644,19 @@ function createMarkdownViewer({
   // articles' heights aligned, so no counterpart placeholders are needed).
   // Runs after every doc re-render (layoutSpread) and on store changes.
   //
-  // A blocked ("needs you") card clipped at a page edge is deliberately NOT
-  // scrolled into view, tempting as that is: this runs on every store
-  // refresh, so the page would jump whenever the agent replied anywhere. The
-  // amber border survives clipping (a half-cut card still reads as "needs
-  // you" and resolves on the next flip), so the interrupt isn't lost, only
-  // its full text briefly. A rare cosmetic clip beats constant scroll-jank.
-  // If you came here to "fix" a clipped card, that is the trade you'd make.
+  // A card clipped at a page edge is deliberately NOT scrolled into view,
+  // tempting as that is: this runs on every store refresh, so the page would
+  // jump whenever the agent replied anywhere. Its full text is a flip away.
+  // A rare cosmetic clip beats constant scroll-jank. If you came here to
+  // "fix" a clipped card, that is the trade you'd make.
   function renderThreadLayer(sync = true) {
     if (!state.article) return;
     for (const article of [state.article, state.secondaryArticle]) {
       if (!article) continue;
       for (const el of article.querySelectorAll(`${THREAD_FLOW_SELECTOR}, .md-keep-spacer`)) el.remove();
       for (const el of article.querySelectorAll('.md-sealed')) el.classList.remove('md-sealed');
-      for (const el of article.querySelectorAll('.md-cell-sent, .md-cell-asks')) {
-        el.classList.remove('md-cell-sent', 'md-cell-asks', 'md-await-agent');
+      for (const el of article.querySelectorAll('.md-cell-sent')) {
+        el.classList.remove('md-cell-sent', 'md-await-agent');
         delete el.dataset.mdSentSays;
       }
     }
@@ -8790,16 +8697,6 @@ function createMarkdownViewer({
               // the user; amber is reserved for threads that do.
               sealed.classList.add('md-sealed');
               markSentCell(sealed, thread);
-              // Blocked on an edit: the block stays sealed (nothing was applied)
-              // and the agent's question renders beneath it. The card skips the
-              // envelope — the sealed block above IS that message — and carries
-              // the note itself, so no separate note row either.
-              if ((thread.messages || []).some((m) => m.author === 'agent')) {
-                insertCommentFlowElementAfterTarget(target, stampThreadCell(
-                  stampKeepKey(buildOpenThreadElement(thread, false, { skipEnvelope: true }), `thread:${thread.id}`),
-                  thread, target, sealed));
-                continue;
-              }
               // Awaiting the agent: the seal alone represents the edit. A note is
               // your words on a sent, waiting thread — the same situation as a
               // waiting comment, so it rests as the same bordered row (click reads
@@ -8843,7 +8740,7 @@ function createMarkdownViewer({
           // In a table, the cell an open thread is about wears the sent mark,
           // and the thread opens under that cell's row.
           const about = target ? threadCellIn(target, thread) : null;
-          if (target) markSentCell(about, thread, !threadNeedsUser(thread));
+          if (target) markSentCell(about, thread, true);
           const el = stampThreadCell(stampKeepKey(buildOpenThreadElement(thread, !target), `thread:${thread.id}`),
             thread, target, about);
           // Card-on-show is buildOpenThreadElement's own condition: the
@@ -8908,9 +8805,6 @@ function createMarkdownViewer({
     if (!cell || !/^T[DH]$/.test(cell.tagName)) return;
     cell.classList.add('md-cell-sent');
     if (awaiting) cell.classList.add('md-await-agent');
-    // The agent has asked back: the move is yours again, as with what is
-    // still to send, and the mark says so.
-    if (threadNeedsUser(thread)) cell.classList.add('md-cell-asks');
     const msgs = Array.isArray(thread.messages) ? thread.messages : [];
     const first = (msgs[0] && msgs[0].body) || '';
     const note = msgs.find((m, i) => i > 0 && m.author === 'user');
@@ -9056,7 +8950,6 @@ function createMarkdownViewer({
       // the same state as a fresh comment, so it rests as the waiting line
       // rather than staying expanded.
       state.expandedThreads.delete(thread.id);
-      state.foldedThreads.delete(thread.id);
       adoptThreadStore(result.data);
       if (!toPrompt) sentFromViewer();
       if (state.pendingRefreshResult) state.pendingRefreshBeforeSend = true;
@@ -9879,7 +9772,7 @@ function createMarkdownViewer({
     const focus = state.columnFocus;
     if (!focus || !state.article) return -1;
     const stops = Array.from(state.article.querySelectorAll(
-      '.md-cell-waiting, .md-cell-asks, .md-queued-comment-mark:not([data-md-cell]), .md-pending-note-mark:not([data-md-cell]), .md-thread-via.waiting, .md-thread-waiting-line.via-terminal',
+      '.md-cell-waiting, .md-queued-comment-mark:not([data-md-cell]), .md-pending-note-mark:not([data-md-cell])',
     )).filter((el) => el.getClientRects().length > 0);
     if (!stops.length) return -1;
     const vp = viewportRectOf(state.primaryPane);
@@ -10190,7 +10083,6 @@ function createMarkdownViewer({
     stampCell(el, table, cell);
     if (!el || !el.hasAttribute('data-md-cell')) return el;
     if (el.classList.contains('md-thread-card') && !state.expandedThreads.has(thread.id)) el.setAttribute('data-md-cell-pin', '');
-    if (threadNeedsUser(thread)) el.setAttribute('data-md-cell-asks', '');
     return el;
   }
 
@@ -10614,17 +10506,13 @@ function createMarkdownViewer({
     return grip;
   }
 
-  // The bar's count of what is yours to act on: the threads the agent has
-  // asked (in a table alone, the cells it asked on), and what a Send would
-  // take. At rest each is a corner mark on
-  // its cell or a row under its block, and most of a long table or document
-  // is off screen.
+  // The bar's count of what is yours to act on: what a Send would take. At
+  // rest each is a corner mark on its cell or a row under its block, and
+  // most of a long table or document is off screen. What the agent asks is
+  // in the terminal, beside the view.
   function syncFullViewPending() {
     const focus = fullViewState();
     if (!focus || !fullView) return;
-    const asks = new Set(Array.from(state.article.querySelectorAll('[data-md-cell-asks]'))
-      .filter((note) => { const at = noteCell(note); return !!at && (!state.tableFocus || at.anchorId === focus.anchorId); })
-      .map(keepKeyOf)).size;
     // With the document's, the comments waiting on the terminal in the
     // view: a Send takes both.
     const terminal = terminalState();
@@ -10634,12 +10522,7 @@ function createMarkdownViewer({
       [restingReplyDrafts().length, 'reply', 'replies'],
       [terminal.comments, 'on the terminal', 'on the terminal'],
     ];
-    // In the column, every thread the agent asked: each is a row under its
-    // block (or a corner on its cell), the way to its question in the
-    // terminal. In a table alone, that table's cells.
-    const threads = (state.threadStore && Array.isArray(state.threadStore.threads)) ? state.threadStore.threads : [];
-    const asked = state.tableFocus ? asks : threads.filter(threadNeedsUser).length;
-    const parts = [[asked, 'needs you', 'need you']].concat(unsent)
+    const parts = unsent
       .filter(([count]) => count > 0).map(([count, one, many]) => `${count} ${count === 1 ? one : many}`);
     fullView.setPending(parts.join(' · '), { send: unsent.some(([count]) => count > 0) });
     fullView.setTerminal(terminal);
@@ -10662,7 +10545,7 @@ function createMarkdownViewer({
     settleActiveCardForClick();
     const now = focusedTable();
     if (!now || now.tagName !== 'TABLE') return -1;
-    const cells = Array.from(now.querySelectorAll('.md-cell-waiting, .md-cell-asks'));
+    const cells = Array.from(now.querySelectorAll('.md-cell-waiting'));
     if (!cells.length) return -1;
     const last = from ? cells.indexOf(cellAt(now, from)) : -1;
     const next = cells[(last + 1) % cells.length];

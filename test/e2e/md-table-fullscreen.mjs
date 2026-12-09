@@ -709,23 +709,15 @@ try {
   await page.locator('.primary .md-cell-gap-close').click();
   await page.waitForTimeout(300);
   assert.deepEqual((await view()).gap, [], 'the gap\'s own close shuts it');
-  await app.evaluate(() => {
-    const s = globalThis.__store;
-    const asked = s.threads.find((thread) => thread.messages[0].body === 'second');
-    asked.messages.push({ author: 'agent', body: 'Is that the error budget or the observed rate?', ts: Date.now(), turn: s.turn + 1 });
-    asked.status = 'asked';
-    globalThis.__store = { ...s, turn: s.turn + 1 };
-  });
+  // A reply typed in a sent thread's card: the gap is as tall as the card.
+  await click(6, 5);
   await page.waitForFunction(() => !!document.querySelector('.primary .md-thread-card.md-in-gap'), null, { timeout: 15_000 });
   await page.waitForTimeout(400);
   v = await view();
   cell = await cellBox(6, 5);
-  await shot('agent-asks');
-  assert.deepEqual(v.gap.map((note) => `${note.kind}@${note.cell}`), ['thread-card@6,5'], 'what the agent asks back stands open, without a click');
+  await shot('sent-thread-open');
+  assert.deepEqual(v.gap.map((note) => `${note.kind}@${note.cell}`), ['thread-card@6,5'], 'a click on its cell opens the thread');
   assert.ok(under(v.gap[0], cell), `under the row of the cell it is about (${JSON.stringify(v.gap[0])} by ${JSON.stringify(cell)})`);
-  assert.equal(cell.corner, 'rgb(217, 119, 6)', 'whose corner is the yellowish one again: the move is the user\'s');
-  assert.deepEqual([v.waitingLabel, v.sendShown], ['1 needs you', false], 'and the bar counts it, with nothing to send');
-  // A reply is typed in the card, and the gap is as tall as the card.
   await page.locator('.primary .md-thread-card.md-in-gap').getByRole('button', { name: 'Reply' }).click();
   await page.keyboard.type('the observed rate');
   await page.waitForTimeout(400);
@@ -736,14 +728,8 @@ try {
   await page.locator('.primary .md-cell-gap-close').click();
   await page.waitForTimeout(300);
   v = await view();
-  assert.deepEqual([v.gap, v.waitingLabel], [[], '1 needs you'], 'folded by hand, it is its cell\'s corner and the bar\'s count');
-  await page.locator('.md-full-view-count').click();
-  await page.waitForTimeout(400);
-  v = await view();
-  assert.deepEqual(v.gap.map((note) => `${note.kind}@${note.cell}`), ['thread-card@6,5'], 'and the count opens it again');
-  await page.locator('.primary .md-cell-gap-close').click();
-  await page.waitForTimeout(300);
-  console.log('PASS a sent cell opens its thread under its row, and what the agent asks back stands open there');
+  assert.deepEqual(v.gap, [], 'its close shuts it');
+  console.log('PASS a sent cell opens its thread under its row, and a reply typed there makes room');
 
   // --- the agent's write lands in the table, which keeps its place in the document ---
   const anchorBefore = await page.evaluate(() => document.querySelector('.primary .md-viewer-body table').getAttribute('data-md-anchor-id'));

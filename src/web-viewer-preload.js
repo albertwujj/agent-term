@@ -13,7 +13,7 @@
 // below remains as defense in depth if a page is ever routed incorrectly.
 //
 // Thread-state model is the md viewer's: needs-send / awaiting-agent /
-// back-to-user / resolved, with the agent owning `resolved`. The encodings of
+// answered, read from who spoke last (contract.md). The encodings of
 // the sent boundary differ by necessity: md's queue holds unsent comments out
 // of the store (store-presence = sent), but this guest reloads wholesale on
 // every re-render, so comments commit to the store on submit and the boundary
@@ -35,8 +35,7 @@ const { snapRangeToWords } = require('./word-snap');
 const { createSymbolScan } = require('./review-symbol-scan');
 const { parseEditEnvelope, buildEnvelopeDiffNode } = require('./edit-marks');
 const { confirmBody, isConfirmMessage, pendingConfirm } = require('./decision-confirm');
-const { threadAwaitsAgent } = require('./agent-journal');
-const { askedKeys } = require('./asked-wake');
+const { threadAwaitsAgent, threadIsAnswered } = require('./agent-journal');
 const { installWebViewerPreloadCommon } = require('./web-viewer-preload-common');
 const { elementIsShown } = require('./viewer-updates');
 
@@ -54,10 +53,10 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   // stamp still says they left the user's hands once, which is what keeps
   // Discard off them. See the reviewSends comment in main.js for the split.
   let sessionFirstTurn = 0;
-  // Thread ids already resolved when the latest send went out. A resolved
-  // thread missing from this set closed after the user last handed work over,
-  // so they have not read it yet.
-  let resolvedAtSend = new Set();
+  // Thread ids already answered when the latest send went out. An answered
+  // thread missing from this set was answered after the user last handed
+  // work over, so they have not read it yet.
+  let answeredAtSend = new Set();
 
   // The store's own send counter, ticked once per user send (md's `turn`).
   function storeTurn() { return Number.isFinite(store.turn) ? store.turn : 0; }
@@ -187,10 +186,9 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     if (document.querySelector('.rv-compose-row, .rv-replybox, .rv-edit-compose')) return;
     ipcRenderer.invoke('read-review-comments', commentsUrl).then(function (res) {
       store = (res && res.success && res.data) ? res.data : { threads: [] };
-      storeRead = true;
       if (res && res.success) {
         sessionFirstTurn = res.sessionFirstTurn || 0;
-        resolvedAtSend = new Set(res.resolvedAtSend || []);
+        answeredAtSend = new Set(res.answeredAtSend || []);
       }
       renderAndTrack(opts && opts.pulse);
     }).catch(function () { renderAndTrack(false); });
@@ -219,22 +217,16 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   }
 
   // --- the reader in the page ---
-  // A press, a key or a wheel here is this process's, and the window
-  // beside it hears of it only from this: the terminal's sides it woke
-  // (the agent asked, a reference marked) go quiet again, as when the
-  // reader goes back to a document (renderer.js). A wheel says so once
-  // in a while, not at every notch.
+  // A press or a key here is this process's, and the window beside it hears
+  // of it only from this: the reader is back in the page, so what the
+  // terminal's sides show at full contrast (what the agent said under a
+  // reference, a reference marked) goes faint again, as when the reader goes
+  // back to a document (renderer.js). A wheel is reading, here or about
+  // what the terminal says, and leaves it.
   function bindPageInput() {
-    let wheelSaid = 0;
     const say = function () { try { ipcRenderer.sendToHost('rv-input'); } catch {} };
     window.addEventListener('pointerdown', say, true);
     window.addEventListener('keydown', say, true);
-    window.addEventListener('wheel', function () {
-      const now = Date.now();
-      if (now - wheelSaid < 250) return;
-      wheelSaid = now;
-      say();
-    }, { capture: true, passive: true });
   }
 
   // --- compose: click a line-number gutter cell to comment on that line ---
@@ -597,7 +589,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
 
   // What THIS action adds to that tally. A thread already holding un-sent
   // words is counted; anything else — a new thread, one awaiting the agent,
-  // a resolved one a follow-up reopens — is one more.
+  // an answered one a follow-up sends back — is one more.
   function sendExtraFor(threadId) {
     const t = threadId == null ? null : store.threads.find(function (x) { return x.id === threadId; });
     return t && threadNeedsSend(t) ? 0 : 1;
@@ -611,11 +603,11 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   function threadNeedsSend(t) {
     const msgs = t.messages || [];
     const last = msgs[msgs.length - 1];
-    const userLast = !t.status && !!last && (last.author || 'user') === 'user';
+    const userLast = !!last && (last.author || 'user') === 'user';
     return userLast && (hasUnsentWords(t) || !anySendThisSession());
   }
 
-  // Wholly the user's and wholly un-sent: no status, every message user-authored,
+  // Wholly the user's and wholly un-sent: every message user-authored,
   // and not one of them carrying a turn stamp. That is the window in which a
   // thread is still a draft the user can take back, so it is what Discard hangs
   // off. Narrower than threadNeedsSend on both sides — a follow-up typed on an
@@ -624,7 +616,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   // Reading the durable stamp is what makes this survive a relaunch.
   function threadWhollyUnsent(t) {
     const msgs = t.messages || [];
-    if (!msgs.length || t.status) return false;
+    if (!msgs.length) return false;
     if (!msgs.every(function (m) { return (m.author || 'user') === 'user'; })) return false;
     return maxUserTurn(t) === 0;
   }
@@ -802,12 +794,12 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
 
   // --- change pulse: on an EXTERNAL refresh (rv-refresh = the agent wrote to the store),
   // briefly highlight just what changed vs the previous render — new messages (agent replies)
-  // and status changes — not the whole overlay. Content-keyed, so a card merely re-placed at a
+  // and threads newly answered — not the whole overlay. Content-keyed, so a card merely re-placed at a
   // new position doesn't flash. User-driven renders pass pulse=false: their own just-typed
   // comment shouldn't flash, and it becomes the baseline so it won't flash on the next refresh.
   // (This is the in-place path only; a full page reload starts prevState=null → no first-render
   // flash. Diff-line pulse on reload is the follow-up scope.)
-  let prevState = null; // { msgKeys:Set, status:Map } from the last render, or null before the first
+  let prevState = null; // { msgKeys:Set, state:Map } from the last render, or null before the first
   let updateContent = [];
   let updatesTimer = 0;
   function captureUpdateContent() {
@@ -841,7 +833,6 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
         (t.messages || []).forEach(function (m, i) {
           if (m.author === 'agent') threads.push({ key: msgKey(t.id, m), shown: shown(rows[i]) });
         });
-        if (t.status) threads.push({ key: 'status\0' + t.id + '\0' + t.status, shown: shown(card) });
       });
       try {
         ipcRenderer.sendToHost('rv-updates', { review: commentsUrl, scope: 'content', items: content });
@@ -854,12 +845,12 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     return tid + ' ' + ((m && m.author) || 'user') + ' ' + ((m && m.ts) || '') + ' ' + ((m && m.body) || '');
   }
   function threadStateOf(threads) {
-    const msgKeys = new Set(); const status = new Map();
+    const msgKeys = new Set(); const state = new Map();
     (threads || []).forEach(function (t) {
-      status.set(t.id, t.status || 'sent');
+      state.set(t.id, threadIsAnswered(t) ? 'answered' : 'sent');
       (t.messages || []).forEach(function (m) { msgKeys.add(msgKey(t.id, m)); });
     });
-    return { msgKeys: msgKeys, status: status };
+    return { msgKeys: msgKeys, state: state };
   }
   function pulseEl(el) {
     if (!el) return;
@@ -868,7 +859,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     el.classList.add('rv-pulse');
     setTimeout(function () { el.classList.remove('rv-pulse'); }, 9300); // clear after the 3×3s cycles
   }
-  // Pulse each thread's new message(s); if only its status changed, pulse the card. Cards carry
+  // Pulse each thread's new message(s); if only its state changed, pulse the card. Cards carry
   // data-rv-tid and messages render in store order, so the index maps a message to its node.
   function applyPulses(before) {
     ((store && store.threads) || []).forEach(function (t) {
@@ -882,8 +873,8 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
         if (!before.msgKeys.has(msgKey(t.id, msgs[i])) && msgEls[i]) { pulseEl(msgEls[i]); pulsed = true; }
       }
       if (!pulsed) {
-        const prev = before.status.get(t.id);
-        if (prev !== undefined && prev !== (t.status || 'sent')) pulseEl(card);
+        const prev = before.state.get(t.id);
+        if (prev !== undefined && prev !== (threadIsAnswered(t) ? 'answered' : 'sent')) pulseEl(card);
       }
     });
   }
@@ -934,17 +925,17 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   // In the page each is a circle on a heading or a card under its line, and
   // most of a long review is off screen: the host's bar keeps the count in
   // sight and steps through it, as a document's view does (markdown-viewer.js,
-  // syncFullViewPending). Three kinds, in the page's order: a decision not
-  // confirmed, a thread the agent has asked (its question in the terminal),
-  // and a thread holding words no Send has taken (what sendLabel counts).
+  // syncFullViewPending). Two kinds, in the page's order: a decision not
+  // confirmed, and a thread holding words no Send has taken (what sendLabel
+  // counts). What the agent asks is in the terminal, beside the page.
   function waitingItems() {
     const items = [];
     document.querySelectorAll('.md-render :is(h1,h2,h3,h4,h5,h6).rv-decision-live.rv-decision-unconfirmed').forEach(function (h) {
       items.push({ kind: 'confirm', key: 'decision ' + (h.id || normWS(h.textContent)), el: h });
     });
     ((store && store.threads) || []).forEach(function (t) {
-      const kind = threadNeedsSend(t) ? 'unsent' : (t.status === 'asked' ? 'needsYou' : '');
-      if (!kind) return;
+      if (!threadNeedsSend(t)) return;
+      const kind = 'unsent';
       const sel = (window.CSS && CSS.escape) ? CSS.escape(String(t.id)) : t.id;
       const card = document.querySelector('.rv-thread[data-rv-tid="' + sel + '"]');
       // A confirm not sent yet is its heading's tick, with no card of its own.
@@ -968,18 +959,11 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   function composerOpenNow() {
     return activeComposer && activeComposer.root && document.body.contains(activeComposer.root) ? activeComposer : null;
   }
-  // With the counts, what the agent has asked, each thread by its status's
-  // time (asked-wake.js); what the page's first read of its threads holds
-  // was already asked.
-  let storeRead = false;
-  let pendingReported = false;
   function reportPending() {
     if (!commentsUrl) return;
-    const counts = { confirm: 0, needsYou: 0, unsent: 0 };
+    const counts = { confirm: 0, unsent: 0 };
     waitingItems().all.forEach(function (item) { counts[item.kind] += 1; });
-    const asked = { asked: askedKeys((store && store.threads) || []), baseline: !pendingReported };
-    if (storeRead) pendingReported = true;
-    try { ipcRenderer.sendToHost('rv-pending', Object.assign({ review: commentsUrl }, counts, asked)); } catch {}
+    try { ipcRenderer.sendToHost('rv-pending', Object.assign({ review: commentsUrl }, counts)); } catch {}
   }
   // The count's press: the next one after the one last shown, round and
   // round, put in the middle of the page and pulsed. The host is told how
@@ -1248,7 +1232,8 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     const a = t.anchor || {};
     const isRegion = !a.side;
     const div = document.createElement('div');
-    div.className = 'rv-thread rv-' + (t.status || 'sent');
+    const answered = threadIsAnswered(t);
+    div.className = 'rv-thread rv-' + (answered ? 'answered' : 'sent');
     if (t.id != null) div.setAttribute('data-rv-tid', t.id); // lets applyPulses find this card
     // An edit thread's first message is an [Edit] envelope (commit-message
     // editing) — rendered as a del/ins diff, or elided entirely when the marks
@@ -1277,13 +1262,13 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
         return '<div class="rv-msg rv-user rv-confirm-msg"><span class="rv-who">You</span>'
           + '<span class="rv-confirm-word">✓ confirmed</span></div>';
       }
-      // The agent's question in the terminal, or something it showed there:
-      // a row that leads to it, under the thread's reference (as a
-      // document's thread has, markdown-viewer.js buildViaTerminal).
+      // What the agent said in the terminal: a row that leads to it, under
+      // the thread's reference (as a document's thread has,
+      // markdown-viewer.js buildViaTerminal).
       const via = m.author === 'agent' && m.via === 'terminal'
-        ? '<button type="button" class="rv-via' + (m.asked && t.status === 'asked' && i === (t.messages || []).length - 1 ? ' rv-via-waiting' : '')
-          + '" data-act="via"' + (t.ref ? ' title="Show anchor:' + esc(String(t.ref)) + ' in the terminal"' : ' disabled') + '>'
-          + (m.asked ? 'Asked in the terminal' : 'Shown in the terminal') + '</button>'
+        ? '<button type="button" class="rv-via" data-act="via"'
+          + (t.ref ? ' title="Show anchor:' + esc(String(t.ref)) + ' in the terminal"' : ' disabled') + '>'
+          + 'In the terminal</button>'
         : '';
       if (via && !String(m.body || '').trim()) {
         return '<div class="rv-msg rv-agent rv-via-msg"><span class="rv-who">Agent</span>' + via + '</div>';
@@ -1291,29 +1276,32 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       return '<div class="rv-msg rv-' + (m.author || 'user') + '"><span class="rv-who">'
         + (m.author === 'agent' ? 'Agent' : 'You') + '</span>' + esc(m.body) + (via ? ' ' + via : '') + '</div>';
     }).join('');
-    const resolved = t.status === 'resolved';
     const last = (t.messages || [])[(t.messages || []).length - 1];
-    // Resolved threads collapse to a single disclosure line — "✓ Resolved: <first
-    // comment…>" — so closed threads stop crowding out the active ones. Click to
-    // expand (remembered in expandedSet until the next full reload).
+    // Answered threads collapse to a single disclosure line — the first
+    // comment — so threads the agent has answered stop crowding out the
+    // others. Click to expand (remembered in expandedSet until the next full
+    // reload).
     //
-    // EXCEPT the resolution you have not read yet. A code thread commonly runs
-    // several turns before it closes, and the card sits beside the very lines
-    // it is about, so the answer that ended it is what you came back for —
-    // folding it the moment it arrives hides the payload. It keeps its card
-    // until your NEXT send, then folds: the wave rule the awaiting cards
-    // already follow, one wave later. No send this session folds everything,
-    // since nothing resolved while you were watching.
-    // Set membership against the last send's snapshot — "was it already closed
-    // when I last handed work over?" The badge still folds it by hand any time.
-    // The answer is the agent's word after yours; a resolution with none (a
-    // decision confirm, recorded in the package itself) has nothing to read.
-    const resolvedUnread = resolved && !!sessionFirstTurn && !resolvedAtSend.has(t.id)
-      && !collapsedSet.has(t.id) && !!last && last.author === 'agent';
-    if (resolved && !expandedSet.has(t.id) && !resolvedUnread) {
+    // EXCEPT the answer you have not read yet. A code thread commonly runs
+    // several turns, and the card sits beside the very lines it is about, so
+    // the answer is what you came back for — folding it the moment it
+    // arrives hides the payload. It keeps its card until your NEXT send, then
+    // folds: the wave rule the awaiting cards already follow, one wave later.
+    // No send this session folds everything, since nothing was answered while
+    // you were watching. Set membership against the last send's snapshot —
+    // "was it already answered when I last handed work over?" The fold button
+    // still folds it by hand any time.
+    // A decision's confirm has nothing to read in its answer: the package
+    // records it, and the agent's reply only acknowledges it.
+    const answeredWord = (t.messages || []).filter(function (m) { return (m.author || 'user') === 'user'; }).pop();
+    const answeredUnread = answered && !!sessionFirstTurn && !answeredAtSend.has(t.id)
+      && !collapsedSet.has(t.id) && !isConfirmMessage(answeredWord);
+    // Words of the user's still to send keep the card open, answered or not:
+    // a follow-up typed, or a decision's confirm that joined the thread.
+    if (answered && !expandedSet.has(t.id) && !answeredUnread && !threadNeedsSend(t)) {
       div.classList.add('rv-collapsed');
       div.innerHTML = '<button class="rv-resolved-head" title="Show thread">'
-        + '<span class="rv-resolved-tag">✓ Resolved</span>' + esc(threadGist(t, '(resolved)')) + '</button>';
+        + esc(threadGist(t, '(answered)')) + '</button>';
       div.querySelector('.rv-resolved-head').onclick = function () {
         expandedSet.add(t.id); collapsedSet.delete(t.id); renderAndTrack(false);
       };
@@ -1325,13 +1313,12 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     // in a diff the card beside the code is the context you just sent; an
     // EARLIER wave is old context and folds to a one-line row (click to read
     // back), the way md's waiting rows rest. Recency does the tidying.
-    // Awaiting the agent: no status on the user's sent words (the merged
-    // status, agent-journal.js). The agent's reply alone keeps it waiting: it
-    // explains the commit to come, and the status comes last (contract.md).
-    // `asked` is the user's move, the question in the terminal.
-    const userLast = !t.status && !!last && (last.author || 'user') === 'user';
+    // Awaiting the agent: its reply has not come after the user's sent words
+    // (agent-journal.js). The agent replies last, after its commit
+    // (contract.md).
+    const userLast = !!last && (last.author || 'user') === 'user';
     const needsSend = threadNeedsSend(t);
-    const waiting = !t.status && !needsSend;
+    const waiting = !answered && !needsSend;
     // Covered by a send older than the latest one: old context, folds to a
     // line, unless the agent has explained itself there since.
     const sentTurn = maxUserTurn(t);
@@ -1344,15 +1331,13 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       return div;
     }
     if (waiting) div.classList.add('rv-waiting');
-    // Only `resolved` gets a pill, doubling as the collapse control. There is no
-    // "read" state any more (contract.md): the agent ends a thread blocked or
-    // done, and "open" is self-evident from the reply sitting right there.
-    const badge = resolved
-      ? '<button class="rv-badge rv-badge-btn" data-act="collapse" title="Collapse">resolved ▾</button>'
+    // An answered card folds by hand with its fold button. Nothing names a
+    // state: the reply sitting there says it is answered.
+    const badge = answered
+      ? '<button class="rv-badge rv-badge-btn" data-act="collapse" title="Collapse">▾</button>'
       : '';
-    // Comment is a follow-up; the agent owns `resolved` (contract.md), so there
-    // is no Resolve button to disagree with it — and no Reopen either, because
-    // a follow-up IS the reopen. A thread carries Send only while it holds user
+    // Comment is a follow-up, which sends the thread back to the agent
+    // (contract.md); there is no Resolve or Reopen. A thread carries Send only while it holds user
     // words the agent was never pinged about (its last message is the user's and
     // newer than the sent boundary): moving away from a composer commits the
     // comment to the store with no composer left, so the card must offer the
@@ -1498,13 +1483,13 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       'Could not take back');
   }
 
-  // A conversation still open on the heading takes the confirm as its next
-  // word, so the heading keeps one card (question, answer, tick). Otherwise
+  // A conversation on the heading takes the confirm as its next word, so
+  // the heading keeps one card (question, answer, tick). Otherwise
   // the confirm is a new thread anchored exactly as a double-click on the
   // heading would anchor a comment. No send: it rides the next one.
   function confirmDecision(h) {
     const text = normWS(h.textContent);
-    const host = threadsSeatedAt(h).filter(function (t) { return t.status !== 'resolved'; }).pop();
+    const host = threadsSeatedAt(h).pop();
     settleDecision(host
       ? ipcRenderer.invoke('rv-add-message', { commentsUrl: commentsUrl, threadId: host.id, author: 'user', body: confirmBody(text) })
       : ipcRenderer.invoke('rv-add-thread', { commentsUrl: commentsUrl, body: confirmBody(text), anchor: {
@@ -1705,7 +1690,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       // the next store read.
       if (res.sessionFirstTurn) {
         sessionFirstTurn = res.sessionFirstTurn;
-        resolvedAtSend = new Set(res.resolvedAtSend || []);
+        answeredAtSend = new Set(res.answeredAtSend || []);
         // The stamps live in the store, so re-read rather than re-derive.
         load();
       }
@@ -1722,20 +1707,16 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       'padding:6px 9px;margin:6px 0;font:12px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#1f2328;max-width:780px}',
       '.rv-row > td{background:#f6f8fa;padding:4px 10px}',
       '.rv-filehdr-thread{margin:6px 0}',
-      '.rv-thread.rv-sent,.rv-thread.rv-asked{border-left-color:#d29922}',
+      '.rv-thread.rv-sent{border-left-color:#d29922}',
       // The row to the terminal: a link's look, as the thread's actions.
       '.rv-via{background:none;border:0;padding:0;margin:0;font:inherit;color:#0969da;cursor:pointer}',
       '.rv-via:hover{text-decoration:underline}.rv-via[disabled]{color:#6e7781;cursor:default;text-decoration:none}',
-      '.rv-via.rv-via-waiting{color:#9a6700;font-weight:600}',
-      '.rv-thread.rv-read{border-left-color:#8250df}',
-      '.rv-thread.rv-answered{border-left-color:#0969da}',
-      '.rv-thread.rv-resolved{border-left-color:#1a7f37;opacity:.72}',
-      '.rv-thread.rv-resolved.rv-collapsed{padding:2px 9px;opacity:.66}',
+      '.rv-thread.rv-answered{border-left-color:#8c959f}',
+      '.rv-thread.rv-answered.rv-collapsed{padding:2px 9px;opacity:.66}',
       '.rv-resolved-head{display:block;width:100%;text-align:left;background:none;border:0;padding:1px 0;',
       'font:12px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#59636e;cursor:pointer;',
       'white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-      '.rv-thread.rv-resolved.rv-collapsed:hover{opacity:.85}.rv-resolved-head:hover{color:#1f2328}',
-      '.rv-resolved-tag{color:#1a7f37;font-weight:600;margin-right:6px}',
+      '.rv-thread.rv-answered.rv-collapsed:hover{opacity:.85}.rv-resolved-head:hover{color:#1f2328}',
       '.rv-badge{float:right;font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:#59636e;border:1px solid #d1d9e0;border-radius:10px;padding:0 7px}',
       '.rv-badge-btn{background:none;cursor:pointer;font-family:inherit}.rv-badge-btn:hover{color:#1f2328;border-color:#8c959f}',
       '.rv-msg{margin:3px 0}.rv-who{font-weight:600;margin-right:6px}.rv-msg.rv-agent .rv-who{color:#0969da}',

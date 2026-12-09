@@ -51,7 +51,6 @@ const store = {
     id: 't-1',
     anchor: { snippet: ALPHA, context: '', heading: 'Doc' },
     anchor_status: 'ok',
-    status: 'resolved',
     messages: [{ author: 'user', body: 'tighten this', ts: 1, turn: 1 }, { author: 'agent', body: 'Tightened.', ts: 2, turn: 1 }],
   }],
 };

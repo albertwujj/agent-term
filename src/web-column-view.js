@@ -96,7 +96,7 @@ function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalSta
   let current = null; // { host, bar, slot, title, pending, count, send, paused, pausedWords, ground }
   let releaseTimer = 0;
   // What waits in the page, as the page last said (setPending).
-  let waiting = { confirm: 0, needsYou: 0, unsent: 0 };
+  let waiting = { confirm: 0, unsent: 0 };
 
   const can = () => {
     const host = typeof hostOf === 'function' ? hostOf() : null;
@@ -169,7 +169,6 @@ function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalSta
     const comments = state.comments > 0 ? state.comments : 0;
     const parts = [
       [waiting.confirm, 'decision to confirm', 'decisions to confirm'],
-      [waiting.needsYou, 'needs you', 'need you'],
       [waiting.unsent, 'unsent', 'unsent'],
       [comments, 'on the terminal', 'on the terminal'],
     ].filter(([n]) => n > 0).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
@@ -179,9 +178,9 @@ function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalSta
   }
 
   // The page's count of what waits in it (the review overlay, 'rv-pending').
-  function setPending({ confirm = 0, needsYou = 0, unsent = 0 } = {}) {
+  function setPending({ confirm = 0, unsent = 0 } = {}) {
     const n = (value) => (Number.isFinite(value) && value > 0 ? Math.floor(value) : 0);
-    waiting = { confirm: n(confirm), needsYou: n(needsYou), unsent: n(unsent) };
+    waiting = { confirm: n(confirm), unsent: n(unsent) };
     sync();
   }
 

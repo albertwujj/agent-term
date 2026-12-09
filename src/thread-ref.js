@@ -37,4 +37,16 @@ function findThreadRefs(text) {
   return found;
 }
 
-module.exports = { THREAD_REF_WORD, THREAD_REF_SOURCE, threadRefText, threadRefNumber, findThreadRefs };
+// A reference alone on its row: what an agent prints before what it says
+// about that thread in the terminal (contract.md, Thread or terminal), as
+// against one inside a sentence, which names a thread in passing. The CLI
+// may put its own mark before a message's first row (Claude Code's ⏺), and
+// keep the code ticks or the emphasis around the reference. The thread's
+// number, or null.
+const REF_LINE_RE = new RegExp(`^(?:[⏺●•◦▪*-]\\s*)?([\`*_]*)${THREAD_REF_WORD}:([1-9]\\d{0,8})\\1$`);
+function threadRefLine(text) {
+  const m = REF_LINE_RE.exec(String(text || '').trim());
+  return m ? Number(m[2]) : null;
+}
+
+module.exports = { THREAD_REF_WORD, THREAD_REF_SOURCE, threadRefText, threadRefNumber, findThreadRefs, threadRefLine };

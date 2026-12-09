@@ -129,7 +129,7 @@ try {
           .filter((el) => el.getClientRects().length > 0).length,
         parted: rows.map((tr, i) => (tr.classList.contains('md-row-gap') ? `${i}:${tr.style.getPropertyValue('--md-row-gap')}` : null)).filter(Boolean),
         article: Math.round(article.getBoundingClientRect().height),
-        corners: rows.flatMap((tr, i) => [...tr.children].map((c, k) => (c.matches('.md-cell-waiting, .md-cell-asks') ? `${i},${k}:yours`
+        corners: rows.flatMap((tr, i) => [...tr.children].map((c, k) => (c.matches('.md-cell-waiting') ? `${i},${k}:yours`
           : (c.matches('.md-cell-sent') ? `${i},${k}:sent` : null)))).filter(Boolean),
       };
     };
@@ -200,7 +200,7 @@ try {
   assert.deepEqual([v.left.notes, v.left.rest, v.left.corners], [[], 0, ['4,3:sent', `${last},1:sent`]], 'sent, each is a gray mark on its cell and nothing more');
   console.log('PASS a composer at the foot of a page is fitted onto the page');
 
-  // --- a sent cell opens its thread; what the agent asks back stands open; a card is whole on a page ---
+  // --- a sent cell opens its thread; a card is whole on a page ---
   await click(4, 3);
   v = await view();
   note = on(v, 'left', 'thread-card@4,3');
@@ -222,23 +222,26 @@ try {
   await page.locator('.primary .md-cell-gap-close').click();
   await page.waitForTimeout(300);
   assert.deepEqual((await view()).left.notes, []);
-  // The agent asks back on the thread at the page's last row, at length:
-  // the card cannot fit under that row on the page.
+  // The agent answers the thread at the page's last row at length, and the
+  // user's follow-up sends it again: opened, the card cannot fit under that
+  // row on the page.
   await app.evaluate(() => {
     const s = globalThis.__store;
-    const asked = s.threads.find((thread) => thread.messages[0].body === 'low on the page');
-    asked.messages.push({ author: 'agent', ts: Date.now(), turn: s.turn + 1,
-      body: 'A question from the agent that is long enough to wrap onto more lines of its card than there is room for under the last row of the page, so that the card has to begin on the next page.' });
-    asked.status = 'asked';
+    const thread = s.threads.find((t) => t.messages[0].body === 'low on the page');
+    thread.messages.push({ author: 'agent', ts: Date.now(), turn: s.turn,
+      body: 'An answer from the agent that is long enough to wrap onto more lines of its card than there is room for under the last row of the page, so that the card has to begin on the next page.' });
+    thread.messages.push({ author: 'user', ts: Date.now() + 1, turn: s.turn + 1, body: 'Which team?' });
     globalThis.__store = { ...s, turn: s.turn + 1 };
   });
+  await page.waitForTimeout(2000); // the store's poll
+  assert.equal(await click(last, 1), 'left');
   await page.waitForFunction(() => !!document.querySelector('.primary .md-thread-card.md-in-gap'), null, { timeout: 15_000 });
   await page.waitForTimeout(500);
   v = await view();
-  await shot('agent-asks-at-foot');
+  await shot('long-card-at-foot');
   const what = `thread-card@${last},1`;
-  assert.ok(on(v, 'left', what) && on(v, 'right', what), 'what the agent asks back stands open under its row, without a click');
-  assert.ok(v.left.corners.includes(`${last},1:yours`), 'and its cell\'s corner says the move is the user\'s');
+  assert.ok(on(v, 'left', what) && on(v, 'right', what), 'a click on its cell opens the long thread under its row');
+  assert.ok(v.left.corners.includes(`${last},1:sent`), 'its cell\'s corner says it waits on the agent');
   assert.ok(alike(v));
   const sides = ['left', 'right'].filter((side) => whole(on(v, side, what), v[side].height));
   assert.equal(sides.length, 1, `the card is whole on one page, and cut by neither (${JSON.stringify([on(v, 'left', what), v.left.height, on(v, 'right', what), v.right.height])})`);

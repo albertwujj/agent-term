@@ -51,9 +51,8 @@ try {
   const store = (agentSaid) => app.evaluate((_, [anchor, agentSaid]) => {
     const messages = [{ author: 'user', body: 'Is this right?', ts: 1, turn: 1 }];
     if (agentSaid) messages.push({ author: 'agent', body: agentSaid, ts: 2, turn: 1 });
-    // The merged view main serves: the agent's answer carries its status.
-    const status = agentSaid ? { status: 'resolved' } : {};
-    globalThis.__landStore = { version: 1, turn: 1, threads: [{ id: 't1', anchor: { snippet: anchor }, ...status, messages }] };
+    // The merged view main serves: the agent's reply answers the thread.
+    globalThis.__landStore = { version: 1, turn: 1, threads: [{ id: 't1', anchor: { snippet: anchor }, messages }] };
   }, [ANCHOR, agentSaid]);
   await store(null);
   await app.evaluate(({ BrowserWindow, ipcMain }) => {
@@ -114,7 +113,7 @@ try {
 
   // Rolled up by typing in the terminal, the agent changes the doc's end
   // while the thread near the top still waits on it: the band holds until
-  // the thread's status, then comes up on the page holding the thread, the
+  // the thread's reply, then comes up on the page holding the thread, the
   // higher of the two.
   console.log('A change while a thread waits, out of a roll-up');
   check('typing rolls the band up', await rollUpByTyping() === 'hidden', await band());
@@ -128,7 +127,7 @@ try {
   check('with a persistent edge on the rolled-up handle', await page.locator('.vb-md .vb-bar').evaluate((bar) =>
     getComputedStyle(bar).boxShadow !== 'none' && bar.getAnimations().every((a) => a.playState === 'finished')));
   await store('Yes, it is.');
-  check('the resolve brings it up full', await waitBand('full', 5000) === 'full', await band());
+  check('the reply brings it up full', await waitBand('full', 5000) === 'full', await band());
   await page.waitForTimeout(500);
   check('on the page that holds the thread', await onScreen('Paragraph 2 '));
   check('which left the change below', !(await onScreen(END)));
@@ -173,22 +172,19 @@ try {
   await page.locator('.vb-md .vb-bar').click({ position: { x: 300, y: 10 } });
   check('manually displaying the correction clears the indicator', await waitSeen());
 
-  // A new user follow-up is not an agent update. The later agent reply sits
-  // behind a folded row, whose summary still shows the earlier answer.
+  // A new user follow-up is not an agent update. The later agent reply is
+  // the folded row's summary, the thread's latest word, so it is seen there.
   await app.evaluate(() => {
-    delete globalThis.__landStore.threads[0].status;
     globalThis.__landStore.threads[0].messages.push({ author: 'user', body: 'One correction.', ts: 3, turn: 2 });
   });
   await page.waitForTimeout(1500);
   check('the user follow-up does not mark an agent update', !(await unseen()));
   await app.evaluate(() => {
-    globalThis.__landStore.threads[0].status = 'resolved';
     globalThis.__landStore.threads[0].messages.push({ author: 'agent', body: 'Captured that correction.', ts: 4, turn: 2 });
   });
-  await page.waitForTimeout(1500);
-  check('a later reply stays unseen behind the folded summary', await unseen());
-  await page.locator('.primary .md-thread-resolved-line').click();
-  check('opening the thread displays the reply and clears it', await waitSeen());
+  check('a later reply is the folded row\'s summary', await page.locator('.primary .md-thread-resolved-line')
+    .filter({ hasText: 'Captured that correction.' }).waitFor({ timeout: 4000 }).then(() => true, () => false));
+  check('and is seen there', await waitSeen());
 } finally {
   await app.close();
   fs.rmSync(tmp, { recursive: true, force: true });

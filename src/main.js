@@ -124,6 +124,7 @@ const {
   repointsKey,
   mergeStoreWithJournal,
   threadAwaitsAgent,
+  threadIsAnswered,
   threadHasAgentEvents,
 } = require('./agent-journal');
 const { isConfirmMessage } = require('./decision-confirm');
@@ -6124,14 +6125,14 @@ ipcMain.handle('resolve-file-url', async (event, filePath, context) => {
 // its store at all — presence IS the durable record. This store commits on
 // click-away, so it needs the stamp to say the same thing.
 //
-// resolvedAtSend (ids already closed at the latest send) stays session memory:
+// answeredAtSend (ids already answered at the latest send) stays session memory:
 // it tracks what the USER has read, not what the agent received.
 const reviewSends = new Map();
 function reviewSendState(p) {
   const s = reviewSends.get(p);
   return {
     sessionFirstTurn: (s && s.firstTurn) || 0,
-    resolvedAtSend: (s && s.resolvedAtSend) || [],
+    answeredAtSend: (s && s.answeredAtSend) || [],
   };
 }
 
@@ -6487,16 +6488,12 @@ ipcMain.handle('rv-send-to-agent', async (event, { commentsUrl, toPrompt = false
   // costs a re-send, where stamping first and failing to paste would leave
   // threads claiming they were sent.
   let turn = 0;
-  let resolvedAtSend = [];
+  let answeredAtSend = [];
   await withCommentsLock(p, async () => {
     try {
       const s = await loadCommentStore(p);
       turn = (Number.isFinite(s.turn) ? s.turn : 0) + 1;
       s.turn = turn;
-      // "Already closed at this send" reads the MERGED state — resolutions
-      // live only in the journal.
-      const merged = mergeStoreWithJournal(s, await readJournalEvents(p));
-      resolvedAtSend = merged.threads.filter((t) => t.status === 'resolved').map((t) => t.id);
       const handed = [];
       s.threads.forEach((t) => (t.messages || []).forEach((m) => {
         if ((m.author || 'user') === 'user' && !Number.isFinite(m.turn)) {
@@ -6507,11 +6504,16 @@ ipcMain.handle('rv-send-to-agent', async (event, { commentsUrl, toPrompt = false
       // Each thread this send hands over has a number the agent refers to
       // it by in the terminal (thread-ref-index.js), as a document's has.
       numberThreads(mdThreadRefDir(), reviewRefDoc(pkg), handed);
+      // "Already answered at this send" reads the MERGED state, the replies
+      // being the journal's, with this send's words in: a thread it hands
+      // a follow-up over is the agent's again.
+      const merged = mergeStoreWithJournal(s, await readJournalEvents(p));
+      answeredAtSend = merged.threads.filter(threadIsAnswered).map((t) => t.id);
       await saveCommentStore(p, s);
     } catch { /* the ping is out; an unstamped send just offers Send again */ }
   });
   const was = reviewSends.get(p);
-  reviewSends.set(p, { firstTurn: (was && was.firstTurn) || turn, resolvedAtSend });
+  reviewSends.set(p, { firstTurn: (was && was.firstTurn) || turn, answeredAtSend });
   return { success: true, ...reviewSendState(p) };
 });
 

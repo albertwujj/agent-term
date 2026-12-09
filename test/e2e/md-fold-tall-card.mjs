@@ -23,17 +23,17 @@ const answer = (paragraphs) => Array.from({ length: paragraphs }, (_, i) =>
   `Answer paragraph ${i + 1}. ${'The agent answer runs long enough to make the card taller than a page. '.repeat(5)}`).join('\n\n');
 const THREADS = [{
   id: 'tall-thread',
-  status: 'asked',
   anchor: { snippet: 'The first point carries the thread.', context: '', wholeBlock: false, heading: 'Fold a long thread' },
   messages: [
-    { author: 'user', body: 'Is this the right parameter?', ts: 1 },
+    { author: 'user', body: 'Is this the right parameter?', ts: 1, turn: 1 },
     { author: 'agent', body: answer(3), ts: 2 },
-    { author: 'user', body: 'Then should it be an argument?', ts: 3 },
-    { author: 'agent', body: `${answer(10)}\n\nDo you want me to rewrite the point that way?`, ts: 4 },
+    { author: 'user', body: 'Then should it be an argument?', ts: 3, turn: 2 },
+    { author: 'agent', body: `${answer(10)}\n\nThat is how the point reads now.`, ts: 4 },
   ],
 }];
-const CARD = '.md-thread-card.needs-user';
-const ROW = '.md-thread-waiting-line.needs-user';
+// Answered, the thread rests as its line, and opens into its card.
+const CARD = '.md-thread-card.resolved';
+const ROW = '.md-thread-resolved-line';
 
 const app = await launchElectron({ executablePath: ELECTRON_BIN, args: ['--no-sandbox', APP_DIR], timeout: 45_000 });
 try {
@@ -60,6 +60,18 @@ try {
   await page.waitForTimeout(700);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('open-recent-viewer-url'));
   await page.waitForSelector('.vb-shell.vb-md.open .md-viewer-body h1');
+  await page.waitForSelector(ROW);
+  await page.waitForTimeout(500);
+  const firstRow = await page.evaluate((sel) => {
+    for (const el of document.querySelectorAll(sel)) {
+      const rect = el.getBoundingClientRect();
+      const x = rect.left + 20, y = rect.top + rect.height / 2;
+      if (rect.width && el.contains(document.elementFromPoint(x, y))) return { x, y };
+    }
+    return null;
+  }, ROW);
+  assert.ok(firstRow, 'the answered thread rests as its line, on a page');
+  await page.mouse.click(firstRow.x, firstRow.y);
   await page.waitForSelector(CARD);
   await page.waitForTimeout(500);
 
@@ -110,10 +122,8 @@ try {
   const count = (selector) => page.locator(selector).count();
 
   await clickShown(CARD, 'the card');
-  assert.equal(await count(CARD), 0, 'a click folds the card that needs the user');
+  assert.equal(await count(CARD), 0, 'a click folds the card');
   assert.equal(await count(ROW), 2, 'to its row, in both page copies');
-  assert.equal(await page.locator(`.primary ${ROW}`).evaluate((el) => getComputedStyle(el).borderLeftColor),
-    'rgb(217, 119, 6)', 'the row keeps the amber of a thread that needs the user');
   assert.ok(await shownPoint(ROW), 'the row is on a page');
 
   await clickShown(ROW, 'the row');

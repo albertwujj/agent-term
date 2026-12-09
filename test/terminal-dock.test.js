@@ -602,19 +602,55 @@ async function run() {
     textarea.blur();
     check('and unmarked together', sidesIn(wide).every((el) => !el.classList.contains('focused')));
     // Quiet with the keyboard in the page; awake while something calls the
-    // reader there (the agent asked, a reference marked), both at once,
-    // until every call has rested.
+    // reader there (a search, a reference marked), both at once, until
+    // every call has rested.
     await new Promise((resolve) => setTimeout(resolve, 0));
     const awake = () => sidesIn(wide).map((el) => el.classList.contains('awake'));
     check('quiet with the keyboard in the page', awake().every((on) => !on));
-    dock.wake('asked');
-    check('a call wakes both sides', awake().every((on) => on) && dock.isAwake('asked') && dock.isAwake());
+    dock.wake('search');
+    check('a call wakes both sides', awake().every((on) => on) && dock.isAwake('search') && dock.isAwake());
     dock.wake('ref');
-    dock.rest('asked');
-    check('they stay awake while another call stands', awake().every((on) => on) && !dock.isAwake('asked'));
+    dock.rest('search');
+    check('they stay awake while another call stands', awake().every((on) => on) && !dock.isAwake('search'));
     dock.rest('ref');
     check('and go quiet when none does', awake().every((on) => !on) && !dock.isAwake());
     check('a side is not the page', dock.inSide(left()) && dock.inSide(right()) && !dock.inSide(document.body));
+    {
+      // Lit from a row (ref-line-light.js): a side showing rows after it is
+      // lit, with the rows up to it under its veil; one showing none is not.
+      // The left draws 446 to 492, the right 493 to 499 over the terminal's
+      // own, and the line under the left is 493 again.
+      const lit = () => sidesIn(wide).map((el) => el.classList.contains('lit'));
+      const carry = () => sideOf(wide, 'left').querySelector('.at-terminal-carry');
+      check('nothing is lit at first', lit().every((on) => !on) && dock.litFrom() === null);
+      const marker = { line: 470, isDisposed: false };
+      dock.light(marker);
+      check('lit from a row on the left: both sides are lit', lit().every((on) => on) && dock.litFrom() === 470, lit());
+      check('and the line carried under the left, which comes after it', carry().classList.contains('lit'));
+      check('the right, all after it, has no veil over it', sideOf(wide, 'right').querySelector('.at-terminal-veil').style.height === '0px');
+      marker.line = 495; // the output has scrolled it, or the light has moved on
+      dock.repaint();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      check('lit from a row on the right: the left is all before it and at rest', lit().join() === 'false,true', lit());
+      check('and the carried line, 493, is before it too', !carry().classList.contains('lit'));
+      marker.line = 541;
+      dock.repaint();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      check('lit from the terminal\'s last row: nothing comes after it yet', lit().every((on) => !on));
+      marker.line = 470;
+      dock.wake('ref');
+      check('awake, the sides are whole and the light waits under it', awake().every((on) => on) && lit().every((on) => on));
+      dock.rest('ref');
+      marker.isDisposed = true; marker.line = -1; // its row trimmed away
+      dock.repaint();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      check('a row gone takes the light with it', lit().every((on) => !on) && dock.litFrom() === null);
+      dock.light(null);
+      const style = document.getElementById('at-terminal-dock-style').textContent;
+      check('the veil is as faint as the side at rest, over the terminal\'s ground',
+        /\.at-terminal-side\.lit:not\(\.awake\) \.at-terminal-body > \.at-terminal-veil \{[^}]*opacity: calc\(1 - var\(--at-quiet-ink\)\)/.test(style)
+        && /\.at-terminal-veil \{[^}]*background: var\(--at-terminal-ground/.test(style));
+    }
     // What is picked out in the drawn rows is the terminal's own selection
     // (the renderer gives it as marks), so the rows are not the page's to
     // select, and a press that picked text out gives the terminal the

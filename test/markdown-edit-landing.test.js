@@ -1,11 +1,11 @@
 // A sent edit shows the user's marks until the agent's change lands, then the
 // page shows the change, driving the REAL src/markdown-viewer.js in jsdom.
 //
-// The agent replies, then changes the document and re-anchors the thread to
-// its new text, then sets the status after its sweep (contract.md). The status
-// used to be what consumed an edit, so once the change was on disk its block
-// hid behind the box of the user's marks until the status came, often many
-// seconds later. A write after the agent's reply is the edit applied.
+// The agent changes the document, re-anchors the thread to its new text,
+// then replies (contract.md): the reply is its last word on the thread. Until
+// the reply the thread still waits on the agent, but the change is on disk,
+// and the page must show it rather than the box of the user's marks: a write
+// after the user sent the edit is the edit applied.
 
 const { JSDOM } = require('jsdom');
 
@@ -86,21 +86,20 @@ async function run() {
   await sleep(40);
   check('the sent edit shows its marks in place', !!find('p.md-sealed'));
 
-  journal.push({ thread: 't1', body: 'Using "now": the sentence is about the present step.', ts: 20, turn: 1 });
-  await sleep(POLL);
-  check('the reply ahead of the change keeps the marks', !!find('p.md-sealed') && !shownText(NEW));
-  check('and shows the explanation under them', !!find('.md-thread-card.waiting'));
-
   doc = { content: source(NEW), mtimeMs: 30 };
+  await sleep(POLL);
+  check('the change shows at once, before its anchor and reply', shownText(NEW));
+  check('with no marks or box over it', !find('.md-sealed') && !find('.md-pending-diff.sent'));
+  check('the thread still waits on the agent', !!find('.md-thread-waiting-line'));
+
   journal.push({ thread: 't1', anchor: { snippet: NEW }, ts: 31, turn: 1 });
   await sleep(POLL);
-  check('the change written after the reply shows at once', shownText(NEW));
-  check('with no marks or box over it', !find('.md-sealed') && !find('.md-pending-diff.sent'));
-  check('and the explanation still open under it', !!find('.md-thread-card.waiting'));
+  check('re-anchored to the change, still no marks over it', shownText(NEW) && !find('.md-sealed') && !find('.md-pending-diff.sent'));
+  check('and still waiting', !!find('.md-thread-waiting-line'));
 
-  journal.push({ thread: 't1', status: 'resolved', ts: 32, turn: 1 });
+  journal.push({ thread: 't1', body: 'Using "now": the sentence is about the present step.', ts: 32, turn: 1 });
   await sleep(POLL);
-  check('the status folds the thread', !find('.md-thread-card') && !!find('.md-thread-resolved-line'));
+  check('the reply folds the thread, answered', !find('.md-thread-card') && !find('.md-thread-waiting-line') && !!find('.md-thread-resolved-line'));
   check('over the change', shownText(NEW));
 
   viewer.close();

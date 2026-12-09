@@ -2884,6 +2884,9 @@ Esc).
 
 ## A thread's state is whose move it is (2026-12-08)
 
+Superseded the next day: a thread is sent or answered, with no status
+("A thread is sent or answered", below).
+
 The kit had `open` (the agent blocked on the user), `block` (the command
 that set it), a thread sent and not yet answered (no status), and a
 question asked in the terminal (`open` with `via`). The user asked
@@ -2980,39 +2983,89 @@ They wake together, since they read as one text, in 140 ms, and rest in
 - the keyboard in the terminal, or in a comment on it;
 - a reference marked in the terminal from a thread's row, while the mark
   lasts;
-- a search in the terminal from the view, while it is open;
-- the agent asking, at one moment only (`src/asked-wake.js`): its turn
-  ends with a thread newly asked while the reader is in the three
-  columns. Showing the view never wakes them for a question already
-  waiting (the user's call: bringing the document up is reading it; the
-  bar counts the question and its row leads there). They go quiet again
-  at the reader's next press, key or wheel in the page. A thread asked
-  again, a new status with a new time, is a new question.
+- a search in the terminal from the view, while it is open.
+
+What the agent writes under a thread's reference lights only the rows after
+it ("A thread is sent or answered", below). It replaced the agent's ask
+waking both sides whole at its turn's end.
 
 `wake(reason)` and `rest(reason)` on the dock hold the reasons; a side
-notes them in `data-called-by`. The turn's end is main's working state
-(`chrome-state`'s `isWorking`, `src/cli-title-status.js`): the CLI's title
-where it has one, which main reads every 500 ms, and output otherwise. A
-question read during the turn waits for its end; one read after it wakes
-them at once. A document reports its asked threads at every read of its
-journal, the first after an open being what was already asked. A review's
-page reports them with its counts, its reports before and at its first
-read of the threads being the baseline, and it reports the reader's press,
-key or wheel (`rv-input`), which the window does not otherwise hear. That
-report also takes a reference's mark, as a press beside a document does.
+notes them in `data-called-by`.
 
-Not measured yet: how long Claude Code takes from its last output to its
-idle title, and whether a permission prompt shows as idle. Typing in the
-terminal during a turn reads as not working; the keyboard is in the
-terminal then, so the sides are awake anyway.
+Tests: `test/terminal-dock.test.js` (waking for a reason, both sides, until
+every reason rests).
 
-Tests: `test/asked-wake.test.js` (the moment), `test/terminal-dock.test.js`
-(waking for a reason, both sides, until every reason rests). In the app,
-`test/e2e/md-terminal-thread.mjs` and `test/e2e/review-terminal-thread.mjs`
-write the agent's ask with the reader in the page and read the sides
-wake, see the page's press or wheel quiet them and the mark take over, and
-ask again while the reader is away and read that the view comes back
-quiet.
+## A thread is sent or answered; the terminal lights from a reference (2026-12-09)
+
+The user's call: the agent follows a thread up until the user is satisfied,
+so a status saying so adds nothing, and an `asked` status left a long talk
+in the terminal untracked. A thread has no status now (agent-threads'
+`contract.md`):
+
+- **Sent**: the user's last sent word is the newest. The agent's move.
+- **Answered**: the agent's reply came after it (`threadIsAnswered`,
+  `src/agent-journal.js`). The agent replies last, after its change and its
+  anchor, so the reply is its word that it is done; a review's replies wait
+  for its commit.
+
+An unsent word, a review draft with no `turn`, counts for neither.
+`journal.py` lost `ask` and `resolve`; `reply THREAD --terminal` with no
+text is a reply whose matter is in the terminal. The merge ignores an old
+`status` (no support for older journals, the user's rule).
+
+In the app: a document folds an answered thread into its block's history
+as resolved ones were (the line's tail is the agent's latest reply, or "in
+the terminal" for a reply with no words of its own), and a review folds it
+as before; a review card holding words still to send stays open, since a
+decision's confirm can join an answered thread. The bar counts only what a
+Send would take and what waits to be confirmed: "needs you" is gone, as is
+the amber card, the asked cell's corner, and the "explaining" card a reply
+used to stand in before its status. A sent edit's box gives way once the
+document is written after the user sent it (`editLandedIn`): the change
+comes before the reply now.
+
+**The terminal lights from a reference.** The agent starts what it says
+about a thread in the terminal with the reference alone on a line, its own
+paragraph, and replies in the thread with `--terminal`. Beside a document or
+a review, the rows after that line are at full contrast and the rest stays
+faint (`src/ref-line-light.js` finds the line; `light` in
+`src/terminal-dock.js` draws it). The reference itself stays faint (the
+user's call: it carries nothing to read). The light goes when the reader is
+back in the page: a press or a key there, on the window for a document,
+`rv-input` from a review's page; a wheel is reading and leaves it. It is
+held across views, since it is the terminal's.
+
+- **Finding the line.** After each write, a scan of the screen above the
+  cursor and everything since the last scan; the cursor's own row is not
+  read until it is left, since a CLI may still be drawing it. A row holding
+  only the reference counts, with a leading CLI mark (Claude Code's ⏺) and
+  code ticks or emphasis around it; one inside a sentence does not
+  (`threadRefLine`, `src/thread-ref.js`). A marker holds the row as the
+  output scrolls, and goes when the row is cleared or drawn over with
+  something else, which a CLI's live area does. A floor at the cursor's
+  row, set at the start and at every clear, keeps what was written before
+  from lighting again. The light starts after the first such line since the
+  reader was last in the page.
+- **Drawing it.** A side holding rows after the line is lit: its body
+  takes the awake look, and a veil of the terminal's own ground, at
+  `1 - ink` over the rows up to the line, makes them exactly as faint as a
+  resting side (a veil at that opacity over the ink at full is the ink at
+  `ink` over the ground). The veil lies over the drawn rows and the
+  terminal's own alike. The line carried under the scrollback is lit when
+  its row is. Into and out of the light at once: a veil fading at a pace
+  of its own would show the old rows bright for the length of the fade.
+
+Not checked yet: how Claude Code draws a reply line holding only the
+reference (the ⏺, an indent, or the reference joined to the next line when
+the agent leaves out the blank line around it).
+
+Tests: `test/ref-line-light.test.js` (the line, the floor, the cursor's row,
+a long write, a row drawn over, trimming), `test/terminal-dock.test.js`
+(lit by side, the veil, a row gone), `test/agent-journal.test.js` (sent and
+answered). In the app, `test/e2e/md-terminal-thread.mjs` and
+`test/e2e/review-terminal-thread.mjs` print the agent's reference line with
+the reader in the page and read the light start after it, a wheel leave it
+and a press put it out.
 
 ## Open questions
 
