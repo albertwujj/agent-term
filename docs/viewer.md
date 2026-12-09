@@ -10,15 +10,13 @@ Clicking what the agent prints is the usual way in ([what a click does](clicks.m
 
 Typing also reaches past the session: type a name and nearby files are searched as well, the repo's first, so a file the session never showed can still be opened.
 
-## Two or three columns
+## Combined view and full view
 
-A markdown document opens rendered in two columns, as two pages side by side that you turn instead of scroll.
+The combined view is the main view for working on a document. The document scrolls in the middle, with the live terminal on one side and the terminal's scrollback on the other. You can ask the agent about a passage and read the answer without leaving it. The terminal stays faint while you read, and comes back when you point at it or type in it, or when the agent asks you something. Your comments on the document and on the terminal go to the agent together.
 
-To work on one passage, open the document in three columns. The document scrolls in the middle, with the live terminal on one side and the terminal's scrollback on the other. You can ask the agent about the passage and read the answer without leaving it. The terminal stays faint while you read, and comes back when you point at it or type in it, or when the agent asks you something. Your comments on the document and on the terminal go to the agent together.
+You can also switch to the full view, which shows more of the document on one screen: two pages side by side that you turn instead of scroll. A table or an image can also open on its own and fill the window. You can comment on and edit a table one cell at a time, as in a spreadsheet.
 
-A table or an image can also open on its own and fill the window. You can comment on and edit a table one cell at a time, as in a spreadsheet.
-
-A curated review lets you move between the agent's explanation and the files it wants you to look at. It opens in three columns too.
+A curated review lets you move between the agent's explanation and the files it wants you to look at. It has both views too.
 
 You can comment on documents, reviews and terminal output in the same way ([commenting](comment.md)). See [planning](plan.md) for writing in a document and [the curated review](review.md) for reviewing the agent's changes.
 
