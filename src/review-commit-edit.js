@@ -955,6 +955,10 @@ function createCommitEditController(io) {
     decorateEditThreads,
     decoratedBlockFor: (threadId) => decoratedState.get(threadId) || null,
     isEditing: () => !!session,
+    // A Send from outside the editor (the three columns' bar, the terminal's
+    // composer beside the page): the open edit goes as its own Enter would,
+    // and the rest that waits with it. False when no edit is open.
+    send: (opts) => { if (!session) return false; commit(true, opts || {}); return true; },
     blockForRange,
     editFromComment,
   };

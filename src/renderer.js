@@ -312,7 +312,11 @@ function getWebViewer() {
         take: () => {
           const comments = terminalDock.isDocked() ? getPendingTerminalCommentRecords() : [];
           if (!comments.length) return null;
-          return { lead: buildTerminalCommentBatchMessage(comments), done: () => finishTerminalCommentBatch(comments) };
+          return {
+            lead: buildTerminalCommentBatchMessage(comments),
+            count: comments.length,
+            done: () => finishTerminalCommentBatch(comments),
+          };
         },
       },
       closeSearch: () => { if (searchState.isOpen) closeSearchBar({ restoreFocus: false }); },
@@ -2901,6 +2905,9 @@ function closeTerminalComment({ focusTerminal = true, restoreQueuedDraft = false
   try {
     if (comment.highlight && !restoredQueuedDraft) comment.highlight.dispose();
   } catch {}
+  if (comment.onPageFocus) {
+    document.removeEventListener('focusout', comment.onPageFocus, true);
+  }
   if (comment.onOutsidePointerDown) {
     document.removeEventListener('pointerdown', comment.onOutsidePointerDown, true);
   }
@@ -2947,9 +2954,11 @@ function openTerminalCommentEditor({
   const discard = () => closeTerminalComment();
   // Enter always sends; queueing happens by moving away from the composer. So the
   // primary flushes everything — this comment plus anything already queued.
-  // Beside a view's document that takes what waits in the document too.
+  // Beside a view's document, or a review's page, that takes what waits
+  // there too.
   const queuedCount = queuedTerminalComments.length
-    + (terminalDock.isDocked() && markdownViewer && markdownViewer.waitingCount ? markdownViewer.waitingCount() : 0);
+    + (terminalDock.isDocked() && markdownViewer && markdownViewer.waitingCount ? markdownViewer.waitingCount() : 0)
+    + (terminalDock.isDocked() && webViewer && webViewer.waitingCount ? webViewer.waitingCount() : 0);
   const primaryLabel = queuedCount > 0 ? `Send all (${queuedCount + 1})` : 'Send';
   // Shared composer (comment-ui), dark variant so it sits on the terminal bubble.
   // The bubble, positioning, outside-click and queue/draft stay terminal-local;
@@ -2995,6 +3004,17 @@ function openTerminalCommentEditor({
     }
     closeTerminalComment({ focusTerminal: false, restoreQueuedDraft: queueMode });
   };
+  // A press in a page of the web viewer (a review beside the terminal in
+  // the three columns) is the page's process's, and reaches this document
+  // only as the composer losing the keyboard to the page's element: that is
+  // the press outside.
+  const onPageFocus = (e) => {
+    if (!bubble.contains(e.target)) return;
+    setTimeout(() => {
+      const active = document.activeElement;
+      if (active && active.tagName === 'WEBVIEW') onOutsidePointerDown({ target: active });
+    }, 0);
+  };
   const onDocumentKeyDown = (e) => {
     if (terminalCommentOpenToken !== openToken) return;
     if (e.key !== 'Escape') return;
@@ -3009,6 +3029,7 @@ function openTerminalCommentEditor({
     textarea: composer.textarea,
     sendButton: composer.primaryButton,
     onOutsidePointerDown,
+    onPageFocus,
     onDocumentKeyDown,
     queueMode,
     queueIndex,
@@ -3024,6 +3045,7 @@ function openTerminalCommentEditor({
   // cannot close it: a listener added during an event's dispatch does not
   // see that event.
   document.addEventListener('pointerdown', onOutsidePointerDown, true);
+  document.addEventListener('focusout', onPageFocus, true);
   document.addEventListener('keydown', onDocumentKeyDown, true);
 
   const submit = async ({ toPrompt = false } = {}) => {
@@ -3042,6 +3064,17 @@ function openTerminalCommentEditor({
       await markdownViewer.sendWaiting({ toPrompt });
       if (activeTerminalComment) composer.primaryButton.disabled = false; // not sent; still open
       return;
+    }
+    // Beside a review, the same: what waits in its page goes with this, the
+    // page sending with the terminal's comments before its pointer
+    // (web-viewer.js, sendWaiting). The page has nothing to send: this one
+    // goes by itself.
+    if (terminalDock.isDocked() && webViewer && webViewer.isColumnView && webViewer.isColumnView()) {
+      const outcome = await webViewer.sendWaiting({ toPrompt });
+      if (outcome !== 'nothing') {
+        if (activeTerminalComment) composer.primaryButton.disabled = false; // not sent; still open
+        return;
+      }
     }
 
     // Enter always sends. If earlier comments were queued (by moving away from

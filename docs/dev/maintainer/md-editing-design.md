@@ -2775,30 +2775,54 @@ confirm's tick and a commit-message edit are counted with them.
   element: a press on the bar gives the window the focus, the focus reads
   the store again, and every read draws the cards again, which dropped both
   the place and the pulse.
-- **Send takes everything a Send can**, in one message: the page sends its
-  threads as its own Send all does, with the terminal's comments as the
-  message's lead (`rv-send-to-agent`, `lead`, as `md-add-threads` has), and
-  tells the host when the message has gone, which takes the comments off
-  the terminal. An open composer in the page goes as its own Send would.
-  With nothing unsent in the page the terminal's comments go by
-  themselves.
+**A Send beside the terminal takes everything a Send can, wherever it is
+pressed**: the bar's, the page's own, the terminal's composer's. Beside a
+document that is one function in the window (`submitMarkdownThreadsWithTerminal`),
+since the document is the window's own page. A review's page is a
+`<webview>`, another process, whose Send goes to main by itself, and the
+terminal's comments are the window's. So the page asks for them:
 
-Costs and what is not built. Only the bar's Send takes both: a Send in the
-page leaves the terminal's comments waiting, and a Send in the terminal's
-composer leaves the page's, where beside a document either takes both. The
-count is not shown on the band's page. An open commit-message edit is not
-committed by the bar's Send. Esc in the page does what the page does with
-it and does not leave the view. A web page that is not a review has no such
-view. The band's page under a band at full height keeps the terminal at the
-columns' width, which is the dock's rule for a terminal out of sight. Run
-on macOS only; nothing here was run on Windows or Linux.
+- **Every Send in the page asks the window first** (`rv-want-lead`,
+  `askLead`). The window answers at once, with the terminal's waiting
+  comments while the terminal is beside the page and nothing otherwise;
+  the page puts them before the review's pointer in the one message
+  (`rv-send-to-agent` takes a `lead`, as `md-add-threads` does) and says how
+  it went. Gone, the window takes them off the terminal; refused (a dialog
+  cancelled, the store refusing the words), they wait. With no answer in
+  half a second the Send goes without them, and they wait.
+- **A Send outside the page asks the page to send** (`rv-send-all`,
+  `sendWaiting`), every time, since words may be in its composer that no
+  count has. The page says at once whether it sends; nothing to send, or no
+  word from it in a second and a half (a page loading again), and the
+  terminal's comments go by themselves. Otherwise the page sends as above:
+  an open edit of the commit message first, as its Enter would (the
+  editor's `send`), or the words in an open composer, or the threads no Send
+  has taken.
+- **The terminal's composer says "Send all (n)" with the page's unsent
+  counted**, as with a document's. The page's own composers do not count
+  the terminal's comments, as a document's do not.
+- **A press on the page sets the terminal's open comment aside**, as a
+  press on a document does. The press is the page's process's and never
+  reaches the window as one: what reaches it is the composer losing the
+  keyboard to the page's element, and that is taken as the press.
+
+Costs and what is not built. A Send waits a round trip between the two
+processes before it goes. The count is not shown on the band's page, as a
+document's is not on its two pages. Esc in the page does what the page does
+with it and does not leave the view. A web page that is not a review has no
+such view. The band's page under a band at full height keeps the terminal
+at the columns' width, which is the dock's rule for a terminal out of
+sight. Run on macOS only; nothing here was run on Windows or Linux.
 
 Tests: `test/e2e/review-column.mjs` (the review opened from a document's
 three columns with no change of the terminal's size, the page in one
-column, the keyboard and Esc, the outline, the bar's count and its steps,
-one Send read off the terminal with the terminal's comment before the
-review's pointer, the band's page and back with the page never loaded
-again, out to the terminal and back),
+column, the keyboard and Esc, the outline, the bar's count and its steps;
+the bar's Send, a Send in the page, Enter in the terminal's composer and
+the bar's Send with an open edit of the commit message, each read off the
+terminal with the terminal's comment before the review's pointer; a press
+on the page setting the terminal's comment aside; the band's page and back
+with the page never loaded again, out to the terminal and back),
+`test/review-commit-edit.test.js` (a Send from outside the editor),
 `test/terminal-dock.test.js` (a page given as a number, two views in turn),
 `src/tools/review_test.py` (the groups and the narrow rules).
 

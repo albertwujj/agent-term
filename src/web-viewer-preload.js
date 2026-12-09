@@ -126,6 +126,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     ipcRenderer.on('rv-step-waiting', stepWaiting);
     ipcRenderer.on('rv-send-all', function (_e, opts) { sendAllFromHost(opts); });
     ipcRenderer.on('rv-report-pending', reportPending);
+    ipcRenderer.on('rv-lead', function (_e, said) { leadArrived(said); });
     document.addEventListener('scroll', reportUpdatesSoon, true);
     window.addEventListener('resize', reportUpdatesSoon);
     document.addEventListener('visibilitychange', reportUpdatesSoon);
@@ -466,7 +467,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
         return ipcRenderer.invoke('rv-add-thread', {
           commentsUrl: commentsUrl, anchor: item.anchor, body: item.body, note: item.note,
         }).then(function (res) {
-          if (!res || !res.success) return res;
+          if (!res || !res.success) { if (item.alsoSend) sendFailed(); return res; }
           store = res.data;
           renderAndTrack(false);
           if (item.alsoSend) sendThread('Edit sent to agent', { toPrompt: !!item.toPrompt });
@@ -477,7 +478,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
         return ipcRenderer.invoke('rv-update-thread', {
           commentsUrl: commentsUrl, threadId: item.threadId, body: item.body, note: item.note,
         }).then(function (res) {
-          if (!res || !res.success) return res;
+          if (!res || !res.success) { if (item.alsoSend) sendFailed(); return res; }
           store = res.data;
           renderAndTrack(false);
           if (item.alsoSend) sendThread('Edit sent to agent', { toPrompt: !!item.toPrompt });
@@ -489,6 +490,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       // only if something is pending.
       sendPending: function (opts) {
         if (store.threads.some(threadNeedsSend)) sendThread('Sent to agent', opts);
+        else sendNothing();
       },
     });
     commitEdit.bind();
@@ -727,6 +729,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       if (!res || !res.success) {
         toast((res && res.error) || 'Could not add comment');
         btns.forEach(function (b) { b.disabled = false; });
+        if (alsoSend) sendFailed();
         return;
       }
       store = res.data;
@@ -878,6 +881,16 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     });
     return { all: items, placed: placed };
   }
+  // Words in an open composer, which a Send from outside takes with the
+  // rest (sendAllFromHost) though they are in no thread yet.
+  function composingNow() {
+    const open = composerOpenNow();
+    const box = open && open.root.querySelector('textarea');
+    return !!(box && box.value.trim());
+  }
+  function composerOpenNow() {
+    return activeComposer && activeComposer.root && document.body.contains(activeComposer.root) ? activeComposer : null;
+  }
   function reportPending() {
     if (!commentsUrl) return;
     const counts = { confirm: 0, needsYou: 0, unsent: 0 };
@@ -908,11 +921,47 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   // The bar's Send is the page's Send all, with the terminal's comments in
   // the same message (opts.lead). An open composer goes as its own Send
   // would, its words with the rest.
+  // An open edit of the commit message goes first, as its own Enter would.
+  // The host is told at once whether the page sends ('rv-send-started'),
+  // and how it went after ('rv-sent' or 'rv-send-failed'); nothing to send,
+  // it sends the terminal's alone.
   function sendAllFromHost(opts) {
-    const lead = opts && typeof opts.lead === 'string' ? opts.lead : '';
-    const open = activeComposer && activeComposer.root && document.body.contains(activeComposer.root) ? activeComposer : null;
-    if (open && typeof open.send === 'function') { open.send({ lead: lead }); return; }
-    if (store.threads.some(threadNeedsSend)) sendThread('Sent to agent', { lead: lead });
+    const options = { toPrompt: !!(opts && opts.toPrompt) };
+    const editing = !!(commitEdit && commitEdit.isEditing());
+    const open = composerOpenNow();
+    const composing = !!(open && typeof open.send === 'function' && composingNow());
+    const waiting = store.threads.some(threadNeedsSend);
+    if (!editing && !composing && !waiting) { sendNothing(); return; }
+    try { ipcRenderer.sendToHost('rv-send-started'); } catch {}
+    if (editing) commitEdit.send(options);
+    else if (composing) open.send(options);
+    else sendThread('Sent to agent', options);
+  }
+  // A Send that did not go (the store refused the words, or there was
+  // nothing to send after all): the host stops waiting on it.
+  function sendFailed() { try { ipcRenderer.sendToHost('rv-send-failed', {}); } catch {} }
+  function sendNothing() { try { ipcRenderer.sendToHost('rv-send-failed', { nothing: true }); } catch {} }
+
+  // Every Send asks the host first for the comments waiting on the terminal
+  // beside the page (the three columns), which go in the same message before
+  // the review's pointer, as a Send beside a document takes them
+  // (renderer.js, submitMarkdownThreadsWithTerminal). The host answers at
+  // once; with no answer in time the Send goes without them, and they wait.
+  let leadAsked = 0;
+  const leadWaits = new Map();
+  function askLead() {
+    return new Promise(function (resolve) {
+      const token = ++leadAsked;
+      leadWaits.set(token, resolve);
+      try { ipcRenderer.sendToHost('rv-want-lead', token); } catch { leadWaits.delete(token); resolve(null); return; }
+      setTimeout(function () { if (leadWaits.has(token)) { leadWaits.delete(token); resolve(null); } }, 500);
+    });
+  }
+  function leadArrived(said) {
+    const resolve = said && leadWaits.get(said.token);
+    if (!resolve) return;
+    leadWaits.delete(said.token);
+    resolve(said.lead ? { lead: String(said.lead), count: Number(said.count) || 0 } : null);
   }
 
   // Writing — a comment, a reply, the commit message — tells the host, whose
@@ -1453,6 +1502,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
           toast((res && res.error) || 'Could not update comment');
           box.querySelectorAll('button').forEach(function (b) { b.disabled = false; });
           activeComposer = currentComposer;
+          if (alsoSend) sendFailed();
           return;
         }
         store = res.data;
@@ -1477,6 +1527,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
         if (!res || !res.success) {
           toast((res && res.error) || 'Could not reply');
           box.querySelectorAll('button').forEach(function (b) { b.disabled = false; });
+          if (alsoSend) sendFailed();
           return;
         }
         store = res.data;
@@ -1532,15 +1583,20 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   // <file>") into its terminal. Pure pointer — the store is the single source
   // of truth, so no thread content (not even the one just composed) rides in
   // the prompt; the count covers everything pending.
-  // opts.lead: the comments waiting on the terminal beside the page, which
-  // the bar's Send takes along in the one message (sendAllFromHost).
+  // With the comments waiting on the terminal beside the page, in the same
+  // message (askLead). The host is told how it went: 'rv-sent' (or
+  // 'rv-to-prompt') saying whether they went, or 'rv-send-failed', and takes
+  // them off the terminal only when they went.
   function sendThread(okMsg, opts) {
     const toPrompt = !!(opts && opts.toPrompt);
-    const lead = opts && typeof opts.lead === 'string' ? opts.lead : '';
-    ipcRenderer.invoke('rv-send-to-agent', { commentsUrl: commentsUrl, toPrompt: toPrompt, lead: lead }).then(function (res) {
-      const landed = pingFinished(res, toPrompt ? 'rv-to-prompt' : 'rv-sent',
-        toPrompt ? 'In the prompt — finish and press Enter' : (okMsg || 'Sent to agent'), { lead: !!lead });
-      if (!landed) return;
+    const failed = sendFailed;
+    askLead().then(function (taken) {
+      const lead = taken ? taken.lead : '';
+      const said = toPrompt ? 'In the prompt — finish and press Enter'
+        : (okMsg || 'Sent to agent') + (taken && taken.count ? ', with ' + taken.count + ' on the terminal' : '');
+      return ipcRenderer.invoke('rv-send-to-agent', { commentsUrl: commentsUrl, toPrompt: toPrompt, lead: lead }).then(function (res) {
+      const landed = pingFinished(res, toPrompt ? 'rv-to-prompt' : 'rv-sent', said, { lead: !!lead });
+      if (!landed) { failed(); return; }
       // The boundary moved: re-derive the cards now, so the just-covered threads
       // flip from Send to awaiting (and earlier waves fold) without waiting for
       // the next store read.
@@ -1550,7 +1606,8 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
         // The stamps live in the store, so re-read rather than re-derive.
         load();
       }
-    });
+      });
+    }).catch(function (e) { toast((e && e.message) || 'Could not send'); failed(); });
   }
 
   function injectStyles() {

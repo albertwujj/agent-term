@@ -579,6 +579,30 @@ async function run() {
     ctl.decorateEditThreads([]);
   }
 
+  // — a Send from outside the editor (the three columns' bar, the terminal's
+  //   composer beside the page) sends the open edit as its Enter would —
+  {
+    check('with no edit open, a Send from outside is nothing', ctl.send({}) === false);
+    const before = addCalls.length;
+    select(subject, SUBJECT.slice(-1));
+    key(subject, { key: 'Backspace' });
+    check('an edit is open', ctl.isEditing());
+    check('a Send from outside takes it', ctl.send({ toPrompt: true }) === true && !ctl.isEditing());
+    await sleep(5);
+    check('as an edit thread, sent, to the prompt as asked', addCalls.length === before + 1
+      && addCalls[before].alsoSend === true && addCalls[before].toPrompt === true, addCalls[before]);
+    check('and the block is as it was', subject.textContent === SUBJECT);
+    // A session with no marks was never an edit: what waits goes all the same.
+    const pendingBefore = sendPendingCalls.length;
+    aim(subject, 'limiter');
+    clickAt(subject);
+    clickAt(subject, PAST);
+    check('a click on a gap opens a session with no marks', ctl.isEditing() && !subject.querySelector('del.md-pending-del, ins.md-pending-ins'));
+    ctl.send({});
+    await sleep(5);
+    check('a session with no marks sends what waits', !ctl.isEditing() && sendPendingCalls.length === pendingBefore + 1);
+  }
+
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 }

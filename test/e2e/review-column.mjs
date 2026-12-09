@@ -10,8 +10,10 @@
 // opens in them, at the terminal's same width, and the band comes back in it.
 // Its bar counts what waits in the page (a decision to confirm, a thread the
 // agent handed back, a thread not sent) with the comments waiting on the
-// terminal, steps through them, and its Send takes the unsent and the
-// terminal's in one message.
+// terminal, and steps through them. A Send beside the terminal takes the
+// page's unsent and the terminal's in one message wherever it is pressed:
+// the bar's, the page's own, the terminal's composer; an open edit of the
+// commit message goes with it.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -220,6 +222,23 @@ try {
   const keys = (l) => l.lines.map((line) => line.key);
   const lineOf = (l, key) => l.lines.find((line) => line.key === key);
 
+  // A comment on the nth output row of the terminal's scrollback, beside the
+  // page, typed into the terminal's composer and left open.
+  const commentOnScrollback = async (nth, words) => {
+    const row = await page.evaluate((nth) => {
+      const text = document.querySelector('.at-terminal-side.left .at-terminal-body .at-terminal-text');
+      const el = text ? [...text.children].filter((r) => /^line \d+ of the output/.test(r.textContent))[nth] : null;
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, height: r.height, cell: parseFloat(text.style.getPropertyValue('--at-cell-w')) };
+    }, nth);
+    assert.ok(row, `the scrollback is on the left of the page, with an output row ${nth}`);
+    await page.mouse.dblclick(row.left + 19.5 * row.cell, row.top + row.height / 2); // in "output"
+    await waitFor(async () => (await state()).hint, 'a double click in the scrollback picked nothing out');
+    await page.keyboard.type(words);
+    return waitFor(async () => { const x = await state(); return x.bubble === words && x; }, 'the key did not open the terminal\'s composer');
+  };
+
   // --- the band's page: old beside new, and the way to the three columns ---
   await typeAtHome(`echo review://${pkg}`);
   await send('open-recent-viewer-url');
@@ -342,18 +361,7 @@ try {
     await waitFor(() => page.evaluate(() => [...document.querySelectorAll('.at-terminal-side.right .xterm-rows > div')].some((r) => r.textContent.trim() === 'keeping')),
       'the program that keeps what the terminal is sent did not start');
     await sleep(1800); // settled: nothing has come for longer than output counts as arriving
-    const row = await page.evaluate(() => {
-      const text = document.querySelector('.at-terminal-side.left .at-terminal-body .at-terminal-text');
-      const el = text ? [...text.children].filter((r) => /^line \d+ of the output/.test(r.textContent))[3] : null;
-      if (!el) return null;
-      const r = el.getBoundingClientRect();
-      return { left: r.left, top: r.top, height: r.height, cell: parseFloat(text.style.getPropertyValue('--at-cell-w')), text: el.textContent.trimEnd() };
-    });
-    assert.ok(row, 'the scrollback is on the left of the page');
-    await page.mouse.dblclick(row.left + 19.5 * row.cell, row.top + row.height / 2); // in "output"
-    await waitFor(async () => (await state()).hint, 'a double click in the scrollback picked nothing out');
-    await page.keyboard.type('why this line');
-    s = await waitFor(async () => { const x = await state(); return x.bubble === 'why this line' && x; }, 'the key did not open the terminal\'s composer');
+    await commentOnScrollback(3, 'why this line');
     s = await waitFor(async () => { const x = await state(); return x.count === '1 needs you · 2 unsent · 1 on the terminal' && x; }, 'the bar does not count the comment on the terminal');
     await shot('03c-terminal-comment');
     // One Send: the terminal's comment, then the review's pointer.
@@ -368,6 +376,91 @@ try {
     assert.ok(await inReview('document.querySelector(\'.rv-thread[data-rv-tid="on-new"]\').classList.contains("rv-waiting")'),
       'the page\'s thread is sent, and waits on the agent');
     console.log('PASS the bar counts what waits, steps through it, and one Send takes the page\'s and the terminal\'s');
+  }
+
+  // --- a Send in the page takes the comments waiting on the terminal ---
+  {
+    const before = sent().length;
+    await commentOnScrollback(6, 'second note');
+    // A press on the page sets it aside, as a press on a document does.
+    s = await state();
+    await page.mouse.click(s.page.left + 300, s.page.top + 300);
+    s = await waitFor(async () => { const x = await state(); return x.bubble === null && x.count === '1 needs you · 1 on the terminal' && x; },
+      'a press on the page did not set the comment aside on the terminal');
+    assert.equal(s.keyboard, 'page', 'and the keyboard is the page\'s');
+    // A comment on a line of the page, sent from its own composer.
+    await inReview(`(() => {
+      document.querySelector('td.ln[data-side="new"][data-line="13"]').click();
+      const ta = document.querySelector('.rv-compose-row textarea');
+      ta.value = 'Is the audit needed?';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      [...document.querySelectorAll('.rv-compose-row button')].find((b) => /^Send/.test(b.textContent)).click();
+      return 1;
+    })()`);
+    const text = await waitFor(() => { const t = sent().slice(before); return t.includes(`review://${pkg}`) && t; }, 'the page\'s Send wrote nothing to the terminal');
+    assert.ok(text.includes('second note') && text.indexOf('second note') < text.indexOf(`review://${pkg}`),
+      `the terminal's comment before the review's pointer: ${JSON.stringify(text)}`);
+    s = await waitFor(async () => { const x = await state(); return x.count === '1 needs you' && x; }, 'the comment is still waiting on the terminal');
+    console.log('PASS a Send in the page takes the comments waiting on the terminal');
+  }
+
+  // --- Enter in the terminal's composer takes what waits in the page ---
+  {
+    const before = sent().length;
+    // A comment on the page set aside by a press elsewhere: in the store, not sent.
+    await inReview(`(() => {
+      document.querySelector('td.ln[data-side="new"][data-line="14"]').click();
+      const ta = document.querySelector('.rv-compose-row textarea');
+      ta.value = 'Always true?';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('.page-head h1').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      return 1;
+    })()`);
+    s = await waitFor(async () => { const x = await state(); return x.count === '1 needs you · 1 unsent' && x; }, 'the comment set aside in the page is not counted');
+    await commentOnScrollback(9, 'third note');
+    assert.equal(await page.evaluate(() => {
+      const b = [...document.querySelectorAll('.terminal-comment-bubble button')].find((x) => /^Send/.test(x.textContent));
+      return b ? b.textContent : '';
+    }), 'Send all (2)', 'the composer\'s Send says it takes the page\'s too');
+    await page.keyboard.press('Enter');
+    const text = await waitFor(() => { const t = sent().slice(before); return t.includes(`review://${pkg}`) && t; }, 'Enter in the terminal\'s composer wrote nothing to the terminal');
+    assert.ok(text.includes('third note') && text.indexOf('third note') < text.indexOf(`review://${pkg}`),
+      `the terminal's comment before the review's pointer: ${JSON.stringify(text)}`);
+    s = await waitFor(async () => { const x = await state(); return x.bubble === null && x.count === '1 needs you' && x; }, 'the page\'s comment was not sent with it');
+    console.log('PASS Enter in the terminal\'s composer takes what waits in the page');
+  }
+
+  // --- the bar's Send takes an open edit of the commit message ---
+  {
+    const before = sent().length;
+    await commentOnScrollback(12, 'fourth note');
+    s = await state();
+    await page.mouse.click(s.page.left + 300, s.page.top + 300);
+    await waitFor(async () => (await state()).count === '1 needs you · 1 on the terminal', 'the comment is not waiting on the terminal');
+    const editing = await inReview(`(() => {
+      const subject = document.querySelector('.commit-subject');
+      const node = document.createTreeWalker(subject, 4).nextNode();
+      const range = document.createRange();
+      range.setStart(node, node.data.length - 1);
+      range.setEnd(node, node.data.length);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+      subject.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true }));
+      return !!document.querySelector('.rv-edit-compose') && !!subject.querySelector('del.md-pending-del');
+    })()`);
+    assert.ok(editing, 'an edit of the commit message is open, a letter struck');
+    await page.locator('.vb-content .md-full-view-send').click();
+    const text = await waitFor(() => { const t = sent().slice(before); return t.includes(`review://${pkg}`) && t; }, 'the bar\'s Send wrote nothing to the terminal');
+    assert.ok(text.includes('fourth note') && text.indexOf('fourth note') < text.indexOf(`review://${pkg}`), `with the terminal's comment: ${JSON.stringify(text)}`);
+    const edit = await waitFor(() => {
+      const store = JSON.parse(fs.readFileSync(path.join(dir, 'main-comments.json'), 'utf8'));
+      const t = store.threads.find((x) => x.anchor && x.anchor.path === '(commit message)');
+      return t && Number.isFinite(t.messages[0].turn) && t.messages[0].turn > 0 && t;
+    }, 'the edit was not stored and sent');
+    assert.ok(/^\[Edit\]/.test(edit.messages[0].body) && /<del>/.test(edit.messages[0].body), `as an edit, its strike in it: ${edit.messages[0].body}`);
+    assert.ok(!(await inReview('!!document.querySelector(".rv-edit-compose")')), 'and the editor is closed');
+    await waitFor(async () => (await state()).count === '1 needs you', 'the bar did not follow the Send');
+    console.log('PASS the bar\'s Send takes an open edit of the commit message, with the terminal\'s comment');
   }
 
   // --- to the band's page and back: the same page, not loaded again ---

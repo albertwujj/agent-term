@@ -306,21 +306,63 @@ function createWebViewer({
     if (left < 0) stepTerminal();
     else if (left === 0) terminalLeft = terminalWaiting();
   }
-  // The bar's Send takes everything a Send can: the page's unsent threads
-  // and the comments waiting on the terminal, in one message. The page
-  // sends, with the terminal's part as its lead (main, rv-send-to-agent),
-  // and says when it has gone ('rv-sent'), which takes the comments off the
-  // terminal. Nothing of the page's waits: the terminal's go by themselves.
+  // A Send beside the terminal takes everything a Send can, wherever it is
+  // pressed, as beside a document: the page's unsent threads and the
+  // comments waiting on the terminal, in one message. The page sends; every
+  // Send of its asks for the terminal's part first ('rv-want-lead', answered
+  // here while the terminal is beside it), puts it before the review's
+  // pointer (main, rv-send-to-agent), and says how it went: 'rv-sent' or
+  // 'rv-to-prompt' takes the comments off the terminal, 'rv-send-failed'
+  // leaves them waiting.
   let leadSent = null;
+  let sendWaits = []; // { acked, done(outcome) }: Sends asked of the page (sendWaiting)
+  function giveLead(token) {
+    let taken = null;
+    if (column.isOn() && terminalComments && typeof terminalComments.take === 'function') {
+      try { taken = terminalComments.take(); } catch { taken = null; }
+    }
+    leadSent = taken && taken.lead ? taken : null;
+    try { view.send('rv-lead', { token, lead: leadSent ? leadSent.lead : '', count: leadSent ? leadSent.count : 0 }); } catch { leadSent = null; }
+  }
+  function pageSent(detail, outcome) {
+    const taken = leadSent;
+    leadSent = null;
+    if (outcome === 'sent' && detail && detail.lead && taken && typeof taken.done === 'function') taken.done();
+    const waits = sendWaits;
+    sendWaits = [];
+    for (const wait of waits) wait.done(outcome);
+  }
+  // The page's Send all, from outside it (the bar, the terminal's composer
+  // beside the page): 'sent', 'failed', or 'nothing' when the page had
+  // nothing to send, which is also the answer of a page that does not say
+  // at once that it sends (one loading again, say). The page is asked each
+  // time, since words may be in its composer that no count has.
+  const SEND_ACK_MS = 1500;
+  const SEND_WAIT_MS = 120000; // a dialog may ask first (a runbook not found)
+  function sendWaiting({ toPrompt = false } = {}) {
+    if (!view || !column.isOn()) return Promise.resolve('nothing');
+    return new Promise((resolve) => {
+      let settled = false;
+      const wait = { acked: false, done: null };
+      const ackTimer = setTimeout(() => { if (!wait.acked) wait.done('nothing'); }, SEND_ACK_MS);
+      const endTimer = setTimeout(() => wait.done('failed'), SEND_WAIT_MS);
+      wait.done = (outcome) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(ackTimer);
+        clearTimeout(endTimer);
+        sendWaits = sendWaits.filter((w) => w !== wait);
+        resolve(outcome);
+      };
+      sendWaits.push(wait);
+      try { view.send('rv-send-all', { toPrompt }); } catch { wait.done('nothing'); }
+    });
+  }
   function sendFromColumn() {
     if (!terminalComments) return;
-    if (!(pendingInPage.unsent > 0) || !view) {
-      if (terminalWaiting() > 0 && typeof terminalComments.send === 'function') terminalComments.send({});
-      return;
-    }
-    const taken = typeof terminalComments.take === 'function' ? terminalComments.take() : null;
-    leadSent = taken && taken.lead ? taken : null;
-    try { view.send('rv-send-all', { lead: leadSent ? leadSent.lead : '' }); } catch { leadSent = null; }
+    sendWaiting().then((outcome) => {
+      if (outcome === 'nothing' && terminalWaiting() > 0 && typeof terminalComments.send === 'function') terminalComments.send({});
+    });
   }
   function syncColumnButton() {
     if (columnBtn) columnBtn.hidden = !(isReview() && column.can());
@@ -476,14 +518,12 @@ function createWebViewer({
       // and leaves the band where it is: the user may be reading on
       // (viewer-band.js). To prompt rolls the band up through main's
       // 'to-prompt'.
-      if (e.channel === 'rv-sent') {
-        band.userSent();
-        // The terminal's comments went in the message (sendFromColumn).
-        const detail = e.args && e.args[0];
-        const taken = leadSent;
-        leadSent = null;
-        if (detail && detail.lead && taken && typeof taken.done === 'function') taken.done();
-      }
+      if (e.channel === 'rv-sent') band.userSent();
+      // A Send in the page, and how it went (giveLead, pageSent).
+      if (e.channel === 'rv-want-lead') giveLead(e.args && e.args[0]);
+      if (e.channel === 'rv-sent' || e.channel === 'rv-to-prompt') pageSent(e.args && e.args[0], 'sent');
+      if (e.channel === 'rv-send-started') for (const wait of sendWaits) wait.acked = true;
+      if (e.channel === 'rv-send-failed') pageSent(null, e.args && e.args[0] && e.args[0].nothing ? 'nothing' : 'failed');
       if (e.channel === 'rv-pending') setPendingInPage(e.args && e.args[0]);
       if (e.channel === 'rv-stepped') steppedInPage(Number(e.args && e.args[0]));
       // Writing in the page (a comment, a reply, the commit message): the
@@ -710,6 +750,10 @@ function createWebViewer({
     // asks whichever viewer has the window).
     enterColumn,
     isColumnView: () => column.isOn(),
+    sendWaiting,
+    // The page's threads no Send has taken, beside the terminal: the count
+    // a Send all there adds (the terminal's composer says it).
+    waitingCount: () => (column.isOn() ? pendingInPage.unsent : 0),
     focusFullView: () => { if (column.isOn()) focusPage(); },
     getSearchHost: () => column.host,
     terminalChanged: () => column.terminalChanged(),
