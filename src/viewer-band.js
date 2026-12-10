@@ -302,6 +302,42 @@ function ensureBandStyles() {
     .vb-shell.vb-full:not(.hidden) :is(.vb-title, .vb-hover-hint) { font-size: 12px; line-height: 15px; }
     .vb-shell.vb-full:not(.hidden) .vb-title { padding: 0 2px; color: #c3c8d0; }
     .vb-shell.vb-full:not(.hidden) .vb-bar-left:empty { display: none; }
+    /* The armed-state key guide, of a document and of a review's page
+       (markdown-viewer.js showHint, web-viewer.js setHint). While it is up it is the bar's news and the
+       filename is already known, so the guide takes the title's brightness and
+       the title yields (below). It arrives lit and settles over one pass: the
+       whole strip lifts a shade and the text eases down from white, without
+       hue and without repeating, so the onset registers from the periphery
+       (which picks up a full-width luminance change long before it resolves
+       12px text) while the resting state stays quiet. Re-arming with the guide
+       already up changes no computed style across a frame, so the settle plays
+       only when the guide newly appears. */
+    .md-bar-hint {
+      display: none;
+      color: #dadee3;
+      font-size: 12px;
+      line-height: 1;
+      white-space: nowrap;
+      user-select: none;
+      padding: 0 6px;
+    }
+    .md-bar-hint.on {
+      display: inline-block;
+      animation: md-bar-hint-settle 900ms ease-out 1;
+    }
+    .vb-shell:has(.md-bar-hint.on) .vb-bar { animation: md-bar-arm-settle 900ms ease-out 1; }
+    .vb-shell:has(.md-bar-hint.on) .vb-title { color: #9aa1a9; }
+    @keyframes md-bar-hint-settle {
+      0% { color: #ffffff; }
+      100% { color: #dadee3; }
+    }
+    @keyframes md-bar-arm-settle {
+      0% { background: #5c5f66; }
+      100% { background: var(--vb-bar); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .md-bar-hint.on, .vb-shell:has(.md-bar-hint.on) .vb-bar { animation: none; }
+    }
     /* What a click on the bar does, shown in the bar a beat after the pointer
        arrives: the OS tooltip takes about a second, too slow for a control
        whose action depends on where you are on it. */

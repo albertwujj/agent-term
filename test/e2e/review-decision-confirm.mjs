@@ -123,7 +123,8 @@ try {
       card: card ? [...card.querySelectorAll('.rv-msg')].map(e => e.textContent).join(' | ') : '',
       actions: card ? [...card.querySelectorAll('.rv-thread-actions button')].map(b => b.dataset.act).join() : '',
       folded: !!(card && card.classList.contains('rv-collapsed')),
-      quoteBtn: getComputedStyle(document.getElementById('rv-quote-btn')).display,
+      // What the bar says the next key does (web-viewer-preload.js, bindHint).
+      hint: document.documentElement.dataset.rvHint || '',
     };
   })()`);
 
@@ -170,7 +171,7 @@ try {
   await sleep(600);
   const afterDouble = await decision(0);
   assert.equal(afterDouble.state, 'confirmed', 'the second click of a double-click took the tick back');
-  assert.equal(afterDouble.quoteBtn, 'none', 'double-clicking the mark selected the heading for a comment');
+  assert.equal(afterDouble.hint, '', 'double-clicking the mark armed the heading for a comment');
   assert.equal(confirmThreads().length, 1);
   console.log('PASS a double-click on the circle confirms once and starts no comment');
 

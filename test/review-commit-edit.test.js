@@ -501,7 +501,7 @@ async function run() {
     check('a click on the edge of the word after a space opens the editor at the gap',
       ctl.isEditing() && p1.classList.contains('md-gap-caret'));
     p1.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true, detail: 2 }));
-    check('the second press of a double-click ends an untouched gap edit, for the page\'s paragraph select',
+    check('the second press of a double-click ends an untouched gap edit, for the word\'s select',
       !ctl.isEditing() && p1.innerHTML === P1);
 
     // The page's words go whole; your own text a letter at a time.

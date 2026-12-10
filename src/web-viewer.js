@@ -72,6 +72,8 @@ function createWebViewer({
   let backBtn = null;
   let fwdBtn = null;
   let imageCopy = null;
+  // A review page's key guide (setHint): what its next key does.
+  let hintEl = null;
   let imageCopyUrl = '';
   let navReady = false;
   let destroyTimer = null;
@@ -225,7 +227,9 @@ function createWebViewer({
       return copyImageToClipboard(image);
     });
     imageCopy.button.hidden = true;
-    band.barRight.appendChild(imageCopy.button);
+    hintEl = document.createElement('span');
+    hintEl.className = 'md-bar-hint';
+    band.barRight.append(hintEl, imageCopy.button);
     // A review's other view (web-column-view.js); shown for a review only.
     columnBtn = signViewButton(band.makeBtn('',
       `${VIEW_NAMES.column}: the review in one column, with the terminal on both sides (or double-click beside a block)`,
@@ -264,6 +268,19 @@ function createWebViewer({
     onResume: () => { if (terminalComments && typeof terminalComments.resume === 'function') terminalComments.resume(); },
   });
   const isReview = () => !!view && viewPreloadKind === 'review';
+
+  // What the review's next key does, as its page says ('rv-hint'): in the
+  // band's bar, where a document's key guide is (markdown-viewer.js,
+  // showHint), and in the three columns' bar while they are up. A page
+  // navigated away from takes its guide with it.
+  function setHint(text) {
+    const hint = typeof text === 'string' ? text : '';
+    if (hintEl) {
+      hintEl.textContent = hint;
+      hintEl.classList.toggle('on', !!hint);
+    }
+    column.setHint(hint);
+  }
 
   // A key typed in the terminal beside the page is the terminal's, and so is
   // one typed in the composer of a comment on it or in the window's search
@@ -505,6 +522,7 @@ function createWebViewer({
     view.setAttribute('allowpopups', '');
 
     view.addEventListener('did-navigate', (e) => {
+      setHint('');
       setTitle(e.url);
       setImageCopyUrl(e.url);
       refreshNav();
@@ -540,6 +558,7 @@ function createWebViewer({
       }
       if (e.channel === 'rv-find' && band.isOpen()) openFind();
       if (e.channel === 'rv-column-at' && band.isOpen() && isReview()) columnAt();
+      if (e.channel === 'rv-hint') setHint(isReview() ? e.args && e.args[0] : '');
       // A thread's row asks for its reference in the terminal; the page is
       // told whether it was there, and says so when it is not.
       if (e.channel === 'rv-reveal-ref') {

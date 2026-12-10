@@ -314,7 +314,7 @@ function createCommitEditController(io) {
       return;
     }
     disarm();
-    if (io.onEditStart) io.onEditStart(); // host hides its quote chip/highlight
+    if (io.onEditStart) io.onEditStart(); // host disarms its quote and highlight
     block.normalize();
     session = {
       block,
@@ -656,18 +656,44 @@ function createCommitEditController(io) {
   function onDocMousedownCapture(event) {
     if (!session) return;
     const t = event.target;
-    // A double-click on a commit block selects its paragraph for a comment.
+    // A double-click on a commit block selects the word, as on a document.
     // Its first click, at a word's edge, may have opened this editor at the
     // gap; while nothing has been typed, the second press ends the edit and
-    // the page's double-click takes over.
+    // selects the word there, which the edit's re-render took from under
+    // the browser's own.
     if (event.detail >= 2 && session.gapOpened && session.block.contains(t)
       && !session.undoStack.length && !(session.note || '').trim()) {
       revert();
+      if (selectWordAt(event.clientX, event.clientY)) event.preventDefault();
       return;
     }
     if (session.block.contains(t)) return;
     if (session.composerWrap && session.composerWrap.contains(t)) return;
     commit(false);
+  }
+
+  // The word under (x, y), selected as a double-click's: the letter there,
+  // grown to its word's edges (word-snap.js). False on a space or off the
+  // text.
+  function selectWordAt(x, y) {
+    const range = document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
+    const node = range && range.startContainer;
+    if (!node || node.nodeType !== 3) return false;
+    for (const at of [range.startOffset, range.startOffset - 1]) {
+      if (at < 0 || at >= node.length || /\s/.test(node.data[at])) continue;
+      const letter = document.createRange();
+      letter.setStart(node, at);
+      letter.setEnd(node, at + 1);
+      const box = letter.getBoundingClientRect();
+      if (x < box.left - 1 || x > box.right + 1) continue;
+      const word = snapRangeToWords(letter, enclosingCommitBlock);
+      if (!word) return false;
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(word);
+      return true;
+    }
+    return false;
   }
 
   function teardown(restoreHtml) {
@@ -963,6 +989,8 @@ function createCommitEditController(io) {
     decorateEditThreads,
     decoratedBlockFor: (threadId) => decoratedState.get(threadId) || null,
     isEditing: () => !!session,
+    // The block a click armed, which a typed character comments on.
+    armedBlock: () => (armed && armed.block && document.body.contains(armed.block) ? armed.block : null),
     // A Send from outside the editor (the three columns' bar, the terminal's
     // composer beside the page): the open edit goes as its own Enter would,
     // and the rest that waits with it. False when no edit is open.

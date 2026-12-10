@@ -587,7 +587,8 @@ try {
       const x = ${JSON.stringify(side)} === 'left' ? card.left / 2 : (card.right + document.documentElement.clientWidth) / 2;
       const y = r.top + r.height / 2;
       const hit = document.elementFromPoint(x, y);
-      return { x, y, ground: !!hit && (hit === document.body || hit.tagName === 'MAIN') };
+      return { x, y, ground: !!hit && (hit === document.body || hit.tagName === 'MAIN'),
+        hit: hit ? hit.tagName + '.' + hit.className : '', width: innerWidth, card: Math.round(card.left), top: Math.round(r.top) };
     })()`);
     // How far the block's middle is from the middle of what the page shows:
     // over a scrollbar along its bottom, if it has one, and under the
@@ -622,6 +623,10 @@ try {
     await sleep(150);
     await page.mouse.dblclick(s.page.left + at.x, s.page.top + at.y);
     s = await waitFor(async () => { const x = await state(); return x.column && x.docked && x; }, 'a double click beside a block did not open the three columns');
+    // The page is centred as soon as the columns are up, and again as it
+    // takes their width: until then a block can read as centred on the
+    // wide page.
+    await waitFor(async () => (await layout()).width < 900, 'the page did not take the column\'s width');
     await waitFor(async () => Math.abs(await offCentre(LINE)) <= 2, `the block is not in the middle of the column (${await offCentre(LINE)})`, 5000);
     assert.equal(await inReview('String(getSelection())'), '', 'nothing is selected by it');
     await shot('06-double-click-beside');
@@ -684,8 +689,8 @@ try {
     await dblclickIn(at);
     await waitFor(async () => Math.abs(await offCentre(SHORT)) <= 2, `past a paragraph's end, it did not come to the middle (${await offCentre(SHORT)})`, 5000);
     assert.equal(await inReview('String(getSelection())'), '', 'nothing is selected by it');
-    // On its words, a double click is still the paragraph's: selected to
-    // comment on, and the page where it was.
+    // On its words, a double click is the word's: selected to comment on,
+    // as on a document, and the page where it was.
     const scrolled = await inReview('scrollY');
     const word = await inReview(`(() => {
       const el = document.querySelector('${SHORT}');
@@ -695,10 +700,11 @@ try {
       return { x: r.left + 30, y: r.top + r.height / 2 };
     })()`);
     await dblclickIn(word);
-    await waitFor(async () => (await inReview('String(getSelection()).trim()')) === 'The limit is counted per session now.', 'a double click on the words did not select the paragraph');
+    const picked = await waitFor(async () => { const w = await inReview('String(getSelection())'); return /^\w+$/.test(w) && w; }, 'a double click on the words did not select a word');
+    assert.ok('The limit is counted per session now.'.split(' ').includes(picked), `the word is the paragraph's (${picked})`);
     assert.ok(Math.abs((await inReview('scrollY')) - scrolled) <= 1, 'and the page stays where it was');
     await inReview('(getSelection().removeAllRanges(), 1)');
-    console.log('PASS in the columns, past a paragraph\'s end in its card, the paragraph comes to the middle; on its words it is selected');
+    console.log('PASS in the columns, past a paragraph\'s end in its card, the paragraph comes to the middle; on its words a word is selected');
 
     // From the two pages, past the end of a short line of code, in its card:
     // the three columns, with the line in their middle.
@@ -714,6 +720,7 @@ try {
     assert.ok(at.inCard && !at.onWords, `past the line's end is its card's, and off its words (${JSON.stringify(at)})`);
     await dblclickIn(at);
     await waitFor(async () => { const x = await state(); return x.column && x.docked && x; }, 'a double click past a line\'s end, in its card, did not open the three columns');
+    await waitFor(async () => (await layout()).width < 900, 'the page did not take the column\'s width');
     await waitFor(async () => Math.abs(await offCentre(PASS)) <= 2, `the line is not in the middle of the column (${await offCentre(PASS)})`, 5000);
     assert.equal(await inReview('String(getSelection())'), '', 'nothing is selected by it');
     await shot('07-double-click-in-card');

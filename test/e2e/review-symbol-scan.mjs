@@ -105,7 +105,8 @@ try {
     marks: document.querySelectorAll('.rv-sym-mark').length,
     focusMarks: document.querySelectorAll('.rv-sym-mark-focus').length,
     selection: String(getSelection()),
-    quoteArmed: (document.getElementById('rv-quote-btn') || { style: {} }).style.display === 'block',
+    // What the bar says the next key does (web-viewer-preload.js, bindHint).
+    quoteArmed: !!document.documentElement.dataset.rvHint,
   })`);
   // The box of the n-th occurrence of `word` in a new-side code cell (or prose).
   const boxOf = (selector, word, n = 0) => inReview(`(() => {

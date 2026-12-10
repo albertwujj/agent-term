@@ -892,7 +892,7 @@ actions"), and the mark-click strip, and renames "Edit instead".
   last character opens the editor after it, the way to add a word at the
   end. The cost is that more clicks meant as comments open the editor;
   nothing moves, so that costs an Esc or To comment. A double-click in an untouched gap editor still selects the
-  word for a comment (the review's selects its paragraph). Over a gap the
+  word for a comment (the review's too, since 2026-12-09). Over a gap the
   pointer is an amber I-beam. A sealed block's gap arms it for a comment.
   (A first cut took only clicks whose whole pixel column lay inside the
   space, against a slot that shifted the line; once nothing moved, that
@@ -1069,7 +1069,9 @@ actions"), and the mark-click strip, and renames "Edit instead".
   Text typed right against your own insertion joins it, so the agent reads
   one insertion.
 - The review's commit message follows the same rules
-  (`review-comments-design.md`, 2026-11-25).
+  (`review-comments-design.md`, 2026-11-25), and since 2026-12-09 so does
+  the rest of the review, with nothing to edit: a click arms a block of
+  its prose or a line of its code ("A review's clicks are a document's").
 
 ## Pages are sheets; repeated lines are shaded (2026-11-29)
 
@@ -2778,8 +2780,9 @@ its last character are blank too (`besideCodeLine`), since they look it
 and selecting them is of no use; a space between two words stays text,
 so a double click that misses a word by a little still selects it. The
 user wants the combined view encouraged, so the blank is taken
-generously. On the words a double click selects the paragraph, as
-before, and what has a click of its own keeps it: the outline, a
+generously. On the words a double click selects the word, as on a
+document (it selected the paragraph until the review's clicks became a
+document's, later the same day), and what has a click of its own keeps it: the outline, a
 banner, a line's number, a thread, a field, a link or a button. Inside
 the text, between paragraphs or past a short line, the document leaves a
 double click alone and the review takes it; the review has no margin of
@@ -2789,7 +2792,11 @@ it is the click's side and not a thread under the other side's line) and
 holds it; the host opens the view and says when (`rv-column-at`,
 `rv-centre`). The place kept across the change of width stands down for it,
 as for a thread shown (`rvPlaceGiven`, which was `rvThreadShown`). The
-centre is the browser's, under the page's own `scroll-padding-top`.
+centre is the browser's, under the page's own `scroll-padding-top`. A page
+just given the columns' width centres the block again on each resize for
+a moment, until the reader's own press or wheel or the next block brought
+to the middle (`stopRecentring`): a late resize had brought back the
+block before, under a second double click.
 
 **The view is the reader's, across both viewers.** Asked for, it is how
 reviews open until the band's page is asked for again: the band rolled up

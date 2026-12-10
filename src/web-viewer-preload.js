@@ -32,6 +32,7 @@ const { ipcRenderer } = require('electron');
 const { normWS, nearestHeading, toast, createComposer, toPromptAction, modKeyLabel, highlightRange, clearHighlight, highlightRanges, rangeOfText, isPasteCommentShortcut } = require('./comment-ui'); // bundled in by esbuild
 const { createCommitEditController } = require('./review-commit-edit');
 const { snapRangeToWords } = require('./word-snap');
+const { findSentenceRange } = require('./sentence-selection');
 const { createSymbolScan } = require('./review-symbol-scan');
 const { parseEditEnvelope, buildEnvelopeDiffNode } = require('./edit-marks');
 const { confirmBody, isConfirmMessage, pendingConfirm } = require('./decision-confirm');
@@ -110,16 +111,17 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     if (!commentsUrl || commentsUrl === pageUrl) return;
     captureUpdateContent(); // before comment/edit decorations alter the page
     injectStyles();
-    ensureQuoteUI();
     bindGutter();
     bindSelection();
     keepDragAnchor();
-    bindDoubleClick();
+    bindTripleClick();
     bindDoubleClickBeside();
+    bindArming();
     bindCommitEditing();
     bindSymbolScan();
     bindEscape();
     bindPageInput();
+    bindHint();
     load();
     pulseDiffDelta(); // scope 1: pulse new diff lines vs the previous render (host-held baseline)
     // Host pings this when the window regains focus, so agent replies / status
@@ -202,7 +204,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   // As on a document (markdown-viewer.js, its Esc ladder): a composer, an
   // edit of the commit message, the symbol scan and an armed commit block
   // take Esc for themselves (each marks it used); then the outline over the
-  // page closes, then a selection and its quote button go; with nothing of
+  // page closes, then a selection and its quote go; with nothing of
   // the page's left, Esc is the viewer's: the three columns leave for the
   // terminal, the band's page rolls up (web-viewer.js, 'rv-escape'). Bound
   // on the window, so it hears the key after every listener of the page.
@@ -215,7 +217,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       e.preventDefault();
       if (document.body.classList.contains('nav-over')) { document.body.classList.remove('nav-over'); return; }
       const sel = window.getSelection && window.getSelection();
-      if (sel && !sel.isCollapsed && normWS(String(sel))) { sel.removeAllRanges(); hideQuoteButton(); return; }
+      if (sel && !sel.isCollapsed && normWS(String(sel))) { sel.removeAllRanges(); disarmQuote(); return; }
       try { ipcRenderer.sendToHost('rv-escape'); } catch {}
     });
   }
@@ -262,7 +264,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   function enclosingBlock(node) {
     const el = node && (node.nodeType === 1 ? node : node.parentElement);
     if (!el || !el.closest) return null;
-    return el.closest('p, li, blockquote, pre, h1, h2, h3, h4, h5, h6, .commit-subject, .commit-body');
+    return el.closest('p, li, blockquote, pre, h1, h2, h3, h4, h5, h6, td, th, .commit-subject, .commit-body');
   }
 
   // Whether a selection needs surrounding context to be unambiguous to the agent.
@@ -278,41 +280,32 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     return first !== bt.lastIndexOf(s);                   // appears >1x -> ambiguous
   }
 
-  // Captured before the button/composer steals focus and collapses the selection.
+  // Captured before the composer steals focus and collapses the selection.
   let quoteSel = null;
+  // Whether the next key comments on that selection. The bar says so, as
+  // beside a document (bindHint); the page marks only the selection.
+  let quoteArmed = false;
   // The composer currently open ({ root, commit }). Clicking outside it commits the draft as a
   // comment (no send) — see the capture-phase mousedown in bindSelection. Cleared when it closes.
   let activeComposer = null;
 
-  function ensureQuoteUI() {
-    if (document.getElementById('rv-quote-btn')) return;
-    const b = document.createElement('button');
-    b.id = 'rv-quote-btn';
-    b.textContent = 'Type to comment';
-    b.title = 'Type to comment on the selection (or click)';
-    b.style.display = 'none';
-    b.addEventListener('mousedown', function (e) { e.preventDefault(); }); // keep the selection
-    b.onclick = function () { if (quoteSel) openQuoteComposer(); };
-    document.body.appendChild(b);
-  }
-
-  function hideQuoteButton() {
-    const b = document.getElementById('rv-quote-btn');
-    if (b) b.style.display = 'none';
+  function disarmQuote() {
+    quoteArmed = false;
     clearHighlight();
+    updateHintSoon();
   }
 
-  function refreshQuoteButton() {
+  function refreshQuote() {
     if (document.querySelector('.rv-quote-compose, .rv-compose-row, .rv-replybox, .rv-edit-compose')) return;
     const sel = window.getSelection && window.getSelection();
-    if (!sel || sel.isCollapsed || !normWS(String(sel))) { hideQuoteButton(); return; }
+    if (!sel || sel.isCollapsed || !normWS(String(sel))) { disarmQuote(); return; }
     const range = sel.getRangeAt(0);
     const node = range.commonAncestorContainer;
     const el = node.nodeType === 1 ? node : node.parentElement;
     // Only prose / commit message / markdown preview are quote-commentable; code
     // diffs use the line gutter. Skip selections inside our own overlay.
-    if (!el || !el.closest('.md-render, #commit')) { hideQuoteButton(); return; }
-    if (el.closest('.rv-thread, .rv-quote-compose, .cu-composer, .rv-replybox, .md-rendered-editing')) { hideQuoteButton(); return; }
+    if (!el || !el.closest('.md-render, #commit')) { disarmQuote(); return; }
+    if (el.closest('.rv-thread, .rv-quote-compose, .cu-composer, .rv-replybox, .md-rendered-editing')) { disarmQuote(); return; }
     const rect = range.getBoundingClientRect();
     const full = normWS(String(sel));
     const snippet = full.slice(0, 400);
@@ -328,48 +321,77 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     quoteSel = { snippet: snippet, context: context, wholeBlock: wholeBlock,
                  path: regionPathOf(node), heading: nearestHeading(node), rect: rect, range: range.cloneRange() };
     highlightRange(quoteSel.range); // mark the selection in place; persists while composing
-
-    const b = document.getElementById('rv-quote-btn');
-    b.style.display = 'block';
-    let top = rect.bottom + 6, left = rect.left;
-    if (left + 130 > window.innerWidth) left = window.innerWidth - 138;
-    if (top + 30 > window.innerHeight) top = rect.top - 32;
-    b.style.left = Math.max(8, left) + 'px';
-    b.style.top = Math.max(8, top) + 'px';
+    quoteArmed = true;
+    updateHintSoon();
   }
 
-  // Double-click in prose = the easy "comment here" gesture: select the whole
-  // enclosing paragraph (overriding the browser's single-word select), which
-  // refreshQuoteButton turns into a standalone paragraph anchor. Drag-select stays
-  // the precise path; a short drag still picks up its block as context.
-  function bindDoubleClick() {
-    // Suppress the browser's word-select on the 2nd+ click in prose, so the
-    // paragraph highlight appears cleanly with no single-word flash; the dblclick
-    // handler selects the whole enclosing block instead. Drag-select (a detail===1
-    // mousedown + move) is untouched and stays the way to pick a precise word.
+  // A double click selects the word, as on a document (md-editing-design.md,
+  // "Click, caret and highlight"): the browser's own, snapped to whole words
+  // on mouseup (bindSelection). A click on a word already takes its whole
+  // block (bindArming). A third press in the prose or the commit message
+  // selects the sentence, by the document's rule (sentence-selection.js); in
+  // code the browser's line stays.
+  const SENTENCE_SCOPE = 'p, li, h1, h2, h3, h4, h5, h6, td, th, .commit-subject';
+  function bindTripleClick() {
     document.addEventListener('mousedown', function (e) {
-      if (e.detail < 2 || !e.target || !e.target.closest) return;
-      if (!e.target.closest('.md-render, #commit')) return;
-      if (e.target.closest('.rv-thread, .rv-quote-compose, .cu-composer, .rv-replybox, .md-rendered-editing, .rv-edit-compose, .rv-decision-mark')) return;
-      e.preventDefault();
-    });
-    document.addEventListener('dblclick', function (e) {
+      if (e.detail !== 3 || e.button !== 0 || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
       const t = e.target;
-      if (!t || !t.closest || !t.closest('.md-render, #commit')) return;
-      if (t.closest('.rv-thread, .rv-quote-compose, .cu-composer, .rv-replybox, .md-rendered-editing, .rv-edit-compose, .rv-decision-mark')) return;
-      // Off the words (the end of a short line, a card's margin) it is the
-      // double click beside (bindDoubleClickBeside).
-      if (!pointOnText(e.clientX, e.clientY)) return;
-      const block = enclosingBlock(t);
-      if (!block) return;
-      e.preventDefault();
-      const range = document.createRange();
-      range.selectNodeContents(block);
-      const sel = window.getSelection();
-      sel.removeAllRanges();
-      sel.addRange(range);
-      refreshQuoteButton();
+      if (!t || !t.closest || !t.closest('.md-render, #commit') || t.closest(CONTROLS)) return;
+      if (t.closest('pre, del.md-pending-del, ins.md-pending-ins')) return;
+      if (selectSentenceAt(e.clientX, e.clientY)) e.preventDefault();
     });
+  }
+
+  // The sentence at (x, y), selected: of the clicked run of its block's text
+  // (a list item's nested list is not its sentence, nor is a block of code),
+  // with inline code kept whole.
+  function selectSentenceAt(x, y) {
+    let caret = null;
+    try { caret = document.caretRangeFromPoint(x, y); } catch (_) {}
+    const node = caret && caret.startContainer;
+    if (!node || node.nodeType !== 3 || !node.parentElement) return false;
+    const scope = node.parentElement.closest(SENTENCE_SCOPE);
+    if (!scope) return false;
+    const own = function (n) { return !!n.parentElement && n.parentElement.closest(SENTENCE_SCOPE + ', pre') === scope; };
+    if (!own(node)) return false;
+    const parts = [];
+    let length = 0;
+    const walk = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      parts.push({ node: n, start: length, end: length + n.length });
+      length += n.length;
+    }
+    const index = parts.findIndex(function (part) { return part.node === node; });
+    if (index < 0) return false;
+    let first = index;
+    let last = index;
+    while (first > 0 && own(parts[first - 1].node)) first -= 1;
+    while (last + 1 < parts.length && own(parts[last + 1].node)) last += 1;
+    const run = parts.slice(first, last + 1);
+    const base = run[0].start;
+    const text = run.map(function (part) { return part.node.data; }).join('');
+    const kept = run.filter(function (part) { return part.node.parentElement.closest('code'); })
+      .map(function (part) { return { start: part.start - base, end: part.end - base }; });
+    const found = findSentenceRange(text, parts[index].start - base + caret.startOffset, kept);
+    if (!found) return false;
+    const at = function (offset, isEnd) {
+      for (const part of run) {
+        const start = part.start - base;
+        const end = part.end - base;
+        if (isEnd ? (offset > start && offset <= end) : (offset >= start && offset < end)) return { node: part.node, offset: offset - start };
+      }
+      return null;
+    };
+    const from = at(found.start, false);
+    const to = at(found.end, true);
+    if (!from || !to) return false;
+    const range = document.createRange();
+    range.setStart(from.node, from.offset);
+    range.setEnd(to.node, to.offset);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    return true;
   }
 
   // Whether (x, y) is on a character of the page's text: the one before or
@@ -425,10 +447,19 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   // click stays the paragraph's (bindDoubleClick), and what has a click of
   // its own keeps it: the outline, a banner, a line's number, a thread, a
   // field, a link or a button.
-  const OWN_CLICK = 'nav, .rv-banners, td.ln, a[href], button, input, textarea, select, label, summary, img, video, [contenteditable], '
-    + '.rv-thread, .rv-quote-compose, .cu-composer, .rv-replybox, .md-rendered-editing, .rv-edit-compose, .rv-decision-mark';
+  const OVERLAY = '.rv-thread, .rv-quote-thread, .rv-filehdr-thread, .rv-row, .rv-compose-row, .rv-quote-compose, '
+    + '.cu-composer, .rv-replybox, .md-rendered-editing, .rv-edit-compose, .rv-decision-mark';
+  const CONTROLS = 'nav, .rv-banners, td.ln, button, input, textarea, select, label, summary, img, video, [contenteditable], ' + OVERLAY;
+  const OWN_CLICK = 'a[href], ' + CONTROLS;
   let besideBlock = null;
   function bindDoubleClickBeside() {
+    // Its second press selects no word of the line it is level with.
+    document.addEventListener('mousedown', function (e) {
+      if (e.detail !== 2 || e.button !== 0 || e.defaultPrevented || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target;
+      if (!t || !t.closest || t.closest(OWN_CLICK) || pointOnText(e.clientX, e.clientY)) return;
+      e.preventDefault();
+    });
     document.addEventListener('dblclick', function (e) {
       if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
       const t = e.target;
@@ -449,16 +480,27 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       besideBlock = null;
       if (!held || Date.now() - held.at > 5000 || !held.el.isConnected) return;
       const el = held.el;
+      stopRecentring();
       document.documentElement.dataset.rvPlaceGiven = String(Date.now());
       el.scrollIntoView({ block: 'center', behavior: opts && opts.smooth ? 'smooth' : 'auto' });
       // A page that has just been given the columns' width is still laying
-      // itself out: it is centred again as it settles.
+      // itself out: it is centred again as it settles, until the reader's
+      // own press or wheel, or the next block brought to the middle.
       const recentre = function () {
-        requestAnimationFrame(function () { if (el.isConnected) el.scrollIntoView({ block: 'center' }); });
+        requestAnimationFrame(function () { if (recentring === recentre && el.isConnected) el.scrollIntoView({ block: 'center' }); });
       };
+      recentring = recentre;
       window.addEventListener('resize', recentre);
-      setTimeout(function () { window.removeEventListener('resize', recentre); }, 1500);
+      setTimeout(function () { if (recentring === recentre) stopRecentring(); }, 1500);
     });
+    window.addEventListener('pointerdown', stopRecentring, true);
+    window.addEventListener('wheel', stopRecentring, { capture: true, passive: true });
+  }
+  let recentring = null;
+  function stopRecentring() {
+    if (!recentring) return;
+    window.removeEventListener('resize', recentring);
+    recentring = null;
   }
   // The block level with the point (x, y), beside the cards: of those the
   // height crosses, the nearest across, so that beside a change shown side
@@ -480,6 +522,156 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       if (!nearest || away < nearest.away) nearest = { el, away };
     }
     return crossing ? crossing.el : nearest && nearest.el;
+  }
+
+  // --- a click is what a comment is about, as on a document ---
+  // (md-editing-design.md, "Click, caret and highlight"). A click on the
+  // prose arms its block: a paragraph, heading, list item, quote, block of
+  // code or table cell wears the comment yellow, and a character typed then
+  // opens a comment on all of it, the quote a selection of the whole block
+  // makes. Nothing here is edited, so a click between two words arms the
+  // block too. A click on a line of code arms the line, with its number,
+  // and a character typed opens the line's comment, as the number's click
+  // does. A link in the prose is text like the rest: the plain click arms
+  // its block, and with ⌘ (Ctrl or Alt elsewhere) it is followed. The
+  // commit message has its own (review-commit-edit.js); a selection is the
+  // target over any block; what has a click of its own keeps it.
+  const ARMABLE = 'p, li, blockquote, pre, h1, h2, h3, h4, h5, h6, td, th';
+  let armedBlock = null; // { el, ln: the line's number cell, for code; link: armed from a link }
+
+  function disarmBlock() {
+    if (!armedBlock) return;
+    armedBlock.el.classList.remove('rv-armed');
+    if (armedBlock.ln) armedBlock.ln.classList.remove('rv-armed');
+    armedBlock = null;
+    updateHintSoon();
+  }
+
+  function armBlock(el, opts) {
+    disarmBlock();
+    armedBlock = { el: el, ln: (opts && opts.ln) || null, link: !!(opts && opts.link) };
+    el.classList.add('rv-armed');
+    if (armedBlock.ln) armedBlock.ln.classList.add('rv-armed');
+    updateHintSoon();
+  }
+
+  // The number cell of a line of code: its side's, in its row.
+  function lineNumberOf(code) {
+    const side = code.getAttribute('data-side');
+    const line = code.getAttribute('data-line');
+    const row = code.parentElement;
+    if (!side || !line || !row) return null;
+    return row.querySelector('td.ln[data-side="' + side + '"][data-line="' + line + '"]');
+  }
+
+  // A comment on the armed block, opened with what was typed.
+  function commentOnArmed(seed, seedFrom) {
+    const armed = armedBlock;
+    if (!armed || !document.body.contains(armed.el)) { disarmBlock(); return; }
+    disarmBlock();
+    if (armed.ln) { openComposer(armed.ln, seed, seedFrom); return; }
+    const range = document.createRange();
+    range.selectNodeContents(armed.el);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    refreshQuote();
+    if (quoteSel) openQuoteComposer(seed, seedFrom);
+  }
+
+  function bindArming() {
+    document.addEventListener('click', function (e) {
+      if (e.button !== 0) return;
+      const t = e.target;
+      if (!t || !t.closest) { disarmBlock(); return; }
+      const inProse = !!t.closest('.md-render') && !t.closest('#commit') && !t.closest(CONTROLS);
+      const link = inProse ? t.closest('a[href]') : null;
+      if (link && (e.metaKey || e.ctrlKey || e.altKey)) {
+        // A web link opens in the browser (bindExternalLinks); the rest go
+        // where they point, as a plain click took them before.
+        if (!/^https?:\/\//i.test(link.getAttribute('href') || '')) { e.preventDefault(); location.assign(link.href); }
+        return;
+      }
+      if (link) e.preventDefault();
+      disarmBlock();
+      const sel = window.getSelection && window.getSelection();
+      if (sel && !sel.isCollapsed && normWS(String(sel))) return; // the selection is the target
+      if (t.closest(CONTROLS)) return;
+      const code = t.closest('td.code[data-line][data-side]');
+      if (code) {
+        const ln = lineNumberOf(code);
+        if (ln) armBlock(code, { ln: ln });
+        return;
+      }
+      if (!inProse) return;
+      const block = t.closest(ARMABLE);
+      if (!block || !block.closest('.md-render') || !normWS(block.textContent)) return;
+      armBlock(block, { link: !!link });
+    });
+    // Capture: Esc lets go of the armed block before it is anything else's
+    // (bindEscape), as on a document.
+    document.addEventListener('keydown', function (e) {
+      if (!armedBlock) return;
+      if (!document.body.contains(armedBlock.el)) { disarmBlock(); return; }
+      const t = e.target;
+      const tag = t && t.tagName ? t.tagName.toUpperCase() : '';
+      if (tag === 'TEXTAREA' || tag === 'INPUT' || (t && t.isContentEditable)) return;
+      if (e.key === 'Escape' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        disarmBlock();
+        return;
+      }
+      if (e.isComposing) return;
+      if (isPasteCommentShortcut(e)) {
+        e.preventDefault();
+        ipcRenderer.invoke('rv-clipboard-text').then(function (text) { commentOnArmed(String(text || ''), 'paste'); });
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      // Space and the arrows keep the page's scrolling.
+      if (!e.key || [...e.key].length !== 1 || e.key === ' ') return;
+      e.preventDefault();
+      e.stopPropagation();
+      commentOnArmed(e.key, 'key');
+    }, true);
+  }
+
+  // --- the key guide, in the bar ---
+  // What the next key does, said where a document's is (markdown-viewer.js,
+  // showHint): in the band's bar, or in the bar of the view that fills the
+  // window. The host shows it ('rv-hint'); the page says it on any change.
+  const FOLLOW_HINT = process.platform === 'darwin' ? ' · ⌘click follows' : ' · ctrl+click follows';
+  let hintSaid = null;
+  let hintTimer = 0;
+  function hintNow() {
+    if (document.querySelector('.rv-quote-compose, .rv-compose-row, .rv-replybox')) return '';
+    if (commitEdit && commitEdit.isEditing()) return 'typing edits · Esc reverts';
+    if (quoteArmed && quoteSel) {
+      return commitEdit && quoteSel.range && commitEdit.blockForRange(quoteSel.range)
+        ? 'letters and digits comment · other keys edit' : 'type to comment';
+    }
+    if (armedBlock && document.body.contains(armedBlock.el)) return 'type to comment' + (armedBlock.link ? FOLLOW_HINT : '');
+    if (commitEdit && commitEdit.armedBlock()) return 'type to comment';
+    return '';
+  }
+  function updateHintSoon() {
+    if (hintTimer) return;
+    hintTimer = setTimeout(function () {
+      hintTimer = 0;
+      const hint = hintNow();
+      if (hint === hintSaid) return;
+      hintSaid = hint;
+      document.documentElement.dataset.rvHint = hint;
+      try { ipcRenderer.sendToHost('rv-hint', hint); } catch (_) {}
+    }, 0);
+  }
+  function bindHint() {
+    for (const type of ['click', 'mouseup', 'keydown', 'keyup', 'focusin', 'focusout']) {
+      document.addEventListener(type, updateHintSoon, true);
+    }
+    document.addEventListener('selectionchange', updateHintSoon);
+    updateHintSoon();
   }
 
   // In this <webview>, Chromium can lose a drag's starting point when the
@@ -544,11 +736,11 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
 
   function bindSelection() {
     document.addEventListener('mouseup', function () {
-      setTimeout(function () { snapSelectionToWords(); refreshQuoteButton(); }, 0);
+      setTimeout(function () { snapSelectionToWords(); refreshQuote(); }, 0);
     });
     document.addEventListener('mousedown', function (e) {
-      if (e.target.closest && e.target.closest('#rv-quote-btn, .rv-quote-compose')) return;
-      hideQuoteButton();
+      if (e.target.closest && e.target.closest('.rv-quote-compose')) return;
+      disarmQuote();
     });
     // Click away from an open composer = commit the draft as a comment (no send). Capture phase
     // so it beats the composer's own buttons; a mousedown INSIDE the composer (a button/textarea)
@@ -561,12 +753,11 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       activeComposer.commit();
     }, true);
     // Select, then just start typing — like the terminal/md viewer. With a
-    // selection armed (button showing) and no composer open, a plain printable
-    // key opens the composer seeded with it; no need to click the button first.
-    // Cmd/Ctrl+V does the same, seeded with the clipboard.
+    // selection armed (the bar says type to comment) and no composer open, a
+    // plain printable key opens the composer seeded with it. Cmd/Ctrl+V does
+    // the same, seeded with the clipboard.
     document.addEventListener('keydown', function (e) {
-      const btn = document.getElementById('rv-quote-btn');
-      if (!quoteSel || !btn || btn.style.display === 'none') return;
+      if (!quoteSel || !quoteArmed) return;
       if (document.querySelector('.rv-quote-compose')) return;
       const t = e.target, tag = t && t.tagName ? t.tagName.toUpperCase() : '';
       if (tag === 'TEXTAREA' || tag === 'INPUT' || (t && t.isContentEditable)) return;
@@ -589,7 +780,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   function closeQuoteComposer() {
     const c = document.querySelector('.rv-quote-compose');
     if (c) c.remove();
-    hideQuoteButton();
+    disarmQuote();
     activeComposer = null;
   }
 
@@ -607,9 +798,9 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       composerBlocked: function () {
         return !!document.querySelector('.rv-quote-compose, .rv-compose-row, .rv-replybox');
       },
-      onEditStart: function () { hideQuoteButton(); },
+      onEditStart: function () { disarmQuote(); },
       // A letter on an armed commit block comments on it — the whole-block
-      // quote path, exactly what a double-click would have set up. To comment
+      // quote path, as a selection of the whole block makes. To comment
       // hands its words over the same way, with the range it struck when the
       // edit was typed over a selection.
       openBlockComment: function (block, seed, quoteRange, seedFrom) {
@@ -621,7 +812,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
         const sel = window.getSelection();
         sel.removeAllRanges();
         sel.addRange(range);
-        refreshQuoteButton();
+        refreshQuote();
         if (quoteSel) openQuoteComposer(seed, seedFrom);
       },
       addEditThread: function (item) {
@@ -659,7 +850,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
 
   // --- symbol scan: right-click a symbol to light up its every occurrence
   // (review-symbol-scan.js). The overlay's own cards and composers and the
-  // line numbers stay out of it; a word pick stands the quote button down,
+  // line numbers stay out of it; a word pick stands the quote down,
   // since the word was the target and not a selection to comment on. ---
   function bindSymbolScan() {
     createSymbolScan({
@@ -668,7 +859,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       storageKey: 'rv-symbol ' + commentsUrl,
       platform: process.platform,
       busy: function () { return !!document.querySelector('.rv-quote-compose, .rv-compose-row, .rv-replybox, .rv-edit-compose'); },
-      onWordPick: hideQuoteButton,
+      onWordPick: disarmQuote,
     }).bind();
   }
 
@@ -740,14 +931,13 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
 
   function openQuoteComposer(initialText, seedFrom) {
     if (!quoteSel) return;
-    // Remove any prior composer + hide the chip, but KEEP the in-place highlight so
+    // Remove any prior composer + disarm the quote, but KEEP the in-place highlight so
     // the user can see what they're commenting on while typing. It's cleared on
     // cancel / submit / click-away (closeQuoteComposer / the mousedown handler),
     // not here — clearing it here is what made the highlight vanish on first keypress.
     const prevPanel = document.querySelector('.rv-quote-compose');
     if (prevPanel) prevPanel.remove();
-    const qb = document.getElementById('rv-quote-btn');
-    if (qb) qb.style.display = 'none';
+    quoteArmed = false;
     const anchor = { path: quoteSel.path, snippet: quoteSel.snippet, context: quoteSel.context || '',
                      wholeBlock: !!quoteSel.wholeBlock, heading: quoteSel.heading || '' };
     const panel = document.createElement('div');
@@ -831,7 +1021,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     return (row && row.children && row.children.length) || 4;
   }
 
-  function openComposer(lnCell) {
+  function openComposer(lnCell, seed, seedFrom) {
     closeComposer();
     const sec = lnCell.closest('section[data-path]');
     if (!sec) return;
@@ -850,6 +1040,8 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     const c = createComposer({
       anchorLabel: anchor.path + ':' + anchor.line + ' (' + anchor.side + ')',
       placeholder: 'Comment on this line…',
+      seed: seed || '',
+      seedFrom: seedFrom,
       onCancel: closeComposer,
       actions: [
         { label: sendLabel(1), primary: true, title: 'Enter', onClick: function (ctx) { activeComposer = null; submitNew(anchor, ctx.textarea, ctx.root, true, closeComposer); } },
@@ -1854,10 +2046,6 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       'transform:translateY(-50%);background:#0969da;color:#fff;width:13px;height:13px;border-radius:3px;',
       'font-size:11px;line-height:13px;text-align:center}',
       // region/quote commenting
-      '#rv-quote-btn{position:fixed;z-index:2147483002;display:none;border:0;border-radius:6px;',
-      'background:#0969da;color:#fff;padding:5px 11px;font:12px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;',
-      'box-shadow:0 2px 10px rgba(0,0,0,.3);cursor:pointer}',
-      '#rv-quote-btn:hover{background:#0860c8}',
       '.rv-quote-compose{position:fixed;z-index:2147483002;width:max-content;min-width:340px;max-width:92vw;background:#fff;',
       'border:1px solid #d1d9e0;border-radius:8px;box-shadow:0 8px 28px rgba(0,0,0,.22);padding:9px;',
       'font:12px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#1f2328}',
@@ -1893,6 +2081,13 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       // paler than a selection's; the open editor has no wash, its caret
       // blinking amber, the colour typed text takes.
       '#commit .rv-edit-armed{background:rgba(250,204,21,.2);border-radius:4px}',
+      // So does a block of the prose, and a line of code with its number
+      // (bindArming): laid over the cell's own colour, so an added or removed
+      // line still shows as one.
+      '.md-render .rv-armed{background-image:linear-gradient(rgba(250,204,21,.2),rgba(250,204,21,.2));border-radius:4px}',
+      // (The diff's own background shorthand, .d-split .code.add, outranks a
+      // plain class and resets the image; nothing else sets one here.)
+      'td.rv-armed{background-image:linear-gradient(rgba(250,204,21,.28),rgba(250,204,21,.28))!important}',
       // The floating quote composer grows to its row (To edit makes four
       // buttons) rather than wrapping a label onto two lines.
       '.rv-quote-compose .cu-btn{white-space:nowrap}',

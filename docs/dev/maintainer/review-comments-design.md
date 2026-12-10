@@ -504,3 +504,51 @@ Weighed and left out:
 `src/tools/review_test.py` reads the groups and the rules;
 `test/e2e/review-column.mjs` reads the page in both layouts: the order of the
 lines and the threads down the column, and the same page side by side again.
+
+## A review's clicks are a document's (2026-12-09)
+
+The user asked for one click model: the commit message the md viewer's in
+editing, selecting and commenting, and the rest of the review the same
+selecting with nothing to edit. The commit message already had the click,
+caret and edit rules (2026-11-25); what differed was a few gestures, all
+in the page's script (`web-viewer-preload.js`), with no change to the
+review's data.
+
+- **A click arms what a comment is about.** In the prose a click on a word
+  arms its block (paragraph, heading, list item, quote, block of code or
+  table cell; `bindArming`), in the comment yellow, and a character typed
+  opens a comment on the whole block: the whole-block quote a selection
+  of it makes, so the store sees what the paragraph double-click used to
+  make. Nothing in the prose is edited, so a gap arms the block too, as on
+  a document's sealed block. On code a click arms the line and its number,
+  and a character typed opens the line's comment seeded with it, as the
+  number's click opens it empty; the code anchor holds one line, so the
+  line is the code's block. Space and the arrows keep scrolling; Esc lets
+  go of the armed block before anything else.
+- **A double click is the word, a triple click the sentence**, in the prose
+  and the commit message (`sentence-selection.js`, the document's). The
+  paragraph double-click was the review's stand-in for a click target the
+  prose did not have; once a click arms the block it only took away the
+  way to put a comment, a strike or a copy on one word. In code the
+  browser's word and line stay. In an untouched gap edit of the commit
+  message the second press ends the edit and selects the word itself
+  (`selectWordAt`), since the edit's re-render took the node the browser's
+  own selection would have used.
+- **A link in the prose is text:** its plain click arms the block, and
+  ⌘-click (Ctrl or Alt elsewhere) follows it, a web link in the browser and
+  the rest in place, as a plain click took them before. The outline and the
+  page's other links are unchanged.
+- **The key guide is in the bar.** The floating "Type to comment" pill is
+  gone. The page says what the next key does (`bindHint`, `rv-hint`) and
+  the host shows it where a document's guide is, in the band's bar and in
+  the three columns' bar, in the document's words: `type to comment`,
+  `letters and digits comment · other keys edit` over a selection in the
+  commit message, `typing edits · Esc reverts` while editing it, and the
+  link's `⌘click follows`. An armed commit block used to say nothing. The
+  guide's styles moved from the md viewer's stylesheet to the band's
+  (`viewer-band.js`), since a review can open before any document has.
+
+A code selection is still for copy (2026-10-13): commenting on it the
+document's way needs a quote on the line anchor, in `review.py`, the
+store and agent-threads' review runbook. Left until the rest is in use.
+`test/e2e/review-click-model.mjs` drives each gesture.

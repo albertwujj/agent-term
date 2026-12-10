@@ -97,6 +97,9 @@ function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalSta
   let releaseTimer = 0;
   // What waits in the page, as the page last said (setPending).
   let waiting = { confirm: 0, unsent: 0 };
+  // What the page says the next key does (setHint), shown after the title
+  // as a document's view shows its key guide (markdown-viewer.js, barToView).
+  let hintText = '';
 
   const can = () => {
     const host = typeof hostOf === 'function' ? hostOf() : null;
@@ -217,10 +220,13 @@ function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalSta
     const pages = signViewButton(button('md-full-view-pages',
       `${VIEW_NAMES.pages}: the review as wide as the window, old and new side by side`, onPages), 'pages');
     const close = signViewButton(button('md-full-view-close', `${VIEW_NAMES.terminal} (Esc)`, onClose), 'terminal', { back: true });
-    bar.append(title, space, paused, pending, outline, pages, close);
+    const hint = document.createElement('span');
+    hint.className = 'md-bar-hint';
+    bar.append(title, hint, space, paused, pending, outline, pages, close);
     const slot = document.createElement('div');
     slot.className = 'md-full-view-terminal';
-    const entry = { host, bar, slot, title, pending, count, send, paused, pausedWords, ground: null };
+    const entry = { host, bar, slot, title, hint, pending, count, send, paused, pausedWords, ground: null };
+    showHint(entry);
     host.classList.add(CLASS, SURFACE_CLASS);
     host.setAttribute('role', 'region');
     host.setAttribute('aria-label', VIEW_NAMES.column);
@@ -295,6 +301,15 @@ function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalSta
     if (current) current.title.textContent = text || '';
   }
 
+  function showHint(entry) {
+    entry.hint.textContent = hintText;
+    entry.hint.classList.toggle('on', !!hintText);
+  }
+  function setHint(text) {
+    hintText = text || '';
+    if (current) showHint(current);
+  }
+
   function toast(message, { variant = 'info' } = {}) {
     if (!current || !message) return null;
     const { host } = current;
@@ -317,6 +332,7 @@ function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalSta
     leave,
     pageLoaded,
     setTitle,
+    setHint,
     toast,
     // The terminal beside the page has changed what the bar says of it.
     terminalChanged: sync,
