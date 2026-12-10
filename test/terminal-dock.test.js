@@ -593,10 +593,22 @@ async function run() {
       check('and none is none', picks().length === 0 && left().style.cursor === '' && right().style.cursor === '');
     }
 
-    // A press on drawn rows is a press on the terminal.
+    // A press on drawn rows is a press on the terminal: one begun there and
+    // let go of there.
+    const press = (el) => {
+      el.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true }));
+      el.dispatchEvent(new dom.window.MouseEvent('mouseup', { bubbles: true }));
+    };
     textarea.blur();
     let focuses = terminal.focuses;
+    // A drag begun in the page and let go of over a side is the page's: the
+    // keyboard stays where it is. (A review's press the window does not
+    // hear at all: only its release.)
+    document.body.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true }));
     left().dispatchEvent(new dom.window.MouseEvent('mouseup', { bubbles: true }));
+    left().dispatchEvent(new dom.window.MouseEvent('mouseup', { bubbles: true }));
+    check('a drag from the page let go of over a side leaves the keyboard where it is', terminal.focuses === focuses && document.activeElement !== textarea);
+    press(left());
     check('a press on the left gives the terminal the keyboard', terminal.focuses === focuses + 1 && document.activeElement === textarea);
     check('and both sides are marked', sidesIn(wide).every((el) => el.classList.contains('focused')));
     textarea.blur();
@@ -656,7 +668,7 @@ async function run() {
     // select, and a press that picked text out gives the terminal the
     // keyboard like any other: it is what copies and comments on it.
     focuses = terminal.focuses;
-    right().dispatchEvent(new dom.window.MouseEvent('mouseup', { bubbles: true }));
+    press(right());
     check('a press on the right gives the terminal the keyboard too', terminal.focuses === focuses + 1);
     textarea.blur();
     check('the drawn rows are not the page\'s to select', /\.at-terminal-text \{[^}]*user-select: none/.test(document.getElementById('at-terminal-dock-style').textContent)
@@ -674,7 +686,7 @@ async function run() {
     // the terminal's, and one on the terminal itself is left to it.
     const air = sideOf(wide, 'left').querySelector('.at-terminal-body');
     focuses = terminal.focuses;
-    air.dispatchEvent(new dom.window.MouseEvent('mouseup', { bubbles: true }));
+    press(air);
     check('a press on the air around the rows gives the terminal the keyboard', terminal.focuses === focuses + 1);
     let turns = terminal.scrolls.length;
     air.dispatchEvent(new dom.window.WheelEvent('wheel', { deltaY: -40, bubbles: true, cancelable: true }));
@@ -683,7 +695,7 @@ async function run() {
     turns = terminal.scrolls.length;
     const own = new dom.window.WheelEvent('wheel', { deltaY: -40, bubbles: true, cancelable: true });
     container.dispatchEvent(own);
-    container.dispatchEvent(new dom.window.MouseEvent('mouseup', { bubbles: true }));
+    press(container);
     check('a wheel or a press on the terminal itself is the terminal\'s own',
       terminal.scrolls.length === turns && !own.defaultPrevented && terminal.focuses === focuses, [terminal.scrolls.length, turns, terminal.focuses, focuses]);
     terminal.scrollToBottom();
@@ -691,10 +703,11 @@ async function run() {
     // A side comes forward for a pointer that moves over it, not for one it
     // came up under.
     const leftSide = sideOf(wide, 'left');
-    const move = (movementX) => {
+    const move = (movementX, buttons = 0) => {
       const event = new dom.window.Event('pointermove', { bubbles: true });
       event.movementX = movementX;
       event.movementY = 0;
+      event.buttons = buttons;
       air.dispatchEvent(event);
     };
     for (const el of sidesIn(wide)) el.classList.remove('pointed'); // the wheels above pointed at them
@@ -704,6 +717,17 @@ async function run() {
     check('one that moves over it brings it forward', leftSide.classList.contains('pointed') && !sideOf(wide, 'right').classList.contains('pointed'));
     leftSide.dispatchEvent(new dom.window.Event('pointerleave'));
     check('and it rests again when the pointer leaves', !leftSide.classList.contains('pointed'));
+    // A drag selecting in the page that runs over a side is reading the
+    // page; one begun on the side is the side's.
+    document.body.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true }));
+    move(3, 1);
+    check('one held in a press begun in the page leaves it at rest', !leftSide.classList.contains('pointed'));
+    document.body.dispatchEvent(new dom.window.MouseEvent('mouseup', { bubbles: true }));
+    air.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true }));
+    move(3, 1);
+    check('one held in a press begun on it brings it forward', leftSide.classList.contains('pointed'));
+    air.dispatchEvent(new dom.window.MouseEvent('mouseup', { bubbles: true }));
+    leftSide.dispatchEvent(new dom.window.Event('pointerleave'));
     air.dispatchEvent(new dom.window.WheelEvent('wheel', { deltaY: 0, bubbles: true, cancelable: true }));
     check('a wheel turned over it points at it too', leftSide.classList.contains('pointed'));
     leftSide.dispatchEvent(new dom.window.Event('pointerleave'));

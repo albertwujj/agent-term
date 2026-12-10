@@ -507,9 +507,27 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
   };
   // A press on a side is a press on the terminal: the keyboard goes to it.
   // What the press picked out is the terminal's own selection, which the
-  // keyboard there copies and comments on.
+  // keyboard there copies and comments on. A press that began elsewhere is
+  // not one: a drag selecting in the column's page or document that runs
+  // past its edge and is let go of over a side is that page's, and leaves
+  // the keyboard where it is. The window hears a review's press only as it
+  // is let go of (web-viewer.js, 'rv-released'), so a release counts here
+  // only when the window heard its press on a side.
+  let pressedSide = null; // the side the press being held began on
+  let releasedSide = null; // the side the release being dispatched began on
+  const onPressDown = (event) => {
+    const target = event.target;
+    pressedSide = target && target.closest ? target.closest('.at-terminal-side') : null;
+  };
+  const onPressUp = () => {
+    releasedSide = pressedSide;
+    pressedSide = null;
+  };
+  window.addEventListener('pointerdown', onPressDown, true);
+  window.addEventListener('mouseup', onPressUp, true);
   const onSideUp = (event) => {
     if (!docked || container.contains(event.target)) return;
+    if (releasedSide !== event.currentTarget) return;
     if (event.target.closest && event.target.closest('.at-terminal-strip')) return; // its button is its own
     try { terminal.focus(); } catch {}
   };
@@ -541,9 +559,12 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     // there, not one the side came up under: the double click that opens the
     // column from the pages is in the page's left margin, where the left
     // side then is, and a side that came forward for it would never be seen
-    // at rest.
+    // at rest. Nor one held down in a press that began elsewhere: a drag
+    // selecting in the page that runs over a side is reading the page, and
+    // the side stays at rest under it.
     const point = (event) => {
       if (event.type === 'pointermove' && !event.movementX && !event.movementY) return;
+      if (event.type === 'pointermove' && event.buttons && pressedSide !== el) return;
       el.classList.add('pointed');
       hoverWake();
     };

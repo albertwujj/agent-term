@@ -605,6 +605,7 @@ function createWebViewer({
       // The reader has the page (a press, a wheel or a key in it): the card
       // given back is theirs to leave.
       if (e.channel === 'rv-return-left') returnPlace = null;
+      if (e.channel === 'rv-press') pagePressed = true;
       if (e.channel === 'rv-input' && terminalRefs && typeof terminalRefs.pageInput === 'function') {
         try { terminalRefs.pageInput(); } catch {}
       }
@@ -851,6 +852,21 @@ function createWebViewer({
     else if (Date.now() - returnPlace.sentAt > RETURN_PLACE_MS) { returnPlace = null; return; }
     try { view.send('rv-return-to', { card: returnPlace.card, at: returnPlace.at }); } catch {}
   }
+
+  // A press held in the review's page and let go of outside it (a drag
+  // selecting past the column's edge, onto a side of the terminal or the
+  // bar) is let go of in this window, and the page does not hear it: its
+  // selection would be left as the drag left it, not taken for a comment.
+  // The page says when it is pressed ('rv-press'); the next release this
+  // window hears is told to it ('rv-released'), which has it as its own
+  // (web-viewer-preload.js, bindPressRelay). A release in the page is the
+  // page's, and the one told after it finds nothing held.
+  let pagePressed = false;
+  window.addEventListener('mouseup', () => {
+    if (!pagePressed) return;
+    pagePressed = false;
+    try { if (view && viewPreloadKind === 'review') view.send('rv-released'); } catch {}
+  }, true);
 
   // Returning to the window nudges the overlay to re-read the comment store.
   window.addEventListener('focus', () => { if (band.isOpen()) pingReviewRefresh(); });

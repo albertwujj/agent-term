@@ -3064,7 +3064,9 @@ They wake together, since they read as one text, in 140 ms, and rest in
 650 ms, so a glance back does not flash. What wakes them:
 
 - the pointer over either side, after 150 ms, until 1 s after it has left
-  both;
+  both, but not one held in a press that began elsewhere: a drag selecting
+  in the page that runs over a side is reading the page (2026-12-10,
+  `review-comments-design.md`, "A drag let go of past the page's edge");
 - the keyboard in the terminal, or in a comment on it;
 - a reference marked in the terminal from a thread's row, while the mark
   lasts;

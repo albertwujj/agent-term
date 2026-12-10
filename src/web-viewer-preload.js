@@ -121,6 +121,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     bindSymbolScan();
     bindEscape();
     bindPageInput();
+    bindPressRelay();
     bindHint();
     bindDocLinks();
     bindReturnPlace();
@@ -235,6 +236,32 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     const say = function () { try { ipcRenderer.sendToHost('rv-input'); } catch {} };
     window.addEventListener('pointerdown', say, true);
     window.addEventListener('keydown', say, true);
+  }
+
+  // --- a press let go of outside the page ---
+  // A drag that starts here and is let go of outside the page (past the
+  // column's edge, over a side of the terminal or the bar) is let go of in
+  // the window, which this page does not hear: the selection it made would
+  // be left as it is, not snapped to words nor taken for a comment, as it is
+  // beside a document. The page says it is pressed ('rv-press'), and the
+  // window tells it of the release it heard ('rv-released', web-viewer.js):
+  // the release is the page's, on what was pressed, for every handler that
+  // waits on one. A release the page heard itself leaves nothing held.
+  function bindPressRelay() {
+    let held = null;
+    document.addEventListener('mousedown', function (e) {
+      if (e.button !== 0) return;
+      held = e.target;
+      try { ipcRenderer.sendToHost('rv-press'); } catch {}
+    }, true);
+    document.addEventListener('mouseup', function (e) { if (e.isTrusted) held = null; }, true);
+    ipcRenderer.on('rv-released', function () {
+      const target = held;
+      held = null;
+      if (!target) return;
+      const at = target.isConnected ? target : document.body;
+      at.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, button: 0, view: window }));
+    });
   }
 
   // --- a card's document: its name and lines, one link ---
@@ -2145,6 +2172,11 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       'td.ln[data-line][data-side]:hover::after{content:"+";position:absolute;right:2px;top:50%;',
       'transform:translateY(-50%);background:#0969da;color:#fff;width:13px;height:13px;border-radius:3px;',
       'font-size:11px;line-height:13px;text-align:center}',
+      // A selection a key comments on wears the comment yellow, as beside a
+      // document (markdown-viewer.js, .md-viewer-body ::selection): the
+      // prose and the commit message. Code keeps the browser's, as its
+      // comments are on its lines.
+      '.md-render ::selection,#commit ::selection{background:#fff3bf;color:inherit}',
       // region/quote commenting
       '.rv-quote-compose{position:fixed;z-index:2147483002;width:max-content;min-width:340px;max-width:92vw;background:#fff;',
       'border:1px solid #d1d9e0;border-radius:8px;box-shadow:0 8px 28px rgba(0,0,0,.22);padding:9px;',

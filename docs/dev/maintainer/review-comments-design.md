@@ -553,6 +553,39 @@ document's way needs a quote on the line anchor, in `review.py`, the
 store and agent-threads' review runbook. Left until the rest is in use.
 `test/e2e/review-click-model.mjs` drives each gesture.
 
+**A drag let go of past the page's edge (2026-12-10).** The user found that
+a selection in a review lit the terminal and that a key then did not
+comment on it, as one does beside a document. A drag within the page
+already armed its selection; the failing one ran past the column's edge
+onto a side of the terminal, as a drag to a line's end or start does, and
+was let go of there. Three things went wrong, and are mended:
+
+- *The page did not hear the release.* The page is another process, and a
+  press held in it and let go of over the window is the window's mouseup:
+  the selection was left unsnapped, unarmed, and with no word in the bar.
+  The page now says when it is pressed (`rv-press`) and the window tells
+  it of the next release it hears (`rv-released`, `web-viewer.js`); the
+  page dispatches that release on what was pressed (`bindPressRelay`), so
+  every handler that waits on one runs as if the drag had ended in the
+  page. A release the page heard itself leaves nothing held, so the
+  window's word after it is ignored.
+- *The side woke under the drag.* A side wakes for a pointer that moves
+  over it; a drag passing over is reading the page. A side now wakes on a
+  move with a button held only when the press began on it
+  (`terminal-dock.js`, `point`). The window sees a review's drag over a
+  side with its button held, as it does a document's, so one rule covers
+  both. A document's drag lit the side too.
+- *A release over a side's ground gave the terminal the keyboard*, beside
+  a document: over the Scrollback side, or the Terminal side's air outside
+  the terminal's own rows (a press on a side is a press on the terminal,
+  `onSideUp`). It counts now only when the press began on that side.
+
+The selection a key comments on wears the comment yellow in the prose and
+the commit message, the document's `::selection` colour, where it was the
+browser's blue with the quote's yellow under it. Code keeps the browser's,
+its comments being on its lines. `test/e2e/column-drag-past-edge.mjs`
+drives a drag past each edge beside a document and beside a review.
+
 ## A card's document is a link (2026-12-09)
 
 The user asked for a card's markdown file and its line range to open the
