@@ -1,5 +1,6 @@
 const {
   findAnchorForLine,
+  findAnchorsForRange,
   getSectionHierarchyForLine,
   renderMarkdownDocument,
 } = require('../src/markdown-render');
@@ -73,6 +74,32 @@ test('findAnchorForLine prefers the closest rendered block for a source line', (
   assertEqual(anchor.type, 'paragraph_open');
   assertEqual(anchor.startLine, 3);
   assertEqual(anchor.endLine, 4);
+});
+
+test('findAnchorsForRange takes the innermost blocks a line range reaches, in order', () => {
+  const doc = renderMarkdownDocument([
+    '# Title', //            1
+    '', //                   2
+    'One paragraph', //      3
+    'on two lines.', //      4
+    '', //                   5
+    '> A quoted', //         6
+    '> paragraph.', //       7
+    '', //                   8
+    '- an item', //          9
+    '  - a nested item', // 10
+    '- another item', //    11
+    '', //                  12
+    'Last.', //             13
+  ].join('\n'));
+  const kinds = (from, to) => findAnchorsForRange(doc.anchors, from, to).map((a) => `${a.type}:${a.startLine}`);
+  assertEqual(kinds(4, 4).join(' '), 'paragraph_open:3', 'a line inside a paragraph is the paragraph');
+  assertEqual(kinds(3, 7).join(' '), 'paragraph_open:3 paragraph_open:6', 'the quote\'s paragraph, not the quote');
+  assertEqual(kinds(9, 9).join(' '), 'list_item_open:9', 'an item\'s first line is the item, nested list and all');
+  assertEqual(kinds(10, 11).join(' '), 'list_item_open:10 list_item_open:11', 'the nested item and the next');
+  assertEqual(kinds(7, 1).join(' '), 'heading_open:1 paragraph_open:3 paragraph_open:6', 'a range given backwards');
+  assertEqual(kinds(5, 5).join(' '), '', 'a blank line between blocks covers none');
+  assertEqual(kinds(40, 50).join(' '), '', 'past the end covers none');
 });
 
 test('findAnchorForLine falls forward when the requested line is blank', () => {

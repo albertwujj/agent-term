@@ -62,7 +62,7 @@ function ensureWebStyles() {
 // has inside it.
 function createWebViewer({
   onOpen, onClose, onDeviceAuthBlock, onShortcut, getTerminalGrid, getPreloadUrl, focusTerminal, platform,
-  terminalDock, terminalComments, terminalRefs, closeSearch,
+  terminalDock, terminalComments, terminalRefs, closeSearch, openDoc,
 } = {}) {
   let view = null;
   let viewPreloadKind = null;
@@ -540,6 +540,7 @@ function createWebViewer({
       pushWorkingState(true);
       column.pageLoaded();
       sendShownThread();
+      sendReturnPlace();
     });
     // In-page find results → update the count.
     view.addEventListener('found-in-page', (e) => {
@@ -568,6 +569,15 @@ function createWebViewer({
         try { view.send('rv-reveal-result', { number, found }); } catch {}
       }
       if (e.channel === 'rv-thread-shown' && shownThread === (e.args && e.args[0])) shownThread = null;
+      // A card's document, its name and lines one link (web-viewer-
+      // preload.js, bindDocLinks): the renderer opens it.
+      if (e.channel === 'rv-open-doc' && isReview() && typeof openDoc === 'function') {
+        const request = (e.args && e.args[0]) || {};
+        const url = entryUrl;
+        Promise.resolve(openDoc(request)).then((opened) => {
+          if (opened && request.card) returnPlace = { url, card: request.card, at: request.at };
+        }).catch(() => {});
+      }
       // Esc in the page with nothing of the page's open (the review overlay's
       // bindEscape): the find bar closes first, then the view goes as on a
       // document: the three columns for the terminal alone, the band's page
@@ -592,6 +602,9 @@ function createWebViewer({
       if (e.channel === 'rv-send-failed') pageSent(null, e.args && e.args[0] && e.args[0].nothing ? 'nothing' : 'failed');
       if (e.channel === 'rv-pending') setPendingInPage(e.args && e.args[0]);
       // The reader in the page: what the terminal's sides show goes faint.
+      // The reader has the page (a press, a wheel or a key in it): the card
+      // given back is theirs to leave.
+      if (e.channel === 'rv-return-left') returnPlace = null;
       if (e.channel === 'rv-input' && terminalRefs && typeof terminalRefs.pageInput === 'function') {
         try { terminalRefs.pageInput(); } catch {}
       }
@@ -822,6 +835,21 @@ function createWebViewer({
     sendShownThread();
     if (!keepKeyboard) focusPage();
     return true;
+  }
+
+  // The review gave the window to a card's document (rv-open-doc): opened
+  // again, it is handed back that card and where its header was on the
+  // screen (web-viewer-preload.js, bindReturnPlace). A review opened again
+  // loads twice as a rule, the second time for its refresh, so each load
+  // in the first seconds is handed the card, until the reader has the page
+  // (rv-return-left).
+  const RETURN_PLACE_MS = 10_000;
+  let returnPlace = null;
+  function sendReturnPlace() {
+    if (!returnPlace || !view || viewPreloadKind !== 'review' || returnPlace.url !== entryUrl) return;
+    if (!returnPlace.sentAt) returnPlace.sentAt = Date.now();
+    else if (Date.now() - returnPlace.sentAt > RETURN_PLACE_MS) { returnPlace = null; return; }
+    try { view.send('rv-return-to', { card: returnPlace.card, at: returnPlace.at }); } catch {}
   }
 
   // Returning to the window nudges the overlay to re-read the comment store.

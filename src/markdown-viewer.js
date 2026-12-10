@@ -1,5 +1,6 @@
 const {
   findAnchorForLine,
+  findAnchorsForRange,
   getSectionHierarchyForLine,
   renderMarkdownDocument,
 } = require('./markdown-render');
@@ -5519,7 +5520,8 @@ function createMarkdownViewer({
     clearLandingPulse();
     if (!landedEls || !landedEls.length) return;
     const variant = landingPulseVariant(kind);
-    state.landingPulse = landing && landing.id ? { landings: [landing], variant } : null;
+    const landings = (Array.isArray(landing) ? landing : [landing]).filter((one) => one && one.id);
+    state.landingPulse = landings.length ? { landings, variant } : null;
     // Force a reflow so re-adding the class restarts the animation on a repeat jump.
     if (state.article) void state.article.offsetWidth;
     for (const el of landedEls) startLandingPulseOn(el, variant);
@@ -9008,7 +9010,11 @@ function createMarkdownViewer({
   // view 'column': a jump that finds its target opens the document in one
   // column on it (enterColumnFocus). The pages are landed on first all the
   // same, so they are there, on the target, when the column is left.
-  function landAt({ line, matchText, landingKind, view, keepKeyboard = false } = {}) {
+  // endLine: the jump is to a range of lines (a review's card, web-viewer-
+  // preload.js bindDocLinks). Every block it covers is marked, and the
+  // column puts the span in its middle, or a span taller than the screen
+  // by its top.
+  function landAt({ line, endLine, matchText, landingKind, view, keepKeyboard = false } = {}) {
     clearLandingTarget();
     if (!state.doc || !state.article || !state.primaryPane) return;
 
@@ -9026,7 +9032,16 @@ function createMarkdownViewer({
     // falling back to the top of the document.
     let target = null;
     let resolution = 'none'; // 'exact' | 'nearest' | 'text' | 'first' | 'none'
-    const anchor = hasLine ? findAnchorForLine(state.doc.anchors, requestedLine) : null;
+    const requestedEnd = (endLine == null || endLine === '') ? NaN : Number(endLine);
+    const spanned = hasLine && Number.isFinite(requestedEnd) && requestedEnd !== requestedLine
+      ? findAnchorsForRange(state.doc.anchors, requestedLine, requestedEnd)
+        .filter((covered) => getAnchorElement(covered))
+      : [];
+    if (spanned.length) {
+      target = getAnchorElement(spanned[0]);
+      resolution = 'exact';
+    }
+    const anchor = hasLine && !target ? findAnchorForLine(state.doc.anchors, requestedLine) : null;
     if (anchor) {
       target = getAnchorElement(anchor);
       if (target) {
@@ -9057,10 +9072,20 @@ function createMarkdownViewer({
     const anchorId = target.getAttribute('data-md-anchor-id');
     // In a table the landing is the row the line or the text is on.
     const row = hit && anchorId
-      ? landingRowOf(target, resolution === 'text' ? NaN : requestedLine, resolution === 'text' ? requestedText : '')
+      ? landingRowOf(target, resolution === 'text' ? NaN : Math.min(requestedLine, Number.isFinite(requestedEnd) ? requestedEnd : requestedLine), resolution === 'text' ? requestedText : '')
       : null;
     const landing = { id: anchorId, row };
-    const landedEls = anchorId ? landingElements(landing) : [target];
+    // A range: each block it covers, and in one table the rows it covers.
+    let landings = [landing];
+    if (spanned.length > 1) {
+      landings = spanned.map((covered) => ({ id: covered.id, row: null }));
+    } else if (spanned.length === 1 && row != null) {
+      const lastRow = landingRowOf(target, Math.max(requestedLine, requestedEnd), '');
+      landings = [];
+      for (let at = row; at <= (lastRow == null ? row : lastRow); at++) landings.push({ id: anchorId, row: at });
+    }
+    const last = landings.length > 1 ? landings[landings.length - 1] : null;
+    const landedEls = anchorId ? landings.flatMap(landingElements) : [target];
     if (hit) for (const el of landedEls) el.classList.add('md-landing-target');
 
     const landedRow = row == null ? null : target.querySelectorAll('tr')[row];
@@ -9073,9 +9098,9 @@ function createMarkdownViewer({
     // Before the flash and the toasts, which are then the column's to show.
     // A document opened while the column is the reader's view opens in it:
     // on what the jump found, or from its top.
-    if (hit && view === 'column') enterColumnFocus(target, { row, jumped: true, keepKeyboard });
-    else if (state.layout === 'column') enterColumnFocus(hit ? target : null, { row, keepKeyboard });
-    if (hit) applyLandingPulse(landedEls, landingKind, landing);
+    if (hit && view === 'column') enterColumnFocus(target, { row, to: last, jumped: true, keepKeyboard });
+    else if (state.layout === 'column') enterColumnFocus(hit ? target : null, { row, to: hit ? last : null, keepKeyboard });
+    if (hit) applyLandingPulse(landedEls, landingKind, landings);
     reportLandingResult(resolution, requestedLine);
     if (!hasLine && hasMatchText && resolution !== 'text') {
       showMarkdownTextLandingMiss(requestedText);
@@ -9110,7 +9135,7 @@ function createMarkdownViewer({
   // the load and, on a miss, the error.
   // inColumns: the reader was in the three columns of another viewer (a
   // review's): they are the reader's view, and this document opens in them.
-  async function open({ filePath, line, matchText, landingKind, view, thread, keepKeyboard = false, inColumns = false } = {}) {
+  async function open({ filePath, line, endLine, matchText, landingKind, view, thread, keepKeyboard = false, inColumns = false } = {}) {
     if (!filePath || typeof readMarkdownFile !== 'function') return false;
     const request = ++state.openRequest;
     const replacing = isOpen() && !!state.doc;
@@ -9151,7 +9176,7 @@ function createMarkdownViewer({
     band.open();
     requestAnimationFrame(() => {
       layoutSpread();
-      landAt({ line, matchText, landingKind, view, keepKeyboard });
+      landAt({ line, endLine, matchText, landingKind, view, keepKeyboard });
       startMarkdownAutoRefresh(token);
       readPolledThreadStore(token).then((update) => {
         if (update) adoptPolledThreadStore(update);
@@ -9587,13 +9612,15 @@ function createMarkdownViewer({
   // was (resumeColumn). jumped: opened by a click in the terminal, which had
   // the keyboard and has it back after. The column is the reader's view
   // from here on (state.layout).
-  function enterColumnFocus(target, { row = null, jumped = false, place: given = null, keepKeyboard = false } = {}) {
+  // to: the last block (and row) of a range the target begins, which the
+  // column puts in its middle with it (putColumnPlace).
+  function enterColumnFocus(target, { row = null, to = null, jumped = false, place: given = null, keepKeyboard = false } = {}) {
     if (!band.isOpen() || fullViewState() || !fullView || fullscreenViewer.isOpen()) return false;
     if (!state.doc || !state.article || !state.primaryPane) return false;
     state.layout = 'column';
     const anchorId = target && target.isConnected ? getAnchorIdForTarget(target) : '';
     const place = given || (anchorId
-      ? { id: anchorId, row, at: 'middle' }
+      ? { id: anchorId, row, at: 'middle', to: to && to.id ? to : null }
       : (state.primaryPane.scrollTop > 0 ? blockAtTop(state.primaryPane) : null));
     const focusBefore = document.activeElement;
     // Read now: the terminal is about to come into the view, inside the shell.
@@ -9636,15 +9663,20 @@ function createMarkdownViewer({
 
   // Scroll the column until the block of `place` (or the row of it the place
   // names) is where the place says: in the middle of the screen (a block
-  // taller than the screen, by its top), or so far down it. False when the
-  // block is not there.
+  // taller than the screen, by its top), or so far down it. A place that
+  // runs on to another block (`to`, a range's last) is the span from the
+  // one's top to the other's bottom. False when the block is not there.
   function putColumnPlace(place, { smooth = false } = {}) {
     const pane = state.primaryPane;
     const block = place ? getAnchorElement({ id: place.id }) : null;
     const vp = viewportRectOf(pane);
     if (!block || !vp) return false;
-    const rect = ((place.row != null && block.querySelectorAll('tr')[place.row]) || block).getBoundingClientRect();
+    const boxOf = (one, el) => ((one.row != null && el.querySelectorAll('tr')[one.row]) || el).getBoundingClientRect();
+    let rect = boxOf(place, block);
     if (!rect.height) return false;
+    const lastBlock = place.to ? getAnchorElement({ id: place.to.id }) : null;
+    const end = lastBlock ? boxOf(place.to, lastBlock) : null;
+    if (end && end.height && end.bottom > rect.bottom) rect = { top: rect.top, height: end.bottom - rect.top };
     const at = place.at === 'middle' ? Math.max(COLUMN_HEAD, (pane.clientHeight - rect.height) / 2) : place.at;
     const top = pane.scrollTop + rect.top - vp.top - at;
     if (smooth && typeof pane.scrollTo === 'function'

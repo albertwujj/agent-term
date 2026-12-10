@@ -1721,6 +1721,15 @@ The screen is asked for behind the file's read, not in the click's own
 handler. Electron grants it all the same: a request the page made itself,
 six seconds after the last input, was granted too.
 
+A jump can name a range of lines (`open({ line, endLine })`; a review's
+card, 2026-12-09). Each block the range reaches into, the innermost ones
+(`findAnchorsForRange`), is marked as a landing, and in one table the rows
+it covers. The column puts the span from the first one's top to the last
+one's bottom in its middle, or a span taller than the screen by its top
+(`putColumnPlace`, `place.to`). It opens in the column whatever view the
+reader last had: the review asked for the combined view, and a card always
+names lines.
+
 **A table opens over it.** The column's measure is a paragraph's, and a
 table of many columns is cramped in it, which is what a table alone
 is for. A double click on a table's header row is the same gesture in the

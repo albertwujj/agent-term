@@ -552,3 +552,42 @@ A code selection is still for copy (2026-10-13): commenting on it the
 document's way needs a quote on the line anchor, in `review.py`, the
 store and agent-threads' review runbook. Left until the rest is in use.
 `test/e2e/review-click-model.mjs` drives each gesture.
+
+## A card's document is a link (2026-12-09)
+
+The user asked for a card's markdown file and its line range to open the
+document viewer, in the combined view, starting at or centred on the
+range, as one link. The page makes the link (`bindDocLinks`, in
+`web-viewer-preload.js`), not `review.py`: another host shows the same
+page with its own idea of where a document opens. For a card whose path is
+markdown, the `<code>` name and the `L<from>-<to>` pill are wrapped
+together in one `a.rv-doc-link`. A card of the whole diff shows counts,
+not lines, so its name alone links. A code card gets nothing: code opens
+in the IDE from the terminal, and the review has no reason to differ.
+
+- **Where it opens.** The page sends `rv-open-doc` with the card's path,
+  which is relative to the repository. The renderer resolves it under the
+  repository the package lives in (everything before `/.git/`, as
+  `reviewRepoOf` in `main.js` does) and opens the document as a click on a
+  path and line in the terminal does (`openReviewDoc`): the combined view,
+  each block of the range marked, the span centred or, when it is taller
+  than the screen, from its top (`md-editing-design.md`, "A click on a line
+  in the terminal opens it"). The review gives the window to the document.
+  The lines are the reviewed commit's, and the document is the working
+  tree's, which are the same lines unless the tree has moved on since.
+- **The way back.** A review opened again starts at its top, and the
+  reader who left from a card would have to find it again. So the link
+  sends the card and where its link was on the screen; the web viewer keeps
+  them and, when that review is opened again, hands them to the page
+  (`rv-return-to`), which puts the link back there (`bindReturnPlace`). A
+  review opened again loads twice as a rule, the second time for its
+  refresh, so each load in the first ten seconds is handed the card, and
+  the page puts it there again as it settles, until the reader's own press,
+  wheel or key (`rv-return-left`). The first cut handed it to the first
+  load only, and the refresh's load lost it.
+- **The look.** The name and the range take the link colour, and under the
+  pointer each is underlined on its own, not the space between them or the
+  name's padding.
+
+`test/e2e/review-doc-link.mjs` drives the link, both landings and the way
+back.

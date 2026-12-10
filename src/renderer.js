@@ -335,6 +335,7 @@ function getWebViewer() {
         },
       },
       closeSearch: () => { if (searchState.isOpen) closeSearchBar({ restoreFocus: false }); },
+      openDoc: (request) => openReviewDoc(request),
       // Closing the viewer (GC) → tell main to stop the review auto-refresh.
       onClose: () => {
         if (!suppressViewerEvict) dismissCurrentViewer(); // user ✕ → done with this viewer
@@ -486,6 +487,29 @@ function leaveColumnsForReview() {
 // review:// handler: render the package, open the rendered page, and feed any
 // structural issues back to the agent (the auto-correction loop). column: in
 // the three columns, which the reader was in.
+// A review card's document, its name and lines one link (web-viewer-
+// preload.js, bindDocLinks): it opens in the combined view on those lines,
+// as a click on a path and its line in the terminal does. The card names
+// it from the repository's root, which is where the package lives under
+// (reviewRepoOf in main.js).
+async function openReviewDoc({ path: relPath, line, endLine } = {}) {
+  let pkgPath = '';
+  try { pkgPath = decodeURIComponent(String(openReviewUrl || '').replace(/^review:\/\//i, '')).trim(); } catch {}
+  const rel = String(relPath || '').replace(/^\/+/, '');
+  if (!pkgPath || !rel || !MARKDOWN_EXTENSIONS.test(rel)) return false;
+  const repo = pkgPath.includes('/.git/') ? pkgPath.split('/.git/')[0] : pkgPath.replace(/\/[^/]*$/, '');
+  const filePath = `${repo}/${rel}`;
+  const opened = await getMarkdownViewer().open({
+    filePath,
+    line: Number.isFinite(line) ? line : undefined,
+    endLine: Number.isFinite(endLine) ? endLine : undefined,
+    view: 'column',
+    inColumns: true,
+  });
+  if (opened) { closeWebViewer(); recordViewer('md', filePath); }
+  return opened;
+}
+
 async function renderAndOpenReview(reviewUrl, { column = false } = {}) {
   let pkgPath = '';
   try { pkgPath = decodeURIComponent(reviewUrl.replace(/^review:\/\//i, '')).trim(); } catch {}

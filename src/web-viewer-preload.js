@@ -122,6 +122,8 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     bindEscape();
     bindPageInput();
     bindHint();
+    bindDocLinks();
+    bindReturnPlace();
     load();
     pulseDiffDelta(); // scope 1: pulse new diff lines vs the previous render (host-held baseline)
     // Host pings this when the window regains focus, so agent replies / status
@@ -233,6 +235,88 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     const say = function () { try { ipcRenderer.sendToHost('rv-input'); } catch {} };
     window.addEventListener('pointerdown', say, true);
     window.addEventListener('keydown', say, true);
+  }
+
+  // --- a card's document: its name and lines, one link ---
+  // A card of a markdown file names it and, in a package, the lines it shows.
+  // Together they are one link to the document: the host opens it in the
+  // combined view on those lines (rv-open-doc; renderer.js, openReviewDoc).
+  // A card of the whole diff shows counts, not lines: its name alone links.
+  const MARKDOWN_PATH = /\.(?:md|markdown|mdown)$/i;
+  function bindDocLinks() {
+    document.querySelectorAll('section.card.file[data-path] > h2').forEach(function (h2) {
+      const path = h2.parentElement.getAttribute('data-path') || '';
+      const name = h2.querySelector(':scope > code');
+      if (!MARKDOWN_PATH.test(path) || !name || h2.querySelector('.rv-doc-link')) return;
+      let stat = name.nextSibling;
+      const gap = stat && stat.nodeType === 3 && !stat.data.trim() ? stat : null;
+      if (gap) stat = gap.nextSibling;
+      const range = stat && stat.nodeType === 1 && stat.classList.contains('stat')
+        ? /^L(\d+)-(\d+)$/.exec(stat.textContent.trim()) : null;
+      const link = document.createElement('a');
+      link.className = 'rv-doc-link';
+      link.href = path + (range ? '#L' + range[1] + '-L' + range[2] : '');
+      link.draggable = false;
+      link.dataset.path = path;
+      if (range) { link.dataset.line = range[1]; link.dataset.endLine = range[2]; }
+      h2.insertBefore(link, name);
+      link.appendChild(name);
+      if (range) { if (gap) link.appendChild(gap); link.appendChild(stat); }
+    });
+    document.addEventListener('click', function (e) {
+      const link = e.target && e.target.closest ? e.target.closest('a.rv-doc-link') : null;
+      if (!link) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const line = Number(link.dataset.line);
+      const endLine = Number(link.dataset.endLine);
+      const card = link.closest('section.card.file');
+      try {
+        ipcRenderer.sendToHost('rv-open-doc', {
+          path: link.dataset.path,
+          line: line > 0 ? line : null,
+          endLine: endLine > 0 ? endLine : null,
+          // Where the reader was, for the way back (bindReturnPlace).
+          card: card && card.id ? card.id : '',
+          at: Math.round(link.getBoundingClientRect().top),
+        });
+      } catch {}
+    }, true);
+  }
+
+  // --- back from a card's document: the card where it was ---
+  // The review closed for a card's document (bindDocLinks). Opened again,
+  // the host hands back the card and where its header was on the screen,
+  // and the page puts it there, and again as it settles (its threads drawn,
+  // the columns' width taken), until the reader's own press, wheel or key.
+  function bindReturnPlace() {
+    let timers = [];
+    let given = false;
+    const stop = function () {
+      timers.forEach(clearTimeout);
+      timers = [];
+      // The reader has the page: the host hands the card to no later load.
+      if (given) { given = false; try { ipcRenderer.sendToHost('rv-return-left'); } catch {} }
+    };
+    ipcRenderer.on('rv-return-to', function (_e, place) {
+      timers.forEach(clearTimeout);
+      timers = [];
+      given = true;
+      const card = place && place.card ? document.getElementById(place.card) : null;
+      const head = card && (card.querySelector('h2') || card);
+      if (!head) return;
+      const at = Math.min(Math.max(Number(place.at) || 0, 0), Math.round(window.innerHeight * 0.6));
+      const put = function () {
+        if (!head.isConnected) return;
+        document.documentElement.dataset.rvPlaceGiven = String(Date.now());
+        window.scrollBy(0, head.getBoundingClientRect().top - at);
+      };
+      put();
+      timers = [100, 300, 700, 1200, 2000].map(function (ms) { return setTimeout(put, ms); });
+    });
+    window.addEventListener('pointerdown', stop, true);
+    window.addEventListener('wheel', stop, { capture: true, passive: true });
+    window.addEventListener('keydown', stop, true);
   }
 
   // --- compose: click a line-number gutter cell to comment on that line ---
@@ -2101,6 +2185,10 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       // (bindArming): laid over the cell's own colour, so an added or removed
       // line still shows as one.
       '.md-render .rv-armed{background-image:linear-gradient(rgba(250,204,21,.2),rgba(250,204,21,.2));border-radius:4px}',
+      // A card's document link (bindDocLinks): the name and the lines are
+      // underlined under the pointer, not the space or the name's padding.
+      'a.rv-doc-link,a.rv-doc-link:hover{text-decoration:none}',
+      'a.rv-doc-link:hover code,a.rv-doc-link:hover .stat{text-decoration:underline;text-underline-offset:2px}',
       // (The diff's own background shorthand, .d-split .code.add, outranks a
       // plain class and resets the image; nothing else sets one here.)
       'td.rv-armed{background-image:linear-gradient(rgba(250,204,21,.28),rgba(250,204,21,.28))!important}',

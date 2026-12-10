@@ -509,6 +509,23 @@ function findAnchorForLine(anchors, line) {
   return before[0] || null;
 }
 
+// The blocks a range of source lines covers, in the document's order: each
+// block the range reaches into that holds no smaller block it reaches into,
+// so a paragraph rather than the quote around it, and a list item, nested
+// list and all, when the range takes only its first line. Empty when the
+// range covers no block (blank lines, or past the end).
+function findAnchorsForRange(anchors, from, to) {
+  if (!Array.isArray(anchors) || !Number.isFinite(from)) return [];
+  const lo = Math.min(from, Number.isFinite(to) ? to : from);
+  const hi = Math.max(from, Number.isFinite(to) ? to : from);
+  const reached = anchors.filter((anchor) => anchor.startLine <= hi && anchor.endLine >= lo);
+  const inside = (inner, outer) => inner !== outer
+    && inner.startLine >= outer.startLine && inner.endLine <= outer.endLine
+    && compareAnchor(inner, outer) < 0;
+  // The anchors are in the document's order already (assignAnchors).
+  return reached.filter((anchor) => !reached.some((other) => inside(other, anchor)));
+}
+
 function renderMarkdownDocument(source, imageOptions) {
   const text = String(source == null ? '' : source);
   const env = {};
@@ -524,6 +541,7 @@ function renderMarkdownDocument(source, imageOptions) {
 
 module.exports = {
   findAnchorForLine,
+  findAnchorsForRange,
   getSectionHierarchyForLine,
   renderMarkdownDocument,
 };
