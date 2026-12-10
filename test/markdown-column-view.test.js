@@ -265,9 +265,9 @@ async function run() {
     check('and the button for a table alone, shown when a table is armed', !!bar.querySelector('.md-expand-table') && bar.querySelector('.md-expand-table').hidden);
     check('and no cross: the column is left for the terminal, and the document is not closed from it', !bar.querySelector('.md-full-view-shut')
       && !Array.from(bar.querySelectorAll('button')).some((button) => button.textContent.includes('\u2715')));
-    check('in the bar\'s order: name, guide, then the buttons, the ways out last',
+    check('in the bar\'s order: name, guide, then the buttons, the way out first and the view to go to last, where the band\'s bar has it',
       Array.from(bar.children).map((el) => el.className.split(' ').find((name) => name.startsWith('md-'))).join()
-      === 'md-full-view-title,md-bar-hint,md-full-view-space,md-full-view-paused,md-full-view-pending,md-expand-table,md-copy-body,md-full-view-pages,md-full-view-close',
+      === 'md-full-view-title,md-bar-hint,md-full-view-space,md-full-view-paused,md-full-view-pending,md-full-view-close,md-expand-table,md-copy-body,md-full-view-pages',
       Array.from(bar.children).map((el) => el.className));
   }
   check('as the band\'s own button names this one, under its sign', goesTo(document.querySelector('.md-three-columns')) === 'Three columns: column'

@@ -2397,11 +2397,12 @@ agent could not be typed beside what it was about.
 
 **Each view has one way out, and they lead one way** (`name` in
 `src/full-view.js`): a table alone and an expanded image to the column,
-the column to the terminal. It is the last button in the view's bar, an
-arrow before the sign of where it goes, and Esc with nothing left to back
-out of does the same (`backFromFullView`). The two columns are the
-document's other view, a button of their own in the column's bar, and
-not on a table's: from a table they are two presses away.
+the column to the terminal. It is the first of the buttons in the view's
+bar (the last until 2026-12-10, below), an arrow before the sign of where
+it goes, and Esc with nothing left to back out of does the same
+(`backFromFullView`). The two columns are the document's other view, a
+button of their own in the column's bar, its last, and not on a table's:
+from a table they are two presses away.
 
 **A table opened from the pages is left for the column**
 (`enterTableFocus`). The column it will be left for is made as the table
@@ -2749,13 +2750,20 @@ The two pages (the band at full) have the full views' bar since
 2026-12-09, at the user's word that the three columns' bar sat better: as
 tall, on the same dark ground, with the same buttons and type, and down at
 the window's bottom edge (the band used to stop a few pixels short and
-take the sliver under it into its bar, `.vb-edge-catch`, now gone). Its
-way out is the three columns' too, to the terminal alone, which rolls the
-band up and keeps the page (as Esc and a click on the bar do); ✕, which
-closes the page, is on the bar at the split size and on the rolled-up
-handle. The document's buttons are in the view bar's order, the view to go
-to last before the way out, so going from one view to the other and back
-is one place on the screen. The hub's dot (`src/stream/stream-indicator.js`),
+take the sliver under it into its bar, `.vb-edge-catch`, now gone). At
+full it has no button out (2026-12-10, the user: a click on the bar rolls
+it up, so a button to the terminal is not needed, and the three columns
+are the view to encourage, not the terminal alone): a click on the bar,
+or Esc, rolls the band up and keeps the page, and the bar's hover says
+so. ✕, which closes the page, is on the bar at the split size and on the
+rolled-up handle. Until then a button at the bar's end went to the
+terminal alone, as the three columns' way out does. The view to go to is
+the last button in both bars, in the corner, and the copy button is
+before it in both, so going from one view to the other and back is one
+place on the screen; the three columns' way out, which the pages' bar
+does not have, is before them. With the way out last, as it was, the
+three columns' button would have moved into the corner the columns' way
+out holds, and a second press there would have left for the terminal. The hub's dot (`src/stream/stream-indicator.js`),
 whose corner the bar now covers, is at the bar's end over either view,
 level with the buttons, with room left for it; it and its toasts are
 raised over a full view (`src/top-layer.js`).
@@ -2850,8 +2858,9 @@ hand give it to the page. Esc in the terminal beside the page is the CLI's
 window.
 
 **The bar** has the page's name, the terminal's held output, the count of
-what waits, the outline, the band's page ("Two columns": old beside new)
-and the way out to the terminal alone.
+what waits, the way out to the terminal alone, the outline, and the band's
+page ("Two columns": old beside new) last, where the band's bar has the
+three columns.
 
 **The count is of what is the reader's to act on**, as a document's is
 (`syncFullViewPending`): asked the same day, since a review is some fifteen

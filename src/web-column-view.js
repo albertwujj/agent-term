@@ -222,7 +222,9 @@ function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalSta
     const close = signViewButton(button('md-full-view-close', `${VIEW_NAMES.terminal} (Esc)`, onClose), 'terminal', { back: true });
     const hint = document.createElement('span');
     hint.className = 'md-bar-hint';
-    bar.append(title, hint, space, paused, pending, outline, pages, close);
+    // The way out first, and the view to go to last, in the bar's corner,
+    // where the band's bar has its three columns (full-view.js).
+    bar.append(title, hint, space, paused, pending, close, outline, pages);
     const slot = document.createElement('div');
     slot.className = 'md-full-view-terminal';
     const entry = { host, bar, slot, title, hint, pending, count, send, paused, pausedWords, ground: null };

@@ -178,6 +178,20 @@ try {
     };
   });
   assert.deepEqual(bandSign, { name: 'Three columns', words: '', size: '15x15', inside: true }, 'the band\'s button for the three columns is the view\'s sign, inside the button');
+  // At full the band's bar has no button out: a click on it rolls the band
+  // up, as Esc does. Its three columns are its last button, in the corner
+  // where the columns' bar has the way back to the pages.
+  const placeOf = (selector) => page.evaluate((selector) => {
+    const button = document.querySelector(selector);
+    const bar = button.closest('.vb-bar, .md-full-view-bar');
+    const r = button.getBoundingClientRect();
+    const shown = [...bar.querySelectorAll('button')].filter((b) => !b.hidden && b.getClientRects().length);
+    const last = shown[shown.length - 1];
+    return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), last: last.getAttribute('aria-label') || last.textContent };
+  }, selector);
+  const toColumns = await placeOf('.vb-bar .md-three-columns');
+  const copyInBand = await placeOf('.vb-bar .md-copy-body');
+  assert.equal(toColumns.last, 'Three columns', 'the band\'s bar at full ends with the way to the columns: no button out');
   const onRight = await page.evaluate(() => {
     const article = document.querySelector('.secondary .md-viewer-body');
     const vp = article.parentElement.getBoundingClientRect();
@@ -406,8 +420,8 @@ try {
       })(),
     };
   });
-  assert.deepEqual(bar.buttons, ['copy', 'sign of Two columns', 'arrow and sign of Terminal only'],
-    'the column\'s bar holds the copy button, the two columns, and the terminal as its one way out');
+  assert.deepEqual(bar.buttons, ['arrow and sign of Terminal only', 'copy', 'sign of Two columns'],
+    'the column\'s bar holds the terminal as its one way out, the copy button, and the two columns, last');
   assert.deepEqual(bar.signs, ['15x15 inside in its ink', '15x15 inside in its ink'], 'the two views\' signs are drawn inside their buttons');
   assert.ok(bar.title === DOC && bar.titleShown && !bar.overlap, `and the document's name (${JSON.stringify(bar)})`);
   assert.equal(bar.sizes.length, 1, `the band's buttons there are the bar's size of button: ${bar.sizes}`);
@@ -470,6 +484,15 @@ try {
   await settle();
   b = await block(topOfPage);
   await shot('column-from-button');
+  {
+    const toPages = await placeOf('.md-full-view-bar .md-full-view-pages');
+    const copyInView = await placeOf('.md-full-view-bar .md-copy-body');
+    assert.equal(toPages.last, 'Two columns', 'the column\'s bar ends with the way to the pages');
+    assert.ok(Math.abs(toPages.x - toColumns.x) <= 1 && Math.abs(toPages.y - toColumns.y) <= 1 && Math.abs(toPages.w - toColumns.w) <= 1,
+      `where the band's way to the columns was (${JSON.stringify([toColumns, toPages])})`);
+    assert.ok(Math.abs(copyInView.x - copyInBand.x) <= 1 && Math.abs(copyInView.y - copyInBand.y) <= 1,
+      `and the copy button where it was in the band's (${JSON.stringify([copyInBand, copyInView])})`);
+  }
   assert.ok(b && Math.abs((b.top - b.vpTop) - (onPage.top - onPage.vpTop)) <= 40, `the column opens where the left page was (${JSON.stringify([onPage.top - onPage.vpTop, b && b.top - b.vpTop])})`);
   await page.locator('.md-full-view-close').click();
   await left();

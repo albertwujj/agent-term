@@ -282,7 +282,7 @@ try {
     `and is as wide beside a review as beside a document (${JSON.stringify([beside, s.left.width, s.right.width])})`);
   assert.ok(s.left.left === 0 && s.page.left === s.left.width && s.right.left === s.page.left + s.page.width && s.right.left + s.right.width === s.width,
     `three columns across the window: scrollback, page, terminal (${JSON.stringify([s.left, s.page, s.right])})`);
-  assert.deepEqual(s.bar.slice(-3), ['Outline', 'Two columns', 'Terminal only'], 'the bar has the outline, the way to the band\'s page, and the way out to the terminal');
+  assert.deepEqual(s.bar.slice(-3), ['Terminal only', 'Outline', 'Two columns'], 'the bar has the way out to the terminal, the outline, and the way to the band\'s page, last');
   await shot('02-three-columns');
   console.log('PASS a review opened from a document\'s three columns opens in them, at the terminal\'s same width');
 
@@ -465,9 +465,25 @@ try {
 
   // --- to the band's page and back: the same page, not loaded again ---
   const inColumn = await resizes();
+  const placeOf = (selector) => page.evaluate((selector) => {
+    const button = document.querySelector(selector);
+    const bar = button.closest('.vb-bar, .md-full-view-bar');
+    const r = button.getBoundingClientRect();
+    const shown = [...bar.querySelectorAll('button')].filter((b) => !b.hidden && b.getClientRects().length);
+    const last = shown[shown.length - 1];
+    return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), last: last.getAttribute('aria-label') || last.textContent };
+  }, selector);
+  const toPages = await placeOf('.vb-content .md-full-view-pages');
   await page.locator('.vb-content .md-full-view-pages').click();
   s = await waitFor(async () => { const x = await state(); return !x.column && !x.surface && x.open && x; }, 'the button did not go back to the band\'s page');
   l = await waitFor(async () => { const x = await layout(); return x.width > 900 && x; }, 'the page was not given the window\'s width');
+  // The view to go to is the last button of either bar, in one place: the
+  // band's at full has no button out (a click on the bar rolls it up).
+  const toColumns = await placeOf('.vb-bar .web-three-columns');
+  assert.equal(toPages.last, 'Two columns', 'the columns\' bar ends with the way to the pages');
+  assert.equal(toColumns.last, 'Three columns', 'the band\'s bar at full ends with the way to the columns: no button out');
+  assert.ok(Math.abs(toColumns.x - toPages.x) <= 1 && Math.abs(toColumns.y - toPages.y) <= 1 && Math.abs(toColumns.w - toPages.w) <= 1,
+    `and the one is where the other was (${JSON.stringify([toPages, toColumns])})`);
   assert.equal(l.mark, 7, 'the page is the one that was there: it was not loaded again');
   assert.ok(lineOf(l, 'del old 3').top === lineOf(l, 'add new 3').top, 'side by side again');
   assert.ok(lineOf(l, 'thread on-new').top >= lineOf(l, 'add new 5').bottom - 1, 'a thread still under its line');

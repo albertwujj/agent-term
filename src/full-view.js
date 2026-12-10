@@ -673,7 +673,11 @@ function createFullView(host, { onClose, onPages, onExit, onReattached, onNext, 
     paused.hidden = true;
     const pausedWords = paused.appendChild(document.createElement('span'));
     paused.appendChild(button('Resume', 'md-full-view-resume', 'Show the output that is waiting (Esc in the terminal)', onResume));
-    bar.append(space, paused, pending, pages, close);
+    // The way out before what the document's bar brings (copy, a table
+    // alone) and the view to go to last, in the bar's corner, where the
+    // band's bar has its three columns: going from one view to the other
+    // and back is one place on the screen.
+    bar.append(space, paused, pending, close, pages);
     const kind = column ? COLUMN_CLASS : FOCUS_CLASS;
     // Either view has the terminal in it: beside the column, under a table.
     const slot = terminal ? document.createElement('div') : null;

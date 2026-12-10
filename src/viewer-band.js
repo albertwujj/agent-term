@@ -39,7 +39,6 @@
 // typed. userIsTyping() is that check; the host registers what typing in the
 // terminal means (setTypingProbe) and calls it before its own automatic moves.
 
-const { signViewButton, VIEW_NAMES } = require('./full-view');
 const VIEWER_BAND_STYLE_ID = 'viewer-band-style';
 const SHARE_FRACTION = { major: 0.62, minor: 0.38 };
 // Longer than the md viewer's one-second poll, so edits made back to back
@@ -273,9 +272,7 @@ function ensureBandStyles() {
       transition: color 280ms ease, opacity 220ms ease;
     }
     .vb-close { margin-left: auto; }
-    .vb-btn.vb-to-terminal { display: none; }
     .vb-shell.vb-full:not(.hidden) .vb-btn.vb-close { display: none; }
-    .vb-shell.vb-full:not(.hidden) .vb-btn.vb-to-terminal { display: inline-flex; }
     /* At full the band is the window's page, down to its bottom edge
        (maxOpenHeight), and its bar is the window's bottom bar: the one the
        full views have (src/full-view.js, .md-full-view-bar) in height,
@@ -563,18 +560,18 @@ function createViewerBand({
 
     const closeBtn = makeBtn('✕', closeTitle, () => close());
     closeBtn.classList.add('vb-close');
-    // At full the way out is the three columns' own: to the terminal alone,
-    // the band rolled up with its page kept, as Esc and a click on the bar
-    // do. The page is closed (✕) from the split view and from the rolled-up
-    // handle, where the terminal is already in sight.
-    const toTerminalBtn = signViewButton(makeBtn('', `${VIEW_NAMES.terminal} (Esc)`, () => hide()), 'terminal', { back: true });
-    toTerminalBtn.classList.add('vb-to-terminal');
+    // At full the bar has no button out: a click on it rolls the band up
+    // to the terminal, keeping the page, as Esc does, and its hover says so.
+    // The view a button there offers is the three columns, where the
+    // terminal is beside the page. (A button to the terminal alone was at
+    // the bar's end until 2026-12-10.) The page is closed (✕) from the split
+    // view and from the rolled-up handle, where the terminal is in sight.
 
     // barRight rides between the title and the ✕: a right-side slot for widgets
     // that should sit apart from the (left-aligned) title, e.g. a "copy body".
     hintEl = document.createElement('div');
     hintEl.className = 'vb-hover-hint';
-    bar.append(barLeft, titleEl, hintEl, barRight, closeBtn, toTerminalBtn);
+    bar.append(barLeft, titleEl, hintEl, barRight, closeBtn);
     // A click on the bar moves the band; see bindBarGestures.
     bindBarGestures();
 
