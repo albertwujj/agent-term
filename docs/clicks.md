@@ -12,6 +12,6 @@ Click a reference in terminal output to open it: in the window, your IDE, anothe
 
 ## Inside viewers
 
-**Markdown and reviews.** `Ctrl/Cmd`-click follows a link. A plain click on a link name in a markdown document prepares a comment or an edit instead.
+**Markdown and reviews.** `Ctrl/Cmd`-click follows a link. A plain click on a link name in a markdown document prepares a comment or an edit instead, and in a review a comment.
 
 To reopen a past document or link: `Ctrl/Cmd+Shift+U` lists your recent viewers. It can also find files that never appeared in the terminal ([open a viewer](viewer.md)).
