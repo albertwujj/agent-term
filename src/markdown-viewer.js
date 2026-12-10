@@ -1812,8 +1812,8 @@ function createMarkdownViewer({
       }), 'column');
       columnBtn.classList.add('md-three-columns');
       // In the order the full views' bar has them (src/full-view.js): the
-      // view to go to last, next to the way out, so the two views' buttons
-      // to each other are in one place.
+      // view to go to last, in the bar's corner, with the copy button before
+      // it, so the two views' buttons to each other are in one place.
       band.barRight.append(expandTableBtn, copyBtn.button, columnBtn);
       state.expandTableBtn = expandTableBtn;
       state.copyBtn = copyBtn;
