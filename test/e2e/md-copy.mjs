@@ -82,19 +82,19 @@ try {
   const messageTitle = await copyButton.getAttribute('title');
   // The pointer stays over the button while Control goes down and back up.
   await page.keyboard.down('Control');
-  await page.waitForFunction(() => document.querySelector('.md-copy-body').textContent === '⧉ text · md');
+  await page.waitForFunction(() => document.querySelector('.md-copy-body').textContent === '⧉ document · md');
   assert.ok((await copyButton.getAttribute('title')).startsWith('Copy as Markdown:'));
   await page.keyboard.up('Control');
-  assert.equal(await copyButton.textContent(), '⧉ text');
+  assert.equal(await copyButton.textContent(), '⧉ document');
   assert.equal(await copyButton.getAttribute('title'), messageTitle);
   console.log('PASS Control updates the label and tooltip while the pointer is already over copy');
 
   await page.mouse.move(10, 10);
   await page.keyboard.down('Control');
   await copyButton.hover();
-  assert.equal(await copyButton.textContent(), '⧉ text · md');
+  assert.equal(await copyButton.textContent(), '⧉ document · md');
   await page.keyboard.up('Control');
-  assert.equal(await copyButton.textContent(), '⧉ text');
+  assert.equal(await copyButton.textContent(), '⧉ document');
   console.log('PASS holding Control before hovering also previews Markdown');
 
   const heading = page.locator('.md-viewer-body h2').filter({ hasText: 'Draft' });
@@ -220,7 +220,7 @@ try {
 
   // The whole document, with nothing armed: headings arrive only in the rich flavor.
   await page.evaluate(() => window.viewer.open({ filePath: '/copy-test.md' }));
-  await page.waitForFunction(() => document.querySelector('.md-copy-body').textContent === '⧉ text');
+  await page.waitForFunction(() => document.querySelector('.md-copy-body').textContent === '⧉ document');
   await copyButton.click();
   await page.waitForFunction(() => document.querySelector('.md-copy-body').textContent === '✓');
   const whole = await app.evaluate(({ clipboard }) => ({ text: clipboard.readText(), html: clipboard.readHTML() }));
@@ -251,7 +251,7 @@ try {
     window.getSelection().removeAllRanges();
     return window.viewer.open({ filePath: '/copy-test.md' });
   });
-  await page.waitForFunction(() => document.querySelector('.md-copy-body').textContent === '⧉ text');
+  await page.waitForFunction(() => document.querySelector('.md-copy-body').textContent === '⧉ document');
 
   const imagePoint = async (alt) => {
     // Both panes render the block. Click the image where the pane exposes it.

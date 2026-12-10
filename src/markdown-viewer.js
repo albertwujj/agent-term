@@ -1792,7 +1792,7 @@ function createMarkdownViewer({
     if (band.barRight && !band.barRight.querySelector('.md-copy-body')) {
       const modClick = (isMac() ? '⌘' : 'Ctrl') + '-click';
       const copyBtn = band.makeCopyBtn(
-        'text',
+        'document',
         `Copy without comments: formatted text for Word, Outlook or Teams, and message text (no headings) when pasted as plain text. The whole document, or click a heading first for just its section, a paragraph for just that paragraph. ${modClick}: the markdown source instead, for Reddit or GitHub`,
         (e) => copyDocBody(isFollowModifier(e)),
       );
@@ -6371,7 +6371,9 @@ function createMarkdownViewer({
     const sel = state.activeSelection;
     if (sel && sel.selectedText && !sel.cell) return { label: 'selection', src: sel.selectedText, raw: true };
     const target = state.activeTarget;
-    if (!target) return { label: 'text', src: state.sourceText || '' };
+    // The whole is named as the parts are, by how much it is: "document"
+    // (it was "text" until 2026-12-10, which every scope's copy is).
+    if (!target) return { label: 'document', src: state.sourceText || '' };
     const lines = String(state.sourceText || '').split('\n');
     const tag = (target.tagName || '').toUpperCase();
     if (/^H[1-6]$/.test(tag)) {

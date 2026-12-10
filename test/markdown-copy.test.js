@@ -7,7 +7,7 @@
 // emphasis, lists, code, tables, links), and a selection cut from the rendered
 // article. The modifier variant → the markdown source of the same scope, text
 // only; ⌘C on an armed block → the same copy from the keyboard. The bar
-// button's label names the scope before the click and returns to "text" when
+// button's label names the scope before the click and returns to "document" when
 // the target clears.
 
 const { JSDOM } = require('jsdom');
@@ -132,29 +132,29 @@ async function run() {
   await viewer.open({ filePath: '/fake/doc.md' });
   await sleep(30);
 
-  check('button starts as the whole text', copyBtn().textContent === '⧉ text', copyBtn().textContent);
+  check('button starts as the whole document', copyBtn().textContent === '⧉ document', copyBtn().textContent);
   const messageTitle = copyBtn().title;
   for (const [name, flag] of [['Control', 'ctrlKey'], ['Meta', 'metaKey'], ['Alt', 'altKey']]) {
     const event = new dom.window.KeyboardEvent('keydown', { key: name, [flag]: true, bubbles: true, cancelable: true });
     document.dispatchEvent(event);
     check(`${name} previews Markdown in the visible label and tooltip`,
-      copyBtn().textContent === '⧉ text · md' && copyBtn().title.startsWith('Copy as Markdown:'), copyBtn().textContent);
+      copyBtn().textContent === '⧉ document · md' && copyBtn().title.startsWith('Copy as Markdown:'), copyBtn().textContent);
     check(`${name} preview leaves the key available to the app`, !event.defaultPrevented);
     key({ key: name }, 'keyup');
     check(`${name} release restores the normal copy label and tooltip`,
-      copyBtn().textContent === '⧉ text' && copyBtn().title === messageTitle, copyBtn().textContent);
+      copyBtn().textContent === '⧉ document' && copyBtn().title === messageTitle, copyBtn().textContent);
   }
   {
     key({ key: 'Control', ctrlKey: true });
     key({ key: 'Alt', ctrlKey: true, altKey: true });
     key({ key: 'Control', altKey: true }, 'keyup');
-    check('releasing one modifier keeps Markdown preview while another is held', copyBtn().textContent === '⧉ text · md');
+    check('releasing one modifier keeps Markdown preview while another is held', copyBtn().textContent === '⧉ document · md');
     window.dispatchEvent(new dom.window.Event('blur'));
-    check('losing window focus resets the preview without a keyup', copyBtn().textContent === '⧉ text' && copyBtn().title === messageTitle);
+    check('losing window focus resets the preview without a keyup', copyBtn().textContent === '⧉ document' && copyBtn().title === messageTitle);
     copyBtn().dispatchEvent(new dom.window.PointerEvent('pointerenter', { ctrlKey: true }));
-    check('hover recovers a modifier held before focus returned', copyBtn().textContent === '⧉ text · md');
+    check('hover recovers a modifier held before focus returned', copyBtn().textContent === '⧉ document · md');
     copyBtn().dispatchEvent(new dom.window.PointerEvent('pointermove'));
-    check('pointer movement clears a stale modifier', copyBtn().textContent === '⧉ text');
+    check('pointer movement clears a stale modifier', copyBtn().textContent === '⧉ document');
   }
   {
     const text = await pressCopy();
@@ -170,7 +170,7 @@ async function run() {
     key({ key: 'Control', ctrlKey: true });
     check('the tooltip updates during a copy confirmation', copyBtn().title.startsWith('Copy as Markdown:'));
     await sleep(1450);
-    check('the confirmation ends on the current Markdown preview', copyBtn().textContent === '⧉ text · md', copyBtn().textContent);
+    check('the confirmation ends on the current Markdown preview', copyBtn().textContent === '⧉ document · md', copyBtn().textContent);
     key({ key: 'Control' }, 'keyup');
   }
 
@@ -245,7 +245,7 @@ async function run() {
   }
   key({ key: 'Escape' });
   await sleep(10);
-  check('clearing the target returns the button to the whole text', copyLabel() === 'Copy text', copyLabel());
+  check('clearing the target returns the button to the whole document', copyLabel() === 'Copy document', copyLabel());
 
   // Message links must survive both clipboard flavors, including scoped copy.
   currentSource = [
