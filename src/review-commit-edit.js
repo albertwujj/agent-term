@@ -203,10 +203,14 @@ function createCommitEditController(io) {
     if (tag === 'TEXTAREA' || tag === 'INPUT' || (t && t.isContentEditable)) return;
 
     // Esc lets go of an armed block before it is anything else's, as on a
-    // document, where it clears the armed passage first.
+    // document, where it clears the armed passage first. A selection in it
+    // goes too: the page lets go of that (web-viewer-preload.js,
+    // bindEscape), so the key goes on there.
     if (event.key === 'Escape' && armed) {
-      event.preventDefault();
       disarm();
+      const live = window.getSelection && window.getSelection();
+      if (live && !live.isCollapsed && String(live)) return;
+      event.preventDefault();
       return;
     }
 

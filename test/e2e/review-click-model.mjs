@@ -216,14 +216,35 @@ try {
   await hintIs('type to comment');
   await press(await wordIn(PROSE, 'request'), { count: 3 });
   assert.equal(await selection(), 'It was per request before, which the commit says.', 'a triple click in the prose selects the sentence');
+  // A plain click on the selection lets go of it and is a click: the block
+  // arms, as on a document.
+  await press(await wordIn(PROSE, 'before'));
+  assert.equal(await selection(), '', 'a click on the selected sentence lets go of it');
+  assert.deepEqual(await armed(), ['P:The limit is counted'], 'and arms its paragraph');
+  await hintIs('type to comment');
+  await tap('Escape');
+  await press(await wordIn(PROSE, 'request'), { count: 3 });
+  await tap('Escape');
+  await waitFor(async () => (await selection()) === '', 'Esc did not let go of the selected sentence');
+  await hintIs('');
+  await press(await wordIn(PROSE, 'before'));
+  assert.deepEqual(await armed(), ['P:The limit is counted'], 'after Esc, a click on where the sentence was arms its paragraph');
+  await tap('Escape');
   await press(await wordIn(BODY, 'burst'), { count: 2 });
   assert.equal(await selection(), 'burst', 'a double click in the commit message selects the word');
   await hintIs('letters and digits comment · other keys edit');
   await shot('02-commit-word');
   await press(await wordIn(BODY, 'burst'), { count: 3 });
   assert.equal(await selection(), 'A burst of two is let through first.', 'a triple click in the commit message selects the sentence');
+  await press(await wordIn(BODY, 'two'));
+  assert.equal(await selection(), '', 'a click on the selected sentence in the commit message lets go of it');
+  assert.deepEqual(await armed(), ['P:The limit is counted'], 'and arms its paragraph');
+  await hintIs('type to comment');
   await tap('Escape');
-  console.log('PASS a double click selects the word and a triple click the sentence, in the prose and the commit message');
+  await press(await wordIn(BODY, 'burst'), { count: 3 });
+  await tap('Escape');
+  await waitFor(async () => (await selection()) === '', 'Esc did not let go of the selected sentence in the commit message');
+  console.log('PASS a double click selects the word and a triple click the sentence, in the prose and the commit message; a click on it, or Esc, lets go of it');
 
   // --- the commit message: a word arms, a gap edits ---
   await press(await wordIn(BODY, 'window'));

@@ -115,6 +115,33 @@ try {
   check('sentence remains a selection anchor', sentencePayload.threads[0].anchor.wholeBlock, false);
   check('To prompt stays unsent', sentencePayload.toPrompt, true);
 
+  // A plain click on the selected sentence lets go of it and is a click: the
+  // paragraph arms, and a comment is on all of it. Esc lets go of it too,
+  // the browser's own selection with it, so a click there arms as well.
+  const hint = () => page.evaluate(() => [...document.querySelectorAll('.md-bar-hint.on')].map((el) => el.textContent).join('|'));
+  const native = () => page.evaluate(() => String(window.getSelection()));
+  async function single(p) {
+    await page.mouse.move(p.x, p.y);
+    await page.mouse.down({ clickCount: 1 });
+    await page.mouse.up({ clickCount: 1 });
+    await sleep(300);
+  }
+  await open();
+  await triple(await point('bold'));
+  await single(await point('entence,'));
+  check('a click on the selected sentence lets go of it', [await selected(), await native()], ['', '']);
+  check('and arms its paragraph', await hint(), 'type to comment');
+  const whole = (await comment()).threads[0].anchor;
+  check('the comment is on the whole paragraph', whole.wholeBlock, true);
+  await open();
+  await triple(await point('bold'));
+  await page.keyboard.press('Escape');
+  await sleep();
+  check('Esc lets go of the selected sentence, the browser\'s selection too', [await selected(), await native(), await hint()], ['', '', '']);
+  await single(await point('entence,'));
+  check('a click where it was then arms the paragraph', await hint(), 'type to comment');
+  await page.keyboard.press('Escape');
+
   await open();
   await triple(await point('a link'));
   check('triple-clicking link text selects its sentence', await selected(), SENTENCE);

@@ -897,6 +897,17 @@ actions"), and the mark-click strip, and renames "Edit instead".
   (A first cut took only clicks whose whole pixel column lay inside the
   space, against a slot that shifted the line; once nothing moved, that
   precision only made gaps hard to hit.)
+  A plain click on a selection lets go of it and is then a click like any
+  other: on a word it arms the block (2026-12-09). Only the click that made
+  the selection, the last of a double or triple click or a Shift-click,
+  arms the selection itself. Until then every click on a selection armed it
+  again, since the browser drops the selection only after the click, and
+  Esc cleared the armed selection but left the browser's own behind,
+  unseen, for the next click to arm. Nothing but a click on other text let
+  go of a sentence a triple click had selected. The review already let go
+  of it, as a browser does; now it also arms the block, and Esc there
+  also lets go of a selection in the commit message, which had a hidden
+  armed block of its own that Esc took first.
 - **A gap gets a block caret.** The native caret waits just before the space,
   drawn as an amber block (`caret-shape: block`) that covers exactly the space:
   the terminal's cursor on the cell where the next character goes. Nothing is

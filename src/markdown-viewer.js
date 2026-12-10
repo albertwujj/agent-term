@@ -5622,6 +5622,14 @@ function createMarkdownViewer({
     updateSelectionHighlights();
   }
 
+  // The browser's selection goes with the armed one: left behind, unseen
+  // (the page paints its own), the next click on it armed it again.
+  function letGoOfSelection() {
+    const selection = window.getSelection && window.getSelection();
+    if (selection && selection.removeAllRanges) selection.removeAllRanges();
+    clearActiveTarget();
+  }
+
   function hideHint() {
     if (!state.hint) return;
     state.hint.classList.remove('on');
@@ -10779,9 +10787,17 @@ function createMarkdownViewer({
 
     const image = event.target.closest('img');
     if (!image && getCurrentSelectionContext()) {
-      event.preventDefault();
-      activateSelectionFromDom();
-      return;
+      // The click that made the selection, the last of a double or triple
+      // click or a Shift-click, arms it. A plain single click, on it or
+      // anywhere, lets go of it and is a click like any other, as in a
+      // browser and on a review: without that, a click on the selection
+      // only armed it again, and nothing but a click on other text let go.
+      if (event.detail > 1 || event.shiftKey) {
+        event.preventDefault();
+        activateSelectionFromDom();
+        return;
+      }
+      letGoOfSelection();
     }
 
     event.preventDefault();
@@ -11489,7 +11505,8 @@ function createMarkdownViewer({
     if (state.activeCard) return;
     if (event.key === 'Escape' && state.activeTarget) {
       event.preventDefault();
-      clearActiveTarget();
+      if (state.activeSelection) letGoOfSelection();
+      else clearActiveTarget();
       return;
     }
     // Esc cancels the innermost active thing: an open editor reverts before

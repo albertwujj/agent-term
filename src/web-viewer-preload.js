@@ -580,6 +580,15 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   }
 
   function bindArming() {
+    // A plain press on a selection already there: its click lets go of the
+    // selection and is a click like any other, as on a document (a drag's
+    // release, or the click that made the selection, keeps it).
+    let pressOnSelection = null;
+    document.addEventListener('mousedown', function (e) {
+      const sel = window.getSelection && window.getSelection();
+      pressOnSelection = e.button === 0 && e.detail === 1 && !e.shiftKey && sel && !sel.isCollapsed && normWS(String(sel))
+        ? { x: e.clientX, y: e.clientY } : null;
+    }, true);
     document.addEventListener('click', function (e) {
       if (e.button !== 0) return;
       const t = e.target;
@@ -595,7 +604,14 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       if (link) e.preventDefault();
       disarmBlock();
       const sel = window.getSelection && window.getSelection();
-      if (sel && !sel.isCollapsed && normWS(String(sel))) return; // the selection is the target
+      if (sel && !sel.isCollapsed && normWS(String(sel))) {
+        const press = pressOnSelection;
+        const away = press && e.detail === 1 && !e.shiftKey
+          && Math.abs(e.clientX - press.x) <= 3 && Math.abs(e.clientY - press.y) <= 3;
+        if (!away) return; // the selection is the target
+        sel.removeAllRanges();
+        disarmQuote();
+      }
       if (t.closest(CONTROLS)) return;
       const code = t.closest('td.code[data-line][data-side]');
       if (code) {
