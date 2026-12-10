@@ -9,7 +9,7 @@ A plan or a draft written in the viewer often ends up as a message: a Teams post
 **Copy takes what you have clicked.** With nothing clicked, the whole doc. With a heading clicked, the section under it, up to the next heading of the same level. With a paragraph, a list, or a code block clicked, that block. With text selected, the selection, formatting included. Select an embedded image to copy it at full size.
 
 <p align="center">
-<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/copy-states.png"><img src="assets/copy-states.png" width="136" alt="the copy button's four states: ⧉ text with nothing clicked, ⧉ section with a heading clicked, ⧉ paragraph with a paragraph clicked, and ✓ md after a markdown copy"></a>
+<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/copy-states-c6393cc225fe.png"><img src="assets/copy-states-c6393cc225fe.png" width="117" alt="the copy button's four states: ⧉ document with nothing clicked, ⧉ section with a heading clicked, ⧉ paragraph with a paragraph clicked, and ✓ md after a markdown copy"></a>
 </p>
 
 **Markdown, for GitHub or Reddit.** `Ctrl/Cmd`-click the button to copy the markdown source. For a selected image, this copies the source of its containing block.
