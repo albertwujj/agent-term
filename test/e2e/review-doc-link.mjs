@@ -3,7 +3,9 @@
 // review-comments-design.md, "A card's document is a link"). The document
 // opens in the combined view on those lines: each block they cover marked,
 // the span in the column's middle, or a span taller than the screen from its
-// top. A card of code has no such link.
+// top. A file that is not the reviewed version opens with a notice saying
+// why. Opened again, the review has the card where it was. A card of code
+// has no such link.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -159,6 +161,7 @@ try {
       marked: marked.map((el) => (el.textContent.match(/^Paragraph \d+/) || [''])[0]),
       vpTop: v.top, vpHeight: v.height, top, bottom,
       middle: (top + bottom) / 2 - (v.top + v.bottom) / 2,
+      notice: (() => { const n = document.querySelector('.md-review-notice'); return n && !n.hidden ? n.textContent.replace('\u2715', '').trim() : ''; })(),
     };
   });
 
@@ -187,6 +190,7 @@ try {
   assert.equal(d.review, false, 'the review gives the window to the document');
   assert.deepEqual(d.marked, CHANGED.map((k) => `Paragraph ${k}`), 'the blocks the lines cover are marked');
   assert.ok(Math.abs(d.middle) <= 40, `the span is in the column's middle (${Math.round(d.middle)}px off)`);
+  assert.equal(d.notice, '', 'the file is the reviewed version: no notice');
   await shot('01-span-centred');
   console.log('PASS the link opens the document in the combined view, the lines\' blocks marked, in its middle');
 
@@ -218,6 +222,27 @@ try {
     `opened again, the review has the card where it was (link at ${back.at}, pressed at ${pressedAt})`);
   await shot('03-back-in-review');
   console.log('PASS opened again, the review has the card where it was');
+  // --- not the reviewed version: a notice says why ---
+  const noticeFor = async (want, message) => {
+    await takePage();
+    await clickLink(SPAN);
+    return waitFor(async () => { const x = await doc(); return x.open && x.column && x.notice === want && x; }, message);
+  };
+  fs.writeFileSync(path.join(repo, 'docs', 'guide.md'), fs.readFileSync(path.join(repo, 'docs', 'guide.md'), 'utf8')
+    .replace('# Guide\n\n', '# Guide\n\nA paragraph added since the review.\n\n'));
+  await openReview();
+  await noticeFor('Not the reviewed version: it has uncommitted changes, so the lines may differ',
+    'an uncommitted change to the file did not bring the notice');
+  await shot('04-notice-uncommitted');
+  await page.locator('.md-review-notice button').click();
+  await waitFor(async () => (await doc()).notice === '', 'the notice\'s ✕ did not dismiss it');
+  console.log('PASS a file with uncommitted changes opens with a notice saying so, which ✕ dismisses');
+  git('commit', '-qam', 'Add a paragraph to the guide');
+  await openReview();
+  await noticeFor('Not the reviewed version: later commits changed it, so the lines may differ',
+    'a later commit to the file did not bring the notice');
+  console.log('PASS a file a later commit changed opens with a notice saying so');
+
   assert.deepEqual(errors, [], 'no page errors');
   console.log('PASS review-doc-link');
 } finally {

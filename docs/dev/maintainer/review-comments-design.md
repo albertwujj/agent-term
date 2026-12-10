@@ -573,8 +573,20 @@ in the IDE from the terminal, and the review has no reason to differ.
   each block of the range marked, the span centred or, when it is taller
   than the screen, from its top (`md-editing-design.md`, "A click on a line
   in the terminal opens it"). The review gives the window to the document.
-  The lines are the reviewed commit's, and the document is the working
-  tree's, which are the same lines unless the tree has moved on since.
+- **Not the reviewed version.** The lines are the commit's at the tip of
+  the review's range, and the document is the file on disk. When the two
+  differ, the document opens with a notice saying so and why, asked of main
+  beside the open (`review-doc-state`): uncommitted changes to the file
+  (`git diff HEAD`), later commits that changed it (`git diff <tip> HEAD`,
+  the tip in HEAD's history), or a branch the tip is not on. The test is
+  the file itself, `git diff <tip> -- <path>`, not the review's own
+  out-of-date banner, which also counts the review's other files: a later
+  commit that left this file alone leaves its lines where they were. The
+  notice sits in the combined view's top row, where the terminal's sides
+  have their names (`setNotice`, `.md-review-notice`), so it is on the
+  screen when the column opens mid-document, which a banner at the top of
+  the document would not be. It stays until it is dismissed or another
+  document opens.
 - **The way back.** A review opened again starts at its top, and the
   reader who left from a card would have to find it again. So the link
   sends the card and where its link was on the screen; the web viewer keeps
@@ -589,5 +601,5 @@ in the IDE from the terminal, and the review has no reason to differ.
   pointer each is underlined on its own, not the space between them or the
   name's padding.
 
-`test/e2e/review-doc-link.mjs` drives the link, both landings and the way
-back.
+`test/e2e/review-doc-link.mjs` drives the link, both landings, the way
+back, and the notice for an uncommitted and a committed change.

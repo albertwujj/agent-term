@@ -499,6 +499,10 @@ async function openReviewDoc({ path: relPath, line, endLine } = {}) {
   if (!pkgPath || !rel || !MARKDOWN_EXTENSIONS.test(rel)) return false;
   const repo = pkgPath.includes('/.git/') ? pkgPath.split('/.git/')[0] : pkgPath.replace(/\/[^/]*$/, '');
   const filePath = `${repo}/${rel}`;
+  // Asked beside the open: is the file on disk the version the review shows?
+  const asked = window.pty.reviewDocState
+    ? Promise.resolve(window.pty.reviewDocState(pkgPath, rel)).catch(() => null)
+    : Promise.resolve(null);
   const opened = await getMarkdownViewer().open({
     filePath,
     line: Number.isFinite(line) ? line : undefined,
@@ -507,7 +511,20 @@ async function openReviewDoc({ path: relPath, line, endLine } = {}) {
     inColumns: true,
   });
   if (opened) { closeWebViewer(); recordViewer('md', filePath); }
+  const notice = reviewDocNotice(await asked);
+  if (opened && notice) getMarkdownViewer().setNotice(notice, { filePath });
   return opened;
+}
+
+// What the document opened from a review's card says when the file is not
+// the version the review shows (main.js, review-doc-state): why, and that
+// the card's lines may not be the ones on the screen.
+function reviewDocNotice(docState) {
+  if (!docState || !docState.ok || !docState.changed) return '';
+  const why = [];
+  if (docState.uncommitted) why.push('it has uncommitted changes');
+  if (docState.later) why.push(docState.headHasTip ? 'later commits changed it' : 'it differs on the branch you\'re on');
+  return `Not the reviewed version: ${why.join(' and ') || 'it has changed'}, so the lines may differ`;
 }
 
 async function renderAndOpenReview(reviewUrl, { column = false } = {}) {

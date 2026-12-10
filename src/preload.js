@@ -93,6 +93,7 @@ contextBridge.exposeInMainWorld('pty', {
   resolveFileUrl: (path, context) => ipcRenderer.invoke('resolve-file-url', path, context || {}),
   // Render an agent-authored review package (review:// launch) → { ok, htmlPath, issues }.
   renderReviewPackage: (packagePath) => ipcRenderer.invoke('render-review-package', packagePath),
+  reviewDocState: (packagePath, relPath) => ipcRenderer.invoke('review-doc-state', packagePath, relPath),
   // Cheap existence check (no state change) for auto-open of a freshly-printed review:// link.
   reviewPackageExists: (packagePath) => ipcRenderer.invoke('review-package-exists', packagePath),
   // Same, for file:// viewer candidates (the recents list skips links whose file isn't on disk).

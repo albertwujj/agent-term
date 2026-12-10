@@ -210,6 +210,44 @@ function ensureStyles() {
       --md-landing: #dfe4eb;
       --md-queued: #e2e7ee;
     }
+    /* A notice over the document from where it was opened (setNotice): in the
+       view's top row, where the terminal's sides have their names, so it is
+       on the screen when the column opens mid-document. */
+    .md-review-notice {
+      position: absolute;
+      top: 1px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 6;
+      max-width: calc(100% - 48px);
+      box-sizing: border-box;
+      height: 17px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 0 2px 0 9px;
+      border: 1px solid #e6c97a;
+      border-radius: 999px;
+      background: #fff3d1;
+      color: #6e4600;
+      font: 500 12px system-ui, -apple-system, "Segoe UI", sans-serif;
+      white-space: nowrap;
+    }
+    .md-review-notice[hidden],
+    .md-viewer-scroll.md-table-focus .md-review-notice { display: none; }
+    .md-review-notice-text { overflow: hidden; text-overflow: ellipsis; }
+    .md-review-notice-text::before { content: '\\26A0\\FE0E  '; }
+    .md-review-notice button {
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      line-height: 1;
+      padding: 0 5px;
+      cursor: pointer;
+      opacity: 0.65;
+    }
+    .md-review-notice button:hover { opacity: 1; }
     .md-viewer-scroll {
       flex: 1 1 auto;
       /* Flex items default to min-height:auto (won't shrink below content), which
@@ -9189,9 +9227,41 @@ function createMarkdownViewer({
     return true;
   }
 
+  // A notice over the document from where it was opened: a review's card
+  // whose lines are not this file's as it stands (renderer.js,
+  // openReviewDoc). For the document at filePath only, and until it is
+  // dismissed or another document opens.
+  function setNotice(text, { filePath } = {}) {
+    if (!state.scroll || (filePath && filePath !== state.filePath)) return false;
+    if (!state.notice) {
+      const el = document.createElement('div');
+      el.className = 'md-review-notice';
+      el.setAttribute('role', 'status');
+      const words = document.createElement('span');
+      words.className = 'md-review-notice-text';
+      const dismiss = document.createElement('button');
+      dismiss.type = 'button';
+      dismiss.textContent = '\u2715';
+      dismiss.setAttribute('aria-label', 'Dismiss');
+      dismiss.addEventListener('mousedown', (event) => { event.preventDefault(); event.stopPropagation(); });
+      dismiss.addEventListener('click', (event) => { event.stopPropagation(); clearNotice(); });
+      el.addEventListener('mousedown', (event) => event.stopPropagation());
+      el.append(words, dismiss);
+      state.scroll.appendChild(el);
+      state.notice = el;
+    }
+    state.notice.firstChild.textContent = text || '';
+    state.notice.hidden = !text;
+    return !!text;
+  }
+  function clearNotice() {
+    if (state.notice) state.notice.hidden = true;
+  }
+
   // Drop everything the viewer holds for the doc it shows; the new token
   // retires that doc's poll.
   function resetForNextDoc() {
+    clearNotice();
     fullscreenViewer.close(false);
     exitFullView({ restore: false, follows: true });
     const token = ++state.openToken;
@@ -11733,6 +11803,7 @@ function createMarkdownViewer({
     focusFullView: () => { if (fullViewState()) focusViewer(); },
     // The three columns are what is shown (no table over them).
     isColumnView: () => !!state.columnFocus && !state.tableFocus,
+    setNotice,
     // The terminal in the view has something else to say in the view's bar
     // (terminalComments.state).
     terminalChanged: () => syncFullViewPending(),

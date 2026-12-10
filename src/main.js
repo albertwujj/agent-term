@@ -5148,6 +5148,39 @@ async function pollOpenReview(w) {
   }
 }
 
+// A review card's document (renderer.js, openReviewDoc): is the file on disk
+// the version the review shows, at the tip of its range? When not, why: its
+// uncommitted changes, later commits, or a branch the tip is not on. The
+// tip is read as review.py reads it (the range's right end, HEAD when bare).
+ipcMain.handle('review-doc-state', async (event, packagePath, relPath) => {
+  try {
+    const pkg = String(packagePath || '');
+    const rel = String(relPath || '').replace(/^\/+/, '');
+    if (!/\.md$/i.test(pkg) || !rel || rel.split('/').includes('..')) return { ok: false };
+    const fmText = await catFile(pkg);
+    const fm = ((fmText || '').match(/^---\n([\s\S]*?)\n---/) || [, ''])[1];
+    const range = (fm.match(/^\s*range:\s*(\S+)/m) || [, ''])[1];
+    if (!range) return { ok: false };
+    const tip = range.replace('...', '..').split('..').pop().trim() || 'HEAD';
+    const repo = reviewRepoOf(pkg);
+    const t = shellEscape(tip);
+    const r = shellEscape(rel);
+    const res = await posixSh(`cd ${shellEscape(repo)} || exit 9
+git cat-file -e ${shellEscape(`${tip}:${rel}`)} 2>/dev/null || { echo absent; exit 0; }
+git diff --quiet ${t} -- ${r}; c=$?
+git diff --quiet HEAD -- ${r}; u=$?
+git diff --quiet ${t} HEAD -- ${r}; l=$?
+git merge-base --is-ancestor ${t} HEAD; a=$?
+echo "$c $u $l $a"`);
+    const out = String(res.stdout || '').trim();
+    if (res.code !== 0 || !/^\d+ \d+ \d+ \d+$/.test(out)) return { ok: false };
+    const [c, u, l, a] = out.split(' ').map(Number);
+    return { ok: true, tip, changed: c === 1, uncommitted: u === 1, later: l === 1, headHasTip: a === 0 };
+  } catch (err) {
+    return { ok: false, error: err && err.message };
+  }
+});
+
 ipcMain.handle('render-review-package', async (event, packagePath) => {
   try {
     const pkg = String(packagePath || '');
