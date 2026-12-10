@@ -327,10 +327,14 @@ function ensureStyles() {
     .${FOCUS_CLASS} > .md-full-view-bar { grid-column: 1; grid-row: 3; }
     .md-full-view-terminal:empty { display: none; }
     /* 32 px: buttons of 23 with 4.5 above and below. (39 until 2026-12-09,
-       a band heavier than its few buttons.) */
+       a band heavier than its few buttons.) The session's hue is a line
+       along its top, as along the band's (viewer-band.js, .vb-bar), so the
+       pages and the three columns have one bar; drawn in the bar's own top
+       pixel, it moves neither the bar nor its buttons. */
     .md-full-view-bar {
       display: flex; align-items: center; flex: 0 0 auto; gap: 10px;
       min-height: 26px; padding: 4.5px 10px; background: #30343c; color: #f0f2f5;
+      box-shadow: inset 0 1px 0 var(--at-hue, rgba(100, 116, 139, 0.85));
       font: 13px system-ui, sans-serif;
     }
     .md-full-view-bar .md-bar-hint { padding: 0 2px; font-size: 13px; }

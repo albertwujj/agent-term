@@ -257,6 +257,8 @@ async function run() {
   {
     const bar = document.querySelector('.md-full-view-bar');
     const band = document.querySelector('.vb-bar');
+    check('the column\'s bar has the session\'s hue along its top, as the band\'s has',
+      /\.md-full-view-bar \{[^}]*box-shadow: inset 0 1px 0 var\(--at-hue/.test(document.getElementById('md-full-view-style').textContent));
     check('the document\'s name is in the column\'s bar', (bar.querySelector('.md-full-view-title') || {}).textContent === '\u200e/fake/column.md'
       && bar.querySelector('.md-full-view-title').title === '/fake/column.md', (bar.querySelector('.md-full-view-title') || {}).textContent);
     check('with the band\'s copy button, moved there', !!bar.querySelector('.md-copy-body') && !band.querySelector('.md-copy-body'));

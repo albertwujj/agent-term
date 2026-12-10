@@ -2767,6 +2767,16 @@ than its three or four buttons needed (the user asked for it narrower;
 was squeezed). The image's bar (`src/fullscreen-viewer.js`) is the same
 size, and the dot is raised over it too and has room at its end, which
 it lacked before: the image used to cover it.
+
+The full views' bar has the session's hue along its top since
+2026-12-10, as the band's bar always had: the user found the line on the
+pages' bar and not on the three columns', a document's or a review's,
+which share the bar. Without it, going from the pages to the columns
+changed the bar after all. It is drawn in the bar's top pixel (an inset
+shadow, where the band's is a border with a pixel under the buttons to
+match), so the bar keeps its 32 px and its buttons stay where they were.
+The image's bar has none: it sits on the image's dark ground, where the
+band never is.
 In code, "column" is still the document's column in that view
 (`md-column-focus`, `enterColumnFocus`, `isColumnView`), which it is.
 
