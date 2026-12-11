@@ -3273,10 +3273,13 @@ reference "is not in the terminal's output", the words for output that is
 gone. The user met it on 2026-12-10; that day the journal had the reply
 51 seconds before the terminal had the message. A press on a reply of the
 turn under way, while the agent is at work (`agentWorking`), is now told
-the reference is not in the terminal yet (`buildViaTerminal`). The
-contract also asks the agent to write that reply last. Not done: holding
-the row back until the reference is there, which needs the terminal's
-output watched for it; and the review page, whose row has the same gap.
+the reference is not in the terminal yet (`buildViaTerminal`). That is
+the net under the agent's own order, which agent-threads' contract now
+sets: it prints what it says under the reference first and writes the
+reply after it, since text printed in a turn is in the terminal before the
+tool that follows runs. Not done: holding the row back until the reference
+is there, which needs the terminal's output watched for it; and the review
+page, whose row says the old words in the same gap.
 
 ## Open questions
 
