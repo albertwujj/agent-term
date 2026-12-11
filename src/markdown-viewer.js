@@ -26,7 +26,7 @@ const { createViewerBand } = require('./viewer-band');
 const { createUnseenTracker, elementIsShown } = require('./viewer-updates');
 const { createComposer, toPromptAction, shiftModEnterLabel, modKeyLabel, isModKey, isMac, isPasteCommentShortcut } = require('./comment-ui');
 const { AGENT_THREADS_CLONE_PROMPT } = require('./loop-install');
-const { threadAwaitsAgent, threadIsAnswered, threadHasBeenAnswered } = require('./agent-journal');
+const { threadAwaitsAgent, threadIsAnswered, threadHasBeenAnswered, passageToCome } = require('./agent-journal');
 const { threadRefText, threadRefNumber } = require('./thread-ref');
 const {
   isPlainCommentKey,
@@ -939,6 +939,8 @@ function ensureStyles() {
       text-underline-offset: 2px;
     }
     .md-thread-via:hover { text-decoration-color: currentColor; }
+    /* Not a way yet: the thread has no number, or the agent has still to
+       print what the row leads to (md-thread-via-coming). */
     span.md-thread-via {
       color: #64748b;
       text-decoration: none;
@@ -8412,8 +8414,11 @@ function createMarkdownViewer({
       who.className = `md-anno-who${mine ? ' md-anno-who--after' : ''}`;
       who.textContent = 'agent';
       text.append(who);
-      // A reply whose matter is in the terminal may have no words here.
-      const said = clean(reply.body) || (reply.via === 'terminal' ? 'in the terminal' : '');
+      // A reply whose matter is in the terminal may have no words here: the
+      // line says where, and that it is still coming while it is
+      // (buildViaTerminal).
+      const where = () => (viaTerminalToCome(thread, reply, threadRefNumber(thread.ref)) ? 'coming in the terminal' : 'in the terminal');
+      const said = clean(reply.body) || (reply.via === 'terminal' ? where() : '');
       text.append(document.createTextNode(said));
       text.setAttribute('data-md-message-index', msgs.indexOf(reply));
     }
@@ -8587,17 +8592,39 @@ function createMarkdownViewer({
   // in what the terminal still holds. From the pages the column opens on
   // the thread for it, the terminal beside it (toColumns). A thread with
   // no number, or a page with no terminal, has the words alone.
-  // The agent writes this message (`msg`) before the passage: its journal
-  // has the reply while the turn runs, and the terminal has the reference
-  // only once the agent's closing words are printed, which end the turn. A
-  // press in between is told so (2026-12-10: it was told the reference was
-  // not in the terminal's output, as of output that is gone, for the best
-  // part of a minute before the passage came).
+  //
+  // The agent writes this message before it prints what it says there, or
+  // after: the order is its own. Until the thread's reference has reached
+  // the terminal the row says the passage is coming and leads nowhere; from
+  // then it is the way there (agent-journal.js, passageToCome, from what
+  // the window knows of its terminal: renderer.js, terminalPassages). The
+  // thread layer is drawn again when that changes (terminalPassagesChanged).
+  // (2026-12-10: a row that showed at once was told, when pressed, that the
+  // reference was not in the terminal's output, for the best part of a
+  // minute before the passage came.)
+  function viaTerminalToCome(thread, msg, number) {
+    if (!terminalRefs || typeof terminalRefs.passages !== 'function') return false;
+    let known = null;
+    try { known = terminalRefs.passages(); } catch {}
+    if (!known) return false;
+    const arrivedAt = (known.arrived && known.arrived[number]) || 0;
+    return passageToCome(thread, msg, { workingSince: known.workingSince, arrivedAt });
+  }
   function buildViaTerminal(thread, msg) {
     const number = threadRefNumber(thread.ref);
     const can = !!number && !!terminalRefs && typeof terminalRefs.reveal === 'function';
-    const el = document.createElement(can ? 'button' : 'span');
+    const coming = can && viaTerminalToCome(thread, msg, number);
+    const el = document.createElement(can && !coming ? 'button' : 'span');
     el.className = 'md-thread-via';
+    if (coming) {
+      el.classList.add('md-thread-via-coming');
+      el.textContent = 'Coming in the terminal';
+      el.title = `${threadRefText(number)} is not in the terminal yet`;
+      // A press where the way will be is not one on the card, which folds.
+      el.addEventListener('mousedown', (event) => event.stopPropagation());
+      el.addEventListener('click', (event) => { event.preventDefault(); event.stopPropagation(); });
+      return el;
+    }
     el.textContent = 'In the terminal';
     if (!can) return el;
     el.type = 'button';
@@ -8613,13 +8640,7 @@ function createMarkdownViewer({
       };
       let found = false;
       try { found = !!terminalRefs.reveal(number, { toColumns }); } catch {}
-      if (found) return;
-      const store = state.threadStore;
-      const turn = store && Number.isFinite(store.turn) ? store.turn : 0;
-      const coming = !!msg && msg.turn === turn && agentWorking();
-      showToast(coming
-        ? `${threadRefText(number)} is not in the terminal yet: the agent is still writing`
-        : `${threadRefText(number)} is not in the terminal's output`);
+      if (!found) showToast(`${threadRefText(number)} is not in the terminal's output`);
     });
     return el;
   }
@@ -11903,6 +11924,9 @@ function createMarkdownViewer({
     // The agent's turn started or ended: a sent edit answered in it gives
     // way once the turn ends (isUnconsumedEditThread).
     agentWorkingChanged: () => { if (state.shell && band.isOpen()) scheduleThreadLayerRender(); },
+    // What the window knows of its terminal changed (renderer.js,
+    // terminalPassages): a row that waited for its passage may have it.
+    terminalPassagesChanged: () => { if (state.shell && band.isOpen()) scheduleThreadLayerRender(); },
     // A press on the terminal beside the document settles a comment being
     // written in it as a click elsewhere in the document does (renderer.js).
     restOpenComment: () => { if (state.shell && band.isOpen()) settleActiveCardForClick(); },

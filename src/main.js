@@ -760,6 +760,7 @@ let lastAgentOutputTime = 0;
 // finishing then for the nudge's quiet period (job-watch.js).
 let ptyStartedAt = 0;
 let progressBarOn = false;
+let agentAtWorkOn = false; // computeIsAtWork, as last sent to the window
 let progressInterval = null;
 // PTY quiet for >this → considered idle (no progress bar / isWorking=false
 // in stream snapshots). Bumped from 1.5s to 5s because Claude's "thinking"
@@ -993,6 +994,19 @@ function refreshTooltip() {
 function computeIsWorking() {
   return isAgentWorking({ iconLocked, now: Date.now(), lastPtyOutputTime,
     lastTypingTime, titleWorking: titleActivity.working,
+    idleMs: PROGRESS_IDLE_MS, userQuietMs: USER_QUIET_MS });
+}
+
+// The same with the user's typing left out of it. computeIsWorking calls the
+// window idle while they type, so that their own echo does not show as work.
+// That drops in the middle of the agent's turn whenever they type a word to
+// it, and what the agent has yet to print is still to come then: a thread's
+// reply that leads to the terminal waits by this one (renderer.js,
+// terminalPassages). Typing to an idle agent can read as work here where the
+// CLI's title does not say; nothing is waited for from before that began.
+function computeIsAtWork() {
+  return isAgentWorking({ iconLocked, now: Date.now(), lastPtyOutputTime,
+    lastTypingTime: 0, titleWorking: titleActivity.working,
     idleMs: PROGRESS_IDLE_MS, userQuietMs: USER_QUIET_MS });
 }
 
@@ -1890,6 +1904,7 @@ function updateProgressBar() {
   const isWorking = computeIsWorking();
   if (turnTracker.update(isWorking, titleActivity.working, Date.now())) onTurnEnded();
   if (isWorking !== progressBarOn && streamClient) streamClient.activityChanged();
+  const atWorkFlipped = computeIsAtWork() !== agentAtWorkOn;
   if (isWorking && !progressBarOn) {
     try { mainWindow.setProgressBar(2, { mode: 'indeterminate' }); } catch {}
     progressBarOn = true;
@@ -1901,6 +1916,8 @@ function updateProgressBar() {
     progressBarOn = false;
     renderAndPushIconicBitmaps();
     syncChromeState();
+  } else if (atWorkFlipped) {
+    syncChromeState();
   }
 }
 
@@ -1910,11 +1927,13 @@ function updateProgressBar() {
 function syncChromeState() {
   if (!mainWindow || !mainWindow.webContents) return;
   const isWorking = computeIsWorking();
+  agentAtWorkOn = computeIsAtWork();
   const payload = {
     hue: lockedHue,
     cli: detectedCli || null,
     prompt: firstPrompt || null,
     isWorking,
+    isAtWork: agentAtWorkOn,
     lock: lockState,
     jobs: jobsState,
     heldReports: heldReportsState,

@@ -1,8 +1,9 @@
 // A thread the agent took to the terminal, in the REAL src/markdown-viewer.js
 // under jsdom: its row in the document is the way to the passage in the
-// terminal and says nothing twice, and a reference pressed in the terminal
-// shows its thread (viewer.showThread). The terminal's side, and the two
-// together in the app, are test/e2e/md-terminal-thread.mjs.
+// terminal and says nothing twice, says the passage is coming until the
+// agent has printed it, and a reference pressed in the terminal shows its
+// thread (viewer.showThread). The terminal's side, and the two together in
+// the app, are test/e2e/md-terminal-thread.mjs.
 
 const { JSDOM } = require('jsdom');
 
@@ -74,10 +75,12 @@ const noop = () => {};
 const reveals = [];
 let inTerminal = true; // the reference is still in the terminal's output
 const toasts = [];
-let working = false; // the agent is at work on a turn
+// What the window knows of its terminal (renderer.js, terminalPassages):
+// when the agent's work under way began, and when each reference arrived.
+let known = { workingSince: 0, arrived: {} };
 const viewer = createMarkdownViewer({
-  terminalRefs: { reveal: (number) => { reveals.push(number); return inTerminal; } },
-  agentWorking: () => working,
+  terminalRefs: { reveal: (number) => { reveals.push(number); return inTerminal; }, passages: () => known },
+  agentWorking: () => false,
   readMarkdownFile: async () => ({ success: true, path: '/fake/plan.md', content: FIXTURE, mtimeMs: 1, size: FIXTURE.length }),
   statMarkdownFile: async () => ({ success: true, mtimeMs: 1, size: FIXTURE.length }),
   submitMarkdownThreads: async () => ({ success: true, data: store }),
@@ -133,25 +136,44 @@ async function run() {
   click(row('t-there').querySelector('.md-thread-via'));
   await sleep(20);
   check('output that is gone is said, by the reference', toasts.join('|') === 'anchor:14 is not in the terminal\'s output', toasts);
-  // The agent's reply is in its journal before the message that carries the
-  // reference is in the terminal: until the turn ends, the passage is still
-  // to come, not gone.
+  // The agent wrote the reply (ts 20) before it printed what it says: while
+  // it is at work the row says the passage is coming, and leads nowhere.
+  const via = (id) => row(id).querySelector('.md-thread-via');
+  const terminalIs = async (next) => { known = next; viewer.terminalPassagesChanged(); await sleep(40); };
   toasts.length = 0;
-  working = true;
-  click(row('t-there').querySelector('.md-thread-via'));
+  reveals.length = 0;
+  await terminalIs({ workingSince: 15, arrived: {} });
+  check('a passage the agent has yet to print is said to be coming',
+    via('t-there').tagName === 'SPAN' && via('t-there').textContent === 'Coming in the terminal'
+      && via('t-there').classList.contains('md-thread-via-coming') && via('t-there').title === 'anchor:14 is not in the terminal yet',
+    [via('t-there').tagName, via('t-there').textContent, via('t-there').title]);
+  click(via('t-there'));
   await sleep(20);
-  check('a passage the agent has not written yet is said to be coming',
-    toasts.join('|') === 'anchor:14 is not in the terminal yet: the agent is still writing', toasts);
-  toasts.length = 0;
-  click(row('t-settled'));
+  check('and is not a way yet', reveals.length === 0 && toasts.length === 0, [reveals, toasts]);
+  // The user sent their word at 10: a reference printed at 5 was for an
+  // earlier reply on the thread.
+  await terminalIs({ workingSince: 15, arrived: { 14: 5 } });
+  check('a reference printed before the user sent their word is not this passage',
+    via('t-there').textContent === 'Coming in the terminal', via('t-there').textContent);
+  await terminalIs({ workingSince: 15, arrived: { 14: 5, 9: 26 } });
+  check('nor is another thread\'s reference', via('t-there').textContent === 'Coming in the terminal', via('t-there').textContent);
+  await terminalIs({ workingSince: 15, arrived: { 14: 26 } });
+  check('printed, the row is the way there',
+    via('t-there').tagName === 'BUTTON' && via('t-there').textContent === 'In the terminal' && via('t-there').title === 'Show anchor:14 in the terminal',
+    [via('t-there').tagName, via('t-there').textContent]);
+  // Printed first and replied to after is the same: nothing to wait for.
+  await terminalIs({ workingSince: 15, arrived: { 14: 18 } });
+  check('printed before the reply was written, it is the way from the start', via('t-there').tagName === 'BUTTON', via('t-there').tagName);
+  // A reply from before the work under way is not waited for again.
+  await terminalIs({ workingSince: 25, arrived: {} });
+  check('a reply from before the work under way is not waited for', via('t-there').tagName === 'BUTTON', via('t-there').tagName);
+  // The agent stopped without printing it: the row is plain, and says so
+  // when pressed.
+  await terminalIs({ workingSince: 0, arrived: {} });
+  check('once the agent stops, nothing is coming', via('t-there').tagName === 'BUTTON' && via('t-there').textContent === 'In the terminal', via('t-there').textContent);
+  click(via('t-there'));
   await sleep(20);
-  click(row('t-settled').querySelector('.md-thread-via'));
-  await sleep(20);
-  check('one from an earlier turn is gone, whatever the agent is at now',
-    toasts.join('|') === 'anchor:9 is not in the terminal\'s output', toasts);
-  click(row('t-settled'));
-  await sleep(20);
-  working = false;
+  check('and a press says it is not there', toasts.join('|') === 'anchor:14 is not in the terminal\'s output', toasts);
   inTerminal = true;
   toasts.length = 0;
   reveals.length = 0;

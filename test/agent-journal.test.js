@@ -7,6 +7,7 @@ const {
   threadAwaitsAgent,
   threadIsAnswered,
   threadHasBeenAnswered,
+  passageToCome,
   threadHasAgentEvents,
 } = require('../src/agent-journal');
 
@@ -172,6 +173,73 @@ check('the repoints key moves with a repoint and with nothing else', () => {
   // A second repoint, or the same quote on another thread, moves it.
   assert.notStrictEqual(repointsKey([repoint, JSON.stringify({ thread: 't1', anchor: { snippet: 'again' }, ts: 40 })].join('\n')), one);
   assert.notStrictEqual(repointsKey(JSON.stringify({ thread: 't2', anchor: { snippet: 'the new wording' }, ts: 20 })), one);
+});
+
+// A reply that leads to the terminal, and whether what it leads to has been
+// printed there. The user sent their word at 100 and the agent wrote the
+// reply at 200, in work that began at 150.
+const led = (messages = [], journal = []) => {
+  const t = mergeStoreWithJournal({ threads: [{ id: 't1', ref: 14, messages }] }, journal.map((e) => ({ thread: 't1', ...e }))).threads[0];
+  const vias = t.messages.filter((m) => m.via === 'terminal');
+  return { t, via: vias[vias.length - 1], vias };
+};
+const asked = { author: 'user', body: 'Per request, or per session?', ts: 100, turn: 3 };
+
+check('a passage is to come until the reference is printed, in either order', () => {
+  const { t, via } = led([asked], [{ via: 'terminal', ts: 200, turn: 3 }]);
+  assert.strictEqual(passageToCome(t, via, { workingSince: 150, arrivedAt: 0 }), true);
+  assert.strictEqual(passageToCome(t, via, { workingSince: 150, arrivedAt: 260 }), false, 'printed after the reply');
+  assert.strictEqual(passageToCome(t, via, { workingSince: 150, arrivedAt: 180 }), false, 'printed before the reply');
+  assert.strictEqual(passageToCome(t, via, { workingSince: 150, arrivedAt: 100 }), false, 'in the same instant as the word');
+});
+
+check('a reference printed before the user sent their word is an earlier passage', () => {
+  const { t, via } = led([asked], [{ via: 'terminal', ts: 200, turn: 3 }]);
+  assert.strictEqual(passageToCome(t, via, { workingSince: 150, arrivedAt: 90 }), true);
+});
+
+check('nothing is to come once the agent stops, or from before its work began', () => {
+  const { t, via } = led([asked], [{ via: 'terminal', ts: 200, turn: 3 }]);
+  assert.strictEqual(passageToCome(t, via, { workingSince: 0, arrivedAt: 0 }), false, 'not at work');
+  assert.strictEqual(passageToCome(t, via, { workingSince: 250, arrivedAt: 0 }), false, 'written in earlier work');
+  assert.strictEqual(passageToCome(t, via), false, 'a window that knows nothing of its terminal');
+});
+
+check('another send does not touch it: the store\'s turn is not asked', () => {
+  // A second thread sent while the first waits moves the store's turn on.
+  const { t, via } = led([asked], [{ via: 'terminal', ts: 200, turn: 3 }]);
+  assert.strictEqual(via.turn, 3);
+  assert.strictEqual(passageToCome(t, via, { workingSince: 150, arrivedAt: 0 }), true);
+});
+
+check('a word added while the agent worked on the thread does not move what was asked', () => {
+  // Printed at 180, between the two words; the reply at 200 answers both.
+  const more = { author: 'user', body: 'And the default?', ts: 190, turn: 4 };
+  const { t, via } = led([asked, more], [{ via: 'terminal', ts: 200, turn: 4 }]);
+  assert.strictEqual(passageToCome(t, via, { workingSince: 150, arrivedAt: 180 }), false);
+  // A draft the user has not sent is not what was asked.
+  const draft = { author: 'user', body: 'Not sent.', ts: 50 };
+  const second = led([draft, asked], [{ via: 'terminal', ts: 200, turn: 3 }]);
+  assert.strictEqual(passageToCome(second.t, second.via, { workingSince: 150, arrivedAt: 60 }), true);
+});
+
+check('each reply on a thread waits for the passage after its own word', () => {
+  // Asked at 100, answered in the terminal (printed at 260); asked again at
+  // 300, and the reply at 400 waits for a reference printed since 300.
+  const again = { author: 'user', body: 'And per tenant?', ts: 300, turn: 4 };
+  const { t, vias } = led([asked, again], [{ via: 'terminal', ts: 200, turn: 3 }, { via: 'terminal', ts: 400, turn: 4 }]);
+  assert.strictEqual(vias.length, 2);
+  const known = { workingSince: 350, arrivedAt: 260 };
+  assert.strictEqual(passageToCome(t, vias[0], known), false, 'the first, from earlier work');
+  assert.strictEqual(passageToCome(t, vias[1], known), true, 'the second, still to come');
+  assert.strictEqual(passageToCome(t, vias[1], { workingSince: 350, arrivedAt: 420 }), false);
+});
+
+check('only a reply that leads to the terminal waits for one', () => {
+  const { t } = led([asked], [{ body: 'Per session.', ts: 200, turn: 3 }]);
+  const said = t.messages[t.messages.length - 1];
+  assert.strictEqual(passageToCome(t, said, { workingSince: 150, arrivedAt: 0 }), false);
+  assert.strictEqual(passageToCome(t, t.messages[0], { workingSince: 50, arrivedAt: 0 }), false, 'the user\'s own word');
 });
 
 console.log(`agent-journal: ${passed} checks passed`);

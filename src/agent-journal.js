@@ -149,6 +149,45 @@ function threadHasBeenAnswered(t) {
   return msgs.some((m) => m && m.author === 'agent');
 }
 
+// When the user sent what an agent's message answers: the first of their
+// sent words since the agent spoke before it, or 0 when it answers none. The
+// first, not the last: a word added while the agent was at work on the
+// thread does not move it.
+function askedAt(t, msg) {
+  const msgs = Array.isArray(t && t.messages) ? t.messages : [];
+  let i = msgs.indexOf(msg) - 1;
+  while (i >= 0 && msgs[i] && msgs[i].author === 'agent') i -= 1;
+  let asked = 0;
+  for (; i >= 0; i -= 1) {
+    const m = msgs[i];
+    if (!m || m.author === 'agent') break;
+    if (Number.isFinite(m.turn) && Number.isFinite(m.ts)) asked = m.ts;
+  }
+  return asked;
+}
+
+// Is what a `via: terminal` reply leads to still to come? The agent says it
+// in the terminal under the thread's reference, in the same stretch of work
+// as it writes the reply, before the reply or after it: the order is its
+// own (contract.md). `terminal` is what the window knows of its terminal:
+// workingSince, when the agent's work under way began (0 when it is not at
+// work; renderer.js, terminalPassages), and arrivedAt, when the reference's
+// row last reached the terminal (0 when none has; ref-line-watch.js).
+//
+// To come: the reply was written in the work under way, and the reference
+// has not reached the terminal since the user sent what the reply answers.
+// What was printed before that word belongs to an earlier reply. Each reply
+// is judged from those facts alone, so the answer is the same whichever of
+// the journal and the terminal is read first, and another thread sent
+// meanwhile changes nothing here. Once the agent stops, nothing more is
+// coming: the reply is from before the next work begins, and is not waited
+// for again.
+function passageToCome(t, msg, { workingSince = 0, arrivedAt = 0 } = {}) {
+  if (!msg || msg.author !== 'agent' || msg.via !== 'terminal') return false;
+  if (!(workingSince > 0) || !Number.isFinite(msg.ts) || msg.ts < workingSince) return false;
+  return !(arrivedAt > 0 && arrivedAt >= askedAt(t, msg));
+}
+
 // Has the agent said or set anything on this thread? What seals a thread
 // against Discard: journal events mean the agent has it, even when the
 // store's own messages are still wholly the user's.
@@ -156,4 +195,4 @@ function threadHasAgentEvents(events, threadId) {
   return Array.isArray(events) && events.some((e) => e.thread === threadId);
 }
 
-module.exports = { journalPathForStore, parseJournal, repointsKey, mergeStoreWithJournal, threadAwaitsAgent, threadIsAnswered, threadHasBeenAnswered, threadHasAgentEvents };
+module.exports = { journalPathForStore, parseJournal, repointsKey, mergeStoreWithJournal, threadAwaitsAgent, threadIsAnswered, threadHasBeenAnswered, passageToCome, threadHasAgentEvents };

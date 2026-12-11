@@ -68,6 +68,7 @@ const { gitDiffSidePath } = require('./git-diff-header');
 const { userIsTyping, setTypingProbe, setUserAway } = require('./viewer-band');
 const { createTerminalDock } = require('./terminal-dock');
 const { createRefLineLight } = require('./ref-line-light');
+const { createRefLineWatch } = require('./ref-line-watch');
 const { raise } = require('./top-layer');
 
 // Custom title-bar / chrome bar — replaces the old session-banner row and
@@ -85,6 +86,12 @@ streamIndicator.init();
 // Is the agent at work on a turn? A document's sent edit answered in the
 // turn keeps its marks until the turn ends (markdown-viewer.js).
 let agentWorking = false;
+// The same with the user's typing left out of it (main.js, computeIsAtWork),
+// and when the work under way began. A thread's reply that leads to the
+// terminal waits by this one: what the agent has yet to print is still to
+// come while the user types a word to it.
+let agentAtWork = false;
+let atWorkSince = 0;
 window.pty.onChromeState((payload) => {
   chromeBar.update(payload);
   currentCli = (payload && payload.cli) || null;
@@ -92,6 +99,12 @@ window.pty.onChromeState((payload) => {
   if (working !== agentWorking) {
     agentWorking = working;
     if (markdownViewer) markdownViewer.agentWorkingChanged();
+  }
+  const atWork = !!(payload && payload.isAtWork);
+  if (atWork !== agentAtWork) {
+    agentAtWork = atWork;
+    if (atWork) atWorkSince = Date.now();
+    terminalPassagesChanged();
   }
   // A CLI is starting here: the launcher strip has done its job.
   if (currentCli) launcherBand.destroy();
@@ -313,6 +326,7 @@ function getWebViewer() {
       // as a document's does.
       terminalRefs: {
         reveal: (number, options) => revealThreadRefInTerminal(number, options),
+        passages: () => terminalPassages(),
         pageInput: () => pageInputInView(),
       },
       terminalComments: {
@@ -1419,7 +1433,21 @@ const terminalDock = createTerminalDock({
 // review's own process: 'rv-input', pageInputInView). A wheel is reading
 // and leaves it. What is the terminal's keeps it: the terminal at home, a
 // side, the comment on its output, the search in it.
-const refLight = createRefLineLight({ terminal, onChange: (marker) => terminalDock.light(marker) });
+const refWatch = createRefLineWatch({ terminal });
+const refLight = createRefLineLight({ terminal, watch: refWatch, onChange: (marker) => terminalDock.light(marker) });
+refWatch.onChange(terminalPassagesChanged);
+// What this window knows of its terminal, for a thread's reply that leads
+// there (agent-journal.js, passageToCome): when the agent's work under way
+// began, 0 when it is not at work, and when each thread's reference last
+// reached the terminal, by its number. A view reads it when it draws a
+// thread, and is told when either changes.
+function terminalPassages() {
+  return { workingSince: agentAtWork ? atWorkSince : 0, arrived: refWatch.arrivals() };
+}
+function terminalPassagesChanged() {
+  try { if (markdownViewer) markdownViewer.terminalPassagesChanged(); } catch {}
+  try { if (webViewer) webViewer.terminalPassagesChanged(); } catch {}
+}
 function readerInPage(e) {
   const target = e && e.target;
   if (!target || !target.closest || !target.closest('.vb-shell')) return;
@@ -5319,9 +5347,11 @@ function getMarkdownViewer() {
         send: (options) => submitTerminalCommentBatch(options),
         resume: () => cancelTerminalFreeze('view-bar'),
       },
-      // A thread the agent took to the terminal: the way to its passage.
+      // A thread the agent took to the terminal: the way to its passage,
+      // and whether the passage is there yet.
       terminalRefs: {
         reveal: (number, options) => revealThreadRefInTerminal(number, options),
+        passages: () => terminalPassages(),
       },
       preflightMarkdownRunbook: (payload) => window.pty.mdRunbookPreflight(payload),
       requestRunbookClone: () => window.pty.mdRunbookClone(),

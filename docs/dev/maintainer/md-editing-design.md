@@ -3143,8 +3143,10 @@ used to stand in before its status.
 about a thread in the terminal with the reference alone on a line, its own
 paragraph, and replies in the thread with `--terminal`. Beside a document or
 a review, the rows after that line are at full contrast and the rest stays
-faint (`src/ref-line-light.js` finds the line; `light` in
-`src/terminal-dock.js` draws it). The reference itself stays faint (the
+faint (`src/ref-line-watch.js` finds the line, `src/ref-line-light.js`
+keeps which one the light starts after, and `light` in
+`src/terminal-dock.js` draws it; the watch came out of the light on
+2026-12-11, for a reply that waits on the same line, below). The reference itself stays faint (the
 user's call: it carries nothing to read). The light goes when the reader is
 back in the page: a press or a key there, on the window for a document,
 `rv-input` from a review's page; a wheel is reading and leaves it. It is
@@ -3264,49 +3266,106 @@ writes it (`--occurrence N`) and `md/threads.py` prints it. Images are
 still found by `src` alone, the first that has it. The review page places
 its own threads and is unchanged. `test/e2e/md-repeated-block-thread.mjs`.
 
-## The way to the terminal before the passage is there (2026-12-10)
+## A reply that leads to the terminal waits for its passage (2026-12-11)
 
 The agent writes a `--terminal` reply while it works, and says the rest in
-its closing message, which reaches the terminal when the turn ends. In
-between, the thread's row was there and a press on it was told the
-reference "is not in the terminal's output", the words for output that is
-gone. The user met it on 2026-12-10; that day the journal had the reply
-some 43 seconds before the terminal had the message's first line. A press
-on a reply of the
-turn under way, while the agent is at work (`agentWorking`), is now told
-the reference is not in the terminal yet (`buildViaTerminal`).
+its closing message. The thread's row showed at once, and a press on it in
+between was told the reference "is not in the terminal's output", the words
+for output that is gone. The user met it on 2026-12-10: the journal had the
+reply some 43 seconds before the terminal had the message's first line.
 
-The order is the agent's, and agent-threads' contract sets it (the user,
-2026-12-10): the reply is written last, with the words ready, and the
-reference line and what is said are printed at once after it. The time
-left between the row and the reference is the agent's thinking after the
-call: about a second in that day's session when it went straight to its
-words, about eight when it thought first, 43 in the case the user met.
-The press's words cover it. The other order, everything printed first and
-the reply written after, leaves no gap; the user chose against it because
-the tool call that writes the reply then comes under the passage and is
-lit with it. If the gap proves too long, the tool can print the reference
-line itself as it writes the reply (`threadRefLine` would have to take the
-CLI's mark for a tool's output).
+Two rules for the agent's order were written into agent-threads' contract
+and withdrawn: everything printed first and the reply after, then the reply
+last and the print at once. The user did not want them (2026-12-11): they
+take away from when the agent may reply. The design is theirs. The agent
+replies whenever it decides to use the terminal. The row says "Coming in
+the terminal" and leads nowhere until the thread's reference is printed,
+and is "In the terminal" from then. One watch on the terminal keeps what it
+has seen, in place of a poll. The contract says the order is the agent's,
+in a sentence.
 
-Looked at and left as they are, on the user's ask to simplify:
+**The watch** (`ref-line-watch.js`). What found the row to light the
+terminal from is now the window's one watch on its terminal, and the light
+(`ref-line-light.js`) reads it, with its floor. The watch keeps each row
+that holds a reference alone under a marker, with the thread's number and
+when the row was first read, and answers when a number's row last reached
+the terminal. A row trimmed out of the scrollback keeps its time: it was
+printed. A row drawn again with something else gives its time back: it was
+a line the CLI was still writing, read as a reference before the rest of
+its sentence came. Short of that a number's time only moves forward.
 
-- **The light from a reference line** (`ref-line-light.js`). The reply
-  cannot start the light in its place: it is written before the passage,
-  so nothing is there to light when it lands. The watching of the
-  terminal's writes stays, and is what brings the reader to the passage
-  as it is printed.
-- **The row drawn by the app from the reference line**, with no
-  `--terminal` from the agent. A resumed session prints its old reference
-  lines again, and a thread's state must not change because the terminal
-  was drawn again.
-- **Output held for a comment on the terminal** keeps a reference printed
-  meanwhile out of the terminal. The view's bar already says the terminal
-  is paused, with the way to resume it, so the press has no words of its
-  own for it.
+It counts nothing. A count of a thread's prints against a count of its
+replies was looked at and left: a terminal drawn again prints every old
+reference again, and one whose history was compacted away has fewer than
+the journal has replies, so a count is wrong in both directions.
 
-Not done: holding the row back until the reference is there, and the
-review page, whose row says the old words in the same gap.
+**The rule** (`agent-journal.js`, `passageToCome`), one for a document's
+row (`buildViaTerminal`) and a review's (`paintVia`, from what the window
+sends its page: `rv-passages`). The passage is to come when the reply was
+written in the agent's work under way, and the thread's reference has not
+reached the terminal since the user sent what the reply answers.
+
+- **Its own number.** Another thread sent or answered meanwhile changes
+  nothing for this one. The store's turn, which every send moves on, is not
+  asked. (The press's "not yet" words of 2026-12-10 went by the turn, and a
+  second send would have ended them; they are gone with the press.)
+- **Since the user's word.** A reference printed before it belongs to an
+  earlier reply on the thread. The word is the first the user sent since
+  the agent last spoke there, so one added while the agent worked does not
+  move it.
+- **In the work under way.** Once the agent stops, nothing more is coming:
+  the row is "In the terminal", and a press says the reference is not in
+  the terminal's output. A reply from before the next work began is not
+  waited for again.
+
+Each row is read off those facts whenever one of them changes (the journal's
+poll, the watch, the agent starting or stopping), and is not switched by
+events. So it is the same whichever of the journal and the terminal is read
+first, and whichever of the reply and the print the agent did first. For
+one reply the facts only move one way: the reference's time forward, and
+the work under way to its end.
+
+**Whose clocks.** The user's word is stamped by main at the send and the
+reference's arrival by the window when the row is read: one clock, the
+app's. The reply's own time is the agent's (`journal.py`), which under WSL
+can differ from the app's. It is asked one thing, whether the reply is
+from the work under way; read wrong, the row is the plain one of before,
+not a passage shown as there.
+
+**At work.** `isWorking` calls the window idle while the user types, so
+that their echo does not show as work. That drops in the middle of the
+agent's turn whenever the user types a word to it, as this user does. The
+row goes by the same predicate with the typing left out (`main.js`,
+`computeIsAtWork`; `isAtWork` in the chrome state).
+
+**Held output.** While the terminal's output is held for a comment on it, a
+reference printed meanwhile has not reached the terminal. The row waits,
+which is what the screen shows, and has its way when the output is let go.
+
+Limits, each on the side of the plain row early or "Coming" until the agent
+stops, none of a wrong thread:
+
+- A terminal drawn again from the top while a reply waits (a CLI on a
+  resize) prints the thread's earlier passage again, and the row takes it
+  for the new one.
+- The agent's output still for five seconds in the middle of its turn (a
+  permission prompt) reads as a stop. The reply is then from before the
+  work under way, and the row is the plain one.
+- A reference the agent does not print alone on a line never arrives: the
+  row says "Coming" until the agent stops.
+- Two windows on one document each go by their own terminal.
+
+Still left out: the row drawn by the app from the reference line, with no
+`--terminal` from the agent. A resumed session prints its old reference
+lines again, and a thread's state must not change because the terminal was
+drawn again.
+
+Tests: `test/ref-line-light.test.js` (the watch's arrivals with the light),
+`test/agent-journal.test.js` (the rule), `test/markdown-terminal-thread.test.js`
+(a document's row), `test/e2e/md-terminal-passage-coming.mjs` (the real
+app: a second thread sent meanwhile, an earlier passage on the thread, the
+agent stopping) and `test/e2e/review-terminal-thread.mjs` (a review's row).
+Not run on Windows, and with no CLI but a shell standing in for one.
 
 ## Open questions
 

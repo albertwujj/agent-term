@@ -205,6 +205,15 @@ function createWebViewer({
   const workingObserver = new MutationObserver(() => pushWorkingState(false));
   workingObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
+  // What the window knows of its terminal, for a thread's row that leads
+  // there (renderer.js, terminalPassages): the page cannot see the terminal,
+  // and says by this whether the passage is still to come. Sent when it
+  // changes and on each load.
+  function pushTerminalPassages() {
+    if (!view || !terminalRefs || typeof terminalRefs.passages !== 'function') return;
+    try { view.send('rv-passages', terminalRefs.passages()); } catch {}
+  }
+
   function ensureNavButtons() {
     if (navReady) return;
     backBtn = band.makeBtn('◀', 'Back', () => { try { view && view.goBack(); } catch {} });
@@ -538,6 +547,7 @@ function createWebViewer({
       refreshNav();
       try { view.insertCSS(GUEST_SCROLLBAR_CSS).catch(() => {}); } catch {}
       pushWorkingState(true);
+      pushTerminalPassages();
       column.pageLoaded();
       sendShownThread();
       sendReturnPlace();
@@ -885,6 +895,7 @@ function createWebViewer({
     reload,
     pingRefresh,
     agentWrote,
+    terminalPassagesChanged: pushTerminalPassages,
     close: () => band.close(),
     hide: () => band.hide(),
     withdraw: () => band.withdraw(),

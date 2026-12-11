@@ -36,7 +36,7 @@ const { findSentenceRange } = require('./sentence-selection');
 const { createSymbolScan } = require('./review-symbol-scan');
 const { parseEditEnvelope, buildEnvelopeDiffNode } = require('./edit-marks');
 const { confirmBody, isConfirmMessage, pendingConfirm } = require('./decision-confirm');
-const { threadAwaitsAgent, threadIsAnswered } = require('./agent-journal');
+const { threadAwaitsAgent, threadIsAnswered, passageToCome } = require('./agent-journal');
 const { installWebViewerPreloadCommon } = require('./web-viewer-preload-common');
 const { elementIsShown } = require('./viewer-updates');
 
@@ -139,6 +139,10 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     ipcRenderer.on('rv-lead', function (_e, said) { leadArrived(said); });
     ipcRenderer.on('rv-reveal-result', function (_e, r) {
       if (r && !r.found) toast('anchor:' + r.number + ' is not in the terminal\'s output');
+    });
+    ipcRenderer.on('rv-passages', function (_e, known) {
+      terminalPassages = known && typeof known === 'object' ? known : null;
+      document.querySelectorAll('.rv-via').forEach(paintVia);
     });
     // A thread's reference pressed in the terminal (web-viewer.js
     // showThread): its card, opened, in the middle of the page and pulsed,
@@ -1316,6 +1320,32 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   }
   // Render, then (only when pulse && a prior render exists) highlight the delta. Always refresh
   // the baseline so the next refresh diffs against what is on screen now.
+  // A reply the agent wrote with the way to the terminal: its row, as a
+  // document's thread has (markdown-viewer.js, buildViaTerminal). Until the
+  // thread's reference has reached the terminal the row says the passage is
+  // coming and cannot be pressed; from then it is the way there
+  // (agent-journal.js, passageToCome). What the window knows of its
+  // terminal is sent here (rv-passages), and each row is drawn again by it.
+  let terminalPassages = null;
+  function paintVia(btn) {
+    const said = btn._rvSaid;
+    if (!said) return;
+    const ref = said.thread.ref;
+    const known = terminalPassages;
+    const coming = !!ref && !!known && passageToCome(said.thread, said.msg, {
+      workingSince: known.workingSince,
+      arrivedAt: (known.arrived && known.arrived[ref]) || 0,
+    });
+    // Written only where it differs: this runs for every row whenever the
+    // terminal prints a reference.
+    const words = coming ? 'Coming in the terminal' : 'In the terminal';
+    const title = !ref ? '' : coming ? 'anchor:' + ref + ' is not in the terminal yet' : 'Show anchor:' + ref + ' in the terminal';
+    if (btn.textContent !== words) btn.textContent = words;
+    if (btn.title !== title) btn.title = title;
+    if (btn.disabled !== (coming || !ref)) btn.disabled = coming || !ref;
+    btn.classList.toggle('rv-via-waiting', coming);
+  }
+
   let wantThread = '';
   function showWantedThread() {
     if (!wantThread || !store) return;
@@ -1701,10 +1731,9 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       // What the agent said in the terminal: a row that leads to it, under
       // the thread's reference (as a document's thread has,
       // markdown-viewer.js buildViaTerminal).
+      // What it says and whether it can be pressed is paintVia's.
       const via = m.author === 'agent' && m.via === 'terminal'
-        ? '<button type="button" class="rv-via" data-act="via"'
-          + (t.ref ? ' title="Show anchor:' + esc(String(t.ref)) + ' in the terminal"' : ' disabled') + '>'
-          + 'In the terminal</button>'
+        ? '<button type="button" class="rv-via" data-act="via" data-rv-msg="' + i + '"></button>'
         : '';
       if (via && !String(m.body || '').trim()) {
         return '<div class="rv-msg rv-agent rv-via-msg"><span class="rv-who">Agent</span>' + via + '</div>';
@@ -1821,10 +1850,12 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     const commentBtn = div.querySelector('[data-act=comment]');
     if (commentBtn) commentBtn.onclick = function () { openReply(div, t.id); };
     div.querySelectorAll('[data-act=via]').forEach(function (btn) {
+      btn._rvSaid = { thread: t, msg: (t.messages || [])[Number(btn.dataset.rvMsg)] };
+      paintVia(btn);
       btn.addEventListener('mousedown', function (e) { e.stopPropagation(); });
       btn.onclick = function (e) {
         e.preventDefault(); e.stopPropagation();
-        if (!t.ref) return;
+        if (!t.ref || btn.disabled) return;
         try { ipcRenderer.sendToHost('rv-reveal-ref', t.ref, t.id); } catch {}
       };
     });
@@ -2123,6 +2154,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       // The row to the terminal: a link's look, as the thread's actions.
       '.rv-via{background:none;border:0;padding:0;margin:0;font:inherit;color:#0969da;cursor:pointer}',
       '.rv-via:hover{text-decoration:underline}.rv-via[disabled]{color:#6e7781;cursor:default;text-decoration:none}',
+      // Not a way yet: no number, or the agent has still to print the passage (rv-via-waiting).
       '.rv-thread.rv-answered{border-left-color:#8c959f}',
       '.rv-thread.rv-answered.rv-collapsed{padding:2px 9px;opacity:.66}',
       '.rv-resolved-head{display:block;width:100%;text-align:left;background:none;border:0;padding:1px 0;',

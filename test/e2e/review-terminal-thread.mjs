@@ -325,6 +325,34 @@ try {
   assert.equal((await state()).count, '', 'nothing waits on the reader');
   console.log('PASS settled, the outcome follows the way there');
 
+  // --- the reply first: the row waits for what it leads to ---
+  // The user asks again, and the agent, at work, writes the reply with the
+  // way there before it prints what it says (the order is its own). The
+  // page cannot see the terminal: the window tells it what it knows
+  // (rv-passages), as main tells the window that the agent is at work.
+  const rows = () => inReview(`[...document.querySelectorAll('.rv-thread[data-rv-tid="on-window"] .rv-via')]
+    .map((via) => (via.disabled ? 'off ' : 'on ') + via.textContent + (via.classList.contains('rv-via-waiting') ? ' (waiting)' : ''))`);
+  const untilRows = (want, what) => waitFor(async () => { const got = await rows(); return got && got.join('|') === want.join('|'); }, what);
+  {
+    const store = readStore();
+    store.turn = (store.turn || 1) + 1;
+    store.threads[0].messages.push({ author: 'user', body: 'And per tenant?', ts: Date.now(), turn: store.turn });
+    fs.writeFileSync(STORE, JSON.stringify(store));
+  }
+  await send('chrome-state', { cli: 'agent', isWorking: true, isAtWork: true });
+  await sleep(200);
+  journal({ thread: 'on-window', via: 'terminal', turn: 2 });
+  await send('rv-comments-changed').catch(() => {});
+  await inReview('(() => { const h = document.querySelector(\'.rv-thread[data-rv-tid="on-window"] .rv-resolved-head\'); if (h) h.click(); return 1; })()');
+  await untilRows(['on In the terminal', 'off Coming in the terminal (waiting)'], 'the new reply does not wait for its passage, or the earlier one lost its way');
+  await inReview('document.querySelectorAll(\'.rv-thread[data-rv-tid="on-window"] .rv-via\')[1].click()');
+  await sleep(300);
+  assert.equal((await card()).toast.length, 0, 'a press on the waiting row says nothing: the row has said it');
+  await page.evaluate(() => window.pty.write('R=anchor; echo; echo "$R:1"; echo; echo "Per tenant: each has its own thirty."\r'));
+  await untilRows(['on In the terminal', 'on In the terminal'], 'printed, the row is not the way there');
+  await send('chrome-state', { cli: 'agent', isWorking: false, isAtWork: false });
+  console.log('PASS a reply written before its passage waits for it, and is the way there once it is printed');
+
   assert.deepEqual(errors, [], 'no page errors');
   console.log('PASS review-terminal-thread');
 } finally {

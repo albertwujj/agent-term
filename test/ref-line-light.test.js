@@ -1,10 +1,15 @@
-// Where the terminal is lit from beside a view (src/ref-line-light.js): the
-// first row since the reader was last in the page that holds a thread's
-// reference alone, as the agent prints it before what it says about that
-// thread (contract.md, Thread or terminal).
+// The window's watch on its terminal for a thread's reference alone on a row
+// (src/ref-line-watch.js), as the agent prints it before what it says about
+// that thread (contract.md, Thread or terminal), and the two things that
+// read it: where the terminal is lit from beside a view
+// (src/ref-line-light.js), the first such row since the reader was last in
+// the page; and when each thread's reference last reached the terminal,
+// which a thread's row that leads there waits for (src/agent-journal.js,
+// passageToCome).
 
 const assert = require('assert');
 const { createRefLineLight } = require('../src/ref-line-light');
+const { createRefLineWatch } = require('../src/ref-line-watch');
 const { threadRefLine } = require('../src/thread-ref');
 
 let passed = 0;
@@ -63,9 +68,21 @@ function fakeTerminal({ rows = 6, keep = 1000 } = {}) {
 function lit({ rows, keep } = {}) {
   const term = fakeTerminal({ rows, keep });
   const told = [];
-  const light = createRefLineLight({ terminal: term, onChange: (m) => told.push(m ? m.line : null) });
+  const watch = createRefLineWatch({ terminal: term });
+  const light = createRefLineLight({ terminal: term, watch, onChange: (m) => told.push(m ? m.line : null) });
   const from = () => { light.scanNow(); const m = light.from(); return m ? m.line : null; };
   return { term, light, from, told };
+}
+
+// The watch alone, on a clock the test moves.
+function watched({ rows, keep } = {}) {
+  const term = fakeTerminal({ rows, keep });
+  const clock = { at: 100 };
+  const watch = createRefLineWatch({ terminal: term, now: () => clock.at });
+  let told = 0;
+  watch.onChange(() => { told += 1; });
+  const at = (number) => { watch.scanNow(); return watch.arrivedAt(number); };
+  return { term, watch, clock, at, told: () => told };
 }
 
 check('a reference alone on its row, with the marks a CLI keeps around it', () => {
@@ -103,7 +120,8 @@ check('the reader back in the page puts it out, and what was written lights noth
 check('output from before it started lights nothing', () => {
   const term = fakeTerminal();
   term.write('anchor:14', '', 'An old question.');
-  const light = createRefLineLight({ terminal: term });
+  const watch = createRefLineWatch({ terminal: term });
+  const light = createRefLineLight({ terminal: term, watch });
   term.write('more output');
   light.scanNow();
   assert.strictEqual(light.from(), null);
@@ -152,6 +170,78 @@ check('the alternate screen is not read', () => {
   term.write('anchor:3', '');
   light.scanNow();
   assert.strictEqual(light.from(), null);
+});
+
+// --- when a thread's reference reached the terminal ---
+
+check('a reference alone on its row arrives when it is read, one in a sentence does not', () => {
+  const { term, clock, at, told } = watched();
+  assert.strictEqual(at(14), 0);
+  term.write('Worked 3 comments, anchor:9 among them. One needs you:', '', 'anchor:14', '', 'Per request, or per session?');
+  assert.strictEqual(at(14), 100);
+  assert.strictEqual(at(9), 0, 'named in passing');
+  assert.strictEqual(told(), 1);
+  clock.at = 200;
+  term.write('more output');
+  assert.strictEqual(at(14), 100, 'read again, it arrived when it first did');
+  assert.strictEqual(told(), 1, 'and nothing is told for a look that changed nothing');
+});
+
+check('printed again, its time moves forward, and each number has its own', () => {
+  const { term, watch, clock, at } = watched();
+  term.write('anchor:14', '', 'First question.');
+  assert.strictEqual(at(14), 100);
+  clock.at = 300;
+  term.write('anchor:15', '', 'Another thread.', 'anchor:14', '', 'The same thread again.');
+  assert.strictEqual(at(14), 300);
+  assert.strictEqual(at(15), 300);
+  assert.deepStrictEqual(watch.arrivals(), { 14: 300, 15: 300 });
+});
+
+check('a row still being written, read as a reference, takes its time back', () => {
+  const { term, clock, at } = watched();
+  term.write('anchor:1', 'spinner');
+  const row = term.row('anchor:1');
+  assert.strictEqual(at(1), 100);
+  clock.at = 150;
+  term.redraw(row, 'anchor:14');
+  assert.strictEqual(at(1), 0, 'it was never thread 1\'s');
+  assert.strictEqual(at(14), 150);
+  term.redraw(row, 'anchor:14 is about the timeout');
+  assert.strictEqual(at(14), 0, 'nor a reference at all');
+});
+
+check('a row trimmed out of the scrollback was printed: its time stays', () => {
+  const { term, watch, clock, at } = watched({ rows: 3, keep: 8 });
+  term.write('anchor:2', '', 'a');
+  assert.strictEqual(at(2), 100);
+  clock.at = 400;
+  term.write('b', 'c', 'd', 'e', 'f', 'g', 'h', 'i');
+  assert.strictEqual(term.row('anchor:2'), -1, 'trimmed away');
+  assert.strictEqual(at(2), 100);
+  assert.deepStrictEqual(watch.arrivals(), { 2: 100 });
+});
+
+check('what was there before the watch began has not arrived', () => {
+  const term = fakeTerminal();
+  term.write('anchor:14', '', 'An old question.');
+  const watch = createRefLineWatch({ terminal: term, now: () => 100 });
+  term.write('more output');
+  watch.scanNow();
+  assert.strictEqual(watch.arrivedAt(14), 0);
+  assert.deepStrictEqual(watch.arrivals(), {});
+});
+
+check('the reader back in the page puts the light out and leaves the arrival', () => {
+  const term = fakeTerminal();
+  const watch = createRefLineWatch({ terminal: term, now: () => 100 });
+  const light = createRefLineLight({ terminal: term, watch });
+  term.write('anchor:14', '', 'Which one?');
+  light.scanNow();
+  assert.ok(light.from() != null);
+  light.clear();
+  assert.strictEqual(light.from(), null);
+  assert.strictEqual(watch.arrivedAt(14), 100);
 });
 
 console.log(`\n${passed} passed`);
