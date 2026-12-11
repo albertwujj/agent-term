@@ -34,4 +34,4 @@ In markdown, if you have a comment, reply or edit waiting to send, following a f
 
 Clicking the bar at the band's bottom edge resizes it too. Hover over the bar and its right end names what each click does.
 
-<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/viewer-bar-hint.png"><img src="assets/viewer-bar-hint.png" width="599" alt="the pointing hand over the viewer's bottom bar at the split size, the bar lit, and at its right end: Click: full size · ⌘-click: roll up, beside the copy button and the close button"></a>
+<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/viewer-bar-hint-e2cc7b8a875c.png"><img src="assets/viewer-bar-hint-e2cc7b8a875c.png" width="684" alt="the pointing hand over the viewer's bottom bar at the split size, the bar lit, and at its right end: Click: full size · ⌘-click: roll up, beside the page count, the copy button, the three columns button and the close button"></a>
