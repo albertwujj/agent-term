@@ -3271,24 +3271,31 @@ its closing message, which reaches the terminal when the turn ends. In
 between, the thread's row was there and a press on it was told the
 reference "is not in the terminal's output", the words for output that is
 gone. The user met it on 2026-12-10; that day the journal had the reply
-51 seconds before the terminal had the message. A press on a reply of the
+some 43 seconds before the terminal had the message's first line. A press
+on a reply of the
 turn under way, while the agent is at work (`agentWorking`), is now told
-the reference is not in the terminal yet (`buildViaTerminal`). That is
-the net under the agent's own order, which agent-threads' contract now
-sets: it prints what it says under the reference first and writes the
-reply after it, since text printed in a turn is in the terminal before the
-tool that follows runs. The user left that order to the agent to choose
-(2026-12-10), over a reply right after the reference line, which would put
-the tool call between the reference and its words.
+the reference is not in the terminal yet (`buildViaTerminal`).
 
-Looked at and left as they are, on the user's ask to simplify with the
-order settled:
+The order is the agent's, and agent-threads' contract sets it (the user,
+2026-12-10): the reply is written last, with the words ready, and the
+reference line and what is said are printed at once after it. The time
+left between the row and the reference is the agent's thinking after the
+call: about a second in that day's session when it went straight to its
+words, about eight when it thought first, 43 in the case the user met.
+The press's words cover it. The other order, everything printed first and
+the reply written after, leaves no gap; the user chose against it because
+the tool call that writes the reply then comes under the passage and is
+lit with it. If the gap proves too long, the tool can print the reference
+line itself as it writes the reply (`threadRefLine` would have to take the
+CLI's mark for a tool's output).
+
+Looked at and left as they are, on the user's ask to simplify:
 
 - **The light from a reference line** (`ref-line-light.js`). The reply
-  could start the light instead, found as a press finds it, and the
-  watching of the terminal's writes would go. The light would then come
-  once the passage is finished, and it is what the reader has while the
-  row waits for the passage to be written.
+  cannot start the light in its place: it is written before the passage,
+  so nothing is there to light when it lands. The watching of the
+  terminal's writes stays, and is what brings the reader to the passage
+  as it is printed.
 - **The row drawn by the app from the reference line**, with no
   `--terminal` from the agent. A resumed session prints its old reference
   lines again, and a thread's state must not change because the terminal
