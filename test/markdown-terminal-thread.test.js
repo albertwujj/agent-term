@@ -74,8 +74,10 @@ const noop = () => {};
 const reveals = [];
 let inTerminal = true; // the reference is still in the terminal's output
 const toasts = [];
+let working = false; // the agent is at work on a turn
 const viewer = createMarkdownViewer({
   terminalRefs: { reveal: (number) => { reveals.push(number); return inTerminal; } },
+  agentWorking: () => working,
   readMarkdownFile: async () => ({ success: true, path: '/fake/plan.md', content: FIXTURE, mtimeMs: 1, size: FIXTURE.length }),
   statMarkdownFile: async () => ({ success: true, mtimeMs: 1, size: FIXTURE.length }),
   submitMarkdownThreads: async () => ({ success: true, data: store }),
@@ -131,6 +133,25 @@ async function run() {
   click(row('t-there').querySelector('.md-thread-via'));
   await sleep(20);
   check('output that is gone is said, by the reference', toasts.join('|') === 'anchor:14 is not in the terminal\'s output', toasts);
+  // The agent's reply is in its journal before the message that carries the
+  // reference is in the terminal: until the turn ends, the passage is still
+  // to come, not gone.
+  toasts.length = 0;
+  working = true;
+  click(row('t-there').querySelector('.md-thread-via'));
+  await sleep(20);
+  check('a passage the agent has not written yet is said to be coming',
+    toasts.join('|') === 'anchor:14 is not in the terminal yet: the agent is still writing', toasts);
+  toasts.length = 0;
+  click(row('t-settled'));
+  await sleep(20);
+  click(row('t-settled').querySelector('.md-thread-via'));
+  await sleep(20);
+  check('one from an earlier turn is gone, whatever the agent is at now',
+    toasts.join('|') === 'anchor:9 is not in the terminal\'s output', toasts);
+  click(row('t-settled'));
+  await sleep(20);
+  working = false;
   inTerminal = true;
   toasts.length = 0;
   reveals.length = 0;

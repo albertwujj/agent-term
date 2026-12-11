@@ -8570,7 +8570,7 @@ function createMarkdownViewer({
         }
         if (msg.via === 'terminal') {
           if (msg.body) row.appendChild(document.createTextNode(' '));
-          row.appendChild(buildViaTerminal(thread));
+          row.appendChild(buildViaTerminal(thread, msg));
         }
       }
       card.appendChild(row);
@@ -8587,7 +8587,13 @@ function createMarkdownViewer({
   // in what the terminal still holds. From the pages the column opens on
   // the thread for it, the terminal beside it (toColumns). A thread with
   // no number, or a page with no terminal, has the words alone.
-  function buildViaTerminal(thread) {
+  // The agent writes this message (`msg`) before the passage: its journal
+  // has the reply while the turn runs, and the terminal has the reference
+  // only once the agent's closing words are printed, which end the turn. A
+  // press in between is told so (2026-12-10: it was told the reference was
+  // not in the terminal's output, as of output that is gone, for the best
+  // part of a minute before the passage came).
+  function buildViaTerminal(thread, msg) {
     const number = threadRefNumber(thread.ref);
     const can = !!number && !!terminalRefs && typeof terminalRefs.reveal === 'function';
     const el = document.createElement(can ? 'button' : 'span');
@@ -8607,7 +8613,13 @@ function createMarkdownViewer({
       };
       let found = false;
       try { found = !!terminalRefs.reveal(number, { toColumns }); } catch {}
-      if (!found) showToast(`${threadRefText(number)} is not in the terminal's output`);
+      if (found) return;
+      const store = state.threadStore;
+      const turn = store && Number.isFinite(store.turn) ? store.turn : 0;
+      const coming = !!msg && msg.turn === turn && agentWorking();
+      showToast(coming
+        ? `${threadRefText(number)} is not in the terminal yet: the agent is still writing`
+        : `${threadRefText(number)} is not in the terminal's output`);
     });
     return el;
   }
