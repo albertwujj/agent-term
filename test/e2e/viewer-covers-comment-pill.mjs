@@ -12,6 +12,7 @@
 // Run: npm run test:e2e
 
 import { launchElectron } from './electron.mjs';
+import { showPages } from './view-switch.mjs';
 import * as path from 'node:path';
 import * as url from 'node:url';
 
@@ -82,12 +83,16 @@ async function main() {
       BrowserWindow.getAllWindows()[0].webContents.send('open-recent-viewer-url');
     });
     await page.waitForSelector('.vb-shell.vb-md.open', { timeout: 10_000 });
+    // The document opens in the three columns, where the terminal is beside
+    // it and the pill stays on its row there. The band's own page is what
+    // covers the terminal: the reader takes it.
+    await showPages(app, page);
     await sleep(600); // the band's height transition
     check('pill is gone while the band covers its row', !(await pillShown()));
     check('no pill floating over the viewer', !(await pillOverBand()));
 
     console.log('3 — rolling the band up brings the pill back');
-    // The md band opens full, where a click on the bar rolls it up.
+    // At full a click on the band's bar rolls it up.
     await page.locator('.vb-shell.vb-md .vb-bar').click({ position: { x: 300, y: 5 } });
     await page.waitForSelector('.vb-shell.vb-md.hidden', { timeout: 5_000 });
     await sleep(600); // the roll-up transition, then the pill re-arms

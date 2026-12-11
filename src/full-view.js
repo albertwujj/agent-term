@@ -45,26 +45,28 @@ const FOLLOWING_VIEW_MS = 1200;
 // while anything owns the screen; the image viewer's panel carries it too.
 const SURFACE_CLASS = 'at-fullscreen-surface';
 const { raiseAll } = require('./top-layer');
+const MOD_CLICK = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || '') ? '\u2318-click' : 'Ctrl-click';
 // What the reader is told each view is, on every button that goes to it:
 // the document's two pages side by side, the document in one column with
-// the terminal either side, one table alone with the terminal under it, and
-// the terminal with no document over it (the band rolled up). Each is named
-// for what is on the screen. The column's view was 'Single column' until
+// the terminal either side, and one table alone with the terminal under it.
+// Each is named for what is on the screen. The column's view was 'Single column' until
 // 2026-12-08, the document's own count, on a screen that shows three: the
 // terminal's scrollback, the document, the terminal. (In a window too
-// narrow for both of the terminal's it has one, and the name stays.)
-const VIEW_NAMES = { pages: 'Two columns', column: 'Three columns', table: 'Table only', terminal: 'Terminal only' };
+// narrow for both of the terminal's it has one, and the name stays.) The
+// terminal alone is no button's since 2026-12-11: a press on a bar goes
+// there (bindViewBar), and the bar's hint says so.
+const VIEW_NAMES = { pages: 'Two columns', column: 'Three columns', table: 'Table only' };
 // A button that goes to a view wears the view's sign, where it wore its
-// name (until 2026-12-07): a prompt for the terminal, an open book for the
-// two pages that turn, a frame in three panes, the middle the widest, for
-// the three (a page between two loose strokes until 2026-12-09, which read
-// as stray marks beside the closed shapes of the rest), a grid for a table
-// alone. Four words in a row of buttons were a line to read at
-// each glance; a sign is found where it was last time. The name is still
-// the button's (aria-label) and the first words of its hint. Drawn on a 16
-// by 16 grid in the ink of the button they are on.
+// name (until 2026-12-07): an open book for the two pages that turn, a
+// frame in three panes, the middle the widest, for the three (a page
+// between two loose strokes until 2026-12-09, which read as stray marks
+// beside the closed shapes of the rest), a grid for a table alone. Words
+// in a row of buttons were a line to read at each glance; a sign is found
+// where it was last time. The name is still the button's (aria-label) and
+// the first words of its hint. Drawn on a 16 by 16 grid in the ink of the
+// button they are on. (The terminal alone had a prompt in a frame, on the
+// column's button out, until 2026-12-11.)
 const VIEW_SIGNS = {
-  terminal: '<rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M4.5 6l2.5 2-2.5 2M8.5 10.5h3"/>',
   pages: '<path d="M8 4.2C6.6 3.2 4.6 2.8 1.8 3v9.6c2.8-.2 4.8.2 6.2 1.2 1.4-1 3.4-1.4 6.2-1.2V3c-2.8-.2-4.8.2-6.2 1.2zM8 4.2v9.6"/>',
   column: '<rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M5 2.5v11M11 2.5v11"/>',
   table: '<rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M1.5 6.5h13M6 2.5v11"/>',
@@ -83,6 +85,53 @@ function signViewButton(button, view, { back = false } = {}) {
   button.dataset.view = view;
   return button;
 }
+// A view's bar is pressed as the band's is (viewer-band.js, onBarClick): off
+// its buttons, a click leaves for the terminal alone and a modifier-click
+// for the two pages, whichever view the bar is under. So a view needs no
+// button out to the terminal. Under the pointer the bar lightens and says
+// both at its right end, a beat after the pointer arrives; the system's
+// tooltip takes a second. A press takes the keyboard from nothing. hint:
+// the element the words are written in. onBar(event): the press.
+const BAR_HINT_DELAY_MS = 150;
+const BAR_WORDS = `Click: terminal only \u00b7 ${MOD_CLICK}: two columns`;
+function bindViewBar(bar, hint, { onBar, words = BAR_WORDS } = {}) {
+  let timer = 0;
+  const onButton = (target) => !!(target && target.closest && target.closest('button'));
+  const cold = () => {
+    clearTimeout(timer);
+    timer = 0;
+    bar.classList.remove('md-bar-hot');
+    if (hint) hint.classList.remove('on');
+  };
+  bar.classList.add('md-view-bar');
+  bar.addEventListener('pointermove', (event) => {
+    if (onButton(event.target)) { cold(); return; }
+    bar.classList.add('md-bar-hot');
+    if (!hint || hint.classList.contains('on') || timer) return;
+    hint.textContent = words;
+    timer = setTimeout(() => { timer = 0; hint.classList.add('on'); }, BAR_HINT_DELAY_MS);
+  });
+  bar.addEventListener('pointerleave', cold);
+  bar.addEventListener('mousedown', (event) => { if (!onButton(event.target)) event.preventDefault(); });
+  bar.addEventListener('click', (event) => {
+    if (onButton(event.target)) return;
+    event.stopPropagation();
+    cold();
+    if (typeof onBar === 'function') onBar(event);
+  });
+  // A double click is two clicks, the first of which has left the view.
+  bar.addEventListener('dblclick', (event) => {
+    if (onButton(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+  });
+}
+function viewBarHint() {
+  const hint = document.createElement('span');
+  hint.className = 'md-full-view-hover';
+  return hint;
+}
+
 // macOS animates a window into and out of full screen, and Chromium can be
 // asked for one of the two at a time. Told to leave while the window is still
 // animating in, it lets the window go back but never tells the page, which
@@ -338,6 +387,16 @@ function ensureStyles() {
       font: 13px system-ui, sans-serif;
     }
     .md-full-view-bar .md-bar-hint { padding: 0 2px; font-size: 13px; }
+    /* A bar that is pressed (bindViewBar): the pointer says so, the bar
+       lightens under it, and what a press does is at its right end. */
+    .md-view-bar { cursor: pointer; user-select: none; }
+    .md-view-bar.md-bar-hot { background: #3a3f48; }
+    .md-full-view-hover {
+      display: none; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+      padding: 0 2px; color: #f2f4f7; font-size: 12px; font-weight: 500; white-space: nowrap;
+      pointer-events: none;
+    }
+    .md-full-view-hover.on { display: block; }
     /* The document's name (the viewer writes it): its end is what tells one
        document from another, so that is the end kept when it is cut. */
     /* In a bar too narrow for all of it the name gives way first, then the
@@ -423,8 +482,8 @@ function ensureStyles() {
   document.head.appendChild(style);
 }
 
-// host: the viewer's scroll element. onClose: the view's own button out (a
-// table's to the column, the column's to the terminal alone).
+// host: the viewer's scroll element. onClose: a table's button out, to the
+// column. onBar(event): a press on the bar off its buttons (bindViewBar).
 // onPages: the column's button to the two pages. onExit: full screen ended
 // from outside (the system's own exit), so the viewer has to leave the view
 // too. onReattached: the host was taken out of full screen
@@ -434,7 +493,7 @@ function ensureStyles() {
 // word that the terminal's output is held (setTerminal). terminal: the
 // shell's terminal, to show beside the column and under a table
 // (src/terminal-dock.js); absent, nothing is shown.
-function createFullView(host, { onClose, onPages, onExit, onReattached, onNext, onSend, onResume, terminal } = {}) {
+function createFullView(host, { onClose, onBar, onPages, onExit, onReattached, onNext, onSend, onResume, terminal } = {}) {
   let current = null;
   let moving = null; // 'in' | 'out': the window is animating that way for this view
   let movingTimer = 0;
@@ -585,11 +644,12 @@ function createFullView(host, { onClose, onPages, onExit, onReattached, onNext, 
   // What a view says of itself: its name, and what its bar's buttons do.
   // The views are named for what is on the screen (VIEW_NAMES), and a
   // button carries the name of the view it goes to, under that view's
-  // sign (signViewButton). Each view has one way out, the last button in
-  // its bar, an arrow before the sign of where it leaves the reader: a
-  // table's is the three columns, whatever it was opened from, and the
-  // column's is the terminal alone, the document rolled up to come back
-  // to. (The column had a cross beside it that closed the document, until
+  // sign (signViewButton). A table has a button out, an arrow before the
+  // sign of where it leaves the reader: the three columns, whatever it was
+  // opened from. The column has none: its way out is the terminal alone,
+  // the document rolled up to come back to, and that is a press on the bar
+  // itself, or Esc (bindViewBar). (It had a button for it until 2026-12-11,
+  // and before that a cross beside it that closed the document, until
   // 2026-12-07: a cross at the corner of a view that fills the window read
   // as the window's own, and a document rolled up costs nothing to keep.)
   // The two columns are the document's other view, not a way out, and wear
@@ -599,8 +659,9 @@ function createFullView(host, { onClose, onPages, onExit, onReattached, onNext, 
     host.setAttribute('aria-label', column ? VIEW_NAMES.column : VIEW_NAMES.table);
     entry.count.title = column ? 'Go to the next one waiting' : 'Open the next one waiting';
     // The arrow is drawn, not read out, so the button's name is the view's.
-    signViewButton(entry.close, column ? 'terminal' : 'column', { back: true });
-    entry.close.title = column ? `${VIEW_NAMES.terminal} (Esc)` : `Back to ${VIEW_NAMES.column} (Esc)`;
+    signViewButton(entry.close, 'column', { back: true });
+    entry.close.title = `Back to ${VIEW_NAMES.column} (Esc)`;
+    entry.close.hidden = column;
     entry.pages.hidden = !column;
   }
 
@@ -673,11 +734,13 @@ function createFullView(host, { onClose, onPages, onExit, onReattached, onNext, 
     paused.hidden = true;
     const pausedWords = paused.appendChild(document.createElement('span'));
     paused.appendChild(button('Resume', 'md-full-view-resume', 'Show the output that is waiting (Esc in the terminal)', onResume));
-    // The way out before what the document's bar brings (copy, a table
-    // alone) and the view to go to last, in the bar's corner, where the
-    // band's bar has its three columns: going from one view to the other
-    // and back is one place on the screen.
-    bar.append(space, paused, pending, close, pages);
+    // A table's way out before what the document's bar brings (copy, a
+    // table alone) and the view to go to last, in the bar's corner, where
+    // the band's bar has its three columns: going from one view to the
+    // other and back is one place on the screen.
+    const hover = viewBarHint();
+    bar.append(space, hover, paused, pending, close, pages);
+    bindViewBar(bar, hover, { onBar });
     const kind = column ? COLUMN_CLASS : FOCUS_CLASS;
     // Either view has the terminal in it: beside the column, under a table.
     const slot = terminal ? document.createElement('div') : null;
@@ -806,6 +869,9 @@ function createFullView(host, { onClose, onPages, onExit, onReattached, onNext, 
 
 module.exports = {
   createFullView, tableFocusRules, SURFACE_CLASS, VIEW_NAMES, signViewButton,
+  // A view's bar pressed off its buttons, for the other bars of the kind
+  // (web-column-view.js, image-inspector.js).
+  bindViewBar, viewBarHint,
   // For the web viewer's own view in the same frame (web-column-view.js).
   ensureViewStyles: ensureStyles, FRAME, FRAME_OVER, FRAME_UNDER,
 };

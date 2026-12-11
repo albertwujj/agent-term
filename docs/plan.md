@@ -18,7 +18,7 @@ Click anywhere, and the bottom bar hints at the actions available there.
 <a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/md-bar-guide.png"><img src="assets/md-bar-guide.png" width="340" alt="the viewer's bottom bar after a click on a link: type to comment · ⌘click follows, and the copy button reading ⧉ paragraph"></a>
 </p>
 
-It reads as a book: two pages side by side, short lines. Pages turn rather than scroll.
+In the [full view](viewer.md#combined-view-and-full-view) it reads as a book: two pages side by side, short lines. Pages turn rather than scroll.
 
 English is where the real planning happens: much of a design is settled in words before any code. A plan converges here the way code does: commented, revised in place, settled before anything is final.
 

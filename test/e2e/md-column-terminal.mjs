@@ -26,6 +26,7 @@
 // own resizes and off `stty size`.
 import assert from 'node:assert/strict';
 import { launchElectron } from './electron.mjs';
+import { showPages } from './view-switch.mjs';
 import * as path from 'node:path';
 import * as url from 'node:url';
 
@@ -127,7 +128,12 @@ try {
   await page.waitForTimeout(700);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('open-recent-viewer-url'));
   await page.waitForSelector('.vb-shell.vb-md.open .md-viewer-body h1');
+  // The document opens in the three columns, the terminal docked beside it.
+  // What follows begins on the two pages, as a reader who has taken them:
+  // the terminal's changes of size are counted from there.
+  await showPages(app, page);
   await page.waitForTimeout(600);
+  settled = (await allResizes()).length;
 
   let shots = 0;
   const shot = async (name) => {
@@ -381,8 +387,9 @@ try {
     d = await dock();
     await shot('column-after-table-from-pages');
     assert.ok(d.column && !d.table && d.docked && d.right && !d.right.under, 'Esc leaves it for the three columns, the terminal beside it');
-    // The two columns are one press from the column; rolled up and shown,
-    // the terminal has been home at its own width, and the count starts over.
+    // The two columns are one press from the column; rolled up, the
+    // terminal is home at its own width, and the count starts over. Shown
+    // again, the band is the three columns.
     await page.locator('.md-full-view-pages').click();
     await left();
     await settle();
@@ -393,10 +400,12 @@ try {
     const back = await resizes();
     assert.equal(back[back.length - 1], `${home.cols}x${home.rows}`, `rolled up, the terminal is at its own width again: ${back}`);
     assert.ok(back.every((size) => size.endsWith(`x${home.rows}`)), `its height never asked to change: ${back}`);
+    settled = (await allResizes()).length;
     await toggleChord();
     await page.waitForFunction(() => document.querySelector('.vb-shell.vb-md').classList.contains('open'));
+    await entered();
+    await docked();
     await settle();
-    settled = (await allResizes()).length;
   }
 
   // --- the column: the terminal beside it, at the right ---

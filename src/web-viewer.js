@@ -68,7 +68,7 @@ function createWebViewer({
   let viewPreloadKind = null;
   let columnBtn = null;
   // The reader's view of reviews: the band's page, or the three columns.
-  let reviewLayout = 'pages';
+  let reviewLayout = 'column';
   let backBtn = null;
   let fwdBtn = null;
   let imageCopy = null;
@@ -107,17 +107,26 @@ function createWebViewer({
     // In the three columns the terminal is on the screen with the page, and
     // Esc there is the CLI's, or its comment's, or its search's.
     keepsEsc: (event) => terminalsKey(event),
+    // What the bar's hint calls a reveal's view and the band's own page:
+    // a review has the three columns, another page its full size alone.
+    viewNames: () => (isReview() && column.can() ? { first: 'three columns', pages: 'two columns' } : null),
     // Shown again (the chord, a press on the handle, the agent's content):
-    // in the three columns, if that is the reader's view of reviews. The
-    // agent's content leaves the keyboard where the user has it.
-    onShow: ({ byAgent = false, keepKeyboard = false } = {}) => { resumeColumn({ keepKeyboard: byAgent || keepKeyboard }); },
+    // a review in the three columns, where it is worked on. The agent's
+    // content leaves the keyboard where the user has it. Shown for the
+    // band's page, by hand (the modifier, the size chord), it is the page,
+    // the reader's until the band next rolls up (reviewLayout).
+    onShow: ({ byAgent = false, keepKeyboard = false, pages = false } = {}) => {
+      if (pages) { reviewLayout = 'pages'; return; }
+      resumeColumn({ keepKeyboard: byAgent || keepKeyboard });
+    },
     // Rolling up hides the page, so its find bar — absolutely positioned over the
     // band — must not stay floating over the collapsed strip. The three
     // columns are left with it, to come back to (onShow).
-    onHide: () => { closeFind(); leaveColumn(); },
+    onHide: () => { closeFind(); leaveColumn(); reviewLayout = 'column'; },
     onClose: () => {
       // Another viewer may be taking the band, and the terminal with it.
       leaveColumn({ follows: true });
+      reviewLayout = 'column';
       unseen.reset();
       closeFind();
       setImageCopyUrl('');
@@ -255,15 +264,16 @@ function createWebViewer({
     view: () => view,
     terminal: terminalDock || null,
     terminalState: () => (terminalComments && typeof terminalComments.state === 'function' ? terminalComments.state() : null),
-    // The band's page is the reader's view of reviews from here on. The
-    // page is asked to keep its place before it is given the band's width.
-    onPages: () => {
-      reviewLayout = 'pages';
-      keepPlace().then(() => { if (reviewLayout === 'pages') { leaveColumn({ kept: true }); focusPage(); } });
+    onPages: () => showPages(),
+    // A press on the view's bar off its buttons (full-view.js,
+    // bindViewBar). A click is out to the terminal alone: the band rolls
+    // up, with the columns to come back to (onHide, onShow). With the
+    // modifier it is the band's page.
+    onBar: (event) => {
+      band.stepped();
+      if (event && (event.metaKey || event.ctrlKey)) showPages();
+      else band.hide();
     },
-    // Out to the terminal alone: the band rolls up, with the columns to
-    // come back to (onHide, onShow).
-    onClose: () => band.hide(),
     // The page opens its outline over itself (tools/review.py, setNav), and
     // has the keyboard for it.
     onOutline: () => {
@@ -480,6 +490,22 @@ function createWebViewer({
   function resumeColumn(options) {
     if (reviewLayout !== 'column') return false;
     return enterColumn(options);
+  }
+  // The band's page, at full, from the three columns (their button to it,
+  // the modifier on their bar, the size chord): the reader's view of the
+  // review from here on, until the band next rolls up or the columns are
+  // asked for again. The page is asked to keep its place before it is
+  // given the band's width.
+  function showPages() {
+    if (!column.isOn()) return false;
+    reviewLayout = 'pages';
+    keepPlace().then(() => {
+      if (reviewLayout !== 'pages') return;
+      leaveColumn({ kept: true });
+      band.pagesFull();
+      focusPage();
+    });
+    return true;
   }
   // kept: the page has been asked to keep its place (keepPlace). Where the
   // view is left at once (the band rolls up or closes) it is asked on the
@@ -737,13 +763,10 @@ function createWebViewer({
   }
 
   // `review: true` marks a rendered review package (the renderer knows at the
-  // review:// seam), which loads with the review preload. column: the reader
-  // was in the three columns (a document's) when the review was asked for,
-  // and they are the reader's view of this one too.
-  function open(rawUrl, { review = false, column: inColumns = false } = {}) {
+  // review:// seam), which loads with the review preload.
+  function open(rawUrl, { review = false } = {}) {
     const target = normalizeHttpUrl(rawUrl);
     if (!target) return false;
-    if (review && inColumns) reviewLayout = 'column';
     if (!review || (entryUrl && entryUrl !== target)) {
       unseen.reset();
       updateReview = null;
@@ -816,8 +839,24 @@ function createWebViewer({
   // band already up is being read and stays where it is.
   const LAND_TRIES = 24;
   const LAND_EVERY_MS = 250;
-  const LAND_ON_PULSE = "(() => { const el = document.querySelector('.rv-pulse'); "
-    + "if (!el) return false; el.scrollIntoView({ block: 'center' }); return true; })()";
+  // Out of a roll-up a review comes up in the three columns, so the page
+  // is given their width as it lands: what pulses is brought to the middle
+  // again at each size it passes through, until the reader's own press or
+  // wheel, and the place kept across the change of width (KEEP_PLACE) gives
+  // way to it.
+  const LAND_ON_PULSE = `(() => {
+    if (!document.querySelector('.rv-pulse')) return false;
+    const put = () => { const el = document.querySelector('.rv-pulse'); if (el) el.scrollIntoView({ block: 'center' }); };
+    document.documentElement.dataset.rvPlaceGiven = String(Date.now());
+    put();
+    const onResize = () => requestAnimationFrame(put);
+    const stop = () => removeEventListener('resize', onResize);
+    addEventListener('resize', onResize);
+    setTimeout(stop, 1500);
+    addEventListener('pointerdown', stop, { capture: true, once: true });
+    addEventListener('wheel', stop, { capture: true, passive: true, once: true });
+    return true;
+  })()`;
   function landOnAgentContent(moved) {
     if (moved !== 'revealed' || !view) return;
     const target = view;
@@ -901,7 +940,9 @@ function createWebViewer({
     withdraw: () => band.withdraw(),
     show: () => band.show(),
     toggle: () => band.toggle(),
-    toggleFullSize: () => band.toggleFullSize(),
+    // The size chord: the page at full, and from full the split; from the
+    // three columns, the page (band.toggleFullSize).
+    toggleFullSize: () => (column.isOn() ? showPages() : band.toggleFullSize()),
     // Open OR rolled-up (hidden) both mean this viewer owns the band — so mutual
     // exclusion (closeWebViewer / anyViewerOpen) still acts on a collapsed viewer
     // instead of leaving its handle stacked under the other viewer. Matches the md

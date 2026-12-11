@@ -22,6 +22,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { launchElectron } from './electron.mjs';
+import { showPages, pressViewBar } from './view-switch.mjs';
 
 const require = createRequire(import.meta.url);
 const APP_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -131,10 +132,16 @@ try {
     return [...sizes];
   };
   const bar = page.locator('.vb-shell.vb-md .vb-bar');
-  const clickBar = async () => {
-    await bar.click({ position: { x: 300, y: 10 } });
+  // The modifier on the rolled-up handle: the two pages, at full.
+  const pagesFromHandle = async () => {
+    await bar.click({ position: { x: 300, y: 10 }, modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] });
     await sleep(450); // a step swallows clicks off the bar for a beat
   };
+  // A document comes up in the three columns, the terminal beside it: what
+  // going away drops to the split for is in sight there already. The split
+  // is the pages', which the reader takes by hand.
+  const inColumns = () => page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus')
+    && !!document.querySelector('.md-full-view-terminal #terminal'), null, { timeout: 6000 }).then(() => true, () => false);
   let writes = 0;
   const agentWrites = () => {
     writes += 1;
@@ -159,6 +166,8 @@ try {
   // Away from a quiet terminal: nothing to come back to, so nothing moves.
   await typeLine('open please');
   check('the doc opens full', await waitBand('full', 8000) === 'full', await band());
+  check('in the three columns', await inColumns());
+  await showPages(app, page);
   await sleep(1500); // the path has printed
   await present();
   check('away from a quiet terminal, the band stays full', (await sizesOver(AWAY_MS + 2000)).join() === 'full', await band());
@@ -166,8 +175,8 @@ try {
   // Away while the agent prints: the split, once the bound has run.
   await typeLine('talk');
   await waitBand('hidden', 2000);
-  await clickBar();
-  check('the handle brings it back at full', await waitBand('full', 2000) === 'full', await band());
+  await pagesFromHandle();
+  check('the modifier on the handle brings the pages back at full', await waitBand('full', 2000) === 'full', await band());
   await present();
   check('the band holds full until the bound has run', (await sizesOver(AWAY_MS - 1500)).join() === 'full', await band());
   check('going away while the agent prints drops it to the split', await waitBand('golden', 4000) === 'golden', await band());
@@ -183,28 +192,40 @@ try {
   agentWrites();
   check('the next write brings the band up full', await waitBand('full', 6000) === 'full', await band());
 
-  // Rolled up by typing, then away: the agent's write brings it out on the split.
+  // Rolled up by typing, then away: the agent's write brings it out in the
+  // three columns, the terminal beside it.
   await typeLine('talk');
   check('typing a prompt rolls the viewer up', await waitBand('hidden', 2000) === 'hidden', await band());
   await sleep(AWAY_MS + 1000);
   agentWrites();
-  check('a write while away brings it out on the split', await waitBand('golden', 6000) === 'golden', await band());
-  check('and no further', (await sizesOver(2500)).join() === 'golden', await band());
+  {
+    const until = Date.now() + 6000;
+    while (await band() === 'hidden' && Date.now() < until) await sleep(100);
+  }
+  check('a write while away brings it out', await band() !== 'hidden', await band());
+  check('in the three columns, the terminal beside the document', await inColumns());
 
-  // A handoff printed while away opens on the split.
+  // A handoff printed while away opens in them too.
   await present();
   await page.locator('.vb-shell.vb-md .vb-close').dispatchEvent('click');
   await waitBand('closed', 2000);
   await typeLine('post late');
-  check('a handoff printed while away opens on the split', await waitBand('golden', AWAY_MS + 3000 + 8000) === 'golden', await band());
+  {
+    const until = Date.now() + AWAY_MS + 3000 + 8000;
+    while (!['full', 'golden'].includes(await band()) && Date.now() < until) await sleep(100);
+  }
+  check('a handoff printed while away opens', ['full', 'golden'].includes(await band()), await band());
   const title = await page.locator('.vb-shell.vb-md .vb-title').textContent();
   check('it is the doc the agent printed', title.endsWith('late.md'), title);
-  check('and stays there', (await sizesOver(2000)).join() === 'golden', await band());
+  check('in the three columns, the terminal beside it', await inColumns());
 
-  // Back, the bar works as ever.
+  // Back, a view's bar works as ever: the modifier on it is the two pages,
+  // at full.
   await present();
-  await clickBar();
-  check('back, a click on the bar takes it full', await waitBand('full', 2000) === 'full', await band());
+  await sleep(1500);
+  await pressViewBar(page, { modifier: true });
+  check('back, the modifier on the bar takes the pages full', await waitBand('full', 3000) === 'full'
+    && !(await page.locator('.md-column-focus').count()), await band());
 } finally {
   await app.close();
   fs.rmSync(tmp, { recursive: true, force: true });

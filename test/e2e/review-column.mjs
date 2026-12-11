@@ -22,6 +22,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchElectron } from './electron.mjs';
+import { showPages, pressViewBar } from './view-switch.mjs';
 
 const require = createRequire(import.meta.url);
 const APP_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -244,7 +245,15 @@ try {
   await send('open-recent-viewer-url');
   await page.waitForSelector('.vb-shell.vb-web.open', { timeout: 30_000 });
   await reviewReady();
-  let s = await state();
+  // A review opens in the three columns. Their bar has no button out to
+  // the terminal, and the modifier on it is the band's page.
+  let s = await waitFor(async () => { const x = await state(); return x.column && x.docked && x; }, 'the review did not open in the three columns', 20_000);
+  assert.ok(!s.bar.includes('Terminal only'), `the three columns have no button out to the terminal (${s.bar})`);
+  await sleep(1200);
+  await pressViewBar(page, { modifier: true });
+  s = await waitFor(async () => { const x = await state(); return !x.column && x.open && !x.docked && x; }, 'a modifier-press on the columns\' bar did not show the band\'s page');
+  await sleep(1200);
+  s = await state();
   assert.deepEqual(s.bandButton, { hidden: false, name: 'Three columns', view: 'column' }, 'a review\'s band has the button to the three columns');
   let l = await layout();
   assert.ok(l.width > 900 && l.toc !== 'none', `the band's page has the outline beside it (${l.width}, ${l.toc})`);
@@ -258,7 +267,6 @@ try {
   await send('open-recent-viewer-url');
   await page.waitForSelector('.vb-shell.vb-md.open', { timeout: 20_000 });
   await page.waitForSelector('.md-viewer-body h1');
-  await page.locator('.md-three-columns').click();
   s = await waitFor(async () => { const x = await state(); return x.mdColumn && x.docked && x.left && x.right && x; }, 'the document did not open in its three columns');
   const beside = { left: s.left.width, right: s.right.width };
   await sleep(600);
@@ -282,7 +290,8 @@ try {
     `and is as wide beside a review as beside a document (${JSON.stringify([beside, s.left.width, s.right.width])})`);
   assert.ok(s.left.left === 0 && s.page.left === s.left.width && s.right.left === s.page.left + s.page.width && s.right.left + s.right.width === s.width,
     `three columns across the window: scrollback, page, terminal (${JSON.stringify([s.left, s.page, s.right])})`);
-  assert.deepEqual(s.bar.slice(-3), ['Terminal only', 'Outline', 'Two columns'], 'the bar has the way out to the terminal, the outline, and the way to the band\'s page, last');
+  assert.deepEqual(s.bar.slice(-2), ['Outline', 'Two columns'], 'the bar has the outline, and the way to the band\'s page, last');
+  assert.ok(!s.bar.includes('Terminal only'), 'and no button out: the terminal is a press on the bar');
   await shot('02-three-columns');
   console.log('PASS a review opened from a document\'s three columns opens in them, at the terminal\'s same width');
 
@@ -576,21 +585,23 @@ try {
     await page.locator('.vb-content .md-full-view-pages').click();
     await waitFor(async () => { const y = await state(); return !y.column && y.open && y.keyboard === 'page'; }, 'not on the band\'s page');
     await esc('in the band\'s page rolls the band up', (y) => y.hidden && y.keyboard === 'terminal', { gone: true });
+    // Rolled up from its page, the band comes back in the three columns.
     await send('viewer-shortcut', 'toggle');
-    await waitFor(async () => { const y = await state(); return y.open && !y.column; }, 'the band did not come back as its page');
-    await page.locator('.vb-bar .web-three-columns').click();
-    await waitFor(async () => (await state()).column, 'the band\'s button did not bring the three columns back');
+    await waitFor(async () => (await state()).column, 'the band did not come back in the three columns');
     console.log('PASS Esc closes what is open first, in the page and on the terminal, then the view, as beside a document');
   }
 
   // --- out to the terminal alone, and back in the columns ---
-  await page.locator('.vb-content .md-full-view-close').click();
-  s = await waitFor(async () => { const x = await state(); return x.hidden && !x.column && !x.surface && x; }, 'the button out did not leave the terminal alone');
+  await sleep(600);
+  await pressViewBar(page);
+  s = await waitFor(async () => { const x = await state(); return x.hidden && !x.column && !x.surface && x; }, 'a press on the columns\' bar did not leave the terminal alone');
+  assert.equal(s.keyboard, 'terminal', 'with the keyboard in the terminal');
   await send('viewer-shortcut', 'toggle');
   s = await waitFor(async () => { const x = await state(); return x.column && x.open && x.docked && x; }, 'the review did not come back in the three columns');
   assert.equal((await layout()).mark, 7);
   await shot('04-back-in-columns');
   console.log('PASS left for the terminal alone, the review comes back in the three columns');
+  await sleep(450); // a press on a bar swallows the clicks that follow it for a beat
 
   // --- a double click beside a block: the three columns, with it in their middle ---
   {
@@ -767,6 +778,9 @@ try {
     await dblclickIn(at);
     await waitFor(async () => Math.abs(await offCentre(RETURN)) <= 2, `a double click on a line's indentation did not bring it to the middle (${await offCentre(RETURN)})`, 5000);
     assert.equal(await inReview('String(getSelection())'), '', 'nothing is selected by it');
+    // The scroll that brought the line to the middle has come to rest.
+    await waitFor(async () => { const y = await inReview('scrollY'); await sleep(250); return y === await inReview('scrollY'); },
+      'the page did not come to rest', 5000);
     const RESET = 'td.code[data-side="new"][data-line="9"]'; // "def reset(tenant):"
     const away = await offCentre(RESET);
     assert.ok(Math.abs(away) > 40, 'the other line is away from the middle to begin with');

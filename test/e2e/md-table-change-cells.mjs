@@ -13,6 +13,7 @@
 // test/markdown-table-changes.test.js and test/markdown-viewer-landing.test.js.
 import assert from 'node:assert/strict';
 import { launchElectron } from './electron.mjs';
+import { showPages } from './view-switch.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import * as path from 'node:path';
@@ -75,6 +76,7 @@ try {
     await page.keyboard.press('Enter');
     await page.waitForTimeout(700);
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('open-recent-viewer-url'));
+    await showPages(app, page);
   };
   await openFromTerminal(DOC);
   await page.waitForSelector('.vb-shell.vb-md.open .secondary .md-viewer-body table');
@@ -242,7 +244,7 @@ try {
   await page.keyboard.press('Escape'); // the cell clicked to expand the table is armed no longer
   await page.waitForTimeout(300);
 
-  // --- out of a roll-up, the page turned to is the changed cell's ---
+  // --- out of a roll-up, the three columns come up on the changed cell ---
   await page.locator('.primary .md-page-viewport').evaluate((pane) => { pane.scrollTop = 0; });
   await terminal.focus();
   await page.keyboard.type('x');
@@ -251,10 +253,11 @@ try {
   rows = edit(rows, [[row(44), row(44).replace('| Ship |', '| Hold |')]]);
   await serve(rows);
   assert.equal(await waitBand('full', 6000), 'full', 'the change brings the band up');
-  await page.waitForTimeout(700);
+  await page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus'), null, { timeout: 6000 });
+  await page.waitForTimeout(2600); // the column has settled on its place
   cell = await cellAt('svc-44', 4);
   await shot('landed-on-changed-cell');
-  assert.ok(cell.shown, 'on the page that holds the changed cell');
+  assert.ok(cell.shown, 'in the three columns, where the changed cell is on the screen');
   assert.equal((await cellAt('svc-1', 0)).shown, false, 'which is not the table\'s first');
   m = await marks();
   assert.equal(m.left.pulse, 'svc-44:4', 'and the cell is what pulses');

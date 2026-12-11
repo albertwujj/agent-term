@@ -445,6 +445,9 @@ try {
     await page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus'));
     await page.waitForSelector('.at-terminal-side.left.ready');
     s = await until((s) => s.count === '1 on the terminal' && !s.footer, 'and beside the column again the bar does');
+    // The column holds the place it came back on while the view settles,
+    // and would put it back under what is scrolled to next.
+    await page.waitForTimeout(2200);
   }
 
   // --- under a table alone: the terminal's own rows, and the same bar ---

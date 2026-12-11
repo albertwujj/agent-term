@@ -23,6 +23,7 @@
 
 const {
   VIEW_NAMES, signViewButton, SURFACE_CLASS, ensureViewStyles, FRAME, FRAME_OVER, FRAME_UNDER,
+  bindViewBar, viewBarHint,
 } = require('./full-view');
 const { raiseAll } = require('./top-layer');
 const { PAGE_WIDTH } = require('./terminal-dock');
@@ -87,12 +88,13 @@ const GUEST_GROUND_CSS = `body{background:${FRAME} !important}`;
 // <webview>. terminal: the shell's dock (terminal-dock.js). terminalState():
 // what the bar says of the terminal beside the page (renderer.js,
 // terminalStateForView). onPages: the bar's button to the band's page.
-// onClose: its button out, to the terminal alone. onOutline: its button for
+// onBar(event): a press on the bar off its buttons, which leaves for the
+// terminal alone or, with the modifier, for the page. onOutline: its button for
 // the page's outline, which has no room beside a page this narrow and is
 // opened over it. onNext, onSend, onResume: the bar's count of what waits
 // (it shows the next), its Send, and the button of its word that the
 // terminal's output is held.
-function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalState, onPages, onClose, onOutline, onNext, onSend, onResume } = {}) {
+function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalState, onPages, onBar, onOutline, onNext, onSend, onResume } = {}) {
   let current = null; // { host, bar, slot, title, pending, count, send, paused, pausedWords, ground }
   let releaseTimer = 0;
   // What waits in the page, as the page last said (setPending).
@@ -219,12 +221,15 @@ function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalSta
     outline.textContent = 'Outline';
     const pages = signViewButton(button('md-full-view-pages',
       `${VIEW_NAMES.pages}: the review as wide as the window, old and new side by side`, onPages), 'pages');
-    const close = signViewButton(button('md-full-view-close', `${VIEW_NAMES.terminal} (Esc)`, onClose), 'terminal', { back: true });
     const hint = document.createElement('span');
     hint.className = 'md-bar-hint';
-    // The way out first, and the view to go to last, in the bar's corner,
-    // where the band's bar has its three columns (full-view.js).
-    bar.append(title, hint, space, paused, pending, close, outline, pages);
+    // The view to go to last, in the bar's corner, where the band's bar
+    // has its three columns (full-view.js). The way out to the terminal
+    // alone is a press on the bar itself, as under a document's view
+    // (bindViewBar), and with the modifier that press is the page.
+    const hover = viewBarHint();
+    bar.append(title, hint, space, hover, paused, pending, outline, pages);
+    bindViewBar(bar, hover, { onBar });
     const slot = document.createElement('div');
     slot.className = 'md-full-view-terminal';
     const entry = { host, bar, slot, title, hint, pending, count, send, paused, pausedWords, ground: null };

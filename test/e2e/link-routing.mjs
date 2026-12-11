@@ -228,7 +228,9 @@ async function run() {
       heading: document.querySelector('.md-viewer-body h1')?.textContent || '',
       title: document.querySelector('.vb-shell.vb-md .vb-title')?.textContent || '',
       error: !!document.querySelector('.md-viewer-error'),
-      toast: Array.from(document.querySelectorAll('body > div'))
+      // Said in the view the document is in: the three columns have their
+      // own place for it, over the window's.
+      toast: Array.from(document.querySelectorAll('body > div, .md-full-view-toast'))
         .map((el) => el.textContent).find((text) => /^File not found: /.test(text)) || '',
     }));
     check('a link to a missing doc keeps the doc being read',

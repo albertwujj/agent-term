@@ -12,6 +12,7 @@
 // and what they look like full screen in test/e2e/md-table-fullscreen.mjs.
 import assert from 'node:assert/strict';
 import { launchElectron } from './electron.mjs';
+import { showPages } from './view-switch.mjs';
 import * as path from 'node:path';
 import * as url from 'node:url';
 
@@ -70,6 +71,7 @@ try {
   await page.keyboard.press('Enter');
   await page.waitForTimeout(700);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('open-recent-viewer-url'));
+  await showPages(app, page);
   await page.waitForSelector('.vb-shell.vb-md.open .md-viewer-body table');
   await page.waitForTimeout(600);
 

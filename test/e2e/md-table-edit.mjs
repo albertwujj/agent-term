@@ -12,6 +12,7 @@
 // test/markdown-table-edit.test.js.
 import assert from 'node:assert/strict';
 import { launchElectron } from './electron.mjs';
+import { showPages } from './view-switch.mjs';
 import * as path from 'node:path';
 import * as url from 'node:url';
 
@@ -70,8 +71,14 @@ try {
   await page.keyboard.press('Enter');
   await page.waitForTimeout(700);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('open-recent-viewer-url'));
+  await showPages(app, page);
   await page.waitForSelector('.vb-shell.vb-md.open .md-viewer-body table');
   await page.waitForTimeout(600);
+  // The terminal was given the three columns' width as the document opened,
+  // and the shell drew its prompt again: output, which reads as the agent at
+  // work for a moment (renderer.js, agent-working), and a sent cell's mark
+  // breathes while it does. The mark is read at rest.
+  await page.waitForFunction(() => !document.body.classList.contains('agent-working'), null, { timeout: 10_000 });
 
   // The left page's table: where it sits, its columns, anything in a row that
   // is not a cell, and the marks in the cell that held "Designer".

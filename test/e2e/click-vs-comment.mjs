@@ -11,6 +11,7 @@
 // before it leaves the app; existing viewer clicks and Ctrl/Cmd stay immediate.
 
 import { launchElectron } from './electron.mjs';
+import { pressViewBar } from './view-switch.mjs';
 import * as path from 'node:path';
 import * as url from 'node:url';
 
@@ -270,8 +271,9 @@ async function main() {
       const scroll = document.querySelector('.md-viewer-scroll');
       return !!scroll && scroll.classList.contains('md-column-focus') && (document.fullscreenElement === scroll || scroll.matches(':popover-open'));
     }, null, { timeout: 5_000 }).then(() => true).catch(() => false);
+    // A press on the view's bar leaves it for the terminal alone.
     const leaveColumn = async () => {
-      await page.locator('.md-full-view-close').click();
+      await pressViewBar(page);
       await page.waitForFunction(() => !document.fullscreenElement && !document.querySelector('.md-full-view'), null, { timeout: 8_000 });
     };
 
@@ -323,9 +325,9 @@ async function main() {
     await page.locator('.vb-shell.vb-md .vb-close').dispatchEvent('click');
     await sleep(500);
 
-    // A path printed without a line names no passage: it opens in the view
-    // the reader last had, which is the column here, and the pages once the
-    // reader has gone to them.
+    // A path printed without a line names no passage: it opens in the three
+    // columns too, as every document does, and again once the reader has
+    // been to the pages and closed it.
     const bare = `read ${path.join(FIXTURES, 'e2e-md-links.md')} whole`;
     await runCmd(`printf '%s\\n' '${bare}'`);
     await sleep(1200);
@@ -333,7 +335,7 @@ async function main() {
     await page.mouse.click(bareTarget.x, bareTarget.y);
     await page.waitForSelector('.vb-shell.vb-md.open .md-viewer-body h1', { timeout: 10_000 });
     await sleep(600);
-    check('a path with no line opens in the view the reader last had, the column', await inColumn());
+    check('a path with no line opens in the three columns', await inColumn());
     await page.locator('.md-full-view-pages').click();
     await page.waitForFunction(() => !document.fullscreenElement && !document.querySelector('.md-full-view'), null, { timeout: 8_000 });
     await sleep(400);
@@ -343,8 +345,7 @@ async function main() {
     await page.mouse.click(bareTarget.x, bareTarget.y);
     await page.waitForSelector('.vb-shell.vb-md.open .md-viewer-body h1', { timeout: 10_000 });
     await sleep(600);
-    check('and the pages once the reader has gone to them', await page.evaluate(() => !document.querySelector('.md-full-view') && !document.fullscreenElement
-      && document.querySelector('.md-spread-pane.secondary').getClientRects().length > 0));
+    check('and in them again, closed from the pages and opened once more', await inColumn());
     await page.locator('.vb-shell.vb-md .vb-close').dispatchEvent('click');
     await sleep(500);
 

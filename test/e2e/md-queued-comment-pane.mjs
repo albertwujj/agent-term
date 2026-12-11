@@ -2,6 +2,7 @@
 // to the other page; reopening must seat the composer in the clicked copy.
 import assert from 'node:assert/strict';
 import { launchElectron } from './electron.mjs';
+import { showPages } from './view-switch.mjs';
 import * as path from 'node:path';
 import * as url from 'node:url';
 
@@ -93,6 +94,7 @@ try {
     for (const selection of [false, true]) {
       if (await page.locator('.vb-shell.vb-md .vb-close').count()) await page.locator('.vb-shell.vb-md .vb-close').dispatchEvent('click');
       await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('open-recent-viewer-url'));
+      await showPages(app, page);
       await page.waitForSelector('.vb-shell.vb-md.open .md-viewer-body h1');
       await size(true);
       const fullHeight = await page.locator('.primary .md-page-viewport').evaluate((el) => el.clientHeight);

@@ -24,6 +24,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchElectron } from './electron.mjs';
+import { pressViewBar } from './view-switch.mjs';
 
 const require = createRequire(import.meta.url);
 const APP_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -179,8 +180,11 @@ try {
   await send('open-recent-viewer-url');
   await page.waitForSelector('.vb-shell.vb-web.open', { timeout: 30_000 });
   await waitFor(() => card(), 'the review did not draw its thread', 30_000);
-  await page.locator('.vb-shell.vb-web .web-three-columns').click();
-  await waitFor(async () => { const x = await state(); return x.column && x.docked && x; }, 'the review did not go into the three columns', 20_000);
+  // A review opens in the three columns, the keyboard left where it was,
+  // in the terminal. The reader goes to the page, as the chord takes them.
+  await waitFor(async () => { const x = await state(); return x.column && x.docked && x; }, 'the review did not open in the three columns', 20_000);
+  await sleep(600);
+  await send('viewer-shortcut', 'toggle');
   await sleep(1500);
 
   // --- a Send numbers the thread, and records it at the review ---
@@ -248,7 +252,7 @@ try {
   console.log('PASS a press on the reference shows the card in the review');
 
   // --- from the terminal alone: the review comes back on the card ---
-  await page.locator('.vb-content .md-full-view-close').click();
+  await pressViewBar(page);
   await waitFor(async () => { const x = await state(); return !x.column && x && !x.docked; }, 'the view did not go for the terminal alone');
   await inReview('scrollTo(0, 0); 1');
   await sleep(900);

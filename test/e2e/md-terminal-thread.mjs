@@ -20,6 +20,7 @@
 // at nothing; the agent's side is written here, as an agent writes it.
 import assert from 'node:assert/strict';
 import { launchElectron } from './electron.mjs';
+import { pressViewBar } from './view-switch.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import * as path from 'node:path';
@@ -297,7 +298,7 @@ try {
   await shot('04-shown-in-document');
 
   // --- from the terminal alone ---
-  await page.locator('.md-full-view-close').click();
+  await pressViewBar(page);
   s = await until((x) => x.rolledUp && !x.docked, 'the column is left for the terminal');
   await page.waitForTimeout(1000);
   const home = await inTerminal('anchor:1');

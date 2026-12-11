@@ -199,6 +199,15 @@ const rolledUp = () => document.querySelector('.vb-shell.vb-md').classList.conta
 const goesTo = (el) => (!el ? 'no button' : `${el.querySelector('.at-view-back') ? '\u2190 ' : ''}${el.getAttribute('aria-label')}: ${
   el.querySelector('svg.at-view-sign') ? el.dataset.view : 'no sign'}`);
 const toPages = async () => { mouse(document.querySelector('.md-full-view-pages'), 'click', {}); await sleep(20); };
+// A view's bar, pressed off its buttons, and what it says under the pointer.
+// A press just after another step of a bar is taken for the rest of a double
+// click and swallowed (viewer-band.js, swallowStray): each press here waits
+// that out, before it and after.
+const viewBar = () => document.querySelector('.md-full-view-bar');
+const pressBar = async (init = {}) => { await sleep(450); mouse(viewBar(), 'click', init); await sleep(450); };
+const barSays = () => (document.querySelector('.md-full-view-hover.on') || { textContent: '' }).textContent;
+// The band at full: the two pages as wide as the window.
+const bandFull = () => document.querySelector('.vb-shell.vb-md').classList.contains('vb-full');
 async function click(el) {
   aimed = { node: el.firstChild, offset: 2 };
   mouse(el, 'click', { clientX: 450, clientY: 5, detail: 1 });
@@ -244,12 +253,8 @@ async function run() {
   check('which is not a table\'s view', !host().classList.contains('md-table-focus'));
   check('on the block it was beside, in the middle of the screen', offMiddle(paragraph(6)) === 0, offMiddle(paragraph(6)));
   check('the key guide is in the column\'s bar', !!document.querySelector('.md-full-view-bar .md-bar-hint'));
-  check('and one button out, an arrow before the sign of where it goes and named for it: the terminal',
-    goesTo(document.querySelector('.md-full-view-bar .md-full-view-close')) === '\u2190 Terminal only: terminal',
-    goesTo(document.querySelector('.md-full-view-bar .md-full-view-close')));
-  check('whose hint says the name, the sign having no words', document.querySelector('.md-full-view-close').title === 'Terminal only (Esc)'
-    && document.querySelector('.md-full-view-close').textContent === '\u2190');
-  check('beside one for the document\'s other view', (() => {
+  check('and no button out: the terminal is a press on the bar itself', document.querySelector('.md-full-view-bar .md-full-view-close').hidden);
+  check('with one for the document\'s other view', (() => {
     const pages = document.querySelector('.md-full-view-bar .md-full-view-pages');
     return !!pages && !pages.hidden && goesTo(pages) === 'Two columns: pages' && pages.title.startsWith('Two columns: ');
   })());
@@ -265,9 +270,9 @@ async function run() {
     check('and the button for a table alone, shown when a table is armed', !!bar.querySelector('.md-expand-table') && bar.querySelector('.md-expand-table').hidden);
     check('and no cross: the column is left for the terminal, and the document is not closed from it', !bar.querySelector('.md-full-view-shut')
       && !Array.from(bar.querySelectorAll('button')).some((button) => button.textContent.includes('\u2715')));
-    check('in the bar\'s order: name, guide, then the buttons, the way out first and the view to go to last, where the band\'s bar has it',
+    check('in the bar\'s order: name, guide, what a press does, then the buttons, a table\'s way out first and the view to go to last, where the band\'s bar has it',
       Array.from(bar.children).map((el) => el.className.split(' ').find((name) => name.startsWith('md-'))).join()
-      === 'md-full-view-title,md-bar-hint,md-full-view-space,md-full-view-paused,md-full-view-pending,md-full-view-close,md-expand-table,md-copy-body,md-full-view-pages',
+      === 'md-full-view-title,md-bar-hint,md-full-view-space,md-full-view-hover,md-full-view-paused,md-full-view-pending,md-full-view-close,md-expand-table,md-copy-body,md-full-view-pages',
       Array.from(bar.children).map((el) => el.className));
   }
   check('as the band\'s own button names this one, under its sign', goesTo(document.querySelector('.md-three-columns')) === 'Three columns: column'
@@ -439,6 +444,25 @@ async function run() {
   await sleep(20);
   check('shown again, the band is the column', inColumn() && !rolledUp(), host().className);
   check('where it was left', paragraph(3).getBoundingClientRect().top === leftAt, [leftAt, paragraph(3).getBoundingClientRect().top]);
+
+  // --- the view's bar, pressed off its buttons ---
+  mouse(viewBar(), 'pointermove', {});
+  check('the bar lightens under the pointer', viewBar().classList.contains('md-bar-hot') && barSays() === '');
+  await sleep(200);
+  check('and says what a press does, a beat after', barSays() === 'Click: terminal only \u00b7 Ctrl-click: two columns', barSays());
+  mouse(document.querySelector('.md-full-view-pages'), 'pointermove', {});
+  check('over a button it says nothing: the button has its own word', !viewBar().classList.contains('md-bar-hot') && barSays() === '');
+  await pressBar();
+  check('a press on the bar leaves the column for the terminal: the band is rolled up', !inColumn() && rolledUp(), host().className);
+  viewer.toggle();
+  await sleep(20);
+  check('shown again, the band is the column, where it was left', inColumn() && !rolledUp()
+    && paragraph(3).getBoundingClientRect().top === leftAt, [leftAt, paragraph(3).getBoundingClientRect().top]);
+  await pressBar({ ctrlKey: true });
+  check('a modifier-press on the bar leaves it for the two pages, as wide as the window', !inColumn() && !rolledUp() && bandFull(), host().className);
+  mouse(document.querySelector('.md-three-columns'), 'click', {});
+  await sleep(20);
+  check('from which the band\'s button is the column again', inColumn());
   await toPages();
   check('its button to the two columns leaves it for the pages', !inColumn() && !rolledUp() && !host().classList.contains('md-full-view'));
   check('and the band\'s bar has its buttons back, in their order',
@@ -468,13 +492,12 @@ async function run() {
     [before, paragraph(3).getBoundingClientRect().top, scroller().scrollTop]);
   check('the queued comment came through', queued().join('|').includes('tighten this'), queued());
 
-  // --- the view's own Close ---
+  // --- a press on the view's bar, with a search open ---
   key(document, { key: 'f', metaKey: true });
   viewer.runSearch('Paragraph 2');
   check('a search is open in the column', searchBar.isOpen && copy(0).querySelectorAll('mark.md-search-match').length > 0);
-  mouse(document.querySelector('.md-full-view-close'), 'click', {});
-  await sleep(20);
-  check('the button out leaves the column for the terminal', !inColumn() && rolledUp());
+  await pressBar();
+  check('a press on the bar leaves the column for the terminal', !inColumn() && rolledUp());
   check('and closes the search with it', !searchBar.isOpen && copy(0).querySelectorAll('mark.md-search-match').length === 0);
 
   // --- a table opens over the column, and gives it back ---
@@ -498,8 +521,8 @@ async function run() {
     check('Esc gives the screen back to the column', inColumn() && !inTable() && host().classList.contains('md-full-view'), host().className);
     check('which is the document\'s again', host().getAttribute('aria-label') === 'Three columns'
       && document.querySelector('.md-full-view-bar') === bar);
-    check('and its button out names the terminal again', goesTo(document.querySelector('.md-full-view-close')) === '\u2190 Terminal only: terminal'
-      && !document.querySelector('.md-full-view-pages').hidden, goesTo(document.querySelector('.md-full-view-close')));
+    check('and has no button out again', document.querySelector('.md-full-view-close').hidden
+      && !document.querySelector('.md-full-view-pages').hidden);
     check('with its table armed, as a page has it back', hint().includes('type to comment'), hint());
     key(host(), { key: 'Escape' });
     await sleep(10);
@@ -525,6 +548,21 @@ async function run() {
     viewer.toggle();
     await sleep(20);
     check('and the band comes back as the column', inColumn() && !inTable());
+    // The table's bar is pressed as the column's is.
+    await open();
+    check('the table once more', inTable());
+    await pressBar();
+    check('a press on a table\'s bar leaves for the terminal too', !inTable() && !inColumn() && rolledUp());
+    viewer.toggle();
+    await sleep(20);
+    check('to come back as the column', inColumn() && !inTable());
+    await open();
+    check('and the table over it', inTable());
+    await pressBar({ ctrlKey: true });
+    check('and a modifier-press on a table\'s bar is the two pages', !inTable() && !inColumn() && !rolledUp() && bandFull(), host().className);
+    mouse(document.querySelector('.md-three-columns'), 'click', {});
+    await sleep(20);
+    check('from which the band\'s button is the column again', inColumn());
   }
 
   // --- rolled up, the agent writes: the column comes back on its block ---
@@ -578,7 +616,7 @@ async function run() {
       && goesTo(out()) === '\u2190 Three columns: column' && document.querySelector('.md-expand-table').hidden, goesTo(out()));
     mouse(out(), 'click', {});
     await sleep(20);
-    check('its press goes back to the column, whose way out is the terminal', inColumn() && goesTo(out()) === '\u2190 Terminal only: terminal', goesTo(out()));
+    check('its press goes back to the column, which has no button out', inColumn() && out().hidden);
     // Left for the terminal with a comment queued and not sent: the
     // document is rolled up, not closed, and its handle says so.
     const band = document.querySelector('.vb-shell.vb-md');
@@ -593,9 +631,8 @@ async function run() {
     key(host(), { key: 'Escape' });
     await sleep(20);
     check('a comment is queued and not sent', queued().join('|').includes('not sent yet'), queued());
-    mouse(out(), 'click', {});
-    await sleep(20);
-    check('the column\'s way out rolls the document up: it is not closed', !inColumn() && rolledUp());
+    await pressBar();
+    check('a press on the column\'s bar rolls the document up: it is not closed', !inColumn() && rolledUp());
     check('and the handle says something waits to be sent', band.classList.contains('vb-unsent')
       && document.querySelector('.vb-bar').getAttribute('aria-description').includes('Unsent changes'), band.className);
     viewer.toggle();
@@ -810,6 +847,39 @@ async function run() {
     check('with the terminal beside it at once', !!slot() && slot().contains(terminalEl) && terminalDock.isDocked());
     await esc();
     check('left, it is out of the top layer, in the document as it was', !inColumn() && !host().hasAttribute('popover') && host().isConnected);
+
+    // There the three columns are the first view: a document opens in
+    // them, and the pages are the reader's only while they are up.
+    viewer.close();
+    await sleep(20);
+    await viewer.open({ filePath: '/fake/column.md' });
+    await sleep(60);
+    check('where a view fills the window a document opens in the three columns', inColumn());
+    await pressBar({ ctrlKey: true });
+    check('a modifier-press on their bar is the two pages', !inColumn() && bandFull());
+    await viewer.open({ filePath: '/fake/column.md' });
+    await sleep(60);
+    check('which a document opened over them keeps', !inColumn() && !rolledUp());
+    viewer.toggle();
+    await sleep(20);
+    viewer.toggle();
+    await sleep(20);
+    check('rolled up from the pages and shown again, the band is the three columns', inColumn() && !rolledUp());
+    await toPages();
+    viewer.close();
+    await sleep(20);
+    await viewer.open({ filePath: '/fake/column.md' });
+    await sleep(60);
+    check('and closed from the pages, the next document opens in them', inColumn());
+    viewer.toggleFullSize();
+    await sleep(20);
+    check('the size chord there is the two pages', !inColumn() && bandFull());
+    viewer.toggleFullSize();
+    await sleep(20);
+    check('and again the split', !inColumn() && !bandFull() && !rolledUp());
+    viewer.toggleFullSize();
+    await sleep(20);
+    check('and again the two pages', !inColumn() && bandFull());
     delete dom.window.pty.viewsFillWindow;
     delete host().showPopover;
     delete host().hidePopover;

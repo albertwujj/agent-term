@@ -1,4 +1,9 @@
-function openImageInspector(viewer, source, onClose) {
+const { bindViewBar } = require('./full-view');
+
+// onBar(event): a press on the toolbar off its buttons, the bar's own
+// gesture as under a view (full-view.js, bindViewBar): the viewer leaves
+// for the terminal alone, or with the modifier for the two pages.
+function openImageInspector(viewer, source, onClose, { onBar } = {}) {
   if (viewer.isOpen()) return;
   ensureStyles();
   const panel = document.createElement('div');
@@ -7,6 +12,7 @@ function openImageInspector(viewer, source, onClose) {
     <div class="md-image-stage"><img draggable="false"></div>
     <div class="at-fullscreen-toolbar md-image-toolbar">
       <span class="md-image-status" role="status"></span>
+      <span class="md-full-view-hover"></span>
       <button type="button" data-fit>Fit</button>
       <button type="button" data-out aria-label="Zoom out">−</button>
       <output aria-label="Zoom level"></output>
@@ -113,6 +119,9 @@ function openImageInspector(viewer, source, onClose) {
     else if (event.key === 'ArrowDown') { y -= 40; paint(); }
     else return false;
     return true;
+  }
+  if (typeof onBar === 'function') {
+    bindViewBar(panel.querySelector('.md-image-toolbar'), panel.querySelector('.md-full-view-hover'), { onBar });
   }
   const signal = viewer.open(panel, { label: 'Expanded image', onClose, onKeydown: handleKeydown });
   window.addEventListener('resize', paint, { signal });

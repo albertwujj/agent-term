@@ -28,10 +28,10 @@ Links behave differently in documents, reviews, and ordinary web pages; [what a 
 
 In markdown, if you have a comment, reply or edit waiting to send, following a file link is blocked until you send or discard it; then follow the link again. Leaving the document for the terminal keeps what is waiting, and the terminal shows a reminder of it until it is sent.
 
-## Hide or resize
+## Hide or switch views
 
-`Ctrl/Cmd+Shift+O` hides the band and shows it again; `Ctrl/Cmd+Shift+I` switches between its two sizes.
+`Ctrl/Cmd+Shift+O` hides the viewer and shows it again. `Ctrl/Cmd+Shift+I` switches to the full view, and pressed again there it shares the window with the terminal.
 
-Clicking the bar at the band's bottom edge resizes it too. Hover over the bar and its right end names what each click does.
+Clicking the bar at the window's bottom edge does the same. A click hides the viewer, and a click with `Ctrl/Cmd` held switches to the full view. Hover over the bar and its right end names what each click does.
 
-<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/viewer-bar-hint-e2cc7b8a875c.png"><img src="assets/viewer-bar-hint-e2cc7b8a875c.png" width="684" alt="the pointing hand over the viewer's bottom bar at the split size, the bar lit, and at its right end: Click: full size · ⌘-click: roll up, beside the page count, the copy button, the three columns button and the close button"></a>
+<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/viewer-bar-hint-81a215e9af80.png"><img src="assets/viewer-bar-hint-81a215e9af80.png" width="684" alt="the pointing hand over the bar at the bottom of the combined view, the bar lit, and at its right end: Click: terminal only · ⌘-click: two columns, beside the copy button and the two columns button"></a>

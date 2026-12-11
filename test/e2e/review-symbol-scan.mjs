@@ -13,6 +13,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as url from 'node:url';
 import { launchElectron } from './electron.mjs';
+import { showPages } from './view-switch.mjs';
 
 const APP_DIR = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..', '..');
 const ELECTRON_BIN = process.platform === 'darwin'
@@ -76,6 +77,7 @@ try {
     BrowserWindow.getAllWindows()[0].webContents.send('open-recent-viewer-url');
   });
   await page.waitForSelector('.vb-shell.vb-web.open', { timeout: 10_000 });
+  await showPages(app, page);
 
   const guestOf = `webContents.getAllWebContents().find((w) =>
     w.getType() === 'webview' && /[/\\\\]\\.git[/\\\\]review[/\\\\]main[/\\\\]main\\.html(?:$|[?#])/.test(w.getURL()))`;

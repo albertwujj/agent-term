@@ -1489,6 +1489,15 @@ function createMarkdownViewer({
   onClose,
   platform,
 } = {}) {
+  // The view a document is first shown in: the three columns, where a view
+  // fills the window (preload.js, viewsFillWindow). Where a view takes the
+  // screen instead (a harness with no preload), no view takes it unasked:
+  // the document is first shown on its pages, and the column is the
+  // reader's view once they have asked for it.
+  function firstView() {
+    return typeof window !== 'undefined' && window.pty && window.pty.viewsFillWindow ? 'column' : 'pages';
+  }
+
   const state = {
     shell: null,
     title: null,
@@ -1588,12 +1597,18 @@ function createMarkdownViewer({
     // null: what the page was at when the view opened, and the block held
     // in place until the reader scrolls.
     columnFocus: null,
-    // The view the document is shown in when the viewer is shown: 'pages'
-    // (the two columns) or 'column'. It is the one the reader last chose,
-    // and outlasts the band rolling up and the document changing: the band
-    // shown again, and the next document opened, are in it. columnResume is
-    // where the column was when the band rolled up from it ({ id, at, token }).
-    layout: 'pages',
+    // The view the document is shown in when the viewer is shown and when a
+    // document is opened: 'column', the three columns, where a document is
+    // worked on, or 'pages' (the two columns). It begins as the first view
+    // (firstView). It is 'pages' by the reader's hand (the modifier on a
+    // bar, the column's button, the size chord: band.toggleFullSize,
+    // showPagesFromFullView), and that lasts until the band next rolls up
+    // or closes, when it is the first view again (leftPages): so every way
+    // into the viewer from the terminal is the three columns. (Until
+    // 2026-12-11 it began as the pages and was whichever the reader last
+    // chose, across roll-ups and documents.) columnResume is where the
+    // column was when the band rolled up from it ({ id, at, token }).
+    layout: firstView(),
     columnResume: null,
   };
 
@@ -1687,11 +1702,20 @@ function createMarkdownViewer({
       if (!m || !Number.isFinite(m.top) || !Number.isFinite(m.height) || !Number.isFinite(m.rows) || m.rows <= 0) return null;
       return { top: m.top, cellHeight: m.height / m.rows };
     },
-    onShow: ({ byAgent = false } = {}) => {
+    // What the bar's hint calls a reveal's view and the band's own page.
+    viewNames: () => ({ first: 'three columns', pages: 'two columns' }),
+    onShow: ({ byAgent = false, pages = false } = {}) => {
       band.setUnsent(false);
       updateBottomSpacer();
       scheduleSpreadLayout();
       scheduleArticleImageSettle();
+      // Shown for the two pages, by hand: they are the reader's until the
+      // band next rolls up. Any other reveal is the three columns.
+      if (pages) {
+        state.layout = 'pages';
+        state.columnResume = null;
+        return;
+      }
       resumeColumn({ keepKeyboard: byAgent || !!state.showKeepsKeyboard });
     },
     // Rolling up takes the doc off screen, so an md-scoped search has nothing to
@@ -1702,9 +1726,12 @@ function createMarkdownViewer({
       // reply drafts, a comment or an edit still open): the handle says so
       // for as long as it is rolled up.
       band.setUnsent(pendingBatchCount() > 0 || !!getActiveMarkdownCommentText() || !!state.editing);
-      // Rolled up from the column, the band comes back in it (resumeColumn).
+      // Rolled up from the column, the band comes back in it where it was
+      // (resumeColumn); rolled up from the pages, in it as well, where the
+      // left page is: the pages were the reader's until now (state.layout).
       state.columnResume = columnPlaceNow();
       exitFullView({ rearm: false });
+      leftPages();
       // Rolling up abandons the transient target/selection (and clears the bar
       // hint with it). Leaves live edits and open composers untouched.
       clearActiveTarget();
@@ -1716,6 +1743,7 @@ function createMarkdownViewer({
     onClose: () => {
       fullscreenViewer.close(false);
       exitFullView({ restore: false });
+      leftPages();
       resetCopyModifier();
       teardownMarkdown();
       if (typeof onClose === 'function') onClose();
@@ -1906,7 +1934,8 @@ function createMarkdownViewer({
     state.scroll = scroll;
     fullView = createFullView(scroll, {
       onClose: () => backFromFullView(),
-      onPages: () => showPagesFromColumn(),
+      onBar: (event) => viewBarPressed(event),
+      onPages: () => showPagesFromFullView(),
       // The screen was taken away (the window left full screen): all the way
       // out to the pages, which are then what is shown.
       onExit: () => { state.layout = 'pages'; exitFullView({ all: true }); },
@@ -9248,8 +9277,9 @@ function createMarkdownViewer({
     state.spreadGridTop = desiredTop; // landing jump re-bases the grid
     syncSecondaryPane();
     // Before the flash and the toasts, which are then the column's to show.
-    // A document opened while the column is the reader's view opens in it:
-    // on what the jump found, or from its top.
+    // A document opens in the column, on what the jump found or from its
+    // top, unless the reader has the pages up by hand (state.layout); a
+    // jump to a line from the terminal is for the column even then.
     if (hit && view === 'column') enterColumnFocus(target, { row, to: last, jumped: true, keepKeyboard });
     else if (state.layout === 'column') enterColumnFocus(hit ? target : null, { row, to: hit ? last : null, keepKeyboard });
     if (hit) applyLandingPulse(landedEls, landingKind, landings);
@@ -9285,9 +9315,7 @@ function createMarkdownViewer({
   // next one has loaded, so a link to a file that is not there costs a toast,
   // never the doc being read. A cold open has nothing to keep: the band shows
   // the load and, on a miss, the error.
-  // inColumns: the reader was in the three columns of another viewer (a
-  // review's): they are the reader's view, and this document opens in them.
-  async function open({ filePath, line, endLine, matchText, landingKind, view, thread, keepKeyboard = false, inColumns = false } = {}) {
+  async function open({ filePath, line, endLine, matchText, landingKind, view, thread, keepKeyboard = false } = {}) {
     if (!filePath || typeof readMarkdownFile !== 'function') return false;
     const request = ++state.openRequest;
     const replacing = isOpen() && !!state.doc;
@@ -9324,7 +9352,6 @@ function createMarkdownViewer({
     state.fileStatSignature = getMarkdownStatSignature(result);
     state.fileMtimeMs = Number.isFinite(result.mtimeMs) ? result.mtimeMs : null;
     setTitle(state.resolvedPath);
-    if (inColumns) state.layout = 'column';
     band.open();
     requestAnimationFrame(() => {
       layoutSpread();
@@ -9471,7 +9498,7 @@ function createMarkdownViewer({
       // back, since the screen just given up cannot be taken again unasked.
       const fills = !!(window.pty && window.pty.viewsFillWindow);
       openImageInspector(fullscreenViewer, image, state.columnFocus ? () => focusViewer()
-        : (fills ? columnOnClose(target, image) : restoreSpreadOnClose()));
+        : (fills ? columnOnClose(target, image) : restoreSpreadOnClose()), { onBar: (press) => viewBarPressed(press) });
       return;
     }
 
@@ -9670,13 +9697,14 @@ function createMarkdownViewer({
     return state.tableFocus ? exitTableFocus(options) : exitColumnFocus(options);
   }
 
-  // The bar's button out and Esc. A table goes back to the column, whichever
-  // view it was opened from. The column is left for the terminal: the band
-  // rolls up, with the column to come back to (onHide, resumeColumn), and
-  // the document is not closed. Nothing typed and not sent is lost that
-  // way, the handle says while there is some (onHide), and what the agent
-  // writes next brings the band back (viewer-band.js). The two pages are
-  // the document's other view and have their own button (onPages).
+  // A table's button out, and Esc. A table goes back to the column,
+  // whichever view it was opened from. The column is left for the terminal:
+  // the band rolls up, with the column to come back to (onHide,
+  // resumeColumn), and the document is not closed. Nothing typed and not
+  // sent is lost that way, the handle says while there is some (onHide),
+  // and what the agent writes next brings the band back (viewer-band.js).
+  // The two pages are the document's other view and have their own button
+  // (onPages).
   function backFromFullView() {
     if (state.tableFocus || !state.columnFocus) return exitFullView();
     // A window still on its way into full screen is left when it has arrived.
@@ -9689,13 +9717,60 @@ function createMarkdownViewer({
     return true;
   }
 
-  // The column's button to the two pages: they are the reader's view from
-  // here on, until the column is asked for again.
-  function showPagesFromColumn() {
-    if (!state.columnFocus || state.tableFocus) return false;
+  // The band rolled up or closed: pages that were up by the reader's hand
+  // were theirs until now, and what is shown next is in the first view.
+  function leftPages() {
+    if (state.layout === 'pages') state.layout = firstView();
+  }
+
+  // The two pages, at full, from a view over them: the column's button to
+  // them, the modifier on a view's bar, the size chord (renderer.js). They
+  // are the reader's view from here on, until the band next rolls up or
+  // the column is asked for again (state.layout).
+  function showPagesFromFullView() {
+    if (!fullViewState()) return false;
+    // A window still on its way into full screen is left when it has arrived.
+    if (fullView && fullView.settling()) {
+      const focus = fullViewState();
+      fullView.whenStill(() => { if (fullViewState() === focus) showPagesFromFullView(); });
+      return true;
+    }
     state.layout = 'pages';
     state.columnResume = null;
-    return exitColumnFocus();
+    exitFullView({ all: true });
+    band.pagesFull();
+    return true;
+  }
+
+  // A view over the pages is left (the three columns, a table alone, an
+  // image expanded): for the two pages at full, or for the terminal alone,
+  // the band rolled up with the view to come back to.
+  function leaveView({ pages = false } = {}) {
+    // An image over the view goes with it, and is not come back to. It had
+    // the keyboard, which is the viewer's again: the band hands it on to
+    // the terminal when it rolls up (viewer-band.js, hide).
+    const image = fullscreenViewer.isOpen();
+    fullscreenViewer.close(false);
+    if (image) focusViewer();
+    if (!pages) {
+      if (state.columnFocus && !state.tableFocus) backFromFullView();
+      else band.hide();
+      return true;
+    }
+    if (fullViewState()) return showPagesFromFullView();
+    // An image expanded from the pages: the pages again, at full.
+    state.layout = 'pages';
+    state.columnResume = null;
+    band.pagesFull();
+    return true;
+  }
+  // A view's bar pressed off its buttons (full-view.js, bindViewBar; the
+  // expanded image's too): the bar's own gesture, the same under every
+  // view. A click leaves for the terminal alone; with the modifier it is
+  // the two pages.
+  function viewBarPressed(event) {
+    band.stepped();
+    leaveView({ pages: !!(event && (event.metaKey || event.ctrlKey)) });
   }
 
   // Where the column is, to come back to: its first block on the screen and
@@ -9881,13 +9956,19 @@ function createMarkdownViewer({
   }
 
   // A double click beside a block, in the column: the block comes to the
-  // middle of the screen.
-  function centreInColumn(block) {
+  // middle of the screen. So does what the agent wrote, when its write
+  // brings the column up (landOnAgentContent): a block, or a cell of a
+  // table, and then it is the cell's row that comes to the middle, since
+  // the table may be taller than the screen.
+  function centreInColumn(el) {
     const focus = state.columnFocus;
+    const block = el && el.closest ? el.closest('[data-md-anchor-id]') : null;
     const id = block ? getAnchorIdForTarget(block) : '';
     if (!focus || !id) return;
     focus.hold = null;
-    putColumnPlace({ id, at: 'middle' }, { smooth: true });
+    const tr = el !== block ? el.closest('tr') : null;
+    const row = tr && block.contains(tr) ? [...block.querySelectorAll('tr')].indexOf(tr) : -1;
+    putColumnPlace(row >= 0 ? { id, row, at: 'middle' } : { id, at: 'middle' }, { smooth: true });
   }
 
   // Where the column is across a refresh, which renumbers the blocks: the
@@ -11947,7 +12028,10 @@ function createMarkdownViewer({
     openSearch,
     runSearch,
     toggle: () => band.toggle(),
-    toggleFullSize: () => band.toggleFullSize(),
+    // The size chord: the two pages at full, and from full the split; from
+    // a view over them, the two pages (band.toggleFullSize).
+    toggleFullSize: () => (fullViewState() || fullscreenViewer.isOpen()
+      ? leaveView({ pages: true }) : band.toggleFullSize()),
   };
 }
 

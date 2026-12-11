@@ -9,6 +9,7 @@
 //
 // Run: npm run test:e2e
 import { launchElectron } from './electron.mjs';
+import { showPages, pressViewBar } from './view-switch.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import * as path from 'node:path';
@@ -70,6 +71,9 @@ try {
   await page.keyboard.press('Enter');
   await page.waitForTimeout(700);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('open-recent-viewer-url'));
+  // The document opens in the three columns. The reader takes its two
+  // pages, where typing in the terminal rolls the band up.
+  await showPages(app, page);
   await page.waitForSelector('.secondary .md-viewer-body p');
   await page.waitForTimeout(600);
 
@@ -101,7 +105,16 @@ try {
     }
     return false;
   }, text);
-  check('the doc opens full', await band() === 'full', await band());
+  // Out of a roll-up the band comes up in the three columns, where what it
+  // lands on comes to the middle of the screen.
+  const inColumns = async () => {
+    const on = await page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus'), null, { timeout: 5000 })
+      .then(() => true, () => false);
+    await page.waitForTimeout(2600); // the column has settled on its place
+    return on;
+  };
+  const size = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('viewer-shortcut', 'size'));
+  check('the doc is on its pages, full', await band() === 'full', await band());
   check('on its first page', await onScreen('Paragraph 0 '));
 
   const rollUpByTyping = async () => {
@@ -128,27 +141,40 @@ try {
     getComputedStyle(bar).boxShadow !== 'none' && bar.getAnimations().every((a) => a.playState === 'finished')));
   await store('Yes, it is.');
   check('the reply brings it up full', await waitBand('full', 5000) === 'full', await band());
-  await page.waitForTimeout(500);
-  check('on the page that holds the thread', await onScreen('Paragraph 2 '));
+  check('in the three columns', await inColumns());
+  check('where the thread is on the screen', await onScreen('Paragraph 2 '));
   check('which left the change below', !(await onScreen(END)));
   check('an off-page change remains unseen after expansion', await unseen());
 
   // Nothing waits now: a change at the end brings the band up on its page.
   console.log('A change with nothing waiting, out of a roll-up');
-  check('typing rolls the band up again', await rollUpByTyping() === 'hidden', await band());
+  // In the three columns the terminal is beside the document, and typing
+  // in it rolls nothing up: the reader leaves by a press on the view's bar,
+  // and a key in the terminal then frees the band to come back.
+  await pressViewBar(page);
+  check('a press on the columns\' bar rolls the band up', await waitBand('hidden', 3000) === 'hidden', await band());
+  await page.waitForTimeout(600);
+  check('and a key in the terminal leaves it rolled up', await rollUpByTyping() === 'hidden', await band());
   const LATER = 'The agent wrote this later, at the end.';
   await serve(source({ end: `${END}\n\n${LATER}` }), 3);
   check('the change brings it up full', await waitBand('full', 5000) === 'full', await band());
-  await page.waitForTimeout(500);
-  check('on the page that holds the change', await onScreen(LATER));
+  check('in the three columns again', await inColumns());
+  check('where the change is on the screen', await onScreen(LATER));
   check('which left the first page', !(await onScreen('Paragraph 0 ')));
   check('showing the changes clears the indicator', await waitSeen());
 
   // At the split the user is reading: the change takes the band full, on the
   // page it was on.
   console.log('From the split');
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('viewer-shortcut', 'size'));
-  check('the size chord splits', await waitBand('golden', 2000) === 'golden', await band());
+  // The split is two steps of the size chord from the three columns: the
+  // two pages, then the split.
+  await size();
+  check('the size chord leaves the three columns for the pages', await page.waitForFunction(() =>
+    !document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus'), null, { timeout: 4000 }).then(() => true, () => false));
+  await page.waitForTimeout(1200);
+  check('which are on what the column showed', await onScreen(LATER));
+  await size();
+  check('and again splits', await waitBand('golden', 2000) === 'golden', await band());
   const TOP = 'The agent wrote this at the top.';
   await serve(source({ top: TOP, end: `${END}\n\n${LATER}` }), 4);
   check('the change takes it full', await waitBand('full', 5000) === 'full', await band());

@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchElectron } from './electron.mjs';
+import { showPages, pressViewBar } from './view-switch.mjs';
 
 const require = createRequire(import.meta.url);
 const APP_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -80,6 +81,7 @@ try {
   await sleep(700);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('open-recent-viewer-url'));
   await page.waitForSelector('.vb-shell.vb-web.open');
+  await showPages(app, page);
   const inReview = (code) => app.evaluate(({ webContents }, code) => {
     const guest = webContents.getAllWebContents().find((w) => w.getType() === 'webview'
       && /[/\\]review[/\\]main[/\\]main\.html(?:$|[?#])/.test(w.getURL()));
@@ -100,6 +102,9 @@ try {
     return s.classList.contains('hidden') ? 'hidden' : 'closed';
   });
   const unseen = () => page.locator('.vb-shell.vb-web.vb-unseen').count().then(Boolean);
+  // Out of a roll-up a review comes up in the three columns.
+  const inColumns = () => page.locator('.web-column-view').count().then(Boolean);
+  const size = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('viewer-shortcut', 'size'));
   // Whether the selector's first match is inside the review's viewport.
   const inView = (selector) => inReview(`(() => {
     const el = document.querySelector(${JSON.stringify(selector)});
@@ -125,16 +130,23 @@ try {
   check('typing rolls the review up', await rollUpByTyping(), await band());
   reply('Should it sit above instead?');
   check('the reply brings it up full', await waitFor(async () => (await band()) === 'full', 8000), await band());
+  check('in the three columns', await waitFor(inColumns, 4000));
+  await sleep(1600); // the page has the columns' width
   check('scrolled to the pulsing reply', await waitFor(() => inView('.rv-pulse'), 8000));
   check('which left the top', (await inReview('scrollY')) > 200, await inReview('scrollY'));
   check('displaying the agent reply clears its unseen indicator', await waitFor(async () => !(await unseen()), 3000));
   await sleep(10_000); // the reply's pulse runs out
 
-  // A reply at the split: up full, where the user was.
+  // A reply at the split: up full, where the user was. The split is two
+  // steps of the size chord from the three columns: the band's page, then
+  // the split.
   console.log('A reply, from the split');
+  await size();
+  check('the size chord leaves the three columns for the page', await waitFor(async () => !(await inColumns()) && (await band()) === 'full', 4000), await band());
+  await sleep(1600); // the page has the band's width, and its place in it
   await toTop();
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('viewer-shortcut', 'size'));
-  check('the size chord splits', await waitFor(async () => (await band()) === 'golden', 2000), await band());
+  await size();
+  check('and again splits', await waitFor(async () => (await band()) === 'golden', 2000), await band());
   reply('And one more note.');
   check('the reply takes it full', await waitFor(async () => (await band()) === 'full', 8000), await band());
   await sleep(1500);
@@ -157,6 +169,8 @@ try {
   check('the commit alone holds the band', await band() === 'hidden', await band());
   fs.writeFileSync(pkg, pkgText(git('rev-parse', 'HEAD')));
   check('the re-render brings it up full', await waitFor(async () => (await band()) === 'full', 10_000), await band());
+  check('in the three columns again', await waitFor(inColumns, 4000));
+  await sleep(1600); // the page has the columns' width
   check('scrolled to the new line, pulsing', await waitFor(async () => {
     const pulsing = await inReview('(document.querySelector("td.code.add.rv-pulse") || {}).textContent || ""');
     return /const c = 3/.test(pulsing) && await inView('td.code.add.rv-pulse');
@@ -172,7 +186,13 @@ try {
   fs.writeFileSync(storePath, JSON.stringify(s, null, 2));
   await sleep(2500); // main's poll has read the follow-up
   await toTop();
-  check('typing rolls the review up once more', await rollUpByTyping(), await band());
+  // In the three columns the terminal is beside the page, and typing in it
+  // rolls nothing up: the reader leaves by a press on the view's bar.
+  await pressViewBar(page);
+  check('a press on the columns\' bar rolls the review up', await waitFor(async () => (await band()) === 'hidden', 3000), await band());
+  // Rolled up by hand it stays so, until the user acts on the terminal:
+  // what the agent writes next answers what they did there.
+  check('and a key in the terminal leaves it rolled up', await rollUpByTyping(), await band());
   fs.appendFileSync(path.join(repo, 'f.js'), 'export const d = 4;\n');
   git('commit', '-qam', 'Add d');
   fs.writeFileSync(pkg, pkgText(git('rev-parse', 'HEAD')));
@@ -182,6 +202,8 @@ try {
   check('unseen content survives a guest reload while hidden', await unseen());
   reply('Added d. Should c go as well?');
   check('the reply brings it up full', await waitFor(async () => (await band()) === 'full', 8000), await band());
+  await waitFor(inColumns, 4000);
+  await sleep(1600); // the page has the columns' width
   check('scrolled to what pulses', await waitFor(() => inView('.rv-pulse'), 8000));
   check('which left the top', (await inReview('scrollY')) > 200, await inReview('scrollY'));
 } finally {

@@ -28,6 +28,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { launchElectron } from './electron.mjs';
+import { showPages, pressViewBar } from './view-switch.mjs';
 
 const require = createRequire(import.meta.url);
 const APP_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -156,6 +157,14 @@ try {
     while ((now = await band(name)) !== state && Date.now() < until) await sleep(100);
     return now;
   };
+  // A document comes up in the three columns, the terminal beside it, where
+  // a key in the terminal rolls nothing up. The band's own moves are its
+  // pages', which the reader takes by hand (the modifier on a bar).
+  const inColumns = () => page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus'), null, { timeout: 5000 })
+    .then(() => true, () => false);
+  const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
+  const pressBandBar = ({ modifier = false } = {}) => page.locator('.vb-shell.vb-md .vb-bar')
+    .click({ position: { x: 300, y: 10 }, modifiers: modifier ? [MOD] : [] });
   const toastSeen = (text) => page.evaluate((text) => [...document.body.children]
     .some((el) => el.tagName === 'DIV' && el.textContent.includes(text)), text);
   const waitToast = async (text, timeout) => {
@@ -178,14 +187,18 @@ try {
   check('the second doc toasts instead of replacing it', await waitToast('Agent posted a doc', 3000));
   await sleep(500);
   check('and the first stays on stage', (await page.locator('.vb-shell.vb-md .vb-title').textContent()).endsWith('first.md'));
+  check('it opened in the three columns', await inColumns());
+  await showPages(app, page);
+  await sleep(600);
 
   await terminal.focus();
   await page.keyboard.press('1');
   check('a one-key answer in the terminal rolls the viewer up', await waitBand('md', 'hidden', 2000) === 'hidden', await band('md'));
   await page.keyboard.press('Control+U'); // clear the fake's line
 
-  await page.locator('.vb-shell.vb-md .vb-bar').click({ position: { x: 300, y: 10 } });
-  check('the handle brings it back at full', await waitBand('md', 'full', 2000) === 'full', await band('md'));
+  await pressBandBar({ modifier: true });
+  check('a modifier-click on the handle brings the two pages back, at full', await waitBand('md', 'full', 2000) === 'full'
+    && !(await page.locator('.md-column-focus').count()), await band('md'));
   await sleep(450); // a step swallows clicks off the bar for a beat
 
   // A Send at full moves nothing: the band is full while the agent works and
@@ -224,24 +237,32 @@ try {
   await typeLine('work a while');
   check('typing a prompt rolls the viewer up', await waitBand('md', 'hidden', 2000) === 'hidden', await band('md'));
   check("the agent's write brings it up full", await waitBand('md', 'full', 6000) === 'full', await band('md'));
+  check('in the three columns', await inColumns());
   await sleep(1500);
 
-  // Out of a split picked by hand to watch the agent.
+  // Out of a split picked by hand to watch the agent: from the three
+  // columns the reader leaves for the terminal by a press on their bar,
+  // and the split is the modifier on the handle and again on the bar.
+  await pressViewBar(page);
+  check('a press on the columns\' bar rolls the viewer up', await waitBand('md', 'hidden', 3000) === 'hidden', await band('md'));
+  await sleep(450);
   await typeLine('work a while');
-  await waitBand('md', 'hidden', 2000);
-  await page.locator('.vb-shell.vb-md .vb-bar').click({
-    position: { x: 300, y: 10 }, modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'],
-  });
-  check('a modifier-click on the handle opens the split', await waitBand('md', 'golden', 2000) === 'golden', await band('md'));
+  await pressBandBar({ modifier: true });
+  check('a modifier-click on the handle opens the two pages', await waitBand('md', 'full', 2000) === 'full', await band('md'));
+  await sleep(450);
+  await pressBandBar({ modifier: true });
+  check('and one on their bar the split', await waitBand('md', 'golden', 2000) === 'golden', await band('md'));
   check("the split gives way to the agent's write", await waitBand('md', 'full', 6000) === 'full', await band('md'));
+  check('which leaves the pages up', !(await page.locator('.md-column-focus').count()));
   await sleep(1500);
 
   // A band rolled up by hand stays up through the agent's next write.
   await typeLine('work twice');
   await waitBand('md', 'hidden', 2000);
   check('the first write brings it up', await waitBand('md', 'full', 6000) === 'full', await band('md'));
+  await inColumns();
   await sleep(450); // a step swallows clicks off the bar for a beat
-  await page.locator('.vb-shell.vb-md .vb-bar').click({ position: { x: 300, y: 10 } });
+  await pressViewBar(page);
   check('the bar rolls it up by hand', await waitBand('md', 'hidden', 2000) === 'hidden', await band('md'));
   const secondAt = Date.now() + 8000;
   const writesInDoc = () => (docText().match(/The agent wrote this/g) || []).length;
@@ -249,9 +270,13 @@ try {
   await sleep(2500); // the doc poll has seen the second write
   check('a roll-up by hand holds through the next write', await band('md') === 'hidden', await band('md'));
 
-  // A click on the terminal under the split rolls the viewer up.
-  await page.locator('.vb-shell.vb-md .vb-bar').click({ position: { x: 300, y: 10 } });
-  await waitBand('md', 'full', 2000);
+  // A click on the terminal under the split rolls the viewer up. A click
+  // on the handle brings the document back in the three columns, and the
+  // size chord from them is the two pages, then the split.
+  await pressBandBar();
+  check('a click on the handle brings it back in the three columns', await waitBand('md', 'full', 2000) === 'full' && await inColumns(), await band('md'));
+  await sleep(1500);
+  await showPages(app, page);
   await sleep(450);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('viewer-shortcut', 'size'));
   await waitBand('md', 'golden', 2000);
@@ -267,7 +292,7 @@ try {
   const terminalY = await page.evaluate(() => (document.querySelector('.vb-shell.vb-md').getBoundingClientRect().bottom + window.innerHeight) / 2);
   await page.mouse.click(300, terminalY);
   check('a click on the terminal rolls the split up', await waitBand('md', 'hidden', 2000) === 'hidden', await band('md'));
-  await page.locator('.vb-shell.vb-md .vb-bar').click({ position: { x: 300, y: 10 } });
+  await pressBandBar({ modifier: true });
   await waitBand('md', 'full', 2000);
   await sleep(450);
 

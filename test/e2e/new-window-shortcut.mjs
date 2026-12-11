@@ -116,7 +116,14 @@ try {
   assert.equal(await guestCode('window.__ordinaryN'), 3, 'ordinary keys still reach the review');
   console.log('PASS ordinary input remains in the review; key-up does not launch');
 
-  // The existing guest-to-host viewer shortcut must keep working too.
+  // The existing guest-to-host viewer shortcut must keep working too: from
+  // the three columns a review opens in it is the review's page, and from
+  // that the split.
+  await press('guest', ['control', 'shift'], 'I');
+  await page.waitForFunction(() => {
+    const shell = document.querySelector('.vb-shell.vb-web');
+    return shell.classList.contains('vb-full') && !document.querySelector('.web-column-view');
+  });
   await press('guest', ['control', 'shift'], 'I');
   await page.waitForFunction(() => {
     const shell = document.querySelector('.vb-shell.vb-web');

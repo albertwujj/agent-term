@@ -5,6 +5,7 @@
 // of that chip, or the empty top of that box, under its last line.
 import assert from 'node:assert/strict';
 import { launchElectron } from './electron.mjs';
+import { showPages } from './view-switch.mjs';
 import * as path from 'node:path';
 import * as url from 'node:url';
 
@@ -42,6 +43,7 @@ try {
   await page.keyboard.press('Enter');
   await page.waitForTimeout(700);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('open-recent-viewer-url'));
+  await showPages(app, page);
   await page.waitForFunction(() => {
     const h = document.querySelector('.vb-shell.vb-md.open .md-viewer-body h1');
     return h && h.textContent.includes('Page edges');

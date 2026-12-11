@@ -2237,7 +2237,9 @@ are a button beside it, "Two columns" (`showPagesFromColumn`), and a table
 opened over the column still goes back to the column.
 
 **The view is the reader's until they change it** (`state.layout`, for a
-window's life, not kept across a restart). With the column as the view,
+window's life, not kept across a restart; until 2026-12-11, when the
+three columns became the first view of every page: "Every way in is the
+three columns, and a bar is pressed"). With the column as the view,
 the band shown again is the column again (`onShow`, `resumeColumn`), on
 the block it was left at, wherever that block is by then
 (`columnPlaceNow` on the way out, carried across a refresh under the
@@ -2400,7 +2402,9 @@ agent could not be typed beside what it was about.
 the column to the terminal. It is the first of the buttons in the view's
 bar (the last until 2026-12-10, below), an arrow before the sign of where
 it goes, and Esc with nothing left to back out of does the same
-(`backFromFullView`). The two columns are the document's other view, a
+(`backFromFullView`). (The column's is a press on its bar since
+2026-12-11, and no button: "Every way in is the three columns, and a bar
+is pressed".) The two columns are the document's other view, a
 button of their own in the column's bar, its last, and not on a table's:
 from a table they are two presses away.
 
@@ -3369,6 +3373,129 @@ Tests: `test/ref-line-light.test.js` (the watch's arrivals with the light),
 app: a second thread sent meanwhile, an earlier passage on the thread, the
 agent stopping) and `test/e2e/review-terminal-thread.mjs` (a review's row).
 Not run on Windows, and with no CLI but a shell standing in for one.
+
+## Every way in is the three columns, and a bar is pressed (2026-12-11)
+
+The views were reached by a mix of rules. A page opened on its two pages
+until the reader had once chosen the three columns, after which that
+choice was kept for the window's life; a click on the band's bar went to
+the next size and the modifier to the other one left, so the same press
+meant three things by where the bar was; and the three columns had a
+button out to the terminal that the two pages, since 2026-12-10, did not.
+The user gave three rules instead: the three columns are primary, so
+every switch goes to them, closing an image or a table included; a click
+on the lower bar, off its buttons, always hides the page for the terminal
+alone, so no button back to the terminal is needed; and a Cmd-click
+(Ctrl-click on Windows) is always the two columns at full, or from there
+the split.
+
+**The three columns are the first view** (`firstView`, `state.layout` in
+`src/markdown-viewer.js`; `reviewLayout` in `src/web-viewer.js`). A page
+opened from the terminal, the band shown again by its handle or the chord,
+the agent's content bringing it out of a roll-up, a table or an image
+closed, a thread's reference pressed: each lands in them. This replaces
+"The view is the reader's until they change it" ("The column leaves for
+the terminal"): there is no choice kept across roll-ups and documents.
+
+**The two pages are the reader's while they are up.** They are reached by
+hand only (the modifier, the size chord, the columns' button to them), and
+they last until the band next rolls up or closes (`leftPages`). A page
+opened over them opens on them, and the agent's writes leave them where
+they are. The reason is the split: it is picked to watch the agent beside
+the terminal, and the agent's next handoff opens a page, which would throw
+the reader out of the view they had just asked for (the band already kept
+the split under a page opened over it). A jump to a line from the terminal
+is for the three columns whatever is up (`view: 'column'`), as before, and
+so are a table and an image when they close. What passed the reader's
+choice of view from one viewer to the other (`inColumns`, `readerInColumns`)
+is gone: there is nothing to pass.
+
+**A bar is pressed the same way under every view** (`onBarClick` in
+`src/viewer-band.js`; `bindViewBar` in `src/full-view.js`). Off its
+buttons, a click leaves for the terminal alone and a modifier-click for
+the two pages at full; at full the modifier is the split, and at the split
+the two pages again. The bars are the band's (the two pages and the
+split), the full views' (the three columns and a table alone, a
+document's and a review's) and an expanded image's toolbar. Under the
+pointer each lightens and says both presses at its right end, a beat after
+the pointer arrives. The rolled-up handle has nothing to roll up: a click
+on it is the reveal, the three columns, and the modifier the two pages
+(the hook is told a reveal is for the page, `onShow({ pages })`). Until
+now a click at the split went to full and the modifier rolled up, the
+handle's modifier opened the split, and the full views' bars took no
+press.
+
+**The three columns have no button out.** It went to the terminal alone,
+which the bar itself now does, as on the two pages. A table alone keeps
+its button back to the three columns, which a press on the bar does not
+do. Esc is as it was.
+
+**The size chord is the modifier** (`toggleFullSize` in each viewer):
+from the three columns, a table or an image it is the two pages, and from
+them the split and back. Inside a full view it was ignored.
+
+**A press on a view's bar is a step of the band's** (`band.stepped`): the
+rest of a habitual double click, which would land on the terminal that
+has just taken the window, is swallowed as after a press on the band's
+own bar.
+
+**What the agent wrote is found in the three columns.** They are where
+the band now comes up out of a roll-up, so what the agent's content lands
+on has to be found there, and two things were not. A changed cell of a
+table: the column brought a block to the middle of the screen and a cell
+is not one, so it stayed where it was; now the cell's row comes to the
+middle (`centreInColumn`), since the table may be taller than the screen.
+A review's reply or new line: the page scrolled to what pulses and was
+then given the columns' width, which moved it away; now what pulses is
+brought to the middle again at each size the page passes through, as a
+thread's card shown from the terminal is (`LAND_ON_PULSE` in
+`src/web-viewer.js`), and the place kept across the change of width gives
+way to it.
+
+**A roll-up by hand still holds.** A press on a view's bar is the band's
+`hide`, as the columns' button out was: the agent's content leaves the
+band rolled up until the user acts on the terminal, and then brings it
+back. In the three columns the terminal is beside the page and a key in it
+rolls nothing up, so the press on the bar is how they are left.
+
+**Where a view takes the screen, the first view is the pages.** A page
+with no preload (a test harness) sends the window full screen for a view
+(`viewsFillWindow`), and nothing takes the screen unasked: there a
+document opens on its pages and the three columns are the reader's view
+once asked for, as before this change. The unit tests run there, so they
+open on the pages as they did; `test/markdown-column-view.test.js` turns
+the flag on for the first view.
+
+Tried first, the same day, and left: the terminal view ending in the bar
+the other views have, the rolled-up handle moved to the window's bottom
+edge with a bare bar there when no page is open. It cost the terminal the
+bar's height at all times, and the user did not like it on sight.
+
+Not taken: the pages given up on any open (the split would not survive
+the agent's handoff, above); a plain click on the handle bringing back the
+view last left (the reader would have to remember which that was).
+
+Costs.
+
+- A press that misses a button on the three columns' bar rolls the
+  document up. Nothing is lost by it, and the handle brings it back where
+  it was; the two pages' bar has had the same since 2026-12-10.
+- The split is two presses from the three columns, the modifier twice.
+- In the app's own end-to-end tests, a test of the two pages now asks for
+  them after it opens its document (`showPages` in
+  `test/e2e/view-switch.mjs`).
+
+Tests: `test/viewer-band.test.js` (the bar's two presses at each size, the
+handle's, the hint, a reveal for the page, `pagesFull`, `stepped`) and
+`test/markdown-column-view.test.js` (the views' bar and its hint, no
+button out, the first view where a view fills the window, the pages
+lasting while up, the size chord from the three columns). In the app:
+`test/e2e/md-column-view.mjs` (a document opens in the three columns; the
+bar's hint and both presses), `test/e2e/md-image-column.mjs` (an expanded
+image's bar), `test/e2e/review-column.mjs` (a review's), and the tests of
+the band's moves, which now leave the three columns by the bar and land
+in them: `viewer-auto-moves`, `viewer-away`, `viewer-land-on-change`,
+`review-land-on-change`, `md-table-change-cells`.
 
 ## Open questions
 

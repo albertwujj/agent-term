@@ -8,6 +8,7 @@
 // md-table-fullscreen.mjs.)
 import assert from 'node:assert/strict';
 import { launchElectron } from './electron.mjs';
+import { showPages } from './view-switch.mjs';
 import * as path from 'node:path';
 import * as url from 'node:url';
 
@@ -52,6 +53,7 @@ try {
   await page.keyboard.press('Enter');
   await page.waitForTimeout(700);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('open-recent-viewer-url'));
+  await showPages(app, page);
   await page.waitForSelector('.vb-shell.vb-md.open .md-viewer-body h1');
   await page.waitForFunction(() => [...document.querySelectorAll('.md-viewer-body img')].some((image) => image.naturalWidth > 0), null, { timeout: 10_000 });
   await page.waitForTimeout(800);
@@ -114,7 +116,7 @@ try {
   assert.deepEqual([v.selected, v.copy], ['Pipeline diagram', '⧉ image'], 'still the reader\'s selection: a copy takes it');
   assert.equal(v.keyboard, 'view', 'with the keyboard in the document');
   assert.ok(v.terminalBeside, 'and the terminal beside it');
-  assert.equal(v.out, '←Terminal only', 'whose way out is the terminal');
+  assert.equal(v.out, '', 'which has no button out: the terminal is a press on its bar');
 
   // --- from the column: over the column, and back to it as it was ---
   const before = v.scrollTop;
@@ -130,6 +132,53 @@ try {
   assert.ok(v.column && v.shown && v.scrollTop === before && v.selected === 'Pipeline diagram',
     `an image expanded from the column closes to the column as it was (${JSON.stringify([before, v])})`);
   assert.equal(v.keyboard, 'view');
+
+  // --- the image's bar is pressed as a view's is ---
+  // Off its buttons, on the blank before them: a click is the terminal
+  // alone, and with the modifier the two pages.
+  const pressImageBar = async ({ modifier = false } = {}) => {
+    const spot = await page.evaluate(() => {
+      const bar = document.querySelector('.md-image-toolbar').getBoundingClientRect();
+      const first = document.querySelector('.md-image-toolbar button').getBoundingClientRect();
+      return { x: (bar.left + first.left) / 2, y: bar.top + bar.height / 2 };
+    });
+    await page.mouse.move(spot.x - 20, spot.y);
+    await page.mouse.move(spot.x, spot.y);
+    await page.waitForTimeout(450);
+    const says = await page.evaluate(() => (document.querySelector('.md-image-toolbar .md-full-view-hover.on') || {}).textContent || '');
+    if (modifier) await page.keyboard.down('ControlOrMeta');
+    await page.mouse.click(spot.x, spot.y);
+    if (modifier) await page.keyboard.up('ControlOrMeta');
+    await page.mouse.move(spot.x, 300);
+    return says;
+  };
+  const band = () => page.evaluate(() => {
+    const shell = document.querySelector('.vb-shell.vb-md');
+    return shell.classList.contains('hidden') ? 'hidden' : (shell.classList.contains('vb-full') ? 'full' : 'golden');
+  });
+  at = await imagePoint();
+  await page.mouse.dblclick(at.x, at.y);
+  await expanded();
+  await page.waitForTimeout(600);
+  const says = await pressImageBar();
+  assert.match(says, /^Click: terminal only \u00b7 (\u2318|Ctrl)-click: two columns$/, 'under the pointer the image\'s bar says what each press does');
+  await closed();
+  await page.waitForTimeout(1500);
+  v = await view();
+  assert.ok(!v.expanded && !v.column && await band() === 'hidden', `a press on the image's bar leaves for the terminal alone (${JSON.stringify(v)})`);
+  assert.equal(v.keyboard, 'terminal', 'with the keyboard in the terminal');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('viewer-shortcut', 'toggle'));
+  await page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus'));
+  await page.waitForTimeout(1500);
+  at = await imagePoint();
+  await page.mouse.dblclick(at.x, at.y);
+  await expanded();
+  await page.waitForTimeout(600);
+  await pressImageBar({ modifier: true });
+  await closed();
+  await page.waitForTimeout(1500);
+  v = await view();
+  assert.ok(!v.expanded && !v.column && await band() === 'full', `and a modifier-press leaves for the two pages (${JSON.stringify(v)})`);
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('ALL PASS');

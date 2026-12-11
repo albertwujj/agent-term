@@ -437,9 +437,9 @@ function openUrlFromTerminal(rawUrl, source, external, { recordHistory = true } 
   // review:// → render the agent's package via the bundled renderer, then open
   // the rendered page in the viewer (and route any issues back to the agent).
   if (/^review:\/\//i.test(url)) {
-    const column = leaveColumnsForReview();
+    leaveColumnsForReview();
     closeMarkdownViewer();
-    renderAndOpenReview(url, { column });
+    renderAndOpenReview(url);
     if (recordHistory) recordViewer('review', url);
     return true;
   }
@@ -478,29 +478,21 @@ function openUrlFromTerminal(rawUrl, source, external, { recordHistory = true } 
 // instead of a cold re-open.
 let openReviewUrl = null;
 
-// The reader's view is the three columns (a document's or a review's): what
-// is opened next opens in them, whichever viewer shows it.
-function readerInColumns() {
-  try { if (webViewer && webViewer.isColumnView && webViewer.isColumnView()) return true; } catch {}
-  try { return !!(markdownViewer && markdownViewer.isColumnView && markdownViewer.isColumnView()); } catch { return false; }
-}
-// A review asked for from the three columns; true when the reader was in
-// them. From a document's, the document's view is left now and the review
-// is rendered before it is shown: the terminal keeps the columns' width
-// meanwhile (terminal-dock.js, expectView). From another review's, the view
-// stays up and nothing is given back.
+// A review asked for from a document's three columns. A review opens in the
+// three columns too, as every page does (web-viewer.js, reviewLayout), but it
+// is rendered before it is shown, and the document's view is left now: the
+// terminal keeps the columns' width meanwhile (terminal-dock.js,
+// expectView). From another review's columns the view stays up and nothing
+// is given back.
 const REVIEW_RENDER_WAIT_MS = 8000;
 function leaveColumnsForReview() {
-  const column = readerInColumns();
   let fromDocument = false;
   try { fromDocument = !!(markdownViewer && markdownViewer.isColumnView && markdownViewer.isColumnView()); } catch {}
   if (fromDocument) terminalDock.expectView(REVIEW_RENDER_WAIT_MS);
-  return column;
 }
 
 // review:// handler: render the package, open the rendered page, and feed any
-// structural issues back to the agent (the auto-correction loop). column: in
-// the three columns, which the reader was in.
+// structural issues back to the agent (the auto-correction loop).
 // A review card's document, its name and lines one link (web-viewer-
 // preload.js, bindDocLinks): it opens in the combined view on those lines,
 // as a click on a path and its line in the terminal does. The card names
@@ -522,7 +514,6 @@ async function openReviewDoc({ path: relPath, line, endLine } = {}) {
     line: Number.isFinite(line) ? line : undefined,
     endLine: Number.isFinite(endLine) ? endLine : undefined,
     view: 'column',
-    inColumns: true,
   });
   if (opened) { closeWebViewer(); recordViewer('md', filePath); }
   const notice = reviewDocNotice(await asked);
@@ -541,7 +532,7 @@ function reviewDocNotice(docState) {
   return `Not the reviewed version: ${why.join(' and ') || 'it has changed'}, so the lines may differ`;
 }
 
-async function renderAndOpenReview(reviewUrl, { column = false } = {}) {
+async function renderAndOpenReview(reviewUrl) {
   let pkgPath = '';
   try { pkgPath = decodeURIComponent(reviewUrl.replace(/^review:\/\//i, '')).trim(); } catch {}
   if (!pkgPath) { showToast('review:// link has no package path'); return false; }
@@ -565,7 +556,7 @@ async function renderAndOpenReview(reviewUrl, { column = false } = {}) {
   if (res && res.htmlPath) {
     try {
       const u = await window.pty.resolveFileUrl(res.htmlPath);
-      if (u && u.success && u.url) opened = getWebViewer().open(u.url, { review: true, column });
+      if (u && u.success && u.url) opened = getWebViewer().open(u.url, { review: true });
     } catch (err) {
       console.warn('[review] open failed', err);
     }
@@ -920,14 +911,13 @@ async function openViewerFromHistory(entry, openKey) {
     return openViewerFromHistory({ kind: 'review', key: `review://${mdPath}` });
   }
   if (entry.kind === 'md') {
-    const inColumns = readerInColumns();
     closeWebViewer();
-    const opened = await getMarkdownViewer().open({ filePath: openKey || entry.key, inColumns });
+    const opened = await getMarkdownViewer().open({ filePath: openKey || entry.key });
     if (!opened) return false;
   } else if (entry.kind === 'review') {
-    const column = leaveColumnsForReview();
+    leaveColumnsForReview();
     closeMarkdownViewer();
-    if (!(await renderAndOpenReview(entry.key, { column }))) return false;
+    if (!(await renderAndOpenReview(entry.key))) return false;
   } else {
     const external = urlClickWantsExternal(entry.key);
     const opened = await Promise.resolve(
@@ -1081,8 +1071,10 @@ function bandOwningViewer() {
   return null;
 }
 
-// Band chords: Cmd/Ctrl+Shift+O toggles the band shown/hidden, ...+I toggles
-// the open size golden⇄full (from hidden it reveals at full). Either chord
+// Band chords: Cmd/Ctrl+Shift+O toggles the band shown/hidden, and shown is
+// the viewer's first view, the three columns where it has them. ...+I is the
+// band's own page, the two columns: at full, and from full the split, as a
+// modifier-click on a bar is (viewer-band.js, toggleFullSize). Either chord
 // with no viewer at all opens the selector, so the whole cluster gets you a
 // viewer from nothing.
 function toggleViewerVisibility() {
@@ -1113,6 +1105,10 @@ function handleViewerShortcut(action) {
       else terminalDock.focus();
     } else if (action === 'toggle' && over && over.isColumnView()) {
       try { over.toggle(); } catch {}
+    } else if (action === 'size' && over) {
+      // The size chord is the two pages, as a modifier-click on the view's
+      // bar is: from the three columns, a table alone, an image expanded.
+      try { over.toggleFullSize(); } catch {}
     } else if (action === 'selector' && over && over.isColumnView()) {
       // The selector is drawn over the column (top-layer.js), and what is
       // picked opens in it.
@@ -4292,7 +4288,7 @@ async function openThreadRef(ref) {
     if (openReviewUrl !== hit.reviewUrl || !viewer.isOpen()) {
       leaveColumnsForReview();
       closeMarkdownViewer();
-      if (!(await renderAndOpenReview(hit.reviewUrl, { column: true }))) return;
+      if (!(await renderAndOpenReview(hit.reviewUrl))) return;
       recordViewer('review', hit.reviewUrl);
     }
     viewer.showThread(hit.threadId, { keepKeyboard: true });
@@ -5754,15 +5750,16 @@ async function navigateToFileLine(filePath, line, column, { copyResponse = false
       return;
     }
     // A click on a line of the file (a diff row, a path with its line) is a
-    // reader going to that passage: it opens in the three columns, on it. A
-    // click on the path alone opens the pages.
+    // reader going to that passage: it opens in the three columns, on it,
+    // whatever view the document is in. A click on the path alone opens
+    // the three columns as well, unless the reader has the document's pages
+    // up by hand (markdown-viewer.js, state.layout).
     const opened = await getMarkdownViewer().open({
       filePath: navigablePath,
       line,
       matchText,
       landingKind,
       view: 'column',
-      inColumns: readerInColumns(),
     });
     if (opened) { closeWebViewer(); recordViewer('md', navigablePath); }
     // An .md path always means the viewer, never the IDE. A failed open has

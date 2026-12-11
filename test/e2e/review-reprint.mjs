@@ -15,6 +15,7 @@
 // keystroke, rewrites that same row in place, waits, then prints it on a new row.
 
 import { launchElectron } from './electron.mjs';
+import { pressViewBar } from './view-switch.mjs';
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -106,9 +107,16 @@ async function run() {
     await page.waitForSelector('.vb-shell.vb-web.open', { timeout: 10_000 });
     check('the printed review:// opens the review', true);
 
-    await page.keyboard.type('q'); // typing rolls the band up
-    await page.waitForSelector('.vb-shell.vb-web.hidden', { timeout: 3000 });
-    check('a keystroke rolls the band up', true);
+    // The review opens in the three columns, the terminal beside it, where
+    // a key rolls nothing up: the reader leaves by a press on their bar, and
+    // a key in the terminal then frees the band to come back.
+    await page.waitForSelector('.web-column-view', { state: 'attached', timeout: 8000 });
+    await sleep(800);
+    await pressViewBar(page);
+    await page.waitForSelector('.vb-shell.vb-web.hidden', { state: 'attached', timeout: 3000 });
+    check('a press on the columns\' bar rolls the band up', true);
+    await page.locator('.xterm-helper-textarea').focus();
+    await page.keyboard.type('q');
 
     // The redraw lands 12s into the script; the survey follows it by a second.
     const redrawDone = started + 12_000 + 3000;

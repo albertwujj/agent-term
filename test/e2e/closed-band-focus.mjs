@@ -7,6 +7,7 @@
 //
 // Run: npm run test:e2e
 import { launchElectron } from './electron.mjs';
+import { showPages } from './view-switch.mjs';
 import * as path from 'node:path';
 import * as url from 'node:url';
 
@@ -44,6 +45,7 @@ try {
   await page.keyboard.press('Enter');
   await page.waitForTimeout(700);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('open-recent-viewer-url'));
+  await showPages(app, page); // the right page is what was hit through a closed band
   await page.waitForSelector('.secondary .md-viewer-body p');
   await page.waitForTimeout(400);
 
@@ -93,7 +95,8 @@ try {
 
   // ---- Close (✕) hands the keyboard back and leaves nothing to hit ----
   console.log('Close returns focus and goes inert');
-  await page.locator('.vb-md .vb-bar').click(); // tap the handle: restore
+  // A modifier-click on the handle: the band is back, on its two pages.
+  await page.locator('.vb-md .vb-bar').click({ modifiers: ['ControlOrMeta'] });
   await page.waitForTimeout(600);
   check('the band is back', (await shellState()).classes.includes('open'), (await shellState()).classes);
   await clickRightPage();
