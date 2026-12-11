@@ -84,7 +84,7 @@ project, then launch AgentTerm there.
 
 ### Or start with the terminal, plans, and reviews
 
-Install Node.js first. On Windows, use WSL for the checkout and project, and install Node.js in both WSL and Windows; the [platform instructions](docs/dev/install.md#windows-with-wsl) have the prerequisites.
+Install Node.js first. Reviews also need Python 3 with its `markdown-it-py` package. On Windows, use WSL for the checkout and project, and install Node.js in both WSL and Windows; the [platform instructions](docs/dev/install.md#windows-with-wsl) have the prerequisites.
 
 ```bash
 git clone https://github.com/albertwujj/agent-term ~/agent-term
@@ -107,7 +107,7 @@ npm --prefix ~/agent-term run start
 
 Keep `ai/` out of `.gitignore` so your agent can find the guide files. The [setup guide](docs/setup.md) covers the full suite and reusing existing clones. Read [what AgentTerm touches](SECURITY.md#what-agentterm-touches) if you want to inspect its file, data, and network use first.
 
-Once a window opens, [resume your previous session](docs/sessions.md#resume-an-existing-cli-session) or [start a new one](docs/sessions.md#start-an-agent), and work as usual.
+Once a window opens, [resume your previous session](docs/sessions.md#resume-an-existing-cli-session) or [start a new one](docs/sessions.md#start-an-agent), and work as usual. For the [combined view](docs/viewer.md#combined-view-and-full-view), ask for a plan as a Markdown file, click its name, and switch views in the page's bar.
 
 <a id="where-to-go-next"></a>
 
