@@ -3277,9 +3277,29 @@ the reference is not in the terminal yet (`buildViaTerminal`). That is
 the net under the agent's own order, which agent-threads' contract now
 sets: it prints what it says under the reference first and writes the
 reply after it, since text printed in a turn is in the terminal before the
-tool that follows runs. Not done: holding the row back until the reference
-is there, which needs the terminal's output watched for it; and the review
-page, whose row says the old words in the same gap.
+tool that follows runs. The user left that order to the agent to choose
+(2026-12-10), over a reply right after the reference line, which would put
+the tool call between the reference and its words.
+
+Looked at and left as they are, on the user's ask to simplify with the
+order settled:
+
+- **The light from a reference line** (`ref-line-light.js`). The reply
+  could start the light instead, found as a press finds it, and the
+  watching of the terminal's writes would go. The light would then come
+  once the passage is finished, and it is what the reader has while the
+  row waits for the passage to be written.
+- **The row drawn by the app from the reference line**, with no
+  `--terminal` from the agent. A resumed session prints its old reference
+  lines again, and a thread's state must not change because the terminal
+  was drawn again.
+- **Output held for a comment on the terminal** keeps a reference printed
+  meanwhile out of the terminal. The view's bar already says the terminal
+  is paused, with the way to resume it, so the press has no words of its
+  own for it.
+
+Not done: holding the row back until the reference is there, and the
+review page, whose row says the old words in the same gap.
 
 ## Open questions
 
