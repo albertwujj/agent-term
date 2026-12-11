@@ -312,7 +312,7 @@ function getWebViewer() {
       // A thread's row on the review leads to its reference in the terminal,
       // as a document's does.
       terminalRefs: {
-        reveal: (number) => revealThreadRefInTerminal(number),
+        reveal: (number, options) => revealThreadRefInTerminal(number, options),
         pageInput: () => pageInputInView(),
       },
       terminalComments: {
@@ -4256,14 +4256,15 @@ async function openThreadRef(ref) {
     return;
   }
   if (searchState.isOpen) closeSearchBar({ restoreFocus: false });
-  // A review's thread: the review opens where the reader is, if it is not
-  // the one up, and shows the thread's card.
+  // A review's thread: the review opens, if it is not the one up, and shows
+  // the thread's card in the three columns, the terminal beside it, as a
+  // document's thread is shown (web-viewer.js, showThread).
   if (hit.reviewUrl) {
     const viewer = getWebViewer();
     if (openReviewUrl !== hit.reviewUrl || !viewer.isOpen()) {
-      const column = leaveColumnsForReview();
+      leaveColumnsForReview();
       closeMarkdownViewer();
-      if (!(await renderAndOpenReview(hit.reviewUrl, { column }))) return;
+      if (!(await renderAndOpenReview(hit.reviewUrl, { column: true }))) return;
       recordViewer('review', hit.reviewUrl);
     }
     viewer.showThread(hit.threadId, { keepKeyboard: true });
@@ -4349,24 +4350,53 @@ function markShownThreadRef(found) {
   terminalDock.repaint();
 }
 
-// A thread's row in the document asks for its passage: the terminal goes
-// to the row the reference is on and marks it. Beside the document the
-// terminal is in sight and only scrolls; anywhere else the document rolls
-// up for it. False when the reference is no longer in the terminal's
-// output (the row then says so).
-function revealThreadRefInTerminal(number) {
+// A thread's row in a document or a review asks for its passage: the
+// terminal goes to the row the reference is on and marks it. Beside the
+// view the terminal is in sight and only scrolls. From the pages, the view
+// opens its three columns on the thread (toColumns, the viewer's), and the
+// passage is shown once the terminal is beside them: the combined view is
+// where a thread is talked about, not the terminal alone (2026-12-10; until
+// then the document rolled up for it). A view that cannot rolls up. False
+// when the reference is no longer in the terminal's output (the row then
+// says so).
+function revealThreadRefInTerminal(number, { toColumns = null } = {}) {
   if (isAlternateBufferActive()) return false;
-  const found = findThreadRefInTerminal(number);
-  if (!found) return false;
+  if (!findThreadRefInTerminal(number)) return false;
   if (!terminalDock.isDocked()) {
+    if (typeof toColumns === 'function' && toColumns()) {
+      whenTerminalDocked().then((docked) => { if (docked) showThreadRefRow(number); });
+      return true;
+    }
     const viewer = getOpenMarkdownViewer();
     if (viewer && viewer.isVisible()) viewer.hide();
   }
+  return showThreadRefRow(number);
+}
+
+// The reference's row, scrolled to and marked. Found where it is now: the
+// terminal beside a view has the view's width, and its rows moved with it.
+function showThreadRefRow(number) {
+  const found = findThreadRefInTerminal(number);
+  if (!found) return false;
   if (!terminalRowBox(found.row)) {
     terminal.scrollToLine(Math.max(0, found.row - Math.floor(terminal.rows / 2)));
   }
   markShownThreadRef(found);
   return true;
+}
+
+// True once the terminal is beside a view that is coming up, false if it is
+// not within a few seconds (the view did not come).
+function whenTerminalDocked(ms = 4000) {
+  const until = Date.now() + ms;
+  return new Promise((resolve) => {
+    const check = () => {
+      if (terminalDock.isDocked()) { requestAnimationFrame(() => resolve(true)); return; }
+      if (Date.now() > until) { resolve(false); return; }
+      requestAnimationFrame(check);
+    };
+    check();
+  });
 }
 
 // Scroll viewport to center the current live match
@@ -5291,7 +5321,7 @@ function getMarkdownViewer() {
       },
       // A thread the agent took to the terminal: the way to its passage.
       terminalRefs: {
-        reveal: (number) => revealThreadRefInTerminal(number),
+        reveal: (number, options) => revealThreadRefInTerminal(number, options),
       },
       preflightMarkdownRunbook: (payload) => window.pty.mdRunbookPreflight(payload),
       requestRunbookClone: () => window.pty.mdRunbookClone(),

@@ -8511,8 +8511,9 @@ function createMarkdownViewer({
   // event with `via`, agent-journal.js): the question, the options and the
   // back and forth are there, and are not said again here. The row is the
   // way to that passage, found by the thread's reference (thread-ref.js)
-  // in what the terminal still holds. A thread with no number, or a page
-  // with no terminal, has the words alone.
+  // in what the terminal still holds. From the pages the column opens on
+  // the thread for it, the terminal beside it (toColumns). A thread with
+  // no number, or a page with no terminal, has the words alone.
   function buildViaTerminal(thread) {
     const number = threadRefNumber(thread.ref);
     const can = !!number && !!terminalRefs && typeof terminalRefs.reveal === 'function';
@@ -8526,8 +8527,13 @@ function createMarkdownViewer({
     el.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
+      const toColumns = () => {
+        if (fullViewState()) return false;
+        showThread(thread.id);
+        return !!state.columnFocus;
+      };
       let found = false;
-      try { found = !!terminalRefs.reveal(number); } catch {}
+      try { found = !!terminalRefs.reveal(number, { toColumns }); } catch {}
       if (!found) showToast(`${threadRefText(number)} is not in the terminal's output`);
     });
     return el;

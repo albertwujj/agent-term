@@ -272,8 +272,43 @@ try {
   await page.mouse.click(ref.x, ref.y);
   await waitFor(async () => { const x = await state(); return x.open && x; }, 'the reference did not open the review', 30_000);
   c = await waitFor(async () => { const x = await card(); return x && x.pulsed && x.inSight && x; }, 'the reopened review does not show the card', 30_000);
+  await waitFor(async () => { const x = await state(); return x.column && x.docked && x; }, 'the reopened review is not in the three columns', 15_000);
   await shot('05-reopened');
-  console.log('PASS the reference opens a closed review on the card');
+  console.log('PASS the reference opens a closed review on the card, in the three columns');
+
+  // --- from the band's page: the card's row opens the three columns ---
+  const toPages = async () => {
+    await page.locator('.vb-content .md-full-view-pages').click();
+    await waitFor(async () => { const x = await state(); return !x.column && x.open && !x.docked && x; }, 'the view did not go to the band\'s page');
+    await sleep(1200);
+  };
+  await toPages();
+  await inReview('document.querySelector(\'.rv-thread[data-rv-tid="on-window"] .rv-via\').click()');
+  s = await waitFor(async () => { const x = await state(); return x.column && x.docked && x.marked > 0 && x; },
+    'from the band\'s page the row does not open the three columns with the reference marked beside them', 15_000);
+  assert.ok(s.awake && s.calledBy === 'ref', `the sides are awake for the mark (${s.calledBy})`);
+  await sleep(1800); // past the time the page keeps a place
+  c = await card();
+  assert.ok(c.inSight, 'the card is in sight in the columns');
+  await shot('06-row-from-the-page');
+  console.log('PASS from the band\'s page, the card\'s row opens the three columns on the card, its reference marked beside them');
+
+  // --- the band's page at its split size: the reference opens the columns ---
+  await toPages();
+  await send('viewer-shortcut', 'size');
+  await waitFor(() => page.evaluate(() => !document.querySelector('.vb-shell.vb-web.vb-full')), 'the band did not go to its split size');
+  // The band covers the top of the terminal: the agent's latest words are
+  // at its foot, as they are when it is talking.
+  await page.evaluate(() => window.pty.write('for i in $(seq 40); do echo; done; echo "$R:1"\r'));
+  await sleep(900);
+  ref = await waitFor(() => inTerminal('anchor:1'), 'the reference is not in sight under the band');
+  assert.ok(!ref.drawn, 'it is in the terminal\'s own rows');
+  await page.mouse.click(ref.x, ref.y);
+  s = await waitFor(async () => { const x = await state(); return x.column && x.docked && x; }, 'a press on the reference does not open the three columns', 15_000);
+  c = await waitFor(async () => { const x = await card(); return x && x.pulsed && x.inSight && x; }, 'the card is not shown in the columns');
+  assert.equal((await state()).keyboard, 'terminal', 'the keyboard stays in the terminal');
+  await shot('07-reference-from-the-split');
+  console.log('PASS with the band\'s page at its split size, the reference opens the three columns on the card');
 
   // --- the passage gone: the row says so ---
   await page.evaluate(() => window.pty.write('clear\r'));

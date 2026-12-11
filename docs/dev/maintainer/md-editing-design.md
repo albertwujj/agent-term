@@ -2634,8 +2634,14 @@ but comes and goes with the scrollback and is gone after a restart.
 which leads to the question (`buildViaTerminal` in
 `src/markdown-viewer.js`). A press scrolls the terminal to the reference
 and marks it (`revealThreadRefInTerminal` in `src/renderer.js`): beside
-the column the terminal is in sight and only scrolls; from the two pages
-the document rolls up for it. The mark is the colour of a search's
+the column the terminal is in sight and only scrolls; from the two pages,
+at either size of the band, the column opens on the thread, its card in
+the middle, and the passage is marked once the terminal is beside it,
+found again there since its rows moved with the width (`toColumns`,
+`whenTerminalDocked`). That is since 2026-12-10, the user: a thread is
+talked over in the combined view, not the terminal alone, where the
+document rolled up for it until then. The passage is looked for first,
+so one that is gone changes no view. The mark is the colour of a search's
 current match and stays until the next press or key, as that match stays
 while its bar is open. It was on a timer of 1.8 s at first, and the eye,
 on the document when the row is pressed, could come to the terminal
@@ -2692,9 +2698,9 @@ what there is to decide it with.
 
 Costs and what is not built. A thread has no action that starts a talk
 about it in the terminal (its reference put in the prompt); the user
-writes the reference, or answers a question the agent began. The row and
-the link work from the two pages, and nothing more was designed for
-them. A full-screen CLI's alternate screen is not searched. Two copies of
+writes the reference, or answers a question the agent began. From the
+two pages the row and the link both lead to the three columns
+(2026-12-10). A full-screen CLI's alternate screen is not searched. Two copies of
 one document carry the same threads and numbers, and a number then leads
 to the copy read last. The agent's side is the guide in agent-threads
 (`md/user-intent.md`, "Threads and the terminal"), on that repo's main
@@ -3027,10 +3033,16 @@ store read puts records back as a document's does). The card has the
 row, "Asked in the terminal" or "Shown in the terminal", which marks the
 reference in the terminal (`rv-reveal-ref` to the host, which says when
 the passage is gone). A reference pressed in the terminal opens the
-review where the reader is if it is not the one up, brings the band back
-if it was rolled up, and shows the card: opened from its fold, in the
+review if it is not the one up, brings the band back if it was rolled
+up, and shows the card in the three columns: opened from its fold, in the
 middle of the page and pulsed, with the keyboard left in the terminal
-(`showThread` in `src/web-viewer.js`, `rv-show-thread` to the page). Two
+(`showThread` in `src/web-viewer.js`, `rv-show-thread` to the page). The
+three columns, the terminal beside the card, are since 2026-12-10, as a
+document's are (the user: both ways lead to the combined view); until
+then the card was shown in whichever view the reader had, the band's
+page included, and from the band's page at full the row's press marked
+a terminal the band covered (only a document rolled up for it). From the page the row now opens the three
+columns on its card first (`rv-reveal-ref` carries the thread's id). Two
 things had to give way for that: the band's show takes `keepKeyboard`
 (`src/viewer-band.js`), and the reader's place, which a change of view
 keeps for 1.5 s as the page takes its width (`KEEP_PLACE`), stands down

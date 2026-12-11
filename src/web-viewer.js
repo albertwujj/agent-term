@@ -561,11 +561,14 @@ function createWebViewer({
       if (e.channel === 'rv-column-at' && band.isOpen() && isReview()) columnAt();
       if (e.channel === 'rv-hint') setHint(isReview() ? e.args && e.args[0] : '');
       // A thread's row asks for its reference in the terminal; the page is
-      // told whether it was there, and says so when it is not.
+      // told whether it was there, and says so when it is not. From the
+      // band's page the three columns open on the thread for it.
       if (e.channel === 'rv-reveal-ref') {
         const number = e.args && e.args[0];
+        const threadId = e.args && e.args[1];
+        const toColumns = () => !column.isOn() && !!threadId && showThread(threadId) && (column.isOn() || !!entering);
         let found = false;
-        try { found = !!(terminalRefs && typeof terminalRefs.reveal === 'function' && terminalRefs.reveal(number)); } catch {}
+        try { found = !!(terminalRefs && typeof terminalRefs.reveal === 'function' && terminalRefs.reveal(number, { toColumns })); } catch {}
         try { view.send('rv-reveal-result', { number, found }); } catch {}
       }
       if (e.channel === 'rv-thread-shown' && shownThread === (e.args && e.args[0])) shownThread = null;
@@ -829,9 +832,15 @@ function createWebViewer({
     if (!shownThread || !view || viewPreloadKind !== 'review') return;
     try { view.send('rv-show-thread', shownThread); } catch {}
   }
+  // A thread shown for the terminal (its reference pressed there, or its
+  // row asking for its passage) is shown in the three columns, the terminal
+  // beside it, as a document's is (markdown-viewer.js, showThread): from the
+  // band's page too, since 2026-12-10. The card, put in the middle as the
+  // page takes the columns' width, is the place they keep.
   function showThread(threadId, { keepKeyboard = false } = {}) {
     if (!threadId || !view) return false;
     if (!band.isOpen()) band.show({ keepKeyboard });
+    if (isReview() && !column.isOn()) enterColumn({ keepKeyboard });
     shownThread = String(threadId);
     sendShownThread();
     if (!keepKeyboard) focusPage();

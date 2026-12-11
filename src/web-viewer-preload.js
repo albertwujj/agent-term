@@ -1825,7 +1825,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       btn.onclick = function (e) {
         e.preventDefault(); e.stopPropagation();
         if (!t.ref) return;
-        try { ipcRenderer.sendToHost('rv-reveal-ref', t.ref); } catch {}
+        try { ipcRenderer.sendToHost('rv-reveal-ref', t.ref, t.id); } catch {}
       };
     });
     const editBtn = div.querySelector('[data-act=edit]');

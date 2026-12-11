@@ -311,7 +311,7 @@ try {
   assert.ok(s.thread.inSight, 'the thread is on the screen');
   await shot('05-from-terminal-alone');
 
-  // --- from the two pages: the document rolls up for the terminal ---
+  // --- from the two pages: the column opens on the thread, the terminal beside it ---
   await page.locator('.md-full-view-pages').click();
   await until((x) => !x.column && !x.rolledUp && !x.docked, 'the two pages');
   await page.waitForTimeout(1200);
@@ -328,12 +328,15 @@ try {
   });
   assert.ok(paged, 'the thread\'s way to the terminal is on the pages too');
   await page.mouse.click(paged.x, paged.y);
-  s = await until((x) => x.rolledUp && x.shown.length > 0, 'from the pages the document rolls up and the reference is marked in the terminal');
+  s = await until((x) => x.column && !x.rolledUp && x.docked && x.shown.length > 0, 'from the pages the column opens and the reference is marked beside it', 8000);
+  await page.waitForTimeout(800);
+  s = await state();
+  assert.ok(s.thread && s.thread.inSight, 'with the thread in sight in the column');
   await shot('06-from-the-pages');
   const back = await inTerminal('anchor:1');
   await page.mouse.click(back.x, back.y);
-  s = await until((x) => x.column && !x.rolledUp && x.thread && x.thread.flashed, 'and the reference brings the thread back, in the column', 8000);
-  await until((x) => x.docked, 'with the terminal beside it again', 8000);
+  s = await until((x) => x.column && !x.rolledUp && x.thread && x.thread.flashed, 'and the reference beside it shows the thread, in the column', 8000);
+  await until((x) => x.docked, 'with the terminal beside it', 8000);
   await page.waitForTimeout(1500);
   s = await state();
   assert.equal(s.keyboard, 'terminal', 'the keyboard in the terminal throughout');
