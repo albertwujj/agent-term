@@ -3228,6 +3228,42 @@ it asks the one question to settle now and holds the rest, giving each held
 thread a reply that says a question comes in the terminal, so no thread is
 left sent. The app needs nothing for it: one question is one lit passage.
 
+## A thread on one of several like blocks stays with its own (2026-12-10)
+
+A document can say one line several times. The case that showed it: a
+working doc with "Answer: waiting." under each of three questions. A
+whole-block comment was anchored by the block's text and its heading, and
+`resolveThreadTarget` took the shortest block holding the text, the first
+on a tie; the heading was read only once the text was gone from the page.
+So every thread made on any of the three was drawn under the first, and an
+answer written under the third question was shown under the first, away
+from where the user wrote it.
+
+- **The heading comes first.** Of the blocks an anchor's words fit, those
+  under its heading are taken when there are any (`threadAnchorFits`). The
+  heading is the nearest heading block above, compared as its source line
+  has it, which is what a send stores, or as the page reads, which an
+  agent's repoint may give.
+- **Under one heading, the anchor counts.** A new anchor field,
+  `occurrence`, says which of the like blocks the thread is on, counted
+  from 1 at the top. The send takes it from the same list the placement
+  reads (`withOccurrence`), for a comment, a quote and an edit alike, and
+  only where the list holds more than one, so most anchors carry none. A
+  count past the last has the first, as an anchor with none has: an
+  agent's repoint keeps the fields it does not give, and a thread moved to
+  text said once still carries its old count.
+- **A block is measured as the document has it.** The closest fit is the
+  shortest block, and one with words waiting in it (a sent or pending
+  edit) used to read longer than its like, which would have put the edit's
+  own thread under another block. `blockReadingLength` leaves those words
+  out. An edit on one of several like lines needs this most: the count is
+  what tells the agent which line to change.
+
+The field is in agent-threads' `contract.md` (Anchors); `journal.py`
+writes it (`--occurrence N`) and `md/threads.py` prints it. Images are
+still found by `src` alone, the first that has it. The review page places
+its own threads and is unchanged. `test/e2e/md-repeated-block-thread.mjs`.
+
 ## Open questions
 
 - A highlight on the terminal that outlives its words. A comment set

@@ -5879,7 +5879,9 @@ function createMarkdownViewer({
   // A quote from a table, a clicked cell or words selected in one row, takes
   // its row as context whatever its length, since a cell's text ("Yes", "0")
   // repeats down a table, and inside one cell its column's header too
-  // (`column`), since it can repeat along a row.
+  // (`column`), since it can repeat along a row. A block that reads like
+  // others under its heading is told from them by `occurrence`
+  // (withOccurrence).
   function getMarkdownThreadPayload(comment) {
     const selected = String(comment.selectedText || '');
     // Trimmed: an image run keeps whitespace between its images (an HTML-authored
@@ -5897,13 +5899,13 @@ function createMarkdownViewer({
     }
     return {
       body: comment.comment,
-      anchor: {
+      anchor: withOccurrence({
         snippet: selected || blockText,
         context: table ? table.row : (selected && selected !== blockText && selected.length < 64 ? blockText : ''),
         wholeBlock: !selected,
         heading,
         ...(table && table.column ? { column: table.column } : {}),
-      },
+      }, comment.anchorId),
     };
   }
 
@@ -7718,19 +7720,21 @@ function createMarkdownViewer({
       return {
         body: wrapEditEnvelope(inner, ''),
         note: ov.note || '',
-        anchor: {
+        anchor: withOccurrence({
           snippet: text || row || normalizeChangeMatchText(snippet),
           context: row,
           wholeBlock: false,
           heading,
           ...(column ? { column } : {}),
-        },
+        }, anchorId),
       };
     }
     return {
       body: wrapEditEnvelope(inner, marker),
       note: ov.note || '',
-      anchor: { snippet, context: '', wholeBlock: false, heading },
+      // An edit made on one of several blocks that read alike is that
+      // block's: the count is what tells the agent which to change.
+      anchor: withOccurrence({ snippet, context: '', wholeBlock: false, heading }, anchorId),
     };
   }
 
@@ -7953,9 +7957,10 @@ function createMarkdownViewer({
   // Resolved threads with no anchor left pile at the article end under one count.
   const ORPHAN_THREAD_KEY = '__orphan__';
 
-  // Prose anchor resolution: the innermost block containing the snippet,
-  // disambiguated by context when the snippet is short/repeated; heading
-  // fallback; null = lost (the card settles at the document end, marked).
+  // Prose anchor resolution: the closest block containing the snippet,
+  // told apart by its context, its heading and its count among blocks that
+  // read alike (threadAnchorFits); the heading itself where the snippet is
+  // gone; null = lost (the card settles at the document end, marked).
   // A heading anchor's snippet is its source line; rendered text never
   // carries the ATX marker, so matching strips it.
   function snippetMatchText(snippet) {
@@ -7990,6 +7995,84 @@ function createMarkdownViewer({
     return !!el.querySelector('ins.md-pending-ins, ins.md-sent-ins') && blockSourceReading(el).includes(snippet);
   }
 
+  // How long a block reads in the document. Words waiting to be added to it
+  // are not the document's yet, and must not tell it from a block like it.
+  function blockReadingLength(el) {
+    return el.querySelector('ins.md-pending-ins, ins.md-sent-ins')
+      ? blockSourceReading(el).length
+      : normalizeChangeMatchText(getRenderedText(el)).length;
+  }
+
+  // Does a heading block read as an anchor's `heading`? That is the
+  // heading's text as its source line has it, markup and all
+  // (getSectionHierarchyForTarget); an agent that repoints a thread may
+  // give it as the page reads instead.
+  function headingReadsAs(el, heading) {
+    if (!el) return false;
+    if (normalizeChangeMatchText(getRenderedText(el)) === heading) return true;
+    const hierarchy = getSectionHierarchyForTarget(el);
+    return hierarchy.length > 0 && normalizeChangeMatchText(hierarchy[hierarchy.length - 1]) === heading;
+  }
+
+  // The blocks an anchor's words fit, from the top of the article: those
+  // that hold its snippet, of them those of its context, of them those under
+  // its heading (each step only where it leaves some), and of those the ones
+  // that read shortest, the closest fit. A block inside one that fits as
+  // well (a quote's one paragraph) is not counted again. More than one is
+  // left where blocks read alike, the same line under each of several
+  // questions: the anchor's `occurrence` says which (resolveThreadTarget),
+  // and is taken from this same list when the thread is sent
+  // (withOccurrence). The heading used to be read only once the snippet was
+  // gone from the page, and the first of such blocks had every thread made
+  // on any of them (2026-12-10).
+  function threadAnchorFits(article, anchor) {
+    const snippet = snippetMatchText(anchor && anchor.snippet);
+    if (!snippet || !article) return [];
+    const under = new Map(); // block → the heading block it stands under
+    let headingEl = null;
+    let pool = [];
+    for (const el of article.querySelectorAll('[data-md-anchor-id]')) {
+      if (el.matches('h1,h2,h3,h4,h5,h6')) headingEl = el;
+      if (!blockHoldsSnippet(el, snippet)) continue;
+      pool.push(el);
+      under.set(el, headingEl);
+    }
+    const narrow = (keep) => {
+      if (pool.length < 2) return;
+      const kept = pool.filter(keep);
+      if (kept.length) pool = kept;
+    };
+    const context = normalizeChangeMatchText(anchor.context);
+    if (context) {
+      narrow((el) => {
+        const text = normalizeChangeMatchText(getRenderedText(el));
+        return text === context || text.includes(context) || context.includes(text);
+      });
+    }
+    const heading = normalizeChangeMatchText(anchor.heading);
+    if (heading) narrow((el) => headingReadsAs(under.get(el), heading));
+    if (pool.length < 2) return pool;
+    const lengths = new Map(pool.map((el) => [el, blockReadingLength(el)]));
+    const least = Math.min(...lengths.values());
+    const fits = [];
+    for (const el of pool) {
+      if (lengths.get(el) === least && !fits.some((outer) => outer.contains(el))) fits.push(el);
+    }
+    return fits;
+  }
+
+  // An anchor made on the block `anchorId`, with which of the blocks it
+  // fits that block is, counted from one at the top: only where it fits
+  // more than one, so most anchors carry no count.
+  function withOccurrence(anchor, anchorId) {
+    const target = getArticleAnchorById(state.article, anchorId);
+    if (!target) return anchor;
+    const fits = threadAnchorFits(state.article, anchor);
+    if (fits.length < 2) return anchor;
+    const at = fits.findIndex((el) => el === target || el.contains(target));
+    return at < 0 ? anchor : { ...anchor, occurrence: at + 1 };
+  }
+
   function resolveThreadTarget(article, thread) {
     const anchor = (thread && thread.anchor) || {};
     if (!article) return null;
@@ -8004,23 +8087,13 @@ function createMarkdownViewer({
       }
       return resolveThreadHeadingTarget(article, anchor.heading);
     }
-    const snippet = snippetMatchText(anchor.snippet);
-    if (!snippet) return null;
-    const candidates = [];
-    for (const el of article.querySelectorAll('[data-md-anchor-id]')) {
-      if (blockHoldsSnippet(el, snippet)) candidates.push(el);
-    }
-    if (candidates.length) {
-      let pool = candidates;
-      const context = normalizeChangeMatchText(anchor.context);
-      if (candidates.length > 1 && context) {
-        const scoped = candidates.filter((el) => {
-          const text = normalizeChangeMatchText(getRenderedText(el));
-          return text === context || text.includes(context) || context.includes(text);
-        });
-        if (scoped.length) pool = scoped;
-      }
-      return pool.reduce((a, b) => (getRenderedText(a).length <= getRenderedText(b).length ? a : b));
+    if (!snippetMatchText(anchor.snippet)) return null;
+    const fits = threadAnchorFits(article, anchor);
+    if (fits.length) {
+      // Several blocks that read alike: the anchor says which (`occurrence`).
+      // One that names none, or one no longer there, has the first.
+      const nth = Number(anchor.occurrence);
+      return (Number.isInteger(nth) && fits[nth - 1]) || fits[0];
     }
     return resolveThreadHeadingTarget(article, anchor.heading);
   }

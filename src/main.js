@@ -6846,6 +6846,10 @@ ipcMain.handle('md-add-threads', async (event, { docPath, threads, followUps, ba
             // A quote from inside one table cell names its column by the
             // header, since a row can hold the same text twice.
             ...(item.anchor.column ? { column: String(item.anchor.column) } : {}),
+            // Made on one of several blocks that read alike: which of them,
+            // counted from one at the top (markdown-viewer.js withOccurrence).
+            ...(Number.isInteger(item.anchor.occurrence) && item.anchor.occurrence > 0
+              ? { occurrence: item.anchor.occurrence } : {}),
           },
           // No `status` field — same rule as the review store: a status is
           // the agent's, in its journal, and the merge sets it.
