@@ -3281,8 +3281,11 @@ take away from when the agent may reply. The design is theirs. The agent
 replies whenever it decides to use the terminal. The row says "Coming in
 the terminal" and leads nowhere until the thread's reference is printed,
 and is "In the terminal" from then. One watch on the terminal keeps what it
-has seen, in place of a poll. The contract says the order is the agent's,
-in a sentence.
+has seen, in place of a poll. The contract says nothing about the order. A
+sentence saying the order is the agent's was written and taken out at the
+user's ask the same day: with no order to keep, the agent has nothing to
+weigh. What changed there is tense, "talk" and "say" where the contract and
+`journal.py` had "talked" and "said", as if the passage came first.
 
 **The watch** (`ref-line-watch.js`). What found the row to light the
 terminal from is now the window's one watch on its terminal, and the light
