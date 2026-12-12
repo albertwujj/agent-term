@@ -6,9 +6,22 @@
 // the clone itself, where the runbook lookup (ai/agent-threads/…) never finds
 // it. The .gitignore rule carries its reason: given the rule alone, an agent
 // ignored ai/ when asked, with nothing to object with.
-// test/loop-install.test.js keeps the two in step.
-const AGENT_THREADS_CLONE_PROMPT =
-  'Clone https://github.com/albertwujj/agent-threads into ai/agent-threads in this project, '
-  + 'and leave ai/ out of .gitignore so @ completion can find its docs.';
+//
+// agent-threads changes in step with AgentTerm, so setup clones both at the
+// same stable pointer (stable/mac or stable/windows). A checkout on one asks
+// for that pointer; one on main, the way AgentTerm is developed, asks for the
+// plain clone, which is main. The main process reads the pointer
+// (checkout-pointer.js) and the renderer shows the prompt main hands it; this
+// file stays free of Node modules, since the renderer bundles it too.
+// test/loop-install.test.js keeps the prompt and the setup step in step.
+const AGENT_THREADS_URL = 'https://github.com/albertwujj/agent-threads';
 
-module.exports = { AGENT_THREADS_CLONE_PROMPT };
+function agentThreadsClonePrompt(pointer = null) {
+  return `Clone ${AGENT_THREADS_URL} into ai/agent-threads in this project, `
+    + (pointer ? `on its ${pointer} branch, ` : '')
+    + 'and leave ai/ out of .gitignore so @ completion can find its docs.';
+}
+
+const AGENT_THREADS_CLONE_PROMPT = agentThreadsClonePrompt();
+
+module.exports = { AGENT_THREADS_CLONE_PROMPT, agentThreadsClonePrompt };

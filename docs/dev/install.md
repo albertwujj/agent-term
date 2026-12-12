@@ -1,6 +1,6 @@
 # Install AgentTerm from source
 
-AgentTerm runs directly from the rolling `main` branch of its source checkout; it has no application release channel, installer, or package. The Electron UI must run on the host operating system. On Windows, the shell and the coding agents still run inside WSL.
+AgentTerm runs from a source checkout; it has no installer or package. A checkout follows `stable/mac` on macOS or `stable/windows` on Windows, the newest commit from `main` that has been in use on that platform, and agent-threads follows the same one because the two change together. Development happens on `main`; [moving a pointer](development.md#move-a-stable-pointer) is its own step. The Electron UI must run on the host operating system. On Windows, the shell and the coding agents still run inside WSL.
 
 The former Windows installer pipeline is frozen and no longer tested. Its last-known design and build procedure are preserved only as historical reference in [maintainer/windows-installer.md](maintainer/windows-installer.md).
 
@@ -22,7 +22,7 @@ Windows gets taskbar buttons and live DWM previews for active sessions; before a
 Install the current Node.js LTS release, then:
 
 ```bash
-git clone https://github.com/albertwujj/agent-term ~/agent-term
+git clone -b stable/mac https://github.com/albertwujj/agent-term ~/agent-term
 cd ~/agent-term && npm ci
 ```
 
@@ -58,7 +58,7 @@ If WinGet is unavailable, use the LTS installer from [nodejs.org](https://nodejs
 Clone into WSL's native filesystem and run every project command from WSL:
 
 ```bash
-git clone https://github.com/albertwujj/agent-term ~/agent-term
+git clone -b stable/windows https://github.com/albertwujj/agent-term ~/agent-term
 ```
 
 The window needs nothing more: the start command installs its Windows dependencies. To build, run tests, or use `npm run start:linux`, also run `npm ci` in the clone for the Linux dependency tree.
@@ -75,13 +75,15 @@ From WSL, `npm run start` invokes Windows PowerShell for the host-side seam. On 
 
 ## Update an existing checkout
 
-Stop AgentTerm, then update the rolling source installation from its checkout:
+Stop AgentTerm, then, from your project, pull the checkout and its agent-threads clone and reinstall:
 
 ```bash
-git switch main
-git pull --ff-only
-npm ci
+git -C ~/agent-term pull --ff-only
+git -C ai/agent-threads pull --ff-only
+npm --prefix ~/agent-term ci
 ```
+
+Each pull follows the `stable/` pointer the clone was made at. A clone made from `main`, as every clone was before the pointers, stays on `main` until `git switch stable/mac` (or `stable/windows`) in it and in agent-threads moves both; stay on `main` to develop AgentTerm.
 
 Start it again with `npm run start`. Running `npm ci` on every update keeps native dependencies and generated tooling aligned with the checked-in lockfile. From WSL it updates only the Linux tree for builds and tests; the start command keeps the window's Windows dependencies aligned on its own.
 

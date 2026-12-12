@@ -22,4 +22,4 @@ If you want to inspect the source first, ask your agent to clone the repo and re
 
 ## Reporting a vulnerability
 
-Report vulnerabilities through [GitHub's private form](https://github.com/albertwujj/agent-term/security/advisories/new); keep details out of public issues. Fixes land on `main`, the only supported version; new windows pick them up after you pull.
+Report vulnerabilities through [GitHub's private form](https://github.com/albertwujj/agent-term/security/advisories/new); keep details out of public issues. Fixes land on `main`, and reach your clone when your platform's `stable/` pointer moves to them; new windows pick them up after you pull.

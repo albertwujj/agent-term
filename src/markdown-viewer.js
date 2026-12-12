@@ -7781,8 +7781,9 @@ function createMarkdownViewer({
   // without the guide, or cancel and keep the draft. Asking for the clone is
   // asking for something that plays out in the terminal, so a full-size band
   // recedes then to show it: the one move a Send's path still makes.
-  // Resolves to { runbook }, 'send', or 'cancel'.
-  function askRunbookDecision(host, doc) {
+  // Resolves to { runbook }, 'send', or 'cancel'. `clonePrompt` is the one
+  // main sends for this checkout (its stable pointer, if it follows one).
+  function askRunbookDecision(host, doc, clonePrompt = AGENT_THREADS_CLONE_PROMPT) {
     return new Promise((resolve) => {
       // Sent from a keyboard path with no composer in hand: the viewer's last
       // composer is the one the user is in, and with none on screen (a
@@ -7885,7 +7886,7 @@ function createMarkdownViewer({
             return;
           }
           waitForClone();
-        }, AGENT_THREADS_CLONE_PROMPT],
+        }, clonePrompt],
         ['Send anyway', false, () => finish('send')],
         ['Cancel', false, () => finish('cancel')],
       ], { link: { label: 'setup', url: 'https://github.com/albertwujj/agent-term/blob/main/docs/setup.md#add-the-local-components' } });
@@ -7899,7 +7900,7 @@ function createMarkdownViewer({
       const pf = await preflightMarkdownRunbook({ docPath: doc });
       if (!pf || pf.canceled) return null;
       if (!pf.runbook) {
-        const choice = await askRunbookDecision(host, doc);
+        const choice = await askRunbookDecision(host, doc, pf.clonePrompt || undefined);
         if (choice === 'cancel') return null;
         allowMissingRunbook = choice === 'send';
       }

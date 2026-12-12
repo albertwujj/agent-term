@@ -20,9 +20,12 @@ import * as url from 'node:url';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { AGENT_THREADS_CLONE_PROMPT } = require('../../src/loop-install.js');
+const { agentThreadsClonePrompt } = require('../../src/loop-install.js');
+const { checkoutPointer } = require('../../src/checkout-pointer.js');
 
 const APP_DIR = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..', '..');
+// The prompt this checkout sends: at its stable pointer, or the plain clone on main.
+const AGENT_THREADS_CLONE_PROMPT = agentThreadsClonePrompt(checkoutPointer(APP_DIR));
 const ELECTRON_BIN = process.platform === 'darwin'
   ? path.join(APP_DIR, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron')
   : path.join(APP_DIR, 'node_modules/electron/dist/electron');

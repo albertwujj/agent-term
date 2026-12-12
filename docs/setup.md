@@ -1,6 +1,8 @@
 # Set up AgentTerm
 
-AgentTerm [runs from source](https://yunxin.github.io/rethink-terminal/run-from-source/) on macOS, and on Windows through WSL. There is no installer and no release to download: you keep a clone of this repo and run it from there, so the source you have is the terminal you get, and a pull keeps it current.
+AgentTerm [runs from source](https://yunxin.github.io/rethink-terminal/run-from-source/) on macOS, and on Windows through WSL. There is no installer and no release to download: you keep a clone of this repo and run it from there, so the source you have is the terminal you get.
+
+Your clone follows `stable/mac` on macOS or `stable/windows` on Windows. Each is the newest commit from `main` that has been in use on that platform, and a pull brings yours up to it. The agent-threads guides change together with AgentTerm, so their clone follows the same one.
 
 ## Recommended setup
 
@@ -11,7 +13,7 @@ Set up the terminal and its local components together: plans and reviews, the ch
 ### Install the terminal
 
 1. Install Node.js.
-2. Clone `https://github.com/albertwujj/agent-term` to `~/agent-term`, beside your projects. One clone serves them all.
+2. Clone `https://github.com/albertwujj/agent-term` to `~/agent-term`, beside your projects, at `stable/mac` on macOS or `stable/windows` on Windows: `git clone -b stable/mac https://github.com/albertwujj/agent-term ~/agent-term`. If it is already cloned, `git switch stable/mac` in it moves it there. One clone serves them all.
 3. On macOS, run `npm ci` in it, once.
 4. For reviews, install the `markdown-it-py` package for the `python3` your shell runs: `python3 -m pip install markdown-it-py`.
 
@@ -22,13 +24,13 @@ On Windows the clone lives in WSL, where the shell and your agents run; Node.js 
 Clone each of these four repos into its own folder under `ai/`, in the project folder where you run your AI CLI. Keeping the guide files inside that folder and out of `.gitignore` lets your CLI's `@` completion find them as ordinary project files. [Other placements](conventions.md#placement) may work too, depending on your CLI.
 
 ```bash
-git clone https://github.com/albertwujj/agent-threads ai/agent-threads
+git clone -b stable/mac https://github.com/albertwujj/agent-threads ai/agent-threads
 git clone https://github.com/yunxin/agent-lock ai/agent-lock
 git clone https://github.com/yunxin/agent-jobs ai/agent-jobs
 git clone https://github.com/albertwujj/voice-to-agent ai/voice-to-agent
 ```
 
-One agent-threads clone covers both plans and reviews. On Windows, these clones live in WSL with your project. For an existing setup, reuse the clones you already have.
+Clone agent-threads at the same `stable/` one as AgentTerm, so `stable/windows` on Windows. One agent-threads clone covers both plans and reviews. On Windows, these clones live in WSL with your project. For an existing setup, reuse the clones you already have, with agent-threads switched to the same one as AgentTerm.
 
 The voice-to-agent clone provides instructions for interpreting dictated input. Recording and transcription are configured with [phone access](#phone-and-ide-integration).
 

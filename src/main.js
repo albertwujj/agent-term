@@ -49,7 +49,8 @@ const { commentHeader } = require('./comment-format');
 const { mdStorePosixPath, uncFromPosix } = require('./md-thread-store');
 const { threadRefDir, readThreadRef, keepThreadRefs, numberThreads } = require('./thread-ref-index');
 const { VOICE_RUNBOOK, voicePromptPrefix } = require('./voice-prompt');
-const { AGENT_THREADS_CLONE_PROMPT } = require('./loop-install');
+const { agentThreadsClonePrompt } = require('./loop-install');
+const { checkoutPointer } = require('./checkout-pointer');
 const net = require('net');
 const pty = require('node-pty');
 const {
@@ -6751,19 +6752,26 @@ async function askSendWithoutRunbook(sender, detail) {
 // document, and under HOME; `runbook: null` means not found, and the card
 // makes the choice from there (askRunbookDecision in markdown-viewer.js), so
 // nothing is written before the user has decided.
+// A miss carries the clone prompt the card's button shows and sends.
 ipcMain.handle('md-runbook-preflight', async (_event, { docPath } = {}) => {
   const doc = String(docPath || '');
   if (!doc.startsWith('/') || !isMarkdownFilePath(doc)) return { canceled: true };
   const runbook = await resolveMdRunbook(doc);
-  return { runbook: runbook || null };
+  return runbook ? { runbook } : { runbook: null, clonePrompt: clonePromptHere() };
 });
 
-// The card's clone choice: the README's own prompt, pasted into the agent's
+// The clone asked for is at the stable pointer this checkout follows, since
+// agent-threads changes in step with AgentTerm; on main it is the plain clone.
+function clonePromptHere() {
+  return agentThreadsClonePrompt(checkoutPointer(checkoutRoot));
+}
+
+// The card's clone choice: the setup guide's own step, pasted into the agent's
 // composer and submitted. The click was the user's acknowledgement, and a
 // Send already pastes and submits, so a second Enter would confirm the same
 // thing twice.
 ipcMain.handle('md-runbook-clone', () => (
-  pasteAgentPing(AGENT_THREADS_CLONE_PROMPT)
+  pasteAgentPing(clonePromptHere())
     ? { ok: true }
     : { ok: false, error: 'No active terminal process' }
 ));
