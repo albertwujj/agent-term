@@ -242,6 +242,8 @@ try {
     assert.deepEqual([now.editing, now.caret, now.drawnCaret], [true, `${row},${col}`, `${row},${col}`],
       `a click at the end of cell ${row},${col} (${where}) opens the caret there, drawn inside the cell`);
     assert.equal(now.height, before.height, 'the table keeps its height: the caret takes no row of its own');
+    assert.equal(await hover(row, col, 'start'), true, `with cell ${row},${col}'s edit open, the pointer is amber over its words`);
+    assert.equal(await hover(1, 0, 'start'), false, 'and plain over another cell\'s, where a click ends the edit');
     await page.keyboard.press('Escape');
     await page.waitForTimeout(250);
   }

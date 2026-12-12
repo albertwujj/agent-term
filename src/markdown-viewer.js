@@ -1899,7 +1899,10 @@ function createMarkdownViewer({
     spreadLayout.addEventListener('mouseup', handleSelectionMouseup);
     spreadLayout.addEventListener('mousedown', handleVdragDown);
     spreadLayout.addEventListener('mousemove', handleGapHover);
-    spreadLayout.addEventListener('mouseleave', () => spreadLayout.classList.remove('md-gap-hover'));
+    spreadLayout.addEventListener('mouseleave', () => {
+      state.gapHoverPoint = null;
+      spreadLayout.classList.remove('md-gap-hover');
+    });
     spreadLayout.addEventListener('mouseover', handleChangeBarHover);
     primaryViewport.addEventListener('scroll', handlePrimaryPaneScroll);
     spreadLayout.addEventListener('wheel', handleSpreadWheel, { passive: false });
@@ -4914,7 +4917,7 @@ function createMarkdownViewer({
     const node = range.startContainer;
     const el = node.nodeType === 3 ? node.parentElement : node;
     if (!el || !el.closest) return null;
-    if (el.closest('.md-comment-card, .md-queued-comment-card, .md-pending-strip, .md-thread-card, .md-thread-waiting-line, button, textarea, input')) return null;
+    if (el.closest(PAGE_CHROME)) return null;
     const anchor = el.closest('[data-md-anchor-id]');
     if (!anchor || !state.spreadLayout || !state.spreadLayout.contains(anchor) || !anchor.contains(node)) return null;
     return {
@@ -5147,7 +5150,7 @@ function createMarkdownViewer({
       return;
     }
     if (event.target && event.target.closest
-      && event.target.closest('.md-comment-card, .md-queued-comment-card, .md-pending-strip, .md-thread-card, .md-thread-waiting-line, button, textarea, input')) return;
+      && event.target.closest(PAGE_CHROME)) return;
     const point = resolveArticlePoint(event.clientX, event.clientY);
     if (state.editing && !carryPressPastEdit(event, point)) return;
     if (!point) return;
@@ -6905,6 +6908,7 @@ function createMarkdownViewer({
       gapCaret: null,
     };
     state.editing = session;
+    refreshGapHover(); // the pointer turns amber over all of what the edit takes
     // The block's resting note row steps aside: the strip below carries the
     // note while the editor is open (both copies, so the pages stay aligned).
     for (const row of document.querySelectorAll(`.md-pending-note-mark[data-md-edit-key="${escapeSelectorValue(key)}"]`)) row.remove();
@@ -7266,6 +7270,7 @@ function createMarkdownViewer({
     const session = state.editing;
     if (!session) return;
     state.editing = null;
+    refreshGapHover();
     clearGapCaret(session);
     hideHint();
     releaseEditingFollowers(session);
@@ -7340,6 +7345,7 @@ function createMarkdownViewer({
     if (!state.editing) return;
     const session = state.editing;
     state.editing = null;
+    refreshGapHover();
     clearGapCaret(session);
     hideHint();
     releaseEditingFollowers(session);
@@ -11260,23 +11266,52 @@ function createMarkdownViewer({
     if (here !== session.gapCaret.offset) clearGapCaret(session);
   }
 
-  // Over a gap the pointer turns amber, so a click's meaning shows before it.
+  // The pointer is amber where a click edits and plain where it comments, so
+  // a click's meaning shows before it: amber over a gap, and while an edit is
+  // open over the whole of what it edits, where a click on a word moves the
+  // caret after it (elsewhere that click ends the edit and arms its block).
   let gapHoverRaf = 0;
   function handleGapHover(event) {
     state.gapHoverPoint = { x: event.clientX, y: event.clientY, el: event.target };
-    if (gapHoverRaf) return;
+    refreshGapHover();
+  }
+
+  // Read again when an edit opens or ends under a pointer that stays put.
+  function refreshGapHover() {
+    if (gapHoverRaf || !state.gapHoverPoint) return;
     gapHoverRaf = requestAnimationFrame(() => {
       gapHoverRaf = 0;
       const layout = state.spreadLayout;
       const p = state.gapHoverPoint;
-      if (!layout) return;
+      if (!layout || !p) return;
+      // What is under the pointer now: an edit's end lays the page out again.
+      let el = null;
+      if (typeof document.elementFromPoint === 'function') {
+        try { el = document.elementFromPoint(p.x, p.y); } catch {}
+      }
+      el = el || p.el;
       let on = false;
-      if (p && p.el && p.el.closest && !state.vdrag && band.isOpen()) {
-        const target = p.el.closest('[data-md-anchor-id]');
-        on = !!target && layout.contains(target) && gapOffsetAt(target, p.x, p.y) != null;
+      if (el && el.closest && !state.vdrag && band.isOpen()) {
+        const target = el.closest('[data-md-anchor-id]');
+        on = !!target && layout.contains(target)
+          && (editsOnAt(target, el) || gapOffsetAt(target, p.x, p.y) != null);
       }
       layout.classList.toggle('md-gap-hover', on);
     });
+  }
+
+  // What lies over or among the page's text without being it: cards, an
+  // edit's strip, their controls. A press there is theirs.
+  const PAGE_CHROME = '.md-comment-card, .md-queued-comment-card, .md-pending-strip, .md-thread-card, .md-thread-waiting-line, button, textarea, input';
+
+  // Whether a click on `node` in block `target` goes on with the open edit:
+  // in its block, either copy (carryPressPastEdit hands the edit over to the
+  // other), and in a table in its cell; not on a card or the edit's strip.
+  function editsOnAt(target, node) {
+    const session = state.editing;
+    if (!session || getAnchorIdForTarget(target) !== session.anchorId) return false;
+    if (node.closest(PAGE_CHROME)) return false;
+    return !session.cell || sameCell(cellIndexOf(target, cellOf(node, target)), session.cell);
   }
 
   // Where a click puts the caret in a block, in on-screen text: a click just

@@ -343,6 +343,7 @@ function createCommitEditController(io) {
       block.classList.remove('rv-edit-decorated', 'rv-edit-pending', 'rv-edit-revisitable');
     }
     session.unwire = wireSurface(block);
+    refreshGapHover(); // the pointer turns amber over all of the block
     attachStrip(session, block);
     try { block.focus({ preventScroll: true }); } catch {}
     enterSession(session, block, entryEvent, caretOffset, entrySelection, entryText);
@@ -705,6 +706,7 @@ function createCommitEditController(io) {
     clearGapCaret();
     const sess = session;
     session = null;
+    refreshGapHover();
     if (sess.unwire) sess.unwire();
     if (sess.composerWrap) sess.composerWrap.remove();
     if (restoreHtml != null) sess.block.innerHTML = restoreHtml;
@@ -852,18 +854,33 @@ function createCommitEditController(io) {
     return !!session;
   }
 
-  // Over a gap the pointer turns amber, so a click's meaning shows before it.
+  // The pointer is amber where a click edits and plain where it comments, so
+  // a click's meaning shows before it: amber over a gap, and while an edit is
+  // open over all of its block, where a click on a word moves the caret after
+  // it (elsewhere that click ends the edit and arms its block).
   let gapHoverRaf = 0;
   let gapHoverAt = null;
   function onGapHover(event) {
     gapHoverAt = { x: event.clientX, y: event.clientY, el: event.target };
-    if (gapHoverRaf) return;
+    refreshGapHover();
+  }
+
+  // Read again when an edit opens or ends under a pointer that stays put.
+  function refreshGapHover() {
+    if (gapHoverRaf || !gapHoverAt) return;
     gapHoverRaf = requestAnimationFrame(() => {
       gapHoverRaf = 0;
       const p = gapHoverAt;
-      const block = p && p.el && p.el.closest ? p.el.closest(COMMIT_BLOCK_SEL) : null;
+      // What is under the pointer now: an edit's end can redraw its block.
+      let el = null;
+      if (typeof document.elementFromPoint === 'function') {
+        try { el = document.elementFromPoint(p.x, p.y); } catch {}
+      }
+      el = el || p.el;
+      const block = el && el.closest ? el.closest(COMMIT_BLOCK_SEL) : null;
       const editable = block && (!block.classList.contains('rv-edit-decorated') || revisitInfo.has(block));
-      document.body.classList.toggle('rv-gap-hover', !!(editable && gapOffsetIn(block, p.x, p.y) != null));
+      const editsOn = !!session && block === session.block;
+      document.body.classList.toggle('rv-gap-hover', !!(editsOn || (editable && gapOffsetIn(block, p.x, p.y) != null)));
     });
   }
 

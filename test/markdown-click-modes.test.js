@@ -824,6 +824,30 @@ async function run() {
     check('over a word it is the plain text pointer', !layout.classList.contains('md-gap-hover'));
   }
 
+  // --- while an edit is open, amber over all of its block ---
+  // A click on a word there moves the caret, so it edits on; a click on a
+  // word elsewhere ends the edit and comments, under the plain pointer.
+  {
+    const layout = document.querySelector('.md-spread-layout');
+    const hover = async (el) => {
+      el.dispatchEvent(new dom.window.MouseEvent('mousemove', { bubbles: true, clientX: 5, clientY: 5 }));
+      await sleep(10);
+      return layout.classList.contains('md-gap-hover');
+    };
+    await clickAimed(aim('The poller', ' once'));
+    check('a gap opens the edit', !!editing());
+    aim('The poller', 'reads', 2);
+    check('over a word of the open edit the pointer is amber', await hover(editing()));
+    const other = aim('Second paragraph', 'selection', 2);
+    check('over a word of another block it is plain', !(await hover(other)));
+    aim('The poller', 'reads', 2);
+    await hover(editing());
+    key(editing(), { key: 'Escape' });
+    await sleep(10);
+    check('the edit ended, the pointer still: plain again', !editing() && !layout.classList.contains('md-gap-hover'));
+    await reset();
+  }
+
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0); // the viewer's poll interval would keep node alive
 }

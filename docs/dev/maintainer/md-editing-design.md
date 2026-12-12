@@ -894,6 +894,16 @@ actions"), and the mark-click strip, and renames "Edit instead".
   nothing moves, so that costs an Esc or To comment. A double-click in an untouched gap editor still selects the
   word for a comment (the review's too, since 2026-12-09). Over a gap the
   pointer is an amber I-beam. A sealed block's gap arms it for a comment.
+  While an edit is open, every click in its block (either copy; in a table,
+  its cell) goes on with it, a click on a word resting the caret after the
+  word, and the pointer is amber over all of it; a click on a word anywhere
+  else ends the edit and arms that block, under the plain pointer (user,
+  2026-12-12: with amber over gaps alone, the same pointer over a word meant
+  "move the caret" inside the edit and "comment" outside it, split by a
+  line nothing drew, so a second click left the edit only sometimes). One
+  rule then reads off the pointer: amber, the click edits; plain, it
+  comments (`editsOnAt`, and `refreshGapHover` for an edit that opens or
+  ends under a still pointer).
   (A first cut took only clicks whose whole pixel column lay inside the
   space, against a slot that shifted the line; once nothing moved, that
   precision only made gaps hard to hit.)

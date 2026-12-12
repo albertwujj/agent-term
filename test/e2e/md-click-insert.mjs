@@ -183,6 +183,28 @@ try {
   }
   console.log('PASS a full stop after a code span takes a word before it, outside the code');
 
+  // --- an open edit: amber over all of its block, plain over other blocks ---
+  // A click on a word there moves the caret after it; a click on a word
+  // elsewhere ends the edit and arms that block for a comment.
+  {
+    const space = await charBox('The timer', ' Then', 0);
+    await click(space.left + space.width / 2, space.y);
+    assert.equal((await state('The timer')).editing, true);
+    const word = await charBox('The timer', 'fires', 2);
+    const amber = await click(word.left + word.width / 2, word.y);
+    const moved = await state('The timer');
+    assert.equal(amber, true, 'over a word of the open edit the pointer is amber');
+    assert.deepEqual([moved.editing, moved.caret], [true, 'The timer waits. Then it fires'.length],
+      'a click there keeps the edit and rests the caret after the word');
+    const other = await charBox('A final', 'final', 2);
+    const plain = await click(other.left + other.width / 2, other.y);
+    assert.equal(plain, false, 'over a word of another block it is plain');
+    assert.deepEqual([(await state('The timer')).editing, (await state('A final')).armed], [false, true],
+      'a click there ends the edit and arms that block');
+    await revert();
+  }
+  console.log('PASS the pointer is amber over all of an open edit, where a click on a word edits on');
+
   assert.deepEqual(errors, [], 'no renderer errors');
 } finally {
   await app.close();

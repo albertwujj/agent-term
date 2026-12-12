@@ -610,6 +610,30 @@ async function run() {
     check('a session with no marks sends what waits', !ctl.isEditing() && sendPendingCalls.length === pendingBefore + 1);
   }
 
+  // — the pointer is amber where a click edits: over a gap, and while an
+  //   edit is open over all of its block, where a click on a word moves the
+  //   caret; over a word elsewhere it is plain —
+  {
+    global.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 0);
+    const hover = async (el) => {
+      el.dispatchEvent(new dom.window.MouseEvent('mousemove', { bubbles: true, clientX: 5, clientY: 5 }));
+      await sleep(5);
+      return document.body.classList.contains('rv-gap-hover');
+    };
+    aim(p2, 'paragraph', 3);
+    check('over a word the pointer is plain', !(await hover(p2)));
+    aimEnd(p2);
+    clickAt(p2, PAST);
+    check('a gap opens the edit', ctl.isEditing());
+    aim(p2, 'paragraph', 3);
+    check('over a word of the open edit the pointer is amber', await hover(p2));
+    aim(subject, 'limiter', 3);
+    check('over a word of another block it is plain', !(await hover(subject)));
+    key(p2, { key: 'Escape' });
+    aim(p2, 'paragraph', 3);
+    check('the edit ended: plain again', !ctl.isEditing() && !(await hover(p2)));
+  }
+
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 }
