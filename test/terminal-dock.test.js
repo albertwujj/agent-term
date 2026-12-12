@@ -512,6 +512,46 @@ async function run() {
     check('the jump is to where the CLI is writing', terminal.scrolledBack === 0 && latest().hidden === true && text(left(), 0) === 'row 446'
       && carry().textContent === 'row 493', [terminal.scrolledBack, text(left(), 0)]);
 
+    // The middle button over a side is the middle button over the terminal:
+    // to where the CLI is writing, with the keyboard in it.
+    {
+      const press = (el, button) => {
+        const event = new dom.window.MouseEvent('mousedown', { button, bubbles: true, cancelable: true });
+        el.dispatchEvent(event);
+        return event;
+      };
+      textarea.blur();
+      const focuses = terminal.focuses;
+      // The pointer that turned the wheel over the sides has left them: they
+      // do not wake for it, and the checks of their rest further on do not
+      // race the wake. Scrolled back by the terminal from here, not the wheel.
+      for (const el of sidesIn(wide)) el.dispatchEvent(new dom.window.MouseEvent('pointerleave'));
+      terminal.scrolledBack = 10;
+      terminal.emit('onScroll');
+      await sleep(10);
+      check('scrolled back before the middle click', latest().hidden === false && text(left(), 0) === 'row 436', text(left(), 0));
+      const middle = press(left().children[3], 1);
+      await sleep(10);
+      check('a middle click on the left goes to where the CLI is writing', terminal.scrolledBack === 0 && middle.defaultPrevented
+        && latest().hidden === true && text(left(), 0) === 'row 446', [terminal.scrolledBack, middle.defaultPrevented]);
+      check('with the keyboard in the terminal', terminal.focuses === focuses + 1 && document.activeElement === textarea, terminal.focuses - focuses);
+      for (const [name, el] of [['the rows over the terminal', right().children[0]], ['the air under a sheet', sideOf(wide, 'left')]]) {
+        terminal.scrolledBack = 10;
+        terminal.emit('onScroll');
+        await sleep(10);
+        press(el, 1);
+        check(`a middle click on ${name} does the same`, terminal.scrolledBack === 0, terminal.scrolledBack);
+      }
+      terminal.scrolledBack = 10;
+      const plain = press(left().children[3], 0);
+      const own = press(textarea, 1);
+      check('another button, or the middle over the terminal itself, is not taken',
+        terminal.scrolledBack === 10 && !plain.defaultPrevented && !own.defaultPrevented, [terminal.scrolledBack, plain.defaultPrevented, own.defaultPrevented]);
+      terminal.scrolledBack = 0;
+      terminal.emit('onScroll');
+      await sleep(10);
+    }
+
     // Near the top of the buffer the rows before its first are empty.
     terminal.scrolledBack = BASE - 30; // the viewport begins at row 30
     terminal.emit('onScroll');

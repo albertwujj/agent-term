@@ -505,6 +505,18 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     wheel -= lines * cell.height;
     try { terminal.scrollLines(lines); } catch {}
   };
+  // The middle button over a side is the middle button over the terminal
+  // (terminal-mouse.js): back to where the CLI is writing, the keyboard in
+  // it. Over the drawn rows and the air around them alike, as the wheel; a
+  // link in a drawn row has nothing of its own for this button. Over the
+  // terminal itself it is the terminal's.
+  const onSideMiddle = (event) => {
+    if (event.button !== 1 || !docked || container.contains(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    try { terminal.scrollToBottom(); } catch {}
+    try { terminal.focus(); } catch {}
+  };
   // A press on a side is a press on the terminal: the keyboard goes to it.
   // What the press picked out is the terminal's own selection, which the
   // keyboard there copies and comments on. A press that began elsewhere is
@@ -554,6 +566,7 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     veil.className = 'at-terminal-veil';
     // On the side whole: the frame under its sheet is the side's too.
     el.addEventListener('wheel', onSideWheel, { passive: false });
+    el.addEventListener('mousedown', onSideMiddle);
     el.addEventListener('mouseup', onSideUp);
     // Pointed at is a pointer that moved over the side or turned its wheel
     // there, not one the side came up under: the double click that opens the

@@ -679,6 +679,27 @@ try {
     back = await dock();
     assert.ok(back.window.includes(400) && back.left.note === w.left.note && back.keyboard === 'view', 'and the latest is one press away again');
   }
+  {
+    // The middle button over the left is the middle button over the
+    // terminal: to the latest, with the keyboard in the terminal.
+    await page.mouse.move(back.left.box.left + 200, back.left.box.top + 200);
+    await page.mouse.wheel(0, -400);
+    await page.waitForTimeout(600);
+    const scrolled = await dock();
+    assert.ok(scrolled.right.latest && !scrolled.window.includes(400), 'scrolled back before the middle click');
+    await shot('before-middle-click');
+    await page.mouse.click(back.left.box.left + 200, back.left.box.top + 200, { button: 'middle' });
+    await page.waitForTimeout(600);
+    const middle = await dock();
+    follows(middle, 'after a middle click on the left');
+    assert.ok(middle.window.includes(400) && !middle.right.latest && middle.left.note === w.left.note,
+      `a middle click on the left goes to the latest: ${middle.left.note}`);
+    assert.ok(middle.column && middle.keyboard === 'terminal', 'with the keyboard in the terminal, and the view stays');
+    await shot('after-middle-click');
+    await toggleChord(); // the keyboard back to the document, as it was
+    await page.waitForTimeout(300);
+    assert.equal((await dock()).keyboard, 'view', 'the toggle chord gives it back');
+  }
 
   // Its text is the terminal's: a double click picks a word out in the
   // terminal's own selection, and the terminal's copy chord takes it.
