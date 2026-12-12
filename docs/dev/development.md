@@ -28,6 +28,16 @@ On Windows these commands use WSL Node.js, and the end-to-end suite launches Lin
 
 On macOS, run E2E tests in a desktop terminal or an approved unsandboxed agent command. Every E2E script uses `test/e2e/electron.mjs` to check native sandbox permissions before spawning Electron, including when run individually. If Launch Services or WindowServer access is denied, the test fails with `EMACOSSANDBOX` before any UI assertions run; rerun the same command outside that sandbox. Electron's `--no-sandbox` flag controls Chromium's sandbox and cannot remove the inherited macOS restriction, which otherwise causes an AppKit abort before AgentTerm's JavaScript starts. A probe failure reports `EGUIACCESSCHECK` and also stops the launch. New E2E tests must use the shared `launchElectron` helper. The real Dock tile checks in `auto-hide.mjs` read the Dock through System Events; without Accessibility for the terminal they are skipped, with a line saying so.
 
+## Move a stable pointer
+
+Users run `stable/mac` or `stable/windows`, not `main`. After using `main` on a platform and finding it good, move that platform's pointer from the project you work in:
+
+```bash
+npm --prefix ~/agent-term run promote
+```
+
+It points `stable/mac` (on macOS) or `stable/windows` (in WSL) at the commits checked out in agent-term and in the agent-threads clone your sessions use, found the way the terminal finds it. `-- --threads <path>` names another clone, and `-- --dry-run` only checks. Both commits must already be on `origin/main` and contain the pointer's current commit, or neither repo moves. Moving one platform leaves the other where it is. On GitHub, a "stable pointers" ruleset in both repos refuses deleting a pointer or moving it backwards. Nothing is committed to a pointer.
+
 ## User docs
 
 How to write the pages under `docs/` is in [user-docs.md](user-docs.md).
