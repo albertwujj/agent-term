@@ -180,15 +180,28 @@ try {
       const hover = document.querySelector('.md-full-view-hover.on');
       return [document.querySelector('.md-full-view-bar').classList.contains('md-bar-hot'), hover ? hover.textContent : ''];
     });
-    assert.ok(says[0] && /^Click: terminal only \u00b7 (\u2318|Ctrl)-click: two columns$/.test(says[1]),
+    assert.ok(says[0] && /^Click: terminal only \u00b7 (\u2318|Ctrl)-click: split view$/.test(says[1]),
       `under the pointer the bar lightens and says what each press does (${JSON.stringify(says)})`);
     await pressViewBar({ modifier: true });
     await left();
     await settle();
+    const bandIs = () => page.evaluate(() => {
+      const shell = document.querySelector('.vb-shell.vb-md');
+      return shell.classList.contains('open') ? (shell.classList.contains('vb-full') ? 'full' : 'split') : 'hidden';
+    });
+    const split = await view();
+    assert.ok(!split.column && !split.fullscreen && split.secondaryShown && await bandIs() === 'split',
+      `a modifier-press on the bar leaves the three columns for the split, the two pages over the terminal (${JSON.stringify(split)}, ${await bandIs()})`);
+    // The modifier on the split's own bar is the two pages, as tall as the
+    // window: what the column's button to them does in one press.
+    await page.waitForTimeout(450); // a step swallows clicks off the bar for a beat
+    await page.locator('.vb-shell.vb-md .vb-bar').click({ position: { x: 300, y: 10 }, modifiers: ['ControlOrMeta'] });
+    await page.mouse.move(300, 300);
+    await page.waitForFunction(() => document.querySelector('.vb-shell.vb-md').classList.contains('vb-full'));
+    await settle();
     const pages = await view();
-    assert.ok(!pages.column && !pages.fullscreen && pages.secondaryShown
-      && await page.evaluate(() => document.querySelector('.vb-shell.vb-md').classList.contains('vb-full')),
-      `a modifier-press on the bar leaves the three columns for the two pages, as wide as the window (${JSON.stringify(pages)})`);
+    assert.ok(!pages.column && !pages.fullscreen && pages.secondaryShown,
+      `and a modifier-press on the split's bar is the two pages at full (${JSON.stringify(pages)})`);
   }
 
   // --- a double click on the text is still a word's, and opens nothing ---

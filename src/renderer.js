@@ -1073,8 +1073,8 @@ function bandOwningViewer() {
 
 // Band chords: Cmd/Ctrl+Shift+O toggles the band shown/hidden, and shown is
 // the viewer's first view, the three columns where it has them. ...+I is the
-// band's own page, the two columns: at full, and from full the split, as a
-// modifier-click on a bar is (viewer-band.js, toggleFullSize). Either chord
+// band's own page, the two columns: at the split, and from the split at
+// full, as a modifier-click on a bar is (viewer-band.js, toggleFullSize). Either chord
 // with no viewer at all opens the selector, so the whole cluster gets you a
 // viewer from nothing.
 function toggleViewerVisibility() {
@@ -1106,8 +1106,8 @@ function handleViewerShortcut(action) {
     } else if (action === 'toggle' && over && over.isColumnView()) {
       try { over.toggle(); } catch {}
     } else if (action === 'size' && over) {
-      // The size chord is the two pages, as a modifier-click on the view's
-      // bar is: from the three columns, a table alone, an image expanded.
+      // The size chord is the split, as a modifier-click on the view's bar
+      // is: from the three columns, a table alone, an image expanded.
       try { over.toggleFullSize(); } catch {}
     } else if (action === 'selector' && over && over.isColumnView()) {
       // The selector is drawn over the column (top-layer.js), and what is

@@ -133,9 +133,15 @@ try {
   };
   const bar = page.locator('.vb-shell.vb-md .vb-bar');
   // The modifier on the rolled-up handle: the two pages, at full.
+  // The two pages at full, from the handle: the modifier on it is the
+  // split, and on the split's bar the pages at full.
   const pagesFromHandle = async () => {
-    await bar.click({ position: { x: 300, y: 10 }, modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] });
+    const modifiers = [process.platform === 'darwin' ? 'Meta' : 'Control'];
+    await bar.click({ position: { x: 300, y: 10 }, modifiers });
+    await waitBand('golden', 2000);
     await sleep(450); // a step swallows clicks off the bar for a beat
+    await bar.click({ position: { x: 300, y: 10 }, modifiers });
+    await sleep(450);
   };
   // A document comes up in the three columns, the terminal beside it: what
   // going away drops to the split for is in sight there already. The split
@@ -176,7 +182,7 @@ try {
   await typeLine('talk');
   await waitBand('hidden', 2000);
   await pagesFromHandle();
-  check('the modifier on the handle brings the pages back at full', await waitBand('full', 2000) === 'full', await band());
+  check('the modifier on the handle, and again on the split, brings the pages back at full', await waitBand('full', 2000) === 'full', await band());
   await present();
   check('the band holds full until the bound has run', (await sizesOver(AWAY_MS - 1500)).join() === 'full', await band());
   check('going away while the agent prints drops it to the split', await waitBand('golden', 4000) === 'golden', await band());
@@ -219,12 +225,12 @@ try {
   check('it is the doc the agent printed', title.endsWith('late.md'), title);
   check('in the three columns, the terminal beside it', await inColumns());
 
-  // Back, a view's bar works as ever: the modifier on it is the two pages,
-  // at full.
+  // Back, a view's bar works as ever: the modifier on it is the split, the
+  // two pages over the terminal.
   await present();
   await sleep(1500);
   await pressViewBar(page, { modifier: true });
-  check('back, the modifier on the bar takes the pages full', await waitBand('full', 3000) === 'full'
+  check('back, the modifier on the bar takes the pages to the split', await waitBand('golden', 3000) === 'golden'
     && !(await page.locator('.md-column-focus').count()), await band());
 } finally {
   await app.close();

@@ -137,16 +137,13 @@ try {
   check('displaying the agent reply clears its unseen indicator', await waitFor(async () => !(await unseen()), 3000));
   await sleep(10_000); // the reply's pulse runs out
 
-  // A reply at the split: up full, where the user was. The split is two
-  // steps of the size chord from the three columns: the band's page, then
-  // the split.
+  // A reply at the split: up full, where the user was. The split is the
+  // size chord from the three columns.
   console.log('A reply, from the split');
   await size();
-  check('the size chord leaves the three columns for the page', await waitFor(async () => !(await inColumns()) && (await band()) === 'full', 4000), await band());
+  check('the size chord leaves the three columns for the split', await waitFor(async () => !(await inColumns()) && (await band()) === 'golden', 4000), await band());
   await sleep(1600); // the page has the band's width, and its place in it
   await toTop();
-  await size();
-  check('and again splits', await waitFor(async () => (await band()) === 'golden', 2000), await band());
   reply('And one more note.');
   check('the reply takes it full', await waitFor(async () => (await band()) === 'full', 8000), await band());
   await sleep(1500);

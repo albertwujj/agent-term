@@ -197,9 +197,12 @@ try {
   await page.keyboard.press('Control+U'); // clear the fake's line
 
   await pressBandBar({ modifier: true });
-  check('a modifier-click on the handle brings the two pages back, at full', await waitBand('md', 'full', 2000) === 'full'
+  check('a modifier-click on the handle brings the two pages back, at the split', await waitBand('md', 'golden', 2000) === 'golden'
     && !(await page.locator('.md-column-focus').count()), await band('md'));
   await sleep(450); // a step swallows clicks off the bar for a beat
+  await pressBandBar({ modifier: true });
+  check('and one on the split\'s bar is the two pages at full', await waitBand('md', 'full', 2000) === 'full', await band('md'));
+  await sleep(450);
 
   // A Send at full moves nothing: the band is full while the agent works and
   // once it is done. A click on a word arms its block for a comment (one near
@@ -242,16 +245,13 @@ try {
 
   // Out of a split picked by hand to watch the agent: from the three
   // columns the reader leaves for the terminal by a press on their bar,
-  // and the split is the modifier on the handle and again on the bar.
+  // and the split is the modifier on the handle.
   await pressViewBar(page);
   check('a press on the columns\' bar rolls the viewer up', await waitBand('md', 'hidden', 3000) === 'hidden', await band('md'));
   await sleep(450);
   await typeLine('work a while');
   await pressBandBar({ modifier: true });
-  check('a modifier-click on the handle opens the two pages', await waitBand('md', 'full', 2000) === 'full', await band('md'));
-  await sleep(450);
-  await pressBandBar({ modifier: true });
-  check('and one on their bar the split', await waitBand('md', 'golden', 2000) === 'golden', await band('md'));
+  check('a modifier-click on the handle opens the split', await waitBand('md', 'golden', 2000) === 'golden', await band('md'));
   check("the split gives way to the agent's write", await waitBand('md', 'full', 6000) === 'full', await band('md'));
   check('which leaves the pages up', !(await page.locator('.md-column-focus').count()));
   await sleep(1500);
@@ -293,12 +293,10 @@ try {
   await page.mouse.click(300, terminalY);
   check('a click on the terminal rolls the split up', await waitBand('md', 'hidden', 2000) === 'hidden', await band('md'));
   await pressBandBar({ modifier: true });
-  await waitBand('md', 'full', 2000);
+  check('a modifier-click on the handle is the split again', await waitBand('md', 'golden', 2000) === 'golden', await band('md'));
   await sleep(450);
 
   // Typing in the viewer never resizes it.
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('viewer-shortcut', 'size'));
-  check('the size chord drops to golden', await waitBand('md', 'golden', 2000) === 'golden', await band('md'));
   await page.locator('.primary .md-viewer-body p').filter({ hasText: 'second paragraph' }).click();
   await page.keyboard.type('Another thought.');
   await sleep(800);

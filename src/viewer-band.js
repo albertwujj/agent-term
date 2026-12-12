@@ -19,8 +19,8 @@
 // Where a reveal lands. A viewer may have a view of its own over the band's
 // page (a document's or a review's three columns, with the terminal beside
 // the page), and that view is where a page is worked on: a reveal is for it,
-// and the viewer's onShow hook puts it up. The band's own page, at full and
-// at golden (the split), is what the reader asks for by hand, with the
+// and the viewer's onShow hook puts it up. The band's own page, at golden
+// (the split) and at full, is what the reader asks for by hand, with the
 // modifier (toggleFullSize): a reveal made that way tells the hook so.
 //
 // Automatic moves. Full and rolled up are where the band rests; golden is
@@ -736,24 +736,33 @@ function createViewerBand({
     if (state === 'hidden') show();          // show() applies the size it was just given
     else { applyOpenSize(); emitGeometryChange(); }
   }
-  // The band's own page, asked for by hand (a modifier-click on the bar,
-  // the size chord): at full, and from full the split. So the modifier is
-  // always the page, and pressed again goes between its two sizes. Out of
-  // the roll-up the viewer's hook is told the reveal is for the page
-  // (showingPages).
+  // The band's own page, asked for by hand (a modifier-click on a bar, the
+  // size chord): the split, and from the split the page at full. So the
+  // modifier is the split wherever it is pressed, and pressed again there
+  // it is the page's other size. Out of the roll-up the viewer's hook is
+  // told the reveal is for the page (showingPages). (For some hours of
+  // 2026-12-11 it was the page at full first, and the split from there:
+  // from a viewer's three columns that was what their own button to the
+  // page does.)
   function toggleFullSize() {
     if (state === 'closed' || !shell) return;
     dropAgentWait();
-    if (state === 'open' && sizeMode === 'full') { applySize('golden'); return; }
+    if (state === 'open' && sizeMode === 'golden') { applySize('full'); return; }
     showingPages = true;
-    try { applySize('full'); } finally { showingPages = false; }
+    try { applySize('golden'); } finally { showingPages = false; }
   }
-  // The page at full, for a viewer that has just left its own view over
-  // the band for it (the modifier pressed there).
+  // The page, for a viewer that has just left its own view over the band
+  // for it: at full (the view's button to the page), or at the split (the
+  // modifier pressed there).
   function pagesFull() {
     if (state !== 'open' || sizeMode === 'full') return;
     dropAgentWait();
     applySize('full');
+  }
+  function pagesSplit() {
+    if (state !== 'open' || sizeMode === 'golden') return;
+    dropAgentWait();
+    applySize('golden');
   }
   function isFull() { return state === 'open' && sizeMode === 'full'; }
 
@@ -831,7 +840,8 @@ function createViewerBand({
 
   // Bar gestures, the same wherever the bar is. A click leaves for the
   // terminal alone: the band rolls up. A Cmd-click (Ctrl-click off macOS)
-  // is the band's own page, at full, and from full the split (toggleFullSize).
+  // is the band's own page at the split, and from the split at full
+  // (toggleFullSize).
   // The rolled-up handle has nothing to roll up: a click on it is the
   // reveal, which lands in the viewer's view (see the header). A viewer's
   // view over the band has a bar of its own with the same two gestures
@@ -875,8 +885,8 @@ function createViewerBand({
     try { names = typeof viewNames === 'function' ? viewNames() : null; } catch {}
     const first = (names && names.first) || 'full size';
     const pages = (names && names.pages) || 'full size';
-    if (state === 'hidden') return first === pages ? `Click: ${first}` : `Click: ${first} · ${MOD_CLICK}: ${pages}`;
-    return `Click: terminal only · ${MOD_CLICK}: ${sizeMode === 'full' ? 'split view' : pages}`;
+    if (state === 'hidden') return `Click: ${first} · ${MOD_CLICK}: split view`;
+    return `Click: terminal only · ${MOD_CLICK}: ${sizeMode === 'golden' ? pages : 'split view'}`;
   }
   function setHot(on) {
     if (!bar) return;
@@ -1029,7 +1039,7 @@ function createViewerBand({
   });
 
   const api = {
-    mount, open, hide, withdraw, show, toggle, toggleFullSize, pagesFull, stepped, close, isOpen, isHidden, isFull,
+    mount, open, hide, withdraw, show, toggle, toggleFullSize, pagesFull, pagesSplit, stepped, close, isOpen, isHidden, isFull,
     setTitle, makeBtn, makeCopyBtn, flash, setUnseen, setUnsent,
     userSent, recede, contentArrived, agentWrote, setWriting,
     get shell() { return shell; },

@@ -246,12 +246,17 @@ try {
   await page.waitForSelector('.vb-shell.vb-web.open', { timeout: 30_000 });
   await reviewReady();
   // A review opens in the three columns. Their bar has no button out to
-  // the terminal, and the modifier on it is the band's page.
+  // the terminal, and the modifier on it is the split: the band's page
+  // over the terminal. The size chord from the split is the page at full.
   let s = await waitFor(async () => { const x = await state(); return x.column && x.docked && x; }, 'the review did not open in the three columns', 20_000);
   assert.ok(!s.bar.includes('Terminal only'), `the three columns have no button out to the terminal (${s.bar})`);
   await sleep(1200);
   await pressViewBar(page, { modifier: true });
   s = await waitFor(async () => { const x = await state(); return !x.column && x.open && !x.docked && x; }, 'a modifier-press on the columns\' bar did not show the band\'s page');
+  assert.ok(await page.evaluate(() => !document.querySelector('.vb-shell.vb-web.vb-full')), 'at the split, over the terminal');
+  await sleep(1200);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('viewer-shortcut', 'size'));
+  await waitFor(() => page.evaluate(() => !!document.querySelector('.vb-shell.vb-web.open.vb-full')), 'the size chord from the split did not show the page at full');
   await sleep(1200);
   s = await state();
   assert.deepEqual(s.bandButton, { hidden: false, name: 'Three columns', view: 'column' }, 'a review\'s band has the button to the three columns');

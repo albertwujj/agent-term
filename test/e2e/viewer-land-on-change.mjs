@@ -166,15 +166,13 @@ try {
   // At the split the user is reading: the change takes the band full, on the
   // page it was on.
   console.log('From the split');
-  // The split is two steps of the size chord from the three columns: the
-  // two pages, then the split.
+  // The split is the size chord from the three columns.
   await size();
-  check('the size chord leaves the three columns for the pages', await page.waitForFunction(() =>
-    !document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus'), null, { timeout: 4000 }).then(() => true, () => false));
+  check('the size chord leaves the three columns for the split', await page.waitForFunction(() =>
+    !document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus'), null, { timeout: 4000 }).then(() => true, () => false)
+    && await waitBand('golden', 2000) === 'golden', await band());
   await page.waitForTimeout(1200);
-  check('which are on what the column showed', await onScreen(LATER));
-  await size();
-  check('and again splits', await waitBand('golden', 2000) === 'golden', await band());
+  check('whose pages are on what the column showed', await onScreen(LATER));
   const TOP = 'The agent wrote this at the top.';
   await serve(source({ top: TOP, end: `${END}\n\n${LATER}` }), 4);
   check('the change takes it full', await waitBand('full', 5000) === 'full', await band());

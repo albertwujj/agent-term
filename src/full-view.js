@@ -87,13 +87,15 @@ function signViewButton(button, view, { back = false } = {}) {
 }
 // A view's bar is pressed as the band's is (viewer-band.js, onBarClick): off
 // its buttons, a click leaves for the terminal alone and a modifier-click
-// for the two pages, whichever view the bar is under. So a view needs no
-// button out to the terminal. Under the pointer the bar lightens and says
-// both at its right end, a beat after the pointer arrives; the system's
-// tooltip takes a second. A press takes the keyboard from nothing. hint:
-// the element the words are written in. onBar(event): the press.
+// for the split (the two pages over the terminal), whichever view the bar
+// is under. So a view needs no button out to the terminal, and the
+// modifier is not what the column's button to the two pages already does.
+// Under the pointer the bar lightens and says both at its right end, a
+// beat after the pointer arrives; the system's tooltip takes a second. A
+// press takes the keyboard from nothing. hint: the element the words are
+// written in. onBar(event): the press.
 const BAR_HINT_DELAY_MS = 150;
-const BAR_WORDS = `Click: terminal only \u00b7 ${MOD_CLICK}: two columns`;
+const BAR_WORDS = `Click: terminal only \u00b7 ${MOD_CLICK}: split view`;
 function bindViewBar(bar, hint, { onBar, words = BAR_WORDS } = {}) {
   let timer = 0;
   const onButton = (target) => !!(target && target.closest && target.closest('button'));

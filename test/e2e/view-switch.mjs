@@ -7,22 +7,27 @@
 const VIEW = '.md-column-focus, .web-column-view';
 
 // The band's page at full, from the three columns it opened in: a test of
-// the page asks for it once the view is up, as the size chord does (main
+// the page asks for it once the view is up, as the size chord does, which
+// is the split from the columns and the page at full from the split (main
 // catches the chord before the page, so its action is sent as main sends
 // it).
 export async function showPages(app, page, { timeout = 20_000 } = {}) {
-  await page.waitForSelector(VIEW, { state: 'attached', timeout });
-  await app.evaluate(({ BrowserWindow }) => {
+  const size = () => app.evaluate(({ BrowserWindow }) => {
     BrowserWindow.getAllWindows()[0].webContents.send('viewer-shortcut', 'size');
   });
+  await page.waitForSelector(VIEW, { state: 'attached', timeout });
+  await size();
+  await page.waitForFunction((view) => !document.querySelector(view)
+    && !!document.querySelector('.vb-shell.open:not(.vb-full)'), VIEW, { timeout });
+  await size();
   await page.waitForFunction((view) => !document.querySelector(view)
     && !!document.querySelector('.vb-shell.open.vb-full'), VIEW, { timeout });
 }
 
 // A press on a full view's bar off its buttons (src/full-view.js,
 // bindViewBar), on the blank after the page's name: the terminal alone, or
-// with the modifier (Cmd, Ctrl off macOS) the band's page. The pointer
-// leaves the bar after.
+// with the modifier (Cmd, Ctrl off macOS) the split, the band's page over
+// the terminal. The pointer leaves the bar after.
 export async function pressViewBar(page, { modifier = false } = {}) {
   const at = await page.evaluate(() => {
     const bar = [...document.querySelectorAll('.md-full-view-bar')].find((el) => el.getClientRects().length);

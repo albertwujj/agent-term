@@ -161,7 +161,7 @@ try {
   await expanded();
   await page.waitForTimeout(600);
   const says = await pressImageBar();
-  assert.match(says, /^Click: terminal only \u00b7 (\u2318|Ctrl)-click: two columns$/, 'under the pointer the image\'s bar says what each press does');
+  assert.match(says, /^Click: terminal only \u00b7 (\u2318|Ctrl)-click: split view$/, 'under the pointer the image\'s bar says what each press does');
   await closed();
   await page.waitForTimeout(1500);
   v = await view();
@@ -178,7 +178,7 @@ try {
   await closed();
   await page.waitForTimeout(1500);
   v = await view();
-  assert.ok(!v.expanded && !v.column && await band() === 'full', `and a modifier-press leaves for the two pages (${JSON.stringify(v)})`);
+  assert.ok(!v.expanded && !v.column && await band() === 'golden', `and a modifier-press leaves for the split, the two pages over the terminal (${JSON.stringify(v)}, ${await band()})`);
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('ALL PASS');

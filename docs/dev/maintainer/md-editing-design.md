@@ -2754,7 +2754,16 @@ column. Not taken: three panes apart and three bars of near weight (read
 as bars of anything), a taller middle page between two short panels
 (reads as a phone buzzing), the middle pane shaded (the one filled sign
 among line drawings), text lines in the middle (crowded at 15 px). The
-band button's class is `md-three-columns`.
+band button's class is `md-three-columns`. On 2026-12-11 the user asked
+whether one sign could keep the three panes with equal sides and also
+show a document in the middle and the terminal's caret at a corner. It
+was drawn eight ways and rendered pixel for pixel at four screen
+densities: the caret under a shortened right divider, with and without
+two or three text lines; the panes whole with a thin caret inside the
+right one; the frame's lower right corner opened for the caret. Each
+was busier than the three panes at 15 px, and at one device pixel per
+point the lines and the caret ran into the dividers. The user kept the
+sign.
 
 The two pages (the band at full) have the full views' bar since
 2026-12-09, at the user's word that the three columns' bar sat better: as
@@ -3387,7 +3396,11 @@ every switch goes to them, closing an image or a table included; a click
 on the lower bar, off its buttons, always hides the page for the terminal
 alone, so no button back to the terminal is needed; and a Cmd-click
 (Ctrl-click on Windows) is always the two columns at full, or from there
-the split.
+the split. Later the same day the user turned the third rule round, once
+the first two were in the app: the three columns keep their button to the
+two columns, so a modifier-click that went to them at full was the same
+thing twice. The modifier is the split, and on the split it is the two
+columns at full ("The modifier is the split first", below).
 
 **The three columns are the first view** (`firstView`, `state.layout` in
 `src/markdown-viewer.js`; `reviewLayout` in `src/web-viewer.js`). A page
@@ -3413,17 +3426,30 @@ is gone: there is nothing to pass.
 **A bar is pressed the same way under every view** (`onBarClick` in
 `src/viewer-band.js`; `bindViewBar` in `src/full-view.js`). Off its
 buttons, a click leaves for the terminal alone and a modifier-click for
-the two pages at full; at full the modifier is the split, and at the split
-the two pages again. The bars are the band's (the two pages and the
-split), the full views' (the three columns and a table alone, a
-document's and a review's) and an expanded image's toolbar. Under the
-pointer each lightens and says both presses at its right end, a beat after
-the pointer arrives. The rolled-up handle has nothing to roll up: a click
-on it is the reveal, the three columns, and the modifier the two pages
-(the hook is told a reveal is for the page, `onShow({ pages })`). Until
-now a click at the split went to full and the modifier rolled up, the
-handle's modifier opened the split, and the full views' bars took no
-press.
+the split, the two pages over the terminal; at the split the modifier is
+the two pages at full, and at full the split again. The bars are the
+band's (the two pages and the split), the full views' (the three columns
+and a table alone, a document's and a review's) and an expanded image's
+toolbar. Under the pointer each lightens and says both presses at its
+right end, a beat after the pointer arrives. The rolled-up handle has
+nothing to roll up: a click
+on it is the reveal, the three columns, and the modifier the split (the
+hook is told a reveal is for the page, `onShow({ pages })`). Until now a
+click at the split went to full and the modifier rolled up, and the full
+views' bars took no press; the handle's modifier opened the split then
+too.
+
+**The modifier is the split first** (`toggleFullSize` in
+`src/viewer-band.js`; `pagesSplit`). For some hours it was the two pages
+at full, and the split from there. The three columns' bar has a button to
+the two pages at full, so under the view a page opens in, the button and
+the modifier did one thing, and the split, the one view with no button
+anywhere, was two presses away. Now the modifier is the split from every
+bar and from the handle, and pressed on the split it is the two pages at
+full: the split and the full pages are the band's two sizes, and the
+modifier goes between them. Checked in the app at each stop (the handle,
+the split, the two pages, the three columns, a table alone, an expanded
+image): no bar has a button and a press that land in the same place.
 
 **The three columns have no button out.** It went to the terminal alone,
 which the bar itself now does, as on the two pages. A table alone keeps
@@ -3431,8 +3457,8 @@ its button back to the three columns, which a press on the bar does not
 do. Esc is as it was.
 
 **The size chord is the modifier** (`toggleFullSize` in each viewer):
-from the three columns, a table or an image it is the two pages, and from
-them the split and back. Inside a full view it was ignored.
+from the three columns, a table or an image it is the split, and from
+there the two pages at full and back. Inside a full view it was ignored.
 
 **A press on a view's bar is a step of the band's** (`band.stepped`): the
 rest of a habitual double click, which would land on the terminal that
@@ -3480,13 +3506,15 @@ Costs.
 - A press that misses a button on the three columns' bar rolls the
   document up. Nothing is lost by it, and the handle brings it back where
   it was; the two pages' bar has had the same since 2026-12-10.
-- The split is two presses from the three columns, the modifier twice.
+- The two pages at full are two presses of the modifier from the three
+  columns. Their button there is one.
 - In the app's own end-to-end tests, a test of the two pages now asks for
   them after it opens its document (`showPages` in
   `test/e2e/view-switch.mjs`).
 
 Tests: `test/viewer-band.test.js` (the bar's two presses at each size, the
-handle's, the hint, a reveal for the page, `pagesFull`, `stepped`) and
+handle's, the hint, a reveal for the page, `pagesFull`, `pagesSplit`,
+`stepped`) and
 `test/markdown-column-view.test.js` (the views' bar and its hint, no
 button out, the first view where a view fills the window, the pages
 lasting while up, the size chord from the three columns). In the app:

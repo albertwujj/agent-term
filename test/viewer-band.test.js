@@ -95,8 +95,8 @@ assert.ok(shell.classList.contains('open'));
 assert.ok(!shell.classList.contains('vb-full'));
 
 // The bar's two gestures are the same wherever it is: a click leaves for the
-// terminal alone, and a modifier-click is the band's own page, at full and
-// from full the split. Hover lightens it and names both, a beat after the
+// terminal alone, and a modifier-click is the band's own page, at the split
+// and from the split at full. Hover lightens it and names both, a beat after the
 // pointer arrives. Nothing hangs off the bar into the terminal; the
 // terminal's own click is the host's.
 const hint = () => {
@@ -125,7 +125,7 @@ clickBar(BOTTOM);
 assert.ok(shell.classList.contains('hidden'), 'a click at full rolls the band up, at once');
 hoverBar(TOP);
 await new Promise((resolve) => setTimeout(resolve, 200));
-assert.strictEqual(hint(), 'Click: full size', 'the handle of a viewer with one view names the one place both clicks go');
+assert.strictEqual(hint(), `Click: full size · ${MOD_CLICK}: split view`, 'the handle names where each click goes');
 clickBar(TOP);
 await settle();
 assert.ok(shell.classList.contains('vb-full'), 'a click on the handle opens it full');
@@ -135,9 +135,11 @@ clickBar(TOP);
 assert.ok(shell.classList.contains('hidden'), 'at golden a click rolls the band up, as at full');
 modClickBar(TOP);
 await settle();
-assert.ok(shell.classList.contains('open') && shell.classList.contains('vb-full'), 'a modifier-click on the handle is the page at full');
+assert.ok(shell.classList.contains('open') && !shell.classList.contains('vb-full'), 'a modifier-click on the handle is the split');
 modClickBar(TOP);
-assert.ok(shell.classList.contains('open') && !shell.classList.contains('vb-full'), 'and again, the split');
+assert.ok(shell.classList.contains('open') && shell.classList.contains('vb-full'), 'and again, the page at full');
+modClickBar(TOP);
+assert.ok(shell.classList.contains('open') && !shell.classList.contains('vb-full'), 'and once more, the split');
 // At golden, for a viewer whose page ends in an empty margin, a strip of it
 // above the bar joins the bar.
 const reachAbove = () => document.querySelector('.vb-reach-above.on');
@@ -163,7 +165,7 @@ assert.ok(shell.classList.contains('vb-full'), 'a reveal lands full');
 assert.ok(band.isFull(), 'isFull reports the open-at-full state');
 
 // The size chord is the modifier-click: golden⇄full while open; from the
-// hidden handle it reveals at full.
+// hidden handle it reveals at the split.
 band.toggleFullSize();
 assert.ok(!shell.classList.contains('vb-full'), 'size toggle from full is golden');
 assert.ok(shell.classList.contains('open'));
@@ -184,10 +186,10 @@ assert.ok(shell.classList.contains('vb-full'), 'at full: golden is never where t
 band.hide();
 assert.ok(!band.isFull(), 'the handle is not full even before the size reset lands');
 band.toggleFullSize();
-assert.ok(shell.classList.contains('open') && shell.classList.contains('vb-full'),
-  'size toggle from the handle reveals at full');
+assert.ok(shell.classList.contains('open') && !shell.classList.contains('vb-full'),
+  'size toggle from the handle reveals at the split');
 
-// A click on the bar at full rolls it up; the handle brings it back, full.
+// A click on the bar rolls it up; the handle brings it back, full.
 clickBar(TOP);
 await settle();
 assert.ok(shell.classList.contains('hidden'));
@@ -207,8 +209,7 @@ band.toggleFullSize(); // golden, by the size chord
   assert.ok(shell.classList.contains('hidden'), 'the click rolled the split up');
   target.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
   assert.strictEqual(clicks, 0, 'a click just after a step is swallowed');
-  band.toggleFullSize(); // the page at full, by the size chord,
-  band.toggleFullSize(); // and back to golden for what follows
+  band.toggleFullSize(); // golden again, by the size chord, for what follows
   assert.ok(shell.classList.contains('open') && !shell.classList.contains('vb-full'));
   target.remove();
 }
@@ -276,7 +277,7 @@ fullBand.close();
   };
   viewBar.dispatchEvent(new window.PointerEvent('pointermove', { bubbles: true, clientY: 10 }));
   await new Promise((resolve) => setTimeout(resolve, 200));
-  assert.strictEqual(viewHint(), `Click: three columns · ${MOD_CLICK}: two columns`, 'the handle names the view each click goes to');
+  assert.strictEqual(viewHint(), `Click: three columns · ${MOD_CLICK}: split view`, 'the handle names the view each click goes to');
   press();
   await settle();
   assert.deepStrictEqual(shows, [false], "a click on the handle is a reveal for the viewer's view");
@@ -288,23 +289,30 @@ fullBand.close();
   press({ metaKey: true });
   await settle();
   assert.deepStrictEqual(shows, [false, true], "a modifier-click on the handle is a reveal for the band's page");
-  assert.ok(viewBand.isFull(), 'the page at full');
+  assert.ok(viewBand.isOpen() && !viewBand.isFull(), 'at the split');
   viewBand.hide();
   viewBand.toggleFullSize();
   assert.deepStrictEqual(shows, [false, true, true], 'the size chord from the handle is the page too');
-  viewBand.toggleFullSize();
-  assert.ok(viewBand.isOpen() && !viewBand.isFull(), 'and from full the split');
+  assert.ok(viewBand.isOpen() && !viewBand.isFull(), 'at the split, as the modifier is');
   viewBar.dispatchEvent(new window.PointerEvent('pointermove', { bubbles: true, clientY: 10 }));
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.strictEqual(viewHint(), `Click: terminal only · ${MOD_CLICK}: two columns`, 'at the split the modifier is the page at full');
-  // The page at full, for a viewer that has just left its view over the
-  // split for it; nothing to do at full, rolled up or closed.
+  viewBand.toggleFullSize();
+  assert.ok(viewBand.isFull(), 'and from the split the page at full');
+  viewBand.toggleFullSize();
+  assert.ok(viewBand.isOpen() && !viewBand.isFull(), 'and from full the split again');
+  // The page at full or at the split, for a viewer that has just left its
+  // view over the band for it (its button to the page, the modifier on its
+  // bar); nothing to do where the band already is, rolled up or closed.
   viewBand.pagesFull();
   assert.ok(viewBand.isFull(), 'pagesFull takes the split to full');
+  viewBand.pagesSplit();
+  assert.ok(viewBand.isOpen() && !viewBand.isFull(), 'pagesSplit takes full to the split');
   assert.strictEqual(shows.length, 3, 'with no reveal: the band was open');
   viewBand.hide();
   viewBand.pagesFull();
-  assert.ok(viewBand.isHidden(), 'pagesFull does not reveal a rolled-up band');
+  viewBand.pagesSplit();
+  assert.ok(viewBand.isHidden(), 'neither reveals a rolled-up band');
   // A press on the view's own bar swallows the rest of a double click.
   {
     const target = document.createElement('div');

@@ -449,7 +449,7 @@ async function run() {
   mouse(viewBar(), 'pointermove', {});
   check('the bar lightens under the pointer', viewBar().classList.contains('md-bar-hot') && barSays() === '');
   await sleep(200);
-  check('and says what a press does, a beat after', barSays() === 'Click: terminal only \u00b7 Ctrl-click: two columns', barSays());
+  check('and says what a press does, a beat after', barSays() === 'Click: terminal only \u00b7 Ctrl-click: split view', barSays());
   mouse(document.querySelector('.md-full-view-pages'), 'pointermove', {});
   check('over a button it says nothing: the button has its own word', !viewBar().classList.contains('md-bar-hot') && barSays() === '');
   await pressBar();
@@ -459,7 +459,7 @@ async function run() {
   check('shown again, the band is the column, where it was left', inColumn() && !rolledUp()
     && paragraph(3).getBoundingClientRect().top === leftAt, [leftAt, paragraph(3).getBoundingClientRect().top]);
   await pressBar({ ctrlKey: true });
-  check('a modifier-press on the bar leaves it for the two pages, as wide as the window', !inColumn() && !rolledUp() && bandFull(), host().className);
+  check('a modifier-press on the bar leaves it for the split, the two pages over the terminal', !inColumn() && !rolledUp() && !bandFull(), host().className);
   mouse(document.querySelector('.md-three-columns'), 'click', {});
   await sleep(20);
   check('from which the band\'s button is the column again', inColumn());
@@ -559,7 +559,7 @@ async function run() {
     await open();
     check('and the table over it', inTable());
     await pressBar({ ctrlKey: true });
-    check('and a modifier-press on a table\'s bar is the two pages', !inTable() && !inColumn() && !rolledUp() && bandFull(), host().className);
+    check('and a modifier-press on a table\'s bar is the split, the two pages over the terminal', !inTable() && !inColumn() && !rolledUp() && !bandFull(), host().className);
     mouse(document.querySelector('.md-three-columns'), 'click', {});
     await sleep(20);
     check('from which the band\'s button is the column again', inColumn());
@@ -856,7 +856,7 @@ async function run() {
     await sleep(60);
     check('where a view fills the window a document opens in the three columns', inColumn());
     await pressBar({ ctrlKey: true });
-    check('a modifier-press on their bar is the two pages', !inColumn() && bandFull());
+    check('a modifier-press on their bar is the split, the two pages over the terminal', !inColumn() && !rolledUp() && !bandFull());
     await viewer.open({ filePath: '/fake/column.md' });
     await sleep(60);
     check('which a document opened over them keeps', !inColumn() && !rolledUp());
@@ -873,13 +873,13 @@ async function run() {
     check('and closed from the pages, the next document opens in them', inColumn());
     viewer.toggleFullSize();
     await sleep(20);
-    check('the size chord there is the two pages', !inColumn() && bandFull());
+    check('the size chord there is the split', !inColumn() && !bandFull() && !rolledUp());
+    viewer.toggleFullSize();
+    await sleep(20);
+    check('and again the two pages, at full', !inColumn() && bandFull());
     viewer.toggleFullSize();
     await sleep(20);
     check('and again the split', !inColumn() && !bandFull() && !rolledUp());
-    viewer.toggleFullSize();
-    await sleep(20);
-    check('and again the two pages', !inColumn() && bandFull());
     delete dom.window.pty.viewsFillWindow;
     delete host().showPopover;
     delete host().hidePopover;

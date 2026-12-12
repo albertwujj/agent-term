@@ -95,7 +95,8 @@ try {
 
   // ---- Close (✕) hands the keyboard back and leaves nothing to hit ----
   console.log('Close returns focus and goes inert');
-  // A modifier-click on the handle: the band is back, on its two pages.
+  // A modifier-click on the handle: the band is back, on its two pages
+  // over the terminal.
   await page.locator('.vb-md .vb-bar').click({ modifiers: ['ControlOrMeta'] });
   await page.waitForTimeout(600);
   check('the band is back', (await shellState()).classes.includes('open'), (await shellState()).classes);

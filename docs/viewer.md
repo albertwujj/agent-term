@@ -30,8 +30,8 @@ In markdown, if you have a comment, reply or edit waiting to send, following a f
 
 ## Hide or switch views
 
-`Ctrl/Cmd+Shift+O` hides the viewer and shows it again. `Ctrl/Cmd+Shift+I` switches to the full view, and pressed again there it shares the window with the terminal.
+`Ctrl/Cmd+Shift+O` hides the viewer and shows it again. `Ctrl/Cmd+Shift+I` has the viewer share the window with the terminal, and pressed again there it switches to the full view.
 
-Clicking the bar at the window's bottom edge does the same. A click hides the viewer, and a click with `Ctrl/Cmd` held switches to the full view. Hover over the bar and its right end names what each click does.
+Clicking the bar at the window's bottom edge does the same. A click hides the viewer, and a click with `Ctrl/Cmd` held has it share the window with the terminal. Hover over the bar and its right end names what each click does.
 
-<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/viewer-bar-hint-81a215e9af80.png"><img src="assets/viewer-bar-hint-81a215e9af80.png" width="684" alt="the pointing hand over the bar at the bottom of the combined view, the bar lit, and at its right end: Click: terminal only · ⌘-click: two columns, beside the copy button and the two columns button"></a>
+<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/viewer-bar-hint-8fca2a552cbd.png"><img src="assets/viewer-bar-hint-8fca2a552cbd.png" width="684" alt="the pointing hand over the bar at the bottom of the combined view, the bar lit, and at its right end: Click: terminal only · ⌘-click: split view, beside the copy button and the two columns button"></a>

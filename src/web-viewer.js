@@ -268,10 +268,10 @@ function createWebViewer({
     // A press on the view's bar off its buttons (full-view.js,
     // bindViewBar). A click is out to the terminal alone: the band rolls
     // up, with the columns to come back to (onHide, onShow). With the
-    // modifier it is the band's page.
+    // modifier it is the split: the band's page over the terminal.
     onBar: (event) => {
       band.stepped();
-      if (event && (event.metaKey || event.ctrlKey)) showPages();
+      if (event && (event.metaKey || event.ctrlKey)) showPages({ split: true });
       else band.hide();
     },
     // The page opens its outline over itself (tools/review.py, setNav), and
@@ -491,18 +491,19 @@ function createWebViewer({
     if (reviewLayout !== 'column') return false;
     return enterColumn(options);
   }
-  // The band's page, at full, from the three columns (their button to it,
-  // the modifier on their bar, the size chord): the reader's view of the
-  // review from here on, until the band next rolls up or the columns are
-  // asked for again. The page is asked to keep its place before it is
-  // given the band's width.
-  function showPages() {
+  // The band's page from the three columns: at full (their button to it),
+  // or at the split, over the terminal (split: the modifier on their bar,
+  // the size chord). It is the reader's view of the review from here on,
+  // until the band next rolls up or the columns are asked for again. The
+  // page is asked to keep its place before it is given the band's width.
+  function showPages({ split = false } = {}) {
     if (!column.isOn()) return false;
     reviewLayout = 'pages';
     keepPlace().then(() => {
       if (reviewLayout !== 'pages') return;
       leaveColumn({ kept: true });
-      band.pagesFull();
+      if (split) band.pagesSplit();
+      else band.pagesFull();
       focusPage();
     });
     return true;
@@ -940,9 +941,9 @@ function createWebViewer({
     withdraw: () => band.withdraw(),
     show: () => band.show(),
     toggle: () => band.toggle(),
-    // The size chord: the page at full, and from full the split; from the
-    // three columns, the page (band.toggleFullSize).
-    toggleFullSize: () => (column.isOn() ? showPages() : band.toggleFullSize()),
+    // The size chord: the split, and from the split the page at full; from
+    // the three columns, the split (band.toggleFullSize).
+    toggleFullSize: () => (column.isOn() ? showPages({ split: true }) : band.toggleFullSize()),
     // Open OR rolled-up (hidden) both mean this viewer owns the band — so mutual
     // exclusion (closeWebViewer / anyViewerOpen) still acts on a collapsed viewer
     // instead of leaving its handle stacked under the other viewer. Matches the md

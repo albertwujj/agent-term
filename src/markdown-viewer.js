@@ -9723,54 +9723,57 @@ function createMarkdownViewer({
     if (state.layout === 'pages') state.layout = firstView();
   }
 
-  // The two pages, at full, from a view over them: the column's button to
-  // them, the modifier on a view's bar, the size chord (renderer.js). They
-  // are the reader's view from here on, until the band next rolls up or
-  // the column is asked for again (state.layout).
-  function showPagesFromFullView() {
+  // The two pages from a view over them: at full (the column's button to
+  // them), or at the split, over the terminal (split: the modifier on a
+  // view's bar, the size chord). They are the reader's view from here on,
+  // until the band next rolls up or the column is asked for again
+  // (state.layout).
+  function showPagesFromFullView({ split = false } = {}) {
     if (!fullViewState()) return false;
     // A window still on its way into full screen is left when it has arrived.
     if (fullView && fullView.settling()) {
       const focus = fullViewState();
-      fullView.whenStill(() => { if (fullViewState() === focus) showPagesFromFullView(); });
+      fullView.whenStill(() => { if (fullViewState() === focus) showPagesFromFullView({ split }); });
       return true;
     }
     state.layout = 'pages';
     state.columnResume = null;
     exitFullView({ all: true });
-    band.pagesFull();
+    if (split) band.pagesSplit();
+    else band.pagesFull();
     return true;
   }
 
   // A view over the pages is left (the three columns, a table alone, an
-  // image expanded): for the two pages at full, or for the terminal alone,
-  // the band rolled up with the view to come back to.
-  function leaveView({ pages = false } = {}) {
+  // image expanded): for the split (the two pages over the terminal), or
+  // for the terminal alone, the band rolled up with the view to come back
+  // to.
+  function leaveView({ split = false } = {}) {
     // An image over the view goes with it, and is not come back to. It had
     // the keyboard, which is the viewer's again: the band hands it on to
     // the terminal when it rolls up (viewer-band.js, hide).
     const image = fullscreenViewer.isOpen();
     fullscreenViewer.close(false);
     if (image) focusViewer();
-    if (!pages) {
+    if (!split) {
       if (state.columnFocus && !state.tableFocus) backFromFullView();
       else band.hide();
       return true;
     }
-    if (fullViewState()) return showPagesFromFullView();
-    // An image expanded from the pages: the pages again, at full.
+    if (fullViewState()) return showPagesFromFullView({ split: true });
+    // An image expanded from the pages: the pages again, at the split.
     state.layout = 'pages';
     state.columnResume = null;
-    band.pagesFull();
+    band.pagesSplit();
     return true;
   }
   // A view's bar pressed off its buttons (full-view.js, bindViewBar; the
   // expanded image's too): the bar's own gesture, the same under every
   // view. A click leaves for the terminal alone; with the modifier it is
-  // the two pages.
+  // the split.
   function viewBarPressed(event) {
     band.stepped();
-    leaveView({ pages: !!(event && (event.metaKey || event.ctrlKey)) });
+    leaveView({ split: !!(event && (event.metaKey || event.ctrlKey)) });
   }
 
   // Where the column is, to come back to: its first block on the screen and
@@ -12028,10 +12031,10 @@ function createMarkdownViewer({
     openSearch,
     runSearch,
     toggle: () => band.toggle(),
-    // The size chord: the two pages at full, and from full the split; from
-    // a view over them, the two pages (band.toggleFullSize).
+    // The size chord: the split, and from the split the two pages at full;
+    // from a view over them, the split (band.toggleFullSize).
     toggleFullSize: () => (fullViewState() || fullscreenViewer.isOpen()
-      ? leaveView({ pages: true }) : band.toggleFullSize()),
+      ? leaveView({ split: true }) : band.toggleFullSize()),
   };
 }
 
