@@ -681,7 +681,9 @@ try {
   await page.mouse.dblclick(h.x, h.y);
   await page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-table-focus'));
   await page.waitForTimeout(400);
-  await page.locator('.md-full-view-close').click();
+  // On its sign, which the button draws again as the view swaps back: the
+  // press is still the button's, not the bar's way out to the terminal.
+  await page.locator('.md-full-view-close .at-view-sign').click();
   await page.waitForFunction(() => document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus'));
   await page.waitForTimeout(400);
   t = await tableView();

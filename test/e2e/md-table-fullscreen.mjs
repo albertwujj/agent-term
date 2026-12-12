@@ -467,9 +467,15 @@ try {
   await click(4, 1, 'after');
   await page.keyboard.type(' lead');
   await page.waitForTimeout(200);
-  await page.locator('.md-full-view-close').click();
+  // Pressed on its sign, as a reader does, not in the gap between the arrow
+  // and the sign where its middle is: the button draws its sign again as it
+  // goes back, and the press was taken for one on the bar, which left for
+  // the terminal alone.
+  await page.locator('.md-full-view-close .at-view-sign').click();
   await inColumn();
   await page.waitForTimeout(600);
+  assert.ok(await page.evaluate(() => document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus')),
+    'the button out of the table stays in the three columns, not out to the terminal');
   v = await view();
   await shot('column-after-close');
   assert.equal(v.editing, false, 'the open edit is committed, as by a click elsewhere');

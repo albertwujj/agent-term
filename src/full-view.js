@@ -99,6 +99,15 @@ const BAR_WORDS = `Click: terminal only \u00b7 ${MOD_CLICK}: split view`;
 function bindViewBar(bar, hint, { onBar, words = BAR_WORDS } = {}) {
   let timer = 0;
   const onButton = (target) => !!(target && target.closest && target.closest('button'));
+  // A press reaches the bar after its button has acted, and a button may
+  // have drawn itself again meanwhile (a table's button out is signed anew
+  // as the view swaps back to the column): the sign that was pressed is
+  // then out of the document, with no button over it, and the press read
+  // as the bar's own left for the terminal. The way the press came, fixed
+  // as it began, still has the button in it.
+  const pressedButton = (event) => (typeof event.composedPath === 'function'
+    ? event.composedPath().some((el) => el.tagName === 'BUTTON')
+    : onButton(event.target));
   const cold = () => {
     clearTimeout(timer);
     timer = 0;
@@ -116,14 +125,14 @@ function bindViewBar(bar, hint, { onBar, words = BAR_WORDS } = {}) {
   bar.addEventListener('pointerleave', cold);
   bar.addEventListener('mousedown', (event) => { if (!onButton(event.target)) event.preventDefault(); });
   bar.addEventListener('click', (event) => {
-    if (onButton(event.target)) return;
+    if (pressedButton(event)) return;
     event.stopPropagation();
     cold();
     if (typeof onBar === 'function') onBar(event);
   });
   // A double click is two clicks, the first of which has left the view.
   bar.addEventListener('dblclick', (event) => {
-    if (onButton(event.target)) return;
+    if (pressedButton(event)) return;
     event.preventDefault();
     event.stopPropagation();
   });
