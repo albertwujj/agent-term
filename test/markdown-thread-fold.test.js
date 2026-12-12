@@ -307,6 +307,11 @@ async function run() {
   await sleep(40);
   check('the refinement is appended and awaits the agent', threadAwaitsAgent(store.threads[0])
     && store.threads[0].messages.at(-1).body === replyBox.value);
+  {
+    const row = find('.md-thread-waiting-line .md-anno-text');
+    check('its row says the refinement, not the answer to the edit before it',
+      row?.textContent === 'Please refine that wording further.', row?.textContent);
+  }
   check('replying keeps the agent-updated text in both pages',
     Array.from(document.querySelectorAll('.md-viewer-body')).every((a) => a.querySelector('p')?.textContent === updated));
   check('replying does not restore a sent edit over the document', !find('.md-pending-diff.sent, .md-sealed'));
@@ -325,6 +330,36 @@ async function run() {
   await viewer.open({ filePath: '/fake/doc.md' });
   await sleep(40);
   check('an edit not answered yet still shows its sent marks', !!find('p.md-sealed del.md-sent-del'));
+  viewer.close();
+
+  // A follow-up sent on a thread the agent has not answered yet: its row
+  // says what the thread now waits on, the words just sent, not the ask
+  // before them.
+  liveSource = FIXTURE;
+  const asked = { version: 1, turn: 1, threads: [{
+    id: 't-follow', anchor: { snippet: 'Second paragraph carries the thread awaiting the agent.' }, anchor_status: 'ok',
+    messages: [{ author: 'user', body: 'Take a look at the second one.', ts: 60, turn: 1 }],
+  }] };
+  store = mergeStoreWithJournal(asked, []);
+  addReply = ({ threadId, body }) => {
+    asked.turn++;
+    asked.threads.find((t) => t.id === threadId).messages.push({ author: 'user', body, ts: 61, turn: asked.turn });
+    store = mergeStoreWithJournal(asked, []);
+  };
+  await viewer.open({ filePath: '/fake/doc.md' });
+  await sleep(40);
+  const waitingSays = () => find('.md-thread-waiting-line .md-anno-text')?.textContent;
+  check('a sent thread rests as its ask', waitingSays() === 'Take a look at the second one.', waitingSays());
+  clickSel('.md-thread-waiting-line');
+  await sleep(20);
+  click(Array.from(find('.md-thread-card.waiting').querySelectorAll('button')).find((b) => b.textContent === 'Reply'));
+  const followBox = find('.md-thread-reply textarea');
+  followBox.value = 'And the third one too.';
+  followBox.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+  click(Array.from(find('.md-thread-reply').querySelectorAll('button')).find((b) => b.textContent.startsWith('Send')));
+  await sleep(40);
+  check('the follow-up sent, the thread rests as its row again', !!find('.md-thread-waiting-line') && !find('.md-thread-card'));
+  check('and the row says the follow-up', waitingSays() === 'And the third one too.', waitingSays());
   viewer.close();
   console.log(`\n--- Results: ${passed} passed, ${failed} failed ---`);
   process.exit(failed ? 1 : 0);

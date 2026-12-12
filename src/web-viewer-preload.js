@@ -1675,21 +1675,24 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     return null;
   }
 
-  // A collapsed row's one-line handle on a thread: its first user comment. An
-  // edit thread's raw body is an [Edit] envelope — read as the suggested NEW
-  // text (text + insertions), which is how the user thinks of their edit.
-  function threadGist(t, fallback) {
-    const first = (t.messages || []).find(function (m) { return (m.author || 'user') === 'user'; }) || (t.messages || [])[0];
-    const parsed = first && (first.author || 'user') === 'user' ? parseEditEnvelope(first.body) : null;
+  // A collapsed row's one-line handle on a thread: its first user comment, or
+  // with `latest` (a thread awaiting the agent) the user's latest, what the
+  // agent is at work on (markdown-viewer.js fillThreadHook). An edit thread's
+  // raw body is an [Edit] envelope — read as the suggested NEW text (text +
+  // insertions), which is how the user thinks of their edit.
+  function threadGist(t, fallback, latest) {
+    const mine = (t.messages || []).filter(function (m) { return (m.author || 'user') === 'user'; });
+    const said = (latest ? mine[mine.length - 1] : mine[0]) || (t.messages || [])[0];
+    const parsed = said && (said.author || 'user') === 'user' ? parseEditEnvelope(said.body) : null;
     let raw;
-    if (isConfirmMessage(first)) {
+    if (isConfirmMessage(said)) {
       raw = 'Confirmed';
     } else if (parsed && parsed.kind === 'merged') {
       raw = 'Edit: ' + normWS(parsed.segments
         .filter(function (s) { return s.kind !== 'del'; })
         .map(function (s) { return s.text; }).join(''));
     } else {
-      raw = normWS((first && first.body) || '') || fallback;
+      raw = normWS((said && said.body) || '') || fallback;
     }
     return raw.length > 160 ? raw.slice(0, 159) + '…' : raw;
   }
@@ -1796,7 +1799,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     if (waiting && userLast && earlierWave && !expandedSet.has(t.id)) {
       div.classList.add('rv-collapsed', 'rv-waiting');
       div.innerHTML = '<button class="rv-waiting-head" title="Sent — awaiting agent. Click to open">'
-        + '<span class="rv-waiting-tag">sent</span>' + esc(threadGist(t, '(sent)')) + '</button>';
+        + '<span class="rv-waiting-tag">sent</span>' + esc(threadGist(t, '(sent)', true)) + '</button>';
       div.querySelector('.rv-waiting-head').onclick = function () { expandedSet.add(t.id); renderAndTrack(false); };
       return div;
     }

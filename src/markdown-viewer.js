@@ -8409,13 +8409,18 @@ function createMarkdownViewer({
   // Your words lead — the hook you scan for — and the agent's reply fills the
   // tail. Shared by a resolved line and the folded count above it, so the same
   // thread reads identically wherever it surfaces.
+  // A thread awaiting the agent rests as the row its queued draft did: it
+  // says your latest words, what the agent is now at work on, so a
+  // follow-up shows as the row it was sent from, and no reply to an
+  // earlier ask trails it.
   function fillThreadHook(line, thread) {
     const msgs = Array.isArray(thread.messages) ? thread.messages : [];
     const first = (msgs[0] && msgs[0].body) || '';
     const isEdit = !!parseEditEnvelope(first);
+    const awaits = threadAwaitsAgent(thread);
     const note = msgs.find((m, i) => i > 0 && m.author === 'user');
     // The agent's latest word: what the thread was answered with.
-    const reply = msgs.slice().reverse().find((m) => m.author === 'agent');
+    const reply = awaits ? null : msgs.slice().reverse().find((m) => m.author === 'agent');
     const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
     // ✎ marks an edit, so the list reads at a glance without opening anything.
     if (isEdit) {
@@ -8430,7 +8435,7 @@ function createMarkdownViewer({
     // or an edit's note; an edit without a note has no prose of yours (its first
     // message is a diff), so the agent's reply carries the line alone. Until
     // that reply comes, the line shows the words the edit changed.
-    const mine = isEdit ? (note ? note.body : '') : first;
+    const mine = awaits ? yourLatestWords(thread) : isEdit ? (note ? note.body : '') : first;
     if (mine) text.append(document.createTextNode(clean(mine)));
     // The row is full width either way, so spend its tail on the agent's reply
     // instead of whitespace: the answer costs no extra height, truncates with an
@@ -8980,17 +8985,27 @@ function createMarkdownViewer({
   }
 
   // A table cell a sent thread waits on: the queued mark's gray twin
-  // (syncWaitingCellMarks), which says your words of the thread, its comment
-  // or its edit's note. `awaiting` lets it breathe while the agent works.
+  // (syncWaitingCellMarks), which says your latest words of the thread, as
+  // its row does. `awaiting` lets it breathe while the agent works.
   function markSentCell(cell, thread, awaiting = false) {
     if (!cell || !/^T[DH]$/.test(cell.tagName)) return;
     cell.classList.add('md-cell-sent');
     if (awaiting) cell.classList.add('md-await-agent');
-    const msgs = Array.isArray(thread.messages) ? thread.messages : [];
-    const first = (msgs[0] && msgs[0].body) || '';
-    const note = msgs.find((m, i) => i > 0 && m.author === 'user');
-    const words = String(parseEditEnvelope(first) ? ((note && note.body) || '') : first).trim();
+    const words = yourLatestWords(thread).trim();
     if (words) cell.dataset.mdSentSays = cell.dataset.mdSentSays ? `${cell.dataset.mdSentSays}\n${words}` : words;
+  }
+
+  // Your latest words on a thread: a follow-up's, else the comment, or the
+  // edit's note. An edit's envelope is its marks, not words: without a note
+  // it has none.
+  function yourLatestWords(thread) {
+    const msgs = Array.isArray(thread.messages) ? thread.messages : [];
+    for (let i = msgs.length - 1; i >= 0; i -= 1) {
+      const m = msgs[i];
+      if (!m || (m.author || 'user') !== 'user') continue;
+      return i === 0 && parseEditEnvelope(m.body) ? '' : String(m.body || '');
+    }
+    return '';
   }
 
   // Reply composer exits, in the comment bubble's grammar:
