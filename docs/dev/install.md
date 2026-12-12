@@ -83,7 +83,7 @@ git -C ai/agent-threads pull --ff-only
 npm --prefix ~/agent-term ci
 ```
 
-Each pull follows the `stable/` pointer the clone was made at. A clone made from `main`, as every clone was before the pointers, stays on `main` until `git switch stable/mac` (or `stable/windows`) in it and in agent-threads moves both; stay on `main` to develop AgentTerm.
+Each pull follows the `stable/` pointer the clone was made at.
 
 Start it again with `npm run start`. Running `npm ci` on every update keeps native dependencies and generated tooling aligned with the checked-in lockfile. From WSL it updates only the Linux tree for builds and tests; the start command keeps the window's Windows dependencies aligned on its own.
 

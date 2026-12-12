@@ -77,9 +77,10 @@ AgentTerm runs from a source checkout. There is no installer or release to downl
 The recommended setup installs the terminal with guides for plans, reviews, checkout locks, long jobs, and voice interpretation. Copy this prompt:
 
 ```text
-Clone https://github.com/albertwujj/agent-term to ~/agent-term.
-Follow the recommended setup in its docs/setup.md for my current
-project, then launch AgentTerm there.
+Clone https://github.com/albertwujj/agent-term to ~/agent-term,
+at stable/mac on macOS or stable/windows on Windows. Follow the
+recommended setup in its docs/setup.md for my current project,
+then launch AgentTerm there.
 ```
 
 ### Or start with the terminal, plans, and reviews
