@@ -13,7 +13,7 @@ Set up the terminal and its local components together: plans and reviews, the ch
 ### Install the terminal
 
 1. Install Node.js.
-2. Clone `https://github.com/albertwujj/agent-term` to `~/agent-term`, beside your projects, at `stable/mac` on macOS or `stable/windows` on Windows: `git clone -b stable/mac https://github.com/albertwujj/agent-term ~/agent-term`. If it is already cloned, `git switch stable/mac` in it moves it there. One clone serves them all.
+2. Clone `https://github.com/albertwujj/agent-term` to `~/agent-term`, beside your projects, at `stable/mac` on macOS or `stable/windows` on Windows. For example, on macOS: `git clone -b stable/mac https://github.com/albertwujj/agent-term ~/agent-term`.
 3. On macOS, run `npm ci` in it, once.
 4. For reviews, install the `markdown-it-py` package for the `python3` your shell runs: `python3 -m pip install markdown-it-py`.
 
