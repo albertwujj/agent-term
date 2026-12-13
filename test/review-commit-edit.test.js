@@ -282,10 +282,26 @@ async function run() {
   check('sent marks rest in slate',
     placed.get('e1') === p1 && !!p1.querySelector('del.md-sent-del') && !p1.querySelector('.md-pending-del'));
 
-  // — a SENT (slate) block refuses re-arming —
-  click(p1);
+  // — a SENT (slate) block takes comments only —
+  aim(p1, 'timer', 2);
+  clickAt(p1);
+  check('a click on a sent block arms it for a comment', armedWash(p1) && ctl.armedBlock() === p1);
+  const toastsBefore = toasts.length;
   key(p1, { key: 'Backspace' });
   check('a sent block refuses a new edit session', !ctl.isEditing());
+  check('and erasing there says why', toasts.slice(toastsBefore).some((m) => /awaiting the agent/.test(m)), toasts.slice(toastsBefore));
+  aim(p1, 'polling', 0);
+  clickAt(p1);
+  check('a gap on it arms it too, opening no edit', !ctl.isEditing() && armedWash(p1));
+  const commentsBefore = blockComments.length;
+  key(p1, { key: ',' });
+  check('every character typed there comments on it', !ctl.isEditing() && blockComments.length === commentsBefore + 1
+    && blockComments[commentsBefore].block === p1 && blockComments[commentsBefore].seed === ',');
+  select(p1, 'timer');
+  key(p1, { key: ',' });
+  check('punctuation over a selection on it opens no edit (the quote comment takes it)', !ctl.isEditing());
+  check('and no edit is offered for that selection', ctl.blockForRange(window.getSelection().getRangeAt(0)) === null);
+  window.getSelection().removeAllRanges();
 
   // — answered / gone threads restore the block —
   ctl.decorateEditThreads([]);

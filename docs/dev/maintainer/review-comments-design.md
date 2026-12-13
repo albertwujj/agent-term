@@ -198,7 +198,13 @@ ship as a thread, the agent amends the commit and the regen shows the result.
   one. Click-away commits silently, so an accidental click must not cost a
   discard-and-retype. Dissolving every mark in a revisit is the discard.
   Esc restores the decorated resting state. Sent or agent-touched edits
-  stay sealed — md's sealed-block rule.
+  stay sealed — md's sealed-block rule — and take comments only, as a
+  document's do (2026-12-12): a click anywhere on one, a gap included, arms
+  it, every character typed comments (over a selection, the quote comment
+  takes punctuation too), ⌫ or Delete gives the toast, and the quote
+  composer offers no To edit (`sealedReason` in `review-commit-edit.js`).
+  Before, a click on one armed nothing, so it took no comment but a
+  selection's.
 - **Undo of a committed edit** is `rv-discard-thread`, allowed only while the
   thread is wholly the user's (open, every message user-authored); after that
   a follow-up is the vehicle, like any thread. In-session, ⌘Z steps back per

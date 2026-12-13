@@ -164,11 +164,17 @@ function createCommitEditController(io) {
     if (t.closest(OVERLAY_SEL)) return; // clicks in overlay UI never disarm-toggle
     blockComment = null;
     const block = t.closest(COMMIT_BLOCK_SEL);
-    // A decorated block arms only while its edit is revisitable (pending and
-    // wholly the user's); sent or agent-touched edits stay sealed.
-    if (!block || (block.classList.contains('rv-edit-decorated') && !revisitInfo.has(block))) { disarm(); return; }
+    if (!block) { disarm(); return; }
     const sel = window.getSelection && window.getSelection();
     if (sel && !sel.isCollapsed && String(sel)) { disarm(); armed = { block }; return; } // the selection is the target
+    // A block whose edit is sent or answered takes comments only: a click
+    // anywhere on it, a gap or a mark included, arms it for one.
+    if (sealedReason(block)) {
+      disarm();
+      armed = { block };
+      block.classList.add('rv-edit-armed');
+      return;
+    }
     // What's under the pointer picks the state: the user's own mark reopens
     // the edit at the click; a gap between two words (or after the last one)
     // opens the editor there; a word arms the block for a comment.
@@ -224,8 +230,13 @@ function createCommitEditController(io) {
         const range = sel.rangeCount ? sel.getRangeAt(0) : null;
         const block = range && enclosingCommitBlock(range.commonAncestorContainer);
         if (block && block.contains(range.startContainer) && block.contains(range.endContainer)) {
+          // On a sealed block every character is the quote comment's, and
+          // erasing says why it strikes nothing.
+          const sealed = sealedReason(block);
+          if (sealed && k !== 'Backspace' && k !== 'Delete') return;
           event.preventDefault();
           event.stopPropagation();
+          if (sealed) { if (io.onToast) io.onToast(sealed); return; }
           openSession(block, event, null, range);
           return;
         }
@@ -234,8 +245,16 @@ function createCommitEditController(io) {
     }
 
     // An armed block holds no caret: every typed character opens a comment on
-    // the whole block.
+    // the whole block. Erasing on a sealed one says why it strikes nothing.
     if (!armed || !armed.block || !document.body.contains(armed.block)) return;
+    if ((event.key === 'Backspace' || event.key === 'Delete') && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      const sealed = sealedReason(armed.block);
+      if (sealed && io.onToast) {
+        event.preventDefault();
+        io.onToast(sealed);
+      }
+      return;
+    }
     if (isPlainCommentKey(event) && event.key !== ' ') {
       event.preventDefault();
       event.stopPropagation();
@@ -305,16 +324,23 @@ function createCommitEditController(io) {
 
   // entryText: a comment's words moving in by To edit; they enter as those
   // keystrokes would have (over the selection, or at the caret).
+  // A block whose edit is sent or answered takes comments only: why it
+  // takes no edit, as its toast line, or ''. One revisitable (pending and
+  // wholly the user's) edits on.
+  function sealedReason(block) {
+    if (!block || !block.classList.contains('rv-edit-decorated') || revisitInfo.has(block)) return '';
+    return block.classList.contains('rv-edit-pending')
+      ? 'This edit has agent replies — follow up on its card'
+      : 'This edit is sent — awaiting the agent';
+  }
+
   function openSession(block, entryEvent, caretOffset, entrySelection, entryText = null) {
     if (session) return;
     const revisit = revisitInfo.get(block) || null;
-    if (block.classList.contains('rv-edit-decorated') && !revisit) {
+    const sealed = sealedReason(block);
+    if (sealed) {
       disarm();
-      if (io.onToast) {
-        io.onToast(block.classList.contains('rv-edit-pending')
-          ? 'This edit has agent replies — follow up on its card'
-          : 'This edit is sent — awaiting the agent');
-      }
+      if (io.onToast) io.onToast(sealed);
       return;
     }
     disarm();
@@ -835,10 +861,12 @@ function createCommitEditController(io) {
 
   // The commit block a quote can become an edit in: a selection inside one
   // block. A comment on a whole armed block has nowhere to edit at.
+  // The commit block a range lies in, when an edit can take it: not one
+  // being commented on, and not a sealed one (it takes comments only).
   function blockForRange(range) {
     if (!range) return null;
     const a = enclosingCommitBlock(range.startContainer);
-    if (!a || a !== enclosingCommitBlock(range.endContainer) || a === blockComment) return null;
+    if (!a || a !== enclosingCommitBlock(range.endContainer) || a === blockComment || sealedReason(a)) return null;
     return a;
   }
 
