@@ -3632,7 +3632,8 @@ already does.
 Tests: `test/edit-marks.test.js` (the joined strike; where the block is
 drawn and where it is not, on stubbed boxes), `test/e2e/md-code-caret.mjs`
 (the caret's pixels over a code span, and the native block on a plain
-space).
+space), `test/e2e/review-code-caret.mjs` (the caret's pixels over the code
+span of a review's markdown card).
 
 ## Open questions
 
