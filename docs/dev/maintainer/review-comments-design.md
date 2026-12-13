@@ -650,7 +650,7 @@ sent edit takes comments, and a message says what it was begun before"),
 by the same rule (`unseen-replies.js`): a comment, a commit-message edit,
 a reply, a revised draft and a decision's confirm carry, as
 `unseen_replies`, the threads on their block whose reply the reader had
-not seen when they began it. agent-threads' `code/threads.py` prints it
+not seen when they began it. agent-threads' `threads.py` prints it
 beside the message.
 
 - **The block.** On code it is the line: the anchor's path, side and line.

@@ -1236,7 +1236,7 @@ cell's", below, which also stops the arrows at the cell's edge.)
   carries the row's text as `context`, whatever the quote's length, and a
   quote inside one cell carries its column's header as `column`
   (`tableContextFor`; `contract.md` allows a surface its own anchor fields,
-  and `md/threads.py` prints this one). An open card's readback looks
+  and `threads.py` prints this one). An open card's readback looks
   for the quote in that row and column (`tableAnchorScope`). Words selected
   in a cell get the same context, where they had the whole table's text.
 - **Every cell has an end, and an empty cell is all end.** The gap tests
@@ -3041,8 +3041,9 @@ the app:
 (`reply … --terminal`, `resolve … --terminal`). The bar counts asked
 threads once, as "needs you", wherever the question is; "asked in the
 terminal" is no longer a count of its own. The kit's tools are
-`md/threads.py` and `code/threads.py` (they were `open-threads.py`) and
-print each thread's state by these names. Review decisions waiting on a
+`md/threads.py` and `code/threads.py` (they were `open-threads.py`; since
+2026-12-12 they are one `threads.py` at the kit's root) and print each
+thread's state by these names. Review decisions waiting on a
 confirm stay apart: they are the document's and the review's content, not
 threads (the user's call).
 
@@ -3285,7 +3286,7 @@ from where the user wrote it.
   what tells the agent which line to change.
 
 The field is in agent-threads' `contract.md` (Anchors); `journal.py`
-writes it (`--occurrence N`) and `md/threads.py` prints it. Images are
+writes it (`--occurrence N`) and `threads.py` prints it. Images are
 still found by `src` alone, the first that has it. The review page places
 its own threads and is unchanged. `test/e2e/md-repeated-block-thread.mjs`.
 
@@ -3552,7 +3553,7 @@ the user had not yet seen, and decided wrongly.
   comment`, the card has no To edit, and ⌫ or Delete gives the toast.
 - **A message carries the threads on its block whose reply was not seen
   when it was begun** (`unseen_replies` on the message, agent-threads
-  `format.md`; `md/threads.py` prints it beside the message). The user's
+  `format.md`; `threads.py` prints it beside the message). The user's
   rule: comments and edits alike, and only the threads on the same block
   (in a table, the same cell, or the whole table's). A thread counts when
   it has been sent and nothing the agent said after its last send had been
