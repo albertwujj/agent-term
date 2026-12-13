@@ -73,6 +73,15 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     });
     return max;
   }
+  // The send that last handed this thread's words over (0 = none ever). A
+  // send stamps only words no send has covered, so words that went to a
+  // previous session's agent keep their old stamp. But they offer Send
+  // again, and this session's first send hands them to the new agent:
+  // that send is theirs.
+  function handedTurn(t) {
+    const stamped = maxUserTurn(t);
+    return stamped > 0 && stamped < sessionFirstTurn ? sessionFirstTurn : stamped;
+  }
   // Words the user has written that no send has covered — an un-stamped user
   // message. The agent appending a reply adds none, which is why this reads
   // authorship rather than message count.
@@ -1873,7 +1882,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     // Covered by a send older than the latest one: old context, folds to a
     // line, unless the agent has explained itself there since. Any waiting
     // card folds to the same line by hand.
-    const sentTurn = maxUserTurn(t);
+    const sentTurn = handedTurn(t);
     const earlierWave = sentTurn > 0 && sentTurn < storeTurn();
     if (waiting && (foldedByHand(t, 'waiting') || (userLast && earlierWave && !expandedSet.has(t.id)))) {
       div.classList.add('rv-collapsed', 'rv-waiting');

@@ -2,7 +2,8 @@
 // (markdown-viewer.js): a click anywhere on an answered or waiting card folds
 // it to its row, and only an open card on a selection marks its quoted words.
 // A whole-block thread marks nothing, so a selection in the same block still
-// shows. Driven with real mouse input.
+// shows. A thread sent to a previous session's agent and sent again stands
+// with the send that took it to this one. Driven with real mouse input.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -35,15 +36,18 @@ const pkg = path.join(dir, 'main.md');
 const storePath = path.join(dir, 'main-comments.json');
 const journalPath = path.join(dir, 'main-agent.jsonl');
 const PARA = 'The refill rate defaults to ten per second, which sheds a flood before it reaches auth.';
+const RETRY = 'Three retries, then the caller sees the error.';
 fs.writeFileSync(pkg, `---\nrange: ${base}..${git('rev-parse', 'HEAD')}\n---\n
 ## Refill
 
 ${PARA}
 
+${RETRY}
+
 :::diff limits.py L1-1
 `);
 const now = Date.now();
-const anchor = (snippet, wholeBlock) => ({ path: '(note 1)', side: '', line: '', snippet, context: PARA, wholeBlock, heading: '' });
+const anchor = (snippet, wholeBlock, context = PARA) => ({ path: '(note 1)', side: '', line: '', snippet, context, wholeBlock, heading: '' });
 fs.writeFileSync(storePath, JSON.stringify({ version: 1, turn: 1, threads: [
   // Answered before this session: each rests as its row.
   { id: 'whole', anchor: anchor(PARA, true), anchor_status: 'ok',
@@ -53,6 +57,10 @@ fs.writeFileSync(storePath, JSON.stringify({ version: 1, turn: 1, threads: [
   // A comment not sent yet: its card stands, with Send.
   { id: 'wait', anchor: anchor('sheds a flood', false), anchor_status: 'ok',
     messages: [{ author: 'user', body: 'Sheds how?', ts: now - 70_000 }] },
+  // Sent to the previous session's agent, which never answered: this
+  // session offers its Send again.
+  { id: 'old', anchor: anchor(RETRY, true, RETRY), anchor_status: 'ok',
+    messages: [{ author: 'user', body: 'Why three?', ts: now - 100_000, turn: 1 }] },
 ] }, null, 2));
 fs.writeFileSync(journalPath, [
   { thread: 'whole', body: 'It holds at peak.', ts: now - 60_000, turn: 1 },
@@ -112,7 +120,8 @@ try {
   const folded = id => inReview(`document.querySelector('.rv-thread[data-rv-tid="${id}"]').classList.contains('rv-collapsed')`);
   const marked = () => inReview(`[...(CSS.highlights.get('cu-anchor') || [])].map(r => r.toString()).sort()`);
 
-  await waitFor(() => inReview(`document.querySelectorAll('.rv-thread').length === 3`), 'threads not placed');
+  await waitFor(() => inReview(`document.querySelectorAll('.rv-thread').length === 4`), 'threads not placed');
+  assert.equal(await inReview(`!!document.querySelector('.rv-thread[data-rv-tid="old"] [data-act=send]')`), true, 'the previous session\'s thread offers no Send');
   assert.deepEqual([await folded('whole'), await folded('sel'), await folded('wait')], [true, true, false]);
   assert.deepEqual(await marked(), ['sheds a flood'], 'only the open card on a selection marks its words');
   console.log('PASS a folded row marks nothing, an open card marks its own words');
@@ -140,6 +149,10 @@ try {
   await click('wait', '[data-act=send]');
   await waitFor(() => inReview(`document.querySelector('.rv-thread[data-rv-tid="wait"]').classList.contains('rv-waiting')`), 'send did not seal the card');
   assert.equal(await folded('wait'), false, 'the latest send\'s card should stand');
+  const old = () => inReview(`(() => { const c = document.querySelector('.rv-thread[data-rv-tid="old"]');
+    return c.classList.contains('rv-waiting') ? (c.classList.contains('rv-collapsed') ? 'row' : 'card') : 'other'; })()`);
+  assert.equal(await old(), 'card', 'the thread this send took to the new agent folded as old');
+  console.log('PASS a thread sent again to this session\'s agent stands with that send');
   await click('wait', '.rv-msg');
   assert.equal(await folded('wait'), true, 'a click on the waiting card did not fold it');
   assert.equal(await inReview(`!!document.querySelector('.rv-thread[data-rv-tid="wait"] .rv-waiting-head')`), true);
@@ -175,6 +188,15 @@ try {
   assert.match(await inReview(`document.querySelector('.rv-thread[data-rv-tid="wait"]').textContent`), /logs the drop/,
     'the second word had not arrived, so the fold was not tested');
   console.log('PASS a fold holds for its round: the answer to a waiting card opens it, more of the answer does not');
+
+  // The next send makes it old: it folds with the others that send left behind.
+  await click('whole', '.rv-resolved-head');
+  await click('whole', '[data-act=comment]');
+  await inReview(`document.querySelector('.rv-thread[data-rv-tid="whole"] .rv-replybox textarea').value = 'And at twice the peak?'`);
+  await click('whole', '.rv-replybox .cu-primary');
+  await waitFor(() => inReview(`document.querySelector('.rv-thread[data-rv-tid="whole"]').classList.contains('rv-waiting')`), 'the follow-up was not sent');
+  assert.equal(await old(), 'row', 'a later send left the thread standing');
+  console.log('PASS a later send folds it, as it folds the rest of an earlier send');
 } finally {
   await app.close().catch(() => {});
   fs.rmSync(tmp, { recursive: true, force: true });
