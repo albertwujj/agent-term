@@ -26,7 +26,7 @@ You can comment on documents, reviews and terminal output in the same way ([comm
 
 Links behave differently in documents, reviews, and ordinary web pages; [what a click does](clicks.md#inside-viewers) covers where they take you.
 
-A comment, reply or edit you have not sent stays with its document or review when you open something else, and is there when you open it again. Leaving the document for the terminal keeps it too, and the terminal shows a reminder of it until it is sent.
+A comment, reply or edit you have not sent stays with its document or review when you open something else or close the app, and is there when you open it again. Leaving the document for the terminal keeps it too, and the terminal shows a reminder of it until it is sent.
 
 ## Hide or switch views
 

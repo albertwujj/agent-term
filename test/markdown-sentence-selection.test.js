@@ -159,8 +159,9 @@ async function sendSelection() {
   click(el); key('Backspace'); // ⌫ over the sentence opens the editor (a clicked block holds no caret)
   check('editor is open', !!document.querySelector('.md-rendered-editing'), true);
   check('editing keeps native selection', click(el).defaultPrevented, false);
-  // Esc takes the edit back: a document opened again keeps an edit left in
-  // it (markdown-viewer.js, keepUnsentWork), and the steps after want none.
+  // Esc takes the edit back: an edit left in a document is a draft in its
+  // store, there when it opens again (markdown-viewer.js, leaveDrafts), and
+  // the steps after want none.
   key('Escape');
   check('Esc takes the edit back', !document.querySelector('.md-rendered-editing, del.md-pending-del'), true);
 

@@ -13,13 +13,13 @@
 // below remains as defense in depth if a page is ever routed incorrectly.
 //
 // Thread-state model is the md viewer's: needs-send / awaiting-agent /
-// answered, read from who spoke last (contract.md). The encodings of
-// the sent boundary differ by necessity: md's queue holds unsent comments out
-// of the store (store-presence = sent), but this guest reloads wholesale on
-// every re-render, so comments commit to the store on submit and the boundary
-// is a TURN STAMP instead — a send marks every user message it hands over with
-// the turn it went out on (md's `turn`, same field and meaning), and the ladder
-// reads those numbers (see threadCard). Ordinal, never a clock: the axis is
+// answered, read from who spoke last (contract.md). The sent boundary is a
+// TURN STAMP on both surfaces (thread-drafts.js): comments commit to the store
+// unsent on click-away, and a send marks every user message it hands over with
+// the turn it went out on, and the ladder reads those numbers (see
+// threadCard). This page draws its drafts from the store each write returns;
+// a document's viewer draws its own records of them and redraws from the
+// store when the two differ (markdown-viewer.js, reconcileDrafts). Ordinal, never a clock: the axis is
 // sends, which stand still while the user is at lunch. Durable too, so a
 // relaunch still knows which words the agent already has. Remaining divergence is presentation only: md
 // rests an awaiting thread as a one-line row; here it's the full card with a
@@ -428,8 +428,8 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   // The page is about to go: the band closes, or another page, or this one
   // again, takes the view (web-viewer.js, restPage). What is open in it rests
   // as a click away rests it, in the store and not sent, so it is here when
-  // the review opens again, as a document keeps its own (markdown-viewer.js,
-  // keepUnsentWork). The host is told once the store has it. Bound before
+  // the review opens again, as a document's are in its store
+  // (markdown-viewer.js, leaveDrafts). The host is told once the store has it. Bound before
   // the page's own guard, so any page with this preload answers.
   ipcRenderer.on('rv-rest', function (_e, token) {
     const writes = [];

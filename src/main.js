@@ -48,6 +48,10 @@ if (!app.isPackaged) {
 const { commentHeader } = require('./comment-format');
 const { mdStorePosixPath, uncFromPosix } = require('./md-thread-store');
 const { threadRefDir, readThreadRef, keepThreadRefs, numberThreads } = require('./thread-ref-index');
+const {
+  threadRetractError, unseenRepliesField, addDraftThread, reviseDraftThread,
+  setDraftReply, stampSend, threadWasSent, applyDrafts,
+} = require('./thread-drafts');
 const { VOICE_RUNBOOK, voicePromptPrefix } = require('./voice-prompt');
 const { agentThreadsClonePrompt } = require('./loop-install');
 const { checkoutPointer } = require('./checkout-pointer');
@@ -6282,36 +6286,14 @@ async function mergedCommentStore(p) {
   return { store, events, merged: mergeStoreWithJournal(store, events) };
 }
 
-let commentThreadSeq = 0;
-function newThreadId() {
-  commentThreadSeq += 1;
-  return 't' + Date.now().toString(36) + '-' + commentThreadSeq.toString(36);
-}
-
 // Guard: only ever touch a *-comments.json path (mirrors the read handler).
 function validCommentsPath(p) { return /-comments\.json$/i.test(p); }
 
 // A thread is still the user's to retract or rewrite only while it is wholly
-// un-sent and the agent has never spoken: no message carrying a turn stamp
-// (a stamp means a send covered it) and no agent journal events. This is the
-// overlay's threadWhollyUnsent enforced server-side, so a stale guest render
-// can't delete words the agent has. Returns the refusal, or null when the
-// thread is still retractable.
-function threadRetractError(t, events) {
-  if (t.status) {
-    return 'the agent has this thread — reply instead';
-  }
-  if ((t.messages || []).some((m) => Number.isFinite(m.turn))) {
-    return 'already sent to the agent — reply instead';
-  }
-  if ((t.messages || []).some((m) => (m.author || 'user') !== 'user')) {
-    return 'the agent has this thread — reply instead';
-  }
-  if (threadHasAgentEvents(events, t.id)) {
-    return 'the agent has this thread — reply instead';
-  }
-  return null;
-}
+// un-sent and the agent has never spoken (thread-drafts.js threadRetractError,
+// shared with a document's drafts). This is the overlay's threadWhollyUnsent
+// enforced server-side, so a stale guest render can't delete words the agent
+// has.
 
 ipcMain.handle('rv-add-thread', async (event, { commentsUrl, anchor, body, note, unseen } = {}) => {
   const p = commentsPathFromUrl(commentsUrl);
@@ -6319,16 +6301,10 @@ ipcMain.handle('rv-add-thread', async (event, { commentsUrl, anchor, body, note,
   const text = String(body == null ? '' : body).trim();
   if (!text) return { success: false, error: 'Empty comment' };
   const a = anchor || {};
-  // A commit-message edit thread's optional note: rides as a SECOND user
-  // message so the [Edit] envelope stays pure diff (md-add-threads' rule).
-  const noteText = String(note == null ? '' : note).trim();
   return withCommentsLock(p, async () => {
     try {
       const store = await loadCommentStore(p);
-      const id = newThreadId();
-      const ts = Date.now();
-      store.threads.push({
-        id,
+      const thread = addDraftThread(store, {
         anchor: {
           path: a.path || '',
           side: a.side || '',
@@ -6345,16 +6321,14 @@ ipcMain.handle('rv-add-thread', async (event, { commentsUrl, anchor, body, note,
           // render-internal "(note N)" label, which the agent never wrote).
           heading: a.heading || '',
         },
-        // No `status` field: a status is the agent's, in its journal, and
-        // the merge sets it; a user follow-up newer than it takes it back.
-        anchor_status: 'ok',
-        messages: [
-          { author: 'user', body: text, ts, ...unseenRepliesField(unseen, store) },
-          ...(noteText ? [{ author: 'user', body: noteText, ts }] : []),
-        ],
+        // A commit-message edit thread's optional note rides as a second
+        // user message, so the [Edit] envelope stays pure diff.
+        body: text,
+        note,
+        unseen,
       });
       await saveCommentStore(p, store);
-      return { success: true, data: mergeStoreWithJournal(store, await readJournalEvents(p)), threadId: id };
+      return { success: true, data: mergeStoreWithJournal(store, await readJournalEvents(p)), threadId: thread.id };
     } catch (e) { return { success: false, error: e.message }; }
   });
 });
@@ -6369,7 +6343,6 @@ ipcMain.handle('rv-update-thread', async (event, { commentsUrl, threadId, body, 
   if (!validCommentsPath(p)) return { success: false, error: 'not a comments store' };
   const text = String(body == null ? '' : body).trim();
   if (!text) return { success: false, error: 'Empty comment' };
-  const noteText = String(note == null ? '' : note).trim();
   return withCommentsLock(p, async () => {
     try {
       const store = await loadCommentStore(p);
@@ -6378,12 +6351,7 @@ ipcMain.handle('rv-update-thread', async (event, { commentsUrl, threadId, body, 
       if (!t) return { success: false, error: 'thread not found' };
       const sealed = threadRetractError(t, events);
       if (sealed) return { success: false, error: sealed };
-      const ts = Date.now();
-      t.messages = [
-        { author: 'user', body: text, ts, ...unseenRepliesField(unseen, store) },
-        ...(noteText ? [{ author: 'user', body: noteText, ts }] : []),
-      ];
-      await saveCommentStore(p, store);
+      if (reviseDraftThread(store, t, { body: text, note, unseen })) await saveCommentStore(p, store);
       return { success: true, data: mergeStoreWithJournal(store, events) };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -6550,15 +6518,9 @@ ipcMain.handle('rv-send-to-agent', async (event, { commentsUrl, toPrompt = false
   await withCommentsLock(p, async () => {
     try {
       const s = await loadCommentStore(p);
-      turn = (Number.isFinite(s.turn) ? s.turn : 0) + 1;
-      s.turn = turn;
-      const handed = [];
-      s.threads.forEach((t) => (t.messages || []).forEach((m) => {
-        if ((m.author || 'user') === 'user' && !Number.isFinite(m.turn)) {
-          m.turn = turn;
-          if (!handed.includes(t)) handed.push(t);
-        }
-      }));
+      const stamped = stampSend(s);
+      turn = stamped.turn;
+      const { handed } = stamped;
       // Each thread this send hands over has a number the agent refers to
       // it by in the terminal (thread-ref-index.js), as a document's has.
       numberThreads(mdThreadRefDir(), reviewRefDoc(pkg), handed);
@@ -6816,26 +6778,66 @@ function pasteMdPointer(doc, storePosix, runbook, batchKind, { toPrompt = false,
   return pasteAgentPing(before ? `${before}\n\n${pointer}` : pointer, { toPrompt });
 }
 
-// The threads on the same block whose reply the user had not seen when they
-// began a message (unseen-replies.js; a document's viewer and a review's page
-// each work it out), kept on the message as `unseen_replies` (agent-threads
-// format.md): ids the store holds, other than the message's own new thread.
-function unseenRepliesField(ids, store) {
-  const held = new Set(store.threads.map((t) => t.id));
-  const keep = [...new Set((Array.isArray(ids) ? ids : []).map(String))].filter((id) => held.has(id));
-  return keep.length ? { unseen_replies: keep } : {};
+// A document's anchor, as its viewer gives it (contract.md prose anchor):
+// image comments anchor by the image's authored src (snippet holds its alt),
+// a quote from inside one table cell names its column by the header, since a
+// row can hold the same text twice, and a block that reads like others says
+// which of them it is, counted from one at the top (markdown-viewer.js
+// withOccurrence).
+function mdThreadAnchor(a = {}) {
+  return {
+    snippet: a.snippet || '',
+    context: a.context || '',
+    wholeBlock: !!a.wholeBlock,
+    heading: a.heading || '',
+    ...(a.src ? { src: String(a.src) } : {}),
+    ...(a.column ? { column: String(a.column) } : {}),
+    ...(Number.isInteger(a.occurrence) && a.occurrence > 0 ? { occurrence: a.occurrence } : {}),
+  };
 }
 
-// One user send-batch of md comments: tick the store's turn clock, append one
-// open thread per comment and any follow-up a reply's Send carried (every Send
-// is a Send all), then paste the pointer.
-ipcMain.handle('md-add-threads', async (event, { docPath, threads, followUps, batchKind, allowMissingRunbook, toPrompt = false, lead = '' } = {}) => {
+function mdDocOrError(docPath) {
   const doc = String(docPath || '');
-  if (!doc.startsWith('/') || !isMarkdownFilePath(doc)) {
-    return { success: false, error: 'Not a markdown document path' };
-  }
+  return doc.startsWith('/') && isMarkdownFilePath(doc) ? doc : null;
+}
+
+// A document's drafts as its viewer holds them, written whenever they change
+// (thread-drafts.js applyDrafts): what was typed and clicked away from, so it
+// is there again however the document is left (another view, ✕, a closed
+// window).
+function applyMdDrafts(store, events, changes) {
+  return applyDrafts(store, events, changes, { anchor: mdThreadAnchor, fields: { title: '' } });
+}
+
+ipcMain.handle('md-sync-drafts', async (event, { docPath, drafts, replies, drop, dropReplies } = {}) => {
+  const doc = mdDocOrError(docPath);
+  if (!doc) return { success: false, error: 'Not a markdown document path' };
+  const p = await fsPathFromPosix(mdStorePosixPath(doc));
+  return withCommentsLock(p, async () => {
+    try {
+      const store = await loadCommentStore(p);
+      const events = await readJournalEvents(p);
+      const { ids, changed } = applyMdDrafts(store, events, { drafts, replies, drop, dropReplies });
+      if (changed) await saveCommentStore(p, store);
+      return { success: true, ids, data: mergeStoreWithJournal(store, events) };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+});
+
+// One user send-batch of md comments, every Send being a Send all: the
+// drafts it hands over take their final words (each comment, edit and reply
+// as the page reads now), then the pointer goes to the agent, and only then
+// is the send recorded, as a review's is: the turn ticks, every message the
+// batch hands over is stamped with it, and each thread gets its number. A
+// pointer that fails to go leaves the drafts unsent, never claiming a send.
+ipcMain.handle('md-add-threads', async (event, { docPath, threads, followUps, batchKind, allowMissingRunbook, toPrompt = false, lead = '' } = {}) => {
+  const doc = mdDocOrError(docPath);
+  if (!doc) return { success: false, error: 'Not a markdown document path' };
   const items = (Array.isArray(threads) ? threads : [])
-    .map((t) => ({
+    .map((t, i) => ({
+      key: `t${i}`,
+      threadId: String((t && t.threadId) || ''),
+      keep: !!(t && t.keep),
       body: String((t && t.body) || '').trim(),
       // Optional rider on an edit thread: the user's note about the edit,
       // appended as a second message so the envelope stays pure diff.
@@ -6843,7 +6845,7 @@ ipcMain.handle('md-add-threads', async (event, { docPath, threads, followUps, ba
       anchor: (t && t.anchor) || {},
       unseen: t && t.unseen,
     }))
-    .filter((t) => t.body);
+    .filter((t) => t.body || t.keep);
   const replies = (Array.isArray(followUps) ? followUps : [])
     .map((f) => ({ threadId: String((f && f.threadId) || ''), body: String((f && f.body) || '').trim(), unseen: f && f.unseen }))
     .filter((f) => f.threadId && f.body);
@@ -6857,55 +6859,25 @@ ipcMain.handle('md-add-threads', async (event, { docPath, threads, followUps, ba
   return withCommentsLock(p, async () => {
     try {
       const store = await loadCommentStore(p);
-      const repliedTo = replies.map((f) => store.threads.find((x) => x.id === f.threadId));
-      if (repliedTo.some((t) => !t)) return { success: false, error: 'Thread not found' };
-      store.turn = (Number.isFinite(store.turn) ? store.turn : 0) + 1;
-      // The reopen is derived, never written, as for md-add-message.
-      replies.forEach((f, i) => {
-        const t = repliedTo[i];
-        if (!Array.isArray(t.messages)) t.messages = [];
-        t.messages.push({ author: 'user', body: f.body, ts: Date.now(), turn: store.turn, ...unseenRepliesField(f.unseen, store) });
-      });
-      const sent = new Set(repliedTo.map((t) => t.id));
-      for (const item of items) {
-        const id = newThreadId();
-        sent.add(id);
-        store.threads.push({
-          id,
-          title: '',
-          anchor: {
-            snippet: item.anchor.snippet || '',
-            context: item.anchor.context || '',
-            wholeBlock: !!item.anchor.wholeBlock,
-            heading: item.anchor.heading || '',
-            // Image comments anchor by the image's authored src (snippet holds
-            // its alt); present only for those, absent for text anchors.
-            ...(item.anchor.src ? { src: String(item.anchor.src) } : {}),
-            // A quote from inside one table cell names its column by the
-            // header, since a row can hold the same text twice.
-            ...(item.anchor.column ? { column: String(item.anchor.column) } : {}),
-            // Made on one of several blocks that read alike: which of them,
-            // counted from one at the top (markdown-viewer.js withOccurrence).
-            ...(Number.isInteger(item.anchor.occurrence) && item.anchor.occurrence > 0
-              ? { occurrence: item.anchor.occurrence } : {}),
-          },
-          // No `status` field — same rule as the review store: a status is
-          // the agent's, in its journal, and the merge sets it.
-          anchor_status: 'ok',
-          messages: [
-            { author: 'user', body: item.body, ts: Date.now(), turn: store.turn, ...unseenRepliesField(item.unseen, store) },
-            ...(item.note ? [{ author: 'user', body: item.note, ts: Date.now(), turn: store.turn }] : []),
-          ],
-        });
+      const events = await readJournalEvents(p);
+      if (replies.some((f) => !threadWasSent(store.threads.find((x) => x.id === f.threadId) || null))) {
+        return { success: false, error: 'Thread not found' };
       }
-      // Each thread this send hands over has a number the agent refers to
-      // it by in the terminal (thread-ref-index.js).
-      numberThreads(mdThreadRefDir(), doc, store.threads.filter((t) => sent.has(t.id)));
+      const { ids } = applyMdDrafts(store, events, { drafts: items, replies });
+      const sending = [...items.map((t) => ids[t.key]).filter(Boolean), ...replies.map((f) => f.threadId)];
+      if (!sending.length) return { success: false, error: 'Empty comment batch' };
       await saveCommentStore(p, store);
       if (!pasteMdPointer(doc, storePosix, runbook, batchKind, { toPrompt, lead })) {
-        return { success: false, error: 'No active terminal process' };
+        // The drafts stay, unsent, under the ids they now have (`t<i>`, the
+        // batch's order), so the viewer's next write does not add them again.
+        return { success: false, error: 'No active terminal process', ids };
       }
-      return { success: true, data: mergeStoreWithJournal(store, await readJournalEvents(p)) };
+      const { handed } = stampSend(store, sending);
+      // Each thread this send hands over has a number the agent refers to
+      // it by in the terminal (thread-ref-index.js).
+      numberThreads(mdThreadRefDir(), doc, handed);
+      await saveCommentStore(p, store);
+      return { success: true, data: mergeStoreWithJournal(store, events) };
     } catch (e) { return { success: false, error: e.message }; }
   });
 });
@@ -6979,17 +6951,18 @@ ipcMain.handle('md-add-message', async (event, { docPath, threadId, body, unseen
     try {
       const store = await loadCommentStore(p);
       const t = store.threads.find((x) => x.id === threadId);
-      if (!t) return { success: false, error: 'Thread not found' };
-      store.turn = (Number.isFinite(store.turn) ? store.turn : 0) + 1;
-      if (!Array.isArray(t.messages)) t.messages = [];
-      // The reopen is derived, never written: this follow-up postdates any
+      if (!t || !threadWasSent(t)) return { success: false, error: 'Thread not found' };
+      // The reply's words take the place of a reply draft resting there. The
+      // reopen is derived, never written: this follow-up postdates any
       // journal `resolved`, so the merge's recency rule reopens the thread.
-      t.messages.push({ author: 'user', body: text, ts: Date.now(), turn: store.turn, ...unseenRepliesField(unseen, store) });
-      numberThreads(mdThreadRefDir(), doc, [t]);
+      setDraftReply(store, t, text, unseen);
       await saveCommentStore(p, store);
       if (!pasteMdPointer(doc, storePosix, runbook, undefined, { toPrompt })) {
         return { success: false, error: 'No active terminal process' };
       }
+      stampSend(store, [t.id]);
+      numberThreads(mdThreadRefDir(), doc, [t]);
+      await saveCommentStore(p, store);
       return { success: true, data: mergeStoreWithJournal(store, await readJournalEvents(p)) };
     } catch (e) { return { success: false, error: e.message }; }
   });

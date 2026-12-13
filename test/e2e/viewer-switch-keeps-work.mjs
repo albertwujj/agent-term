@@ -1,11 +1,13 @@
-// What is typed and not sent survives the band changing hands. A document's
-// comment, still being typed when a review opens in its place, is there
-// queued when the document opens again (markdown-viewer.js,
-// keepUnsentWork). A review's comment, still being typed when a document or
-// another review takes the view, rests in the review's store unsent, as a
-// click away rests it, and is on the page when the review opens again
-// (web-viewer.js, restPage). The md rules themselves are unit-tested in
-// test/markdown-kept-work.test.js.
+// What is typed and not sent survives the band changing hands, and the
+// window closing. A document's comment, still being typed when a review opens
+// in its place, rests as a draft in the document's store, unsent, and is
+// there queued when the document opens again, in this window or after the
+// app is launched again (markdown-viewer.js, leaveDrafts and restoreDrafts).
+// A review's comment, still being typed when a document or another review
+// takes the view, rests in the review's store unsent, as a click away rests
+// it, and is on the page when the review opens again (web-viewer.js,
+// restPage). The md rules themselves are unit-tested in
+// test/markdown-store-drafts.test.js, the store's in test/thread-drafts.test.js.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -67,12 +69,20 @@ async function waitFor(fn, message, timeout = 20_000) {
   throw new Error(`${message}: ${last instanceof Error ? last.message : JSON.stringify(last)}`);
 }
 
-const app = await launchElectron({
+const launch = () => launchElectron({
   executablePath: require('electron'),
   args: ['--no-sandbox', `--user-data-dir=${path.join(tmp, 'userdata')}`, APP_DIR],
   env: { ...process.env, AGENT_TERM_START_CWD: repo, AGENT_STREAM_HUB_URL: '/', TMUX: '', STY: '', ZELLIJ: '' },
   timeout: 45_000,
 });
+const PLAN_STORE = path.join(repo, 'docs', '.agent-threads', 'plan-comments.json');
+const planDraft = (words) => {
+  try {
+    return (JSON.parse(fs.readFileSync(PLAN_STORE, 'utf8')).threads || [])
+      .find((t) => (t.messages || []).some((m) => m.body === words));
+  } catch { return null; }
+};
+let app = await launch();
 try {
   const page = await app.firstWindow();
   const errors = [];
@@ -208,6 +218,9 @@ try {
   assert.ok(queued, 'the plan has its comment back, queued');
   await shot('03-plan-comment-back');
   console.log('PASS the document opened again has its comment, queued');
+  const drafted = planDraft('keep this note');
+  assert.ok(drafted && drafted.messages.every((m) => !Number.isFinite(m.turn)), 'the plan\'s comment is a draft in its store');
+  console.log('PASS the document\'s comment is a draft in its store, unsent');
   const rested = await waitFor(() => restedIn(first, 'review draft, not sent'), 'the review\'s comment did not rest in its store', 5000);
   assert.ok(rested.messages.every((m) => !Number.isFinite(m.turn)), 'the rested comment is not sent');
   console.log('PASS the review\'s comment rested in its store, unsent');
@@ -225,6 +238,27 @@ try {
     'the comment did not rest in its review\'s store as another review took the view', 5000);
   console.log('PASS a review\'s comment rests in its store as another review takes the view');
 
+  assert.deepEqual(errors, [], 'no page errors');
+
+  // --- the window closes, and the app is launched again ---
+  await app.close();
+  app = await launch();
+  const again = await app.firstWindow();
+  again.on('pageerror', (error) => errors.push(error.message));
+  await again.waitForSelector('.xterm-helper-textarea');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1600, 900));
+  await sleep(1000);
+  if (await again.locator('.at-picker-overlay').count()) await again.keyboard.press('Escape');
+  await again.locator('.xterm-helper-textarea').focus();
+  await again.keyboard.type(`echo ${PLAN}`);
+  await again.keyboard.press('Enter');
+  await sleep(700);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('open-recent-viewer-url'));
+  await again.waitForSelector('.vb-shell.vb-md.open .md-viewer-body p');
+  const relaunched = await waitFor(() => again.evaluate(() => [...document.querySelectorAll('.md-queued-comment-mark')]
+    .map((m) => m.textContent).find((t) => t.includes('keep this note'))), 'the plan\'s draft did not come back after a relaunch');
+  assert.ok(relaunched);
+  console.log('PASS after the app is launched again, the document\'s draft is there, queued');
   assert.deepEqual(errors, [], 'no page errors');
   console.log('PASS viewer-switch-keeps-work');
 } finally {

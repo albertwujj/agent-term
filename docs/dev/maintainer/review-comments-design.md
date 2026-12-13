@@ -155,7 +155,10 @@ flags are surfaced to it.
 - **Writes** — main is the **sole writer**: `rv-add-thread` / `rv-add-message` /
   `rv-set-status` do an id-keyed read-modify-write (per-path lock), `rv-send-to-
   agent` PTYs the pointer. The host (`web-viewer.js`) only sets the preload and
-  pings `rv-refresh` on focus.
+  pings `rv-refresh` on focus. Since 2026-12-13 the draft rules under these
+  handlers (add, revise, take back, stamp a send) are `src/thread-drafts.js`,
+  shared with a document's drafts (md-editing-design.md, "Unsent work is a
+  draft in the store").
 - **Re-anchoring** — `review.py reanchor_comments()` re-stamps every thread's
   `anchor_status` (and `line` for `moved`) against the new diff on each regen,
   touching anchors only (never message bodies / status).

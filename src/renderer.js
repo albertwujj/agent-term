@@ -5375,6 +5375,7 @@ function getMarkdownViewer() {
       preflightMarkdownRunbook: (payload) => window.pty.mdRunbookPreflight(payload),
       requestRunbookClone: () => window.pty.mdRunbookClone(),
       readMarkdownThreads: (payload) => window.pty.mdReadThreads(payload),
+      syncMarkdownDrafts: (payload) => window.pty.mdSyncDrafts(payload),
       addMarkdownThreadMessage: (payload) => window.pty.mdAddMessage(payload),
       writeMarkdownFile: (payload) => window.pty.mdWriteFile(payload),
       showToast,

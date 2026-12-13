@@ -760,7 +760,9 @@ memory; the UX encourages sending rather than hoarding drafts — the primary
 action on an edit's control (and ⌘↩) is Send, which flushes *all* pending edits
 and comments to the sidecar store in one batch, and each send persists there. So
 no separate crash-safe-draft mechanism is built: sending is the persistence, and
-it is the default next step after an edit or comment.
+it is the default next step after an edit or comment. (Superseded 2026-12-13:
+what is clicked away from is a draft in the store, as on a review; "Unsent
+work is a draft in the store" below.)
 
 ## Edit instead: comment → edit switch (2026-08-30)
 
@@ -3635,7 +3637,7 @@ drawn and where it is not, on stubbed boxes), `test/e2e/md-code-caret.mjs`
 space), `test/e2e/review-code-caret.mjs` (the caret's pixels over the code
 span of a review's markdown card).
 
-## Unsent work stays with its document (2026-12-13)
+## Unsent work is a draft in the store (2026-12-13)
 
 The band holds one viewer at a time. A review opened while a document had
 work waiting (a click on its link, the selector, a thread's reference)
@@ -3648,32 +3650,64 @@ A review lost a comment still being typed the same way the other round: a
 document opened beside it closes it, and its page goes before anything
 rests the comment, which only a click inside the page does.
 
-The work is kept now, and nothing is blocked.
+The work is kept now, and nothing is blocked. A first cut kept a
+document's work in memory, by its path, for the window's life, on the
+belief that a document's store could not hold drafts. It can: a user
+message without `turn` is a draft on either surface (agent-threads
+`format.md`), and `threads.py`, which the document's runbook has the agent
+read the store through, leaves drafts out. So a document's unsent work
+went where a review's already was.
 
-- **A document keeps its work in memory** (`keepUnsentWork`), by its
-  path, as its viewer leaves it, whatever takes the band. What is still
-  open rests first, as a change of view rests it (`settleForViewChange`):
-  a comment queued, a reply to its draft, an edit committed to its
-  overlay. Opening the document takes it back: the work is drawn over the
-  text it was written against, and what the file says now comes in at
-  once as a refresh would, had the document stayed
-  (`catchUpKeptDocument`): queued comments ride it (2026-10-13), an edit
-  holds it until Send (Conflicts). So a line asked for lands on the file
-  as it is, unless an edit holds the old text. The edits hold the poll's
-  thread renders as well, so a document with work kept for it has its
-  threads read with the file and drawn with it.
-- **Not in the sidecar store, for now.** A review parks a clicked-away
-  comment in its store, unsent by its missing turn. The agent side already
-  reads a document's store the same way: a user message without `turn` is
-  a draft (agent-threads `format.md`), `threads.py` leaves drafts out on
-  either surface, and the document's runbook has the agent read through it.
-  Keeping unsent work out of a document's store is this viewer's own rule
-  (store presence = sent): its pending model (queued comments seated by
-  line diff, edits as overlays on the frozen text that hold refreshes and
-  are reconciled at Send, reply drafts) lives in memory, and moving it into
-  the store is the unification with the review (pending-work.md), not a
-  change of where it is saved. Until then the kept work lives as long as
-  the window, as the open document's work always has.
+- **A draft in the store.** What is clicked away from, or rested by a
+  change of view (`settleForViewChange`), is written to the document's
+  store at once: a queued comment or a resting edit as a thread with
+  nothing sent (an edit as its `[Edit]` envelope, its note a second
+  message), a reply's words as the unsent end of its thread. Reopened and
+  rested again, a draft is rewritten in place; discarded, it leaves the
+  store. Send gives each its final words (the page as it reads now), pastes
+  the pointer, and only then stamps the turn, as a review's Send does, so a
+  pointer that fails to go leaves drafts unsent rather than claiming a send
+  (main.js `md-add-threads`; it used to stamp first). The store's rules for
+  both surfaces are one module, `src/thread-drafts.js`: add, revise and
+  take back a draft, set a reply draft, stamp a send, the sent view and the
+  drafts of a store, and `applyDrafts`, the write a document's viewer makes
+  (`md-sync-drafts`). The review's handlers (`rv-add-thread`,
+  `rv-update-thread`, `rv-send-to-agent`) use the same functions.
+- **The page keeps its records, the store is the truth.** A review's page
+  draws its drafts from the store each write returns. This page keeps its
+  own records (queued comments with their seats, edit overlays with their
+  exact marks, reply drafts), because its resting paths are synchronous (a
+  change of view, a refresh carrying a mark) and its refresh rules work on
+  them; each record names its thread. Writes go in order, one at a time,
+  each reading a record's thread id when it runs, so a record is never
+  added twice. Whenever the page is at rest (nothing open, no write on its
+  way) it compares its records with the store's drafts, after each write
+  and each poll, and draws them again from the store when they differ
+  (`reconcileDrafts`): another window's drafts on the document, a draft
+  taken back there, a record tied to the wrong thread. Only a read no write
+  crossed is compared: one begun before a write ended can lack the draft it
+  wrote. A record the store does not hold yet is never drawn over: after a
+  write that failed it is written again at each poll, and the failure is
+  said once until a write goes through. A draft that went to the agent
+  after the page read it (a Send crossing the write) is passed over, as its
+  words went with it.
+- **Drafts draw again where they were.** When a document opens, its store
+  is read with it and its drafts drawn on it (`restoreDrafts`), in this
+  window or after the app is launched again: a comment as its queued mark,
+  on the words it quotes; an edit as its marks, rebuilt from its envelope
+  on a block that still reads as the edit's old words, in a table on its
+  cell; a reply as the draft in its card. The next write gives each back as
+  it was read (the test checks that). A draft whose text the document no
+  longer holds (the agent rewrote it meanwhile) waits at the document's
+  end, with what it says and Discard, and Send all sends it as it stands.
+  A queued comment carried by a refresh while the document is up writes
+  its new anchor to its draft, so the store follows the mark.
+- **The holds are as they were.** An edit resting on a block still holds
+  the agent's change until Send, and a queued comment with nowhere to sit
+  still holds it (md-live-updates-design.md). Letting resting edits ride
+  the agent's writes is that doc's stage 5, unchanged by this. A document
+  opened after the agent changed it opens on the change; only drafts on
+  rewritten text are affected, as above.
 - **A followed link is not held back.** It was held back only because the
   switch dropped the work.
 - **A review rests what is open before its page goes** (`restPage`,
@@ -3683,16 +3717,26 @@ The work is kept now, and nothing is blocked.
   once the store's write is back (`rv-rested`), and the page goes then, or
   after a second without an answer. A page still loading has nothing open.
 
-Costs. A navigation away from a review waits for the page's answer, a few
-milliseconds. A document whose kept edit holds the agent's later change
-shows the text the edit was written against, and a line asked for is found
-in that text.
+Costs. The document's `.agent-threads/` store is created at the first
+click-away rather than the first Send. A selection that runs across blocks
+anchors by a quote no one block holds, so after a reopen it waits at the
+end rather than on its words. Two windows on one document share its
+drafts, and the later write wins. A navigation away from a review waits for
+the page's answer, a few milliseconds.
 
-Tests: `test/markdown-kept-work.test.js` (close, another document and the
-same one opened again; the edit holding the agent's change; a queued
-comment riding it as the document opens), `test/e2e/viewer-switch-keeps-work.mjs`
-(a document's comment being typed as a review opens; a review's comment
-being typed as the document or another review takes the view).
+Tests: `test/thread-drafts.test.js` (the store's rules),
+`test/markdown-store-drafts.test.js` (the real viewer against a store kept
+by those rules: close, another document and the same one opened again; a
+draft revised and discarded; one from an earlier run; drafts on rewritten
+text; Send stamping all; a queued draft following its block; another
+window's drafts; a failed write; a read a write crossed; a cell's edit and
+a quote round-tripped),
+`test/e2e/viewer-switch-keeps-work.mjs` (a document's comment being typed
+as a review opens, a draft in the store, and there after a relaunch; a
+review's comment being typed as the document or another review takes the
+view). The e2e tests that stub the store's read stub its draft write too
+(`md-sync-drafts`), so drafts stay on the page and nothing is written
+beside their fixtures.
 
 ## Open questions
 

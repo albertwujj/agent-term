@@ -28,6 +28,7 @@ const { createComposer, toPromptAction, shiftModEnterLabel, modKeyLabel, isModKe
 const { AGENT_THREADS_CLONE_PROMPT } = require('./loop-install');
 const { threadAwaitsAgent, threadIsAnswered, threadHasBeenAnswered, passageToCome } = require('./agent-journal');
 const { createReplyShownClock, unseenReplies } = require('./unseen-replies');
+const { sentView, draftsOf } = require('./thread-drafts');
 const { threadRefText, threadRefNumber } = require('./thread-ref');
 const {
   isPlainCommentKey,
@@ -1429,6 +1430,37 @@ function ensureStyles() {
     }
     .md-queued-comment-mark { border-left-color: rgba(217, 119, 6, 0.85); color: #92610a; }
     .md-queued-comment-mark .md-sent-chip { flex: none; }
+    /* A draft from before whose text the document no longer holds: at the
+       document's end, amber (unsent, yours), what it says in full, and
+       Discard. Send all sends it as it stands. */
+    .md-draft-unplaced {
+      margin: 10px 0;
+      padding: 6px 10px;
+      font-size: 0.8em;
+      line-height: 1.5;
+      color: #92610a;
+      border: 1px solid #d5dbe2;
+      border-left: 2px solid rgba(217, 119, 6, 0.85);
+      border-radius: 6px;
+    }
+    .md-draft-unplaced-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      color: #64748b;
+    }
+    .md-draft-unplaced-head button {
+      font: inherit;
+      color: inherit;
+      background: none;
+      border: 1px solid #d5dbe2;
+      border-radius: 5px;
+      padding: 1px 8px;
+      cursor: pointer;
+    }
+    .md-draft-unplaced .md-anno-text { white-space: pre-wrap; }
+    .md-draft-unplaced .md-pending-diff { margin: 6px 0 0; }
     /* A reply typed and clicked away rests inside its card as a draft row, in
        the queued comment's grammar (amber = unsent, yours); click reopens the
        composer, where sending and discarding live. It stands where the Reply
@@ -1479,6 +1511,8 @@ function createMarkdownViewer({
   preflightMarkdownRunbook,
   requestRunbookClone,
   readMarkdownThreads,
+  // Writes the document's drafts to its store (main.js md-sync-drafts).
+  syncMarkdownDrafts,
   addMarkdownThreadMessage,
   // terminalRefs: reveal(number) shows a reference in the terminal.
   // The terminal beside a view's document (renderer.js): state() is what
@@ -1524,6 +1558,12 @@ function createMarkdownViewer({
     activeLink: null, // the link a click armed its block on, for the hint
     activeCard: null,
     queuedComments: [],
+    // Drafts the store holds that this page cannot draw where they were
+    // written: their text is no longer in the document (restoreDrafts).
+    unplacedDrafts: [],
+    // The open document's drafts in its store: { doc, ids, replyIds }, the
+    // draft threads and reply drafts this page holds there (syncDrafts).
+    draftCtx: null,
     threadStore: null,
     threadStoreSig: '',
     agentMarks: null, // agentMarks() of the last store read; null until the first after an open
@@ -1549,7 +1589,7 @@ function createMarkdownViewer({
     // marked overlay is the single source of truth for both the on-screen
     // decoration and the [Edit] envelope, keyed by the block's stable anchorId
     // (stable because the source is frozen). Value: { html, note }.
-    blockOverlays: new Map(), // editKey → { anchorId, cell, html, note }: one per edited block, in a table one per edited cell
+    blockOverlays: new Map(), // editKey → { anchorId, cell, html, note, threadId }: one per edited block, in a table one per edited cell
     hint: null,
     doc: null,
     spreadLayout: null,
@@ -1591,9 +1631,7 @@ function createMarkdownViewer({
     fileStatSignature: '',
     fileMtimeMs: null, // when the document on screen was written (editLandedIn)
     pendingRefreshResult: null,
-    // The held content moves no band: it was read before a Send went out
-    // (sentFromViewer), or while the document was away (catchUpKeptDocument).
-    pendingRefreshBeforeSend: false,
+    pendingRefreshBeforeSend: false, // held when a Send went out (sentFromViewer)
     pendingRefreshSignature: '',
     pendingRefreshStatSignature: '',
     refreshPollTimer: null,
@@ -3315,13 +3353,19 @@ function createMarkdownViewer({
     const doc = state.resolvedPath || state.filePath;
     if (!doc || typeof readMarkdownThreads !== 'function') return null;
     const gen = state.threadStoreGen;
+    // Only a read no draft write crossed tells what the store holds now: one
+    // begun before a write ended can lack the draft it wrote.
+    const writes = draftWrites;
+    const quiet = !draftWriting && !draftAsks.size;
     try {
       const result = await readMarkdownThreads({ docPath: doc });
       if (!isOpen() || openToken !== state.openToken) return null;
       if (!result || !result.success || !result.data) return null;
-      const sig = JSON.stringify(result.data);
+      if (quiet && writes === draftWrites) reconcileDrafts(result.data);
+      const data = sentView(result.data);
+      const sig = JSON.stringify(data);
       if (sig === state.threadStoreSig) return null;
-      return { data: result.data, sig, gen };
+      return { data, sig, gen };
     } catch {
       return null;
     }
@@ -3383,8 +3427,11 @@ function createMarkdownViewer({
     relayoutThroughQueuedComments();
   }
 
-  function adoptThreadStore(data) {
-    if (!data) return;
+  // The thread layer draws what was sent; the drafts are the page's own
+  // records (restoreDrafts).
+  function adoptThreadStore(stored) {
+    if (!stored) return;
+    const data = sentView(stored);
     state.threadStoreGen += 1;
     state.threadStore = data;
     state.threadStoreSig = JSON.stringify(data);
@@ -5793,43 +5840,370 @@ function createMarkdownViewer({
     syncSecondaryPane();
   }
 
-  // What is typed here and not sent stays with its document when the viewer
-  // leaves it, whatever takes the band (a review, another document, a page,
-  // ✕), and is there again when that document opens: queued comments,
-  // edits and reply drafts, with what was still open rested first, as a
-  // change of view rests it. A review keeps its own in its store (click-away
-  // parks a comment there, unsent by its missing turn, which threads.py
-  // leaves out); this viewer keeps unsent work out of its store, its own
-  // rule (store presence = sent), so it is kept in memory, for the window's
-  // life, until the pending model moves into the store as the review's did. It
-  // comes back over the text it was written against (open), and the agent's
-  // changes since come in through the usual rules (catchUpKeptDocument):
-  // queued comments ride them, an edit holds them until it is sent.
-  // Document path → { sourceText, signatures, queued, overlays, replyDrafts, replyStartedAt }.
-  const keptWork = new Map();
+  // ——— Drafts in the store (thread-drafts.js) ———
+  // What is typed here and clicked away from is a draft in the document's
+  // store, as a review's is: a thread with nothing sent, or a reply's unsent
+  // words at a sent thread's end. threads.py leaves drafts out, so the agent
+  // never sees them; a Send stamps them (main.js md-add-threads). The page
+  // keeps its own records of them to draw and edit (queued comments, edit
+  // overlays, reply drafts), each tied to its thread, and writes them
+  // whenever they change, so they are there again however the document is
+  // left (another view, ✕, a closed window) and draw again when it opens
+  // (restoreDrafts).
+  //
+  // Writes go one at a time, in order. Each takes the records as they were
+  // when it was asked for, reading a record's thread id only when it runs, so
+  // a record a write is still adding is never added twice. A later ask for
+  // the same document, not yet begun, takes an earlier one's place.
+  let draftChain = Promise.resolve();
+  const draftAsks = new Map(); // draft context → its latest snapshot not yet written
+  let draftWriting = false;
+  let draftWrites = 0; // writes begun, so a read can tell one crossed it
 
-  // Called as the document goes, with its poll stopped, so the rest below
-  // applies no held refresh on the way out. A document's entry is taken as
-  // it opens, so one with nothing waiting has none to clear; and a closed
-  // viewer still holds its document, emptied, when the next open resets it.
-  function keepUnsentWork() {
-    const key = state.resolvedPath || state.filePath;
-    if (!key || !state.doc) return;
-    settleForViewChange();
-    const replyDrafts = new Map(Array.from(state.replyDrafts).filter(([, text]) => String(text || '').trim()));
-    if (!state.queuedComments.length && !state.blockOverlays.size && !replyDrafts.size) return;
-    keptWork.set(key, {
-      sourceText: state.sourceText,
-      fileSignature: state.fileSignature,
-      fileStatSignature: state.fileStatSignature,
-      fileMtimeMs: state.fileMtimeMs,
-      // The same records: clearing the queue takes their marks off the page,
-      // and relayoutThroughQueuedComments seats them again by anchor id.
-      queued: state.queuedComments.slice(),
-      overlays: new Map(state.blockOverlays),
-      replyDrafts,
-      replyStartedAt: new Map(Array.from(state.replyStartedAt).filter(([id]) => replyDrafts.has(id))),
+  function commentDraftPayload(record) {
+    return withUnseen(getMarkdownThreadPayload(record),
+      unseenRepliesOn({ anchorId: record.anchorId, cell: record.cell }, record.startedAt));
+  }
+
+  function editDraftPayload(ov) {
+    const payload = buildEditThreadPayload(ov, state.doc, state.sourceText);
+    return payload && withUnseen(payload, unseenRepliesOn({ anchorId: ov.anchorId, cell: ov.cell }, ov.startedAt));
+  }
+
+  // A draft drawn nowhere goes as it stands.
+  function unplacedDraftPayload(thread) {
+    const [first, second] = thread.messages || [];
+    return { body: (first && first.body) || '', note: (second && second.body) || '', anchor: thread.anchor || {}, keep: true };
+  }
+
+  // The records as they stand: a comment reopened in its composer is still
+  // the draft it was until the composer rests or discards it.
+  function draftSnapshot() {
+    const ctx = state.draftCtx;
+    if (!ctx || !state.doc) return null;
+    const drafts = [];
+    const comments = state.queuedComments.slice();
+    const reopened = state.activeCard && state.activeCard.originalQueuedComment;
+    if (reopened && !comments.includes(reopened)) comments.push(reopened);
+    for (const record of comments) drafts.push({ ref: record, ...commentDraftPayload(record) });
+    for (const [, ov] of pendingEditEntries()) {
+      const payload = editDraftPayload(ov);
+      if (payload) drafts.push({ ref: ov, ...payload });
+    }
+    for (const thread of state.unplacedDrafts) drafts.push({ ref: thread, threadId: thread.id, ...unplacedDraftPayload(thread) });
+    const replies = restingReplyDrafts({ except: null }).map((f) => withUnseen(f, replyUnseen(f.threadId)));
+    return { ctx, drafts, replies };
+  }
+
+  function syncDrafts() {
+    if (typeof syncMarkdownDrafts !== 'function') return draftChain;
+    const snap = draftSnapshot();
+    if (!snap) return draftChain;
+    const waiting = draftAsks.has(snap.ctx);
+    draftAsks.set(snap.ctx, snap);
+    if (waiting) return draftChain;
+    draftChain = draftChain.then(() => {
+      const ask = draftAsks.get(snap.ctx);
+      draftAsks.delete(snap.ctx);
+      return ask ? writeDrafts(ask) : null;
+    }).catch(() => {});
+    return draftChain;
+  }
+
+  async function writeDrafts(ask) {
+    draftWriting = true;
+    draftWrites += 1;
+    let result = null;
+    try {
+      result = await writeDraftsNow(ask);
+    } finally {
+      draftWriting = false;
+    }
+    if (result && result.success) {
+      ask.ctx.failed = false;
+      if (ask.ctx === state.draftCtx) reconcileDrafts(result.data);
+    } else if (result && !result.success) {
+      // Said once, until a write goes through again; each poll writes again.
+      if (!ask.ctx.failed && typeof showToast === 'function') {
+        showToast(`Could not keep your unsent words: ${result.error || 'the store could not be written'}`);
+      }
+      ask.ctx.failed = true;
+    }
+  }
+
+  async function writeDraftsNow({ ctx, drafts, replies }) {
+    const list = drafts.map((d, i) => ({
+      key: `d${i}`,
+      threadId: d.ref.threadId || d.threadId || '',
+      keep: !!d.keep,
+      body: d.body,
+      note: d.note,
+      anchor: d.anchor,
+      unseen: d.unseen,
+    }));
+    const listed = new Set(list.map((d) => d.threadId).filter(Boolean));
+    const replyIds = new Set(replies.map((r) => r.threadId));
+    const drop = Array.from(ctx.ids).filter((id) => !listed.has(id));
+    const dropReplies = Array.from(ctx.replyIds).filter((id) => !replyIds.has(id));
+    if (!list.length && !replies.length && !drop.length && !dropReplies.length) return null;
+    const result = await syncMarkdownDrafts({ docPath: ctx.doc, drafts: list, replies, drop, dropReplies });
+    if (!result || !result.success) return result || { success: false };
+    bindDraftIds(ctx, drafts, result.ids, 'd');
+    ctx.replyIds = replyIds;
+    return result;
+  }
+
+  // ——— The store is the truth for what rests ———
+  // A review's page draws its drafts from the store each write returns. This
+  // page draws its own records, so whenever it is at rest (nothing open, no
+  // write on its way) it compares them with the store's drafts, after each
+  // write and each poll, and draws them again from the store when the two
+  // differ: another window's drafts on the document, a draft taken back
+  // there, a record tied to the wrong thread. Words the store does not hold
+  // yet (a write that failed) are written again, never dropped.
+  function draftsAtRest() {
+    return !!state.draftCtx && !draftWriting && !draftAsks.size && !state.activeCard && !state.editing
+      && !state.threadReply && !state.activeTarget && !fullscreenViewer.isOpen();
+  }
+
+  // Drafts by thread id, with what they say: comparable from both sides.
+  function draftIndexOfPage() {
+    const drafts = [];
+    let unbound = false;
+    for (const record of state.queuedComments) {
+      if (!record.threadId) unbound = true;
+      drafts.push([record.threadId, String(record.comment || '').trim()]);
+    }
+    for (const ov of state.blockOverlays.values()) {
+      if (!ov.threadId) unbound = true;
+      drafts.push([ov.threadId, '']);
+    }
+    // Read as the store's are: the page holds them as the store gave them.
+    for (const thread of state.unplacedDrafts) drafts.push(storedDraftIndexRow(thread));
+    const replies = restingReplyDrafts({ except: null }).map((f) => [f.threadId, f.body]);
+    return { unbound, sig: draftIndexSig(drafts, replies) };
+  }
+
+  function draftIndexOfStore(stored) {
+    const { threads, replies } = draftsOf(stored);
+    return draftIndexSig(threads.map(storedDraftIndexRow), Array.from(replies, ([id, r]) => [id, r.body]));
+  }
+
+  // A comment by its words, an edit by its thread alone: the page's overlay
+  // and the store's envelope say the same edit in two forms.
+  function storedDraftIndexRow(thread) {
+    const body = String((thread.messages[0] && thread.messages[0].body) || '').trim();
+    return [thread.id, parseEditEnvelope(body) ? '' : body];
+  }
+
+  function draftIndexSig(drafts, replies) {
+    const sorted = (rows) => rows.slice().sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    return JSON.stringify([sorted(drafts), sorted(replies)]);
+  }
+
+  function reconcileDrafts(stored) {
+    const ctx = state.draftCtx;
+    if (!stored || !draftsAtRest()) return;
+    const page = draftIndexOfPage();
+    // A record the store does not hold yet is never drawn over: after a
+    // failed write it is written again, and otherwise it waits.
+    if (page.unbound) {
+      if (ctx.failed) syncDrafts();
+      return;
+    }
+    const sig = draftIndexOfStore(stored);
+    // Once for a store that reads one way: a draft the page draws in its own
+    // words (a selection quoted anew) must not redraw at every poll.
+    if (sig === page.sig || ctx.redrawnFor === sig) return;
+    ctx.redrawnFor = sig;
+    redrawDraftsFromStore(stored);
+  }
+
+  function redrawDraftsFromStore(stored) {
+    const ctx = state.draftCtx;
+    clearQueuedMarkdownComments();
+    state.blockOverlays = new Map();
+    state.unplacedDrafts = [];
+    state.replyDrafts = new Map();
+    ctx.ids = new Set();
+    ctx.replyIds = new Set();
+    relayoutThroughQueuedComments(); // the document bare, for the drafts to be found on
+    restoreDrafts(stored);
+    reapplyEditDecorations();
+    syncFullViewPending();
+  }
+
+  // The thread each record now is (main returns them by `<prefix><index>`),
+  // and the set of drafts the page holds.
+  function bindDraftIds(ctx, drafts, ids, prefix) {
+    const held = new Set();
+    drafts.forEach((d, i) => {
+      const id = ids && ids[`${prefix}${i}`];
+      if (!id) return;
+      if (!d.keep) d.ref.threadId = id;
+      held.add(id);
     });
+    ctx.ids = held;
+  }
+
+  // Before the page lets go of its document: what is open rests, as a change
+  // of view rests it, and the drafts are written as they stand.
+  function leaveDrafts() {
+    if (!state.doc || !state.draftCtx) return;
+    settleForViewChange();
+    syncDrafts();
+    state.draftCtx = null;
+    state.unplacedDrafts = [];
+  }
+
+  // The document's drafts, drawn as the page drew them before: a comment as
+  // its queued mark, on the words it quotes; an edit as its marks, on a block
+  // that still reads as the edit's old words; a reply as the draft in its
+  // card. A draft whose text the document no longer holds is drawn at the
+  // document's end, to send as it stands or discard (unplacedDrafts).
+  function restoreDrafts(store) {
+    const ctx = state.draftCtx;
+    if (!ctx) return;
+    const { threads, replies } = draftsOf(store);
+    for (const thread of threads) {
+      ctx.ids.add(thread.id);
+      const first = thread.messages[0];
+      if (parseEditEnvelope(first && first.body)) {
+        const ov = draftEditOverlay(thread);
+        const key = ov && editKey(ov.anchorId, ov.cell);
+        if (ov && !state.blockOverlays.has(key)) {
+          state.blockOverlays.set(key, ov);
+          continue;
+        }
+      } else {
+        const record = draftCommentRecord(thread);
+        if (record) {
+          state.queuedComments.push(record);
+          continue;
+        }
+      }
+      state.unplacedDrafts.push(thread);
+    }
+    for (const [id, reply] of replies) {
+      state.replyDrafts.set(id, reply.body);
+      if (Number.isFinite(reply.ts)) state.replyStartedAt.set(id, reply.ts);
+      ctx.replyIds.add(id);
+    }
+  }
+
+  // A draft comment's record, on the block it quotes, at the words it
+  // quotes; null when the document no longer holds them there.
+  function draftCommentRecord(thread) {
+    const anchor = thread.anchor || {};
+    const target = resolveThreadTarget(state.article, thread);
+    if (!target) return null;
+    if (!anchor.src) {
+      const snip = snippetMatchText(anchor.snippet);
+      if (!snip || !blockHoldsSnippet(target, snip)) return null; // its heading stands in: not its words
+    }
+    const anchorId = getAnchorIdForTarget(target);
+    const first = thread.messages[0];
+    const begun = { startedAt: Number.isFinite(first.ts) ? first.ts : Date.now() };
+    let selection = null;
+    if (!anchor.wholeBlock && !anchor.src) {
+      const [range] = createThreadAnchorRanges(target, thread);
+      if (!range) return null;
+      const scope = tableAnchorScope(target, anchor);
+      const cell = scope && /^T[DH]$/.test(scope.tagName) ? cellIndexOf(target, scope) : null;
+      selection = {
+        ...begun,
+        targetKind: 'selection',
+        anchorId,
+        endAnchorId: anchorId,
+        selectionStart: getTextOffsetWithin(target, range.startContainer, range.startOffset),
+        selectionEnd: getTextOffsetWithin(target, range.endContainer, range.endOffset),
+        selectedText: range.toString(),
+        pane: 'left',
+        cell,
+      };
+    }
+    const armed = state.activeSelection;
+    state.activeSelection = null; // a block comment takes no selection but its own
+    try {
+      const record = buildMarkdownCommentRecord(target, String(first.body || ''), selection || begun);
+      record.threadId = thread.id;
+      noteQueuedSelectionSource(record);
+      return record;
+    } finally {
+      state.activeSelection = armed;
+    }
+  }
+
+  // A draft edit's overlay: its marks put back into its block as the
+  // document renders it, or into its cell; null when the block does not read
+  // as the edit's old words.
+  function draftEditOverlay(thread) {
+    const [first, second] = thread.messages;
+    const parsed = parseEditEnvelope(first.body);
+    if (!parsed || parsed.kind !== 'merged' || parsed.lead) return null;
+    const target = resolveThreadTarget(state.article, thread);
+    const snip = snippetMatchText(thread.anchor && thread.anchor.snippet);
+    if (!target || !snip || !blockHoldsSnippet(target, snip)) return null;
+    const range = getBlockSourceRange(target);
+    const el = range && renderBlockElement(blockSourceForRange(range));
+    if (!el) return null;
+    const scope = tableAnchorScope(target, thread.anchor);
+    const cell = scope && /^T[DH]$/.test(scope.tagName) ? cellIndexOf(target, scope) : null;
+    const seat = cell ? cellAt(el.tagName === 'TABLE' ? el : el.querySelector('table'), cell) : el;
+    if (!seat || !decorateMergedIntoBlock(seat, parsed.segments, 'pending')) return null;
+    const html = serializeMarkedBlock(seat);
+    if (!/<del|<ins/.test(html)) return null;
+    return {
+      anchorId: getAnchorIdForTarget(target),
+      cell,
+      html,
+      note: second && (second.author || 'user') === 'user' ? String(second.body || '') : '',
+      startedAt: Number.isFinite(first.ts) ? first.ts : Date.now(),
+      threadId: thread.id,
+    };
+  }
+
+  // A draft drawn nowhere: at the document's end, in both pages, with what
+  // it says and Discard. Send all sends it as it stands.
+  function buildUnplacedDraftRow(thread) {
+    const row = document.createElement('div');
+    row.className = 'md-draft-unplaced';
+    row.dataset.mdKeepKey = `draft:${thread.id}`;
+    row.addEventListener('mousedown', (event) => event.stopPropagation());
+    row.addEventListener('click', (event) => event.stopPropagation());
+    const head = document.createElement('div');
+    head.className = 'md-draft-unplaced-head';
+    const said = document.createElement('span');
+    said.textContent = 'Not sent. The text it was on has changed.';
+    const discard = document.createElement('button');
+    discard.type = 'button';
+    discard.textContent = 'Discard';
+    discard.addEventListener('click', (event) => {
+      event.stopPropagation();
+      state.unplacedDrafts = state.unplacedDrafts.filter((t) => t !== thread);
+      syncDrafts();
+      // Off both pages now: an edit resting on the page holds the layer's
+      // render until Send (renderHeld).
+      for (const article of [state.article, state.secondaryArticle]) {
+        for (const el of (article ? article.querySelectorAll('.md-draft-unplaced') : [])) {
+          if (el.dataset.mdKeepKey === row.dataset.mdKeepKey) el.remove();
+        }
+      }
+      scheduleThreadLayerRender();
+      syncFullViewPending();
+    });
+    head.append(said, discard);
+    row.append(head);
+    const first = thread.messages[0];
+    if (parseEditEnvelope(first.body)) {
+      row.append(buildSentDiffElement(thread));
+    } else {
+      const text = document.createElement('div');
+      text.className = 'md-anno-text';
+      text.textContent = String(first.body || '');
+      row.append(text);
+    }
+    return row;
   }
 
   // The viewer's own teardown — runs from band.onClose (✕, or md.close()).
@@ -5837,7 +6211,7 @@ function createMarkdownViewer({
     state.openToken += 1;
     reservedArticleImages.clear();
     stopMarkdownAutoRefresh();
-    keepUnsentWork();
+    leaveDrafts();
     if (state.search.isOpen && typeof closeSearchBar === 'function') {
       closeSearchBar();
     } else {
@@ -5973,6 +6347,8 @@ function createMarkdownViewer({
       : (selection && selection.selectedText ? selectionStart + String(selection.selectedText).length : 0);
     return {
       id: existing && Number.isFinite(existing.id) ? existing.id : ++state.nextCommentId,
+      // The draft thread it is in the store, once written (syncDrafts).
+      threadId: (existing && existing.threadId) || null,
       // Authoring order — the id sequence already is it, no clock needed.
       createdAt: existing && Number.isFinite(existing.createdAt) ? existing.createdAt : state.nextCommentId,
       // When it was begun, on this window's clock (unseenRepliesOn).
@@ -6090,7 +6466,8 @@ function createMarkdownViewer({
   // edits, and resting reply drafts. Every Send is a Send all, so every Send
   // label counts this.
   function pendingBatchCount(options) {
-    return state.queuedComments.length + state.blockOverlays.size + restingReplyDrafts(options).length;
+    return state.queuedComments.length + state.blockOverlays.size + restingReplyDrafts(options).length
+      + state.unplacedDrafts.length;
   }
 
   function removeQueuedMarkdownCommentCard(comment) {
@@ -6254,6 +6631,7 @@ function createMarkdownViewer({
     closeActiveCard();
     insertQueuedMarkdownComment(queued, queueIndex);
     clearActiveTarget();
+    syncDrafts();
     return true;
   }
 
@@ -7418,11 +7796,16 @@ function createMarkdownViewer({
       } else {
         html = buildDerivedOverlayHtml(session);
       }
-      if (anchorId && html) state.blockOverlays.set(anchorId, { anchorId, cell: null, html, note, startedAt: session.startedAt });
-      else if (anchorId) state.blockOverlays.delete(anchorId);
+      const before = anchorId && state.blockOverlays.get(anchorId);
+      if (anchorId && html) {
+        state.blockOverlays.set(anchorId, {
+          anchorId, cell: null, html, note, startedAt: session.startedAt, threadId: (before && before.threadId) || null,
+        });
+      } else if (anchorId) state.blockOverlays.delete(anchorId);
     }
     reapplyEditDecorations();
     applyPendingMarkdownRefreshIfReady();
+    syncDrafts();
     // The edit is done; typing means the prompt again. Without this, focus
     // dies on <body> and the keyboard reaches nothing (a commit-adjacent
     // click that targets a block re-takes focus right after, by design).
@@ -7448,6 +7831,7 @@ function createMarkdownViewer({
       state.blockOverlays.set(key, {
         anchorId, cell: index, html, note: mine ? note : ((before && before.note) || ''),
         startedAt: (!mine && before && Number.isFinite(before.startedAt)) ? before.startedAt : session.startedAt,
+        threadId: (before && before.threadId) || null,
       });
       kept.add(key);
     }
@@ -7493,6 +7877,7 @@ function createMarkdownViewer({
     state.blockOverlays.delete(key);
     reapplyEditDecorations();
     applyPendingMarkdownRefreshIfReady();
+    syncDrafts();
   }
 
   // layoutSpread freezes while comments are queued (its innerHTML rebuild would
@@ -7548,6 +7933,8 @@ function createMarkdownViewer({
       }
       createQueuedMarkdownCommentCard(c);
     }
+    // Their drafts follow them to where the refresh put them.
+    if (seats) syncDrafts();
   }
 
   // Re-apply pending edit decorations after a commit, revert, or undo. The
@@ -8057,23 +8444,29 @@ function createMarkdownViewer({
       const sendOptions = await prepareMarkdownSend(host, doc);
       if (!sendOptions) return false; // nothing sent, draft kept
       const { allowMissingRunbook } = sendOptions;
+      // Writes still on their way bind each record to its draft first, so
+      // the Send finishes that draft rather than adding another.
+      await draftChain;
       // The frozen source is the anchor/heading truth; nothing is read back from
       // disk and nothing is written.
       const finalText = state.sourceText;
       const finalDoc = state.doc && Array.isArray(state.doc.anchors)
         ? state.doc
         : renderMarkdownDocument(finalText, markdownImageOptions({ path: doc }));
+      // Each names its draft, when it is one already (syncDrafts).
       const editThreads = overlayEntries
         .map(([, ov]) => {
           const payload = buildEditThreadPayload(ov, finalDoc, finalText);
-          return payload && withUnseen(payload, unseenRepliesOn({ anchorId: ov.anchorId, cell: ov.cell }, ov.startedAt));
+          return payload && { ref: ov, ...withUnseen(payload, unseenRepliesOn({ anchorId: ov.anchorId, cell: ov.cell }, ov.startedAt)) };
         })
         .filter(Boolean);
-      const editCount = editThreads.length;
-      const comments = commentRecords.map((record) => withUnseen(getMarkdownThreadPayload(record),
-        unseenRepliesOn({ anchorId: record.anchorId, cell: record.cell }, record.startedAt)));
-      const commentCount = comments.length;
-      const threads = [...editThreads, ...comments];
+      const unplaced = state.unplacedDrafts.map((thread) => ({ ref: thread, threadId: thread.id, ...unplacedDraftPayload(thread) }));
+      const unplacedEdits = unplaced.filter((d) => parseEditEnvelope(d.body)).length;
+      const editCount = editThreads.length + unplacedEdits;
+      const comments = commentRecords.map((record) => ({ ref: record, ...commentDraftPayload(record) }));
+      const commentCount = comments.length + unplaced.length - unplacedEdits;
+      const batch = [...editThreads, ...comments, ...unplaced];
+      const threads = batch.map(({ ref, ...payload }) => ({ ...payload, threadId: payload.threadId || ref.threadId || '' }));
       const followUps = [...drafts, ...(reply ? [reply] : [])].map((f) => withUnseen(f, replyUnseen(f.threadId)));
       let sentWithTerminal = 0;
       if (threads.length || followUps.length) {
@@ -8081,7 +8474,11 @@ function createMarkdownViewer({
           ? 'mixed'
           : (editCount ? 'edits' : 'comments');
         const result = await submitMarkdownThreads({ docPath: doc, threads, followUps, batchKind, allowMissingRunbook, toPrompt });
-        if (!result || !result.success) throw new Error((result && result.error) || 'Could not send the batch');
+        if (!result || !result.success) {
+          // Unsent, they stay drafts, under the ids the batch gave them.
+          if (result && result.ids && state.draftCtx) bindDraftIds(state.draftCtx, batch, result.ids, 't');
+          throw new Error((result && result.error) || 'Could not send the batch');
+        }
         sentWithTerminal = Number(result.terminalComments) || 0;
         adoptThreadStore(result.data);
         // A Send leaves the band where it is: the user may be reading on
@@ -8094,7 +8491,11 @@ function createMarkdownViewer({
         state.replyDrafts.delete(threadId);
         state.replyStartedAt.delete(threadId);
         state.expandedThreads.delete(threadId);
+        if (state.draftCtx) state.draftCtx.replyIds.delete(threadId);
       }
+      // Sent, they are drafts no more.
+      if (state.draftCtx) state.draftCtx.ids = new Set();
+      state.unplacedDrafts = [];
       state.blockOverlays = new Map();
       closeActiveCard();
       clearQueuedMarkdownComments();
@@ -8975,7 +9376,7 @@ function createMarkdownViewer({
     if (!state.article) return;
     for (const article of [state.article, state.secondaryArticle]) {
       if (!article) continue;
-      for (const el of article.querySelectorAll(`${THREAD_FLOW_SELECTOR}, .md-keep-spacer`)) el.remove();
+      for (const el of article.querySelectorAll(`${THREAD_FLOW_SELECTOR}, .md-keep-spacer, .md-draft-unplaced`)) el.remove();
       for (const el of article.querySelectorAll('.md-sealed')) el.classList.remove('md-sealed');
       for (const el of article.querySelectorAll('.md-cell-sent')) {
         el.classList.remove('md-cell-sent', 'md-await-agent');
@@ -9105,6 +9506,11 @@ function createMarkdownViewer({
         resolvedByBlock.clear();
       }
     }
+    // Drafts whose text is gone wait at the end, after every thread.
+    for (const article of [state.article, state.secondaryArticle]) {
+      if (!article) continue;
+      for (const thread of state.unplacedDrafts) article.appendChild(buildUnplacedDraftRow(thread));
+    }
     // The readback rides the same render that shows the cards: open cards mark
     // their quoted text in the doc, everything else clears the mark.
     if (canUseSelectionHighlights()) {
@@ -9171,6 +9577,7 @@ function createMarkdownViewer({
     const text = reply.composer.textarea.value;
     if (text.trim()) state.replyDrafts.set(reply.threadId, text);
     else state.replyDrafts.delete(reply.threadId);
+    syncDrafts();
     preserveSpreadTopAcross(() => {
       removeThreadReplyDom();
       refreshThreadFoot(reply.card, reply.thread);
@@ -9184,6 +9591,7 @@ function createMarkdownViewer({
     if (!reply) return;
     if (discard) state.replyDrafts.delete(reply.threadId);
     removeThreadReplyDom();
+    if (discard) syncDrafts();
     if (render) scheduleThreadLayerRender();
   }
 
@@ -9286,6 +9694,7 @@ function createMarkdownViewer({
       state.threadReply = null; // its holder vanishes in the re-render
       state.replyDrafts.delete(thread.id);
       state.replyStartedAt.delete(thread.id);
+      if (state.draftCtx) state.draftCtx.replyIds.delete(thread.id); // main sent it in the draft's place
       // Replying makes the thread sent again (main.js), the agent's move,
       // the same state as a fresh comment, so it rests as the waiting line
       // rather than staying expanded.
@@ -9493,17 +9902,20 @@ function createMarkdownViewer({
     } catch (error) {
       result = { success: false, error: error && error.message };
     }
-    // A document with work kept for it (keepUnsentWork) has its threads read
-    // with it, to draw with it: the work's edits hold the thread layer's
-    // renders, as they did before it was left, so the poll's read would not.
-    // The document already shown, opened again, keeps its work as it resets.
-    const keptPath = result && result.success ? (result.path || filePath) : '';
-    const keeps = keptWork.has(keptPath) || (replacing && keptPath === (state.resolvedPath || state.filePath));
-    let keptStore = null;
-    if (keeps && typeof readMarkdownThreads === 'function') {
+    // The document's store is read with it, its drafts to draw with it
+    // (restoreDrafts): their edits hold the thread layer's renders, so the
+    // poll's read would not draw them. What waits on the document shown now
+    // is rested and written first, so the document opened again has it.
+    let store = null;
+    if (result && result.success && typeof syncMarkdownDrafts === 'function' && typeof readMarkdownThreads === 'function') {
+      if (replacing && request === state.openRequest) {
+        settleForViewChange();
+        syncDrafts();
+      }
+      await draftChain;
       try {
-        const read = await readMarkdownThreads({ docPath: keptPath });
-        keptStore = read && read.success ? read.data : null;
+        const read = await readMarkdownThreads({ docPath: result.path || filePath });
+        store = read && read.success ? read.data : null;
       } catch {}
     }
     // A later open, or a close, owns the band now.
@@ -9519,31 +9931,24 @@ function createMarkdownViewer({
     if (replacing && typeof onOpen === 'function') onOpen(filePath);
     state.filePath = filePath;
     state.resolvedPath = result.path || filePath;
-    // What was left here unsent (keepUnsentWork) comes back over the text it
-    // was written against; catchUpKeptDocument brings in what the file says
-    // now.
-    const kept = keptWork.get(state.resolvedPath) || null;
-    keptWork.delete(state.resolvedPath);
-    state.sourceText = kept ? kept.sourceText : (result.content || '');
+    state.sourceText = result.content || '';
     state.doc = renderMarkdownDocument(state.sourceText, markdownImageOptions(result));
-    state.fileSignature = kept ? kept.fileSignature : getMarkdownReadSignature(result);
-    state.fileStatSignature = kept ? kept.fileStatSignature : getMarkdownStatSignature(result);
-    state.fileMtimeMs = kept ? kept.fileMtimeMs : (Number.isFinite(result.mtimeMs) ? result.mtimeMs : null);
-    if (kept) {
-      state.queuedComments.push(...kept.queued);
-      state.blockOverlays = kept.overlays;
-      state.replyDrafts = kept.replyDrafts;
-      state.replyStartedAt = kept.replyStartedAt;
-      adoptThreadStore(keptStore);
-    }
+    state.fileSignature = getMarkdownReadSignature(result);
+    state.fileStatSignature = getMarkdownStatSignature(result);
+    state.fileMtimeMs = Number.isFinite(result.mtimeMs) ? result.mtimeMs : null;
+    state.draftCtx = { doc: state.resolvedPath, ids: new Set(), replyIds: new Set() };
+    if (store) adoptThreadStore(store);
     setTitle(state.resolvedPath);
     band.open();
     requestAnimationFrame(() => {
-      // Draws the document and seats any queued comment on it.
+      // Draws the document, then its drafts on it.
       relayoutThroughQueuedComments();
-      // The poll starts before the catch-up: starting clears a held refresh.
+      if (store && token === state.openToken) {
+        restoreDrafts(store);
+        reapplyEditDecorations();
+        syncFullViewPending();
+      }
       startMarkdownAutoRefresh(token);
-      if (kept) catchUpKeptDocument(result);
       landAt({ line, endLine, matchText, landingKind, view, keepKeyboard });
       readPolledThreadStore(token).then((update) => {
         if (update) adoptPolledThreadStore(update);
@@ -9554,21 +9959,6 @@ function createMarkdownViewer({
       });
     });
     return true;
-  }
-
-  // Kept work came back over the text it was written against (open): what
-  // the file says now comes in at once, before a line asked for is landed
-  // on, as a refresh comes in while the document is up: its changes marked,
-  // under queued comments, or held behind an edit, or behind a comment it
-  // leaves nowhere to sit, until Send.
-  function catchUpKeptDocument(result) {
-    const signature = getMarkdownReadSignature(result);
-    if (!signature || signature === state.fileSignature) return;
-    state.pendingRefreshResult = result;
-    state.pendingRefreshSignature = signature;
-    state.pendingRefreshStatSignature = getMarkdownStatSignature(result);
-    state.pendingRefreshBeforeSend = true;
-    applyPendingMarkdownRefreshIfReady();
   }
 
   // A notice over the document from where it was opened: a review's card
@@ -9611,7 +10001,7 @@ function createMarkdownViewer({
     const token = ++state.openToken;
     reservedArticleImages.clear();
     stopMarkdownAutoRefresh();
-    keepUnsentWork();
+    leaveDrafts();
     if (state.search.isOpen && typeof closeSearchBar === 'function') {
       closeSearchBar();
     } else {
@@ -9657,7 +10047,7 @@ function createMarkdownViewer({
       return;
     }
     if (target.kind !== 'path' || typeof openDocPath !== 'function') return;
-    // What waits here unsent stays with this doc (keepUnsentWork), so the
+    // What waits here unsent stays in this doc's store (leaveDrafts), so the
     // link is followed whatever waits.
     openDocPath(target.path);
   }
@@ -11012,9 +11402,11 @@ function createMarkdownViewer({
     // With the document's, the comments waiting on the terminal in the
     // view: a Send takes both.
     const terminal = terminalState();
+    const unplacedEdits = state.unplacedDrafts
+      .filter((t) => parseEditEnvelope(String((t.messages[0] && t.messages[0].body) || ''))).length;
     const unsent = [
-      [state.queuedComments.length, 'comment', 'comments'],
-      [state.blockOverlays.size, 'edit', 'edits'],
+      [state.queuedComments.length + state.unplacedDrafts.length - unplacedEdits, 'comment', 'comments'],
+      [state.blockOverlays.size + unplacedEdits, 'edit', 'edits'],
       [restingReplyDrafts().length, 'reply', 'replies'],
       [terminal.comments, 'on the terminal', 'on the terminal'],
     ];
@@ -11752,6 +12144,7 @@ function createMarkdownViewer({
     const discard = () => {
       closeActiveCard();
       clearActiveTarget();
+      syncDrafts();
     };
     // The muscle-memory miss: select, type, and the letter opened a comment
     // when the hand meant to type over the selection. To edit converts: the

@@ -6,7 +6,7 @@
 //    the doc it names, resolved against this doc's own directory
 //  - a link is plain text while its block is being edited
 //  - unsent work (an open card, a queued comment, a pending edit) holds no
-//    doc swap back: it stays with its doc (keepUnsentWork)
+//    doc swap back: it stays in its doc's store (leaveDrafts)
 //  - fragments and mailto: are swallowed, never handed to the app shell
 
 const { JSDOM } = require('jsdom');
@@ -202,7 +202,7 @@ async function run() {
   await sleep(10);
 
   // --- unsent work stays with the doc, and the link is followed ---
-  // (markdown-kept-work.test.js has the work coming back with the doc.)
+  // (markdown-store-drafts.test.js has the work coming back with the doc.)
   reset();
   clickBlock('no links at all');
   await sleep(5);

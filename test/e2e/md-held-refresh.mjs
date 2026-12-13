@@ -37,6 +37,8 @@ try {
     for (const [channel, handler] of [
       ['read-markdown-file', () => file()],
       ['stat-markdown-file', () => { const { content, ...stat } = file(); return stat; }],
+      // A draft written as it rests stays on the page: this stub store holds none.
+      ['md-sync-drafts', () => ({ success: true, ids: {} })],
       ['md-read-threads', () => ({ success: true, data: globalThis.__store })],
       ['md-runbook-preflight', () => ({ runbook: '/stub/agent-threads/md/user-intent.md' })],
       ['md-add-threads', (_event, payload) => {

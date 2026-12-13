@@ -39,6 +39,8 @@ try {
     for (const [channel, handler] of [
       ['read-markdown-file', () => ({ success: true, path: doc, content: source, mtimeMs: 1, size: source.length })],
       ['stat-markdown-file', () => ({ success: true, path: doc, mtimeMs: 1, size: source.length })],
+      // A draft written as it rests stays on the page: this stub store holds none.
+      ['md-sync-drafts', () => ({ success: true, ids: {} })],
       ['md-read-threads', () => ({ success: true, data: store })],
     ]) {
       ipcMain.removeHandler(channel);

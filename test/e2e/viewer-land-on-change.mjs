@@ -62,6 +62,8 @@ try {
     for (const [channel, handler] of [
       ['read-markdown-file', () => ({ success: true, path: d().doc, content: d().content, mtimeMs: d().mtimeMs, size: d().content.length })],
       ['stat-markdown-file', () => ({ success: true, path: d().doc, mtimeMs: d().mtimeMs, size: d().content.length })],
+      // A draft written as it rests stays on the page: this stub store holds none.
+      ['md-sync-drafts', () => ({ success: true, ids: {} })],
       ['md-read-threads', () => ({ success: true, data: globalThis.__landStore })],
     ]) { ipcMain.removeHandler(channel); ipcMain.handle(channel, handler); }
   });
