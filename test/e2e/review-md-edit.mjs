@@ -5,7 +5,8 @@
 // as an [Edit] thread quoting the paragraph as the file now reads, and
 // rests in place, marked over the card, through a regeneration that keeps
 // its anchor. On a word git added, ⌫ strikes it; on a word git removed, it
-// strikes nothing. Drives the real app and the real review render.
+// strikes nothing. When the agent changes the file, the block it changed
+// pulses on the reload. Drives the real app and the real review render.
 //
 // Run: npm run build && node test/e2e/review-md-edit.mjs
 import assert from 'node:assert/strict';
@@ -207,7 +208,10 @@ try {
     'the regeneration did not judge the anchor ok');
   await waitFor(() => inReview(`!!document.querySelector(${JSON.stringify(PARA)} + '.rv-edit-decorated')`),
     'the edit did not rest on its paragraph after the regeneration');
-  console.log('PASS a regeneration keeps the edit on its paragraph');
+  await sleep(800);
+  assert.equal(await inReview(`document.querySelectorAll('section.file .rv-pulse').length`), 0,
+    'a regeneration that changes no block pulses none');
+  console.log('PASS a regeneration keeps the edit on its paragraph, and pulses nothing');
 
   // --- ⌫ on a word git added strikes it; on one git removed, nothing ---
   // A word git replaced is drawn against its replacement, with no space
@@ -244,6 +248,19 @@ try {
   assert.match(toast, /gone in this change/);
   assert.equal(await inReview(`!!document.querySelector('.md-rendered-editing')`), false, '⌫ on it opens no editor');
   console.log('PASS ⌫ on a word git added strikes it, rose over green; on a word git removed it opens nothing');
+
+  // --- the agent applies it: the block it changed pulses ---
+  fs.writeFileSync(path.join(repo, 'plan.md'), plan('session now', 'thirty').replace('limit is counted', 'limit is still counted'));
+  git('commit', '-qam', 'Say the limit is still counted');
+  fs.writeFileSync(pkg, packageText.replace(/\.\.[0-9a-f]{40}/, `..${git('rev-parse', 'HEAD')}`));
+  const pulsed = await waitFor(() => inReview(`(() => {
+    const on = [...document.querySelectorAll('section.file .rv-pulse')];
+    return on.length ? on.map((el) => el.tagName + ':' + el.textContent.replace(/\\s+/g, ' ').trim()) : null;
+  })()`), 'the paragraph the agent changed did not pulse');
+  assert.equal(pulsed.length, 1, `only the changed block pulses: ${JSON.stringify(pulsed)}`);
+  assert.match(pulsed[0], /^P:The limit is still counted per/);
+  await shot('04-pulse');
+  console.log('PASS the block the agent changed pulses on the reload, and no other');
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('PASS review-md-edit');

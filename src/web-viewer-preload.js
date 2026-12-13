@@ -1562,12 +1562,25 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   // prior render's key set lives in the HOST (rv-diff-baseline is a get-and-set keyed by the
   // review). A null prior = first render for this review -> baseline only, no flash. Content-
   // keyed by (path, line text), so renumbering / position drift never pulses.
+  // A markdown file's card has no lines: there a block git changed pulses when
+  // its text, as the file reads, is new. It runs before the store's edits mark
+  // the page, so a block's marks are git's alone.
+  const MD_DELTA_BLOCKS = 'p, h1, h2, h3, h4, h5, h6, li, pre, td, th';
   function pulseDiffDelta() {
     const items = [];
     document.querySelectorAll('section[data-path]').forEach(function (sec) {
       const path = sec.getAttribute('data-path') || '';
       sec.querySelectorAll('td.code.add[data-side="new"]').forEach(function (cell) {
         items.push({ key: path + ' ' + normWS(cell.textContent), el: cell });
+      });
+      if (!sec.classList.contains('file')) return;
+      sec.querySelectorAll('.md-render').forEach(function (run) {
+        if (run.closest('section[data-path]') !== sec) return; // a note beside a :::code slice
+        run.querySelectorAll(MD_DELTA_BLOCKS).forEach(function (block) {
+          if (block.querySelector(MD_DELTA_BLOCKS) || !block.querySelector('del, ins')) return;
+          const text = normWS(newSideText(block));
+          if (text) items.push({ key: path + ' md ' + text, el: block });
+        });
       });
     });
     ipcRenderer.invoke('rv-diff-baseline', { reviewId: commentsUrl, keys: items.map(function (i) { return i.key; }) })

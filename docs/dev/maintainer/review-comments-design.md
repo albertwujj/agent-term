@@ -737,18 +737,21 @@ assumes the page shows one version of the text.
   ending in a sibling of a replaced `<del>` moved to the wrong place, so the
   selection an edit opens on is carried across `inertDeletions` as offsets
   in the file's text and rebuilt.
+- **The agent's side.** `produce-review.md` in agent-threads ("Threads born
+  from user edits") sends an `[Edit]` on a file's card to `user-intent.md`'s
+  rules for a document, then has it committed with the agent's other edits.
+- **What the agent changed pulses on reload.** `pulseDiffDelta` keys a code
+  line by its text; a card has no lines, so it keys each block holding git's
+  marks by its text as the file reads, computed before the store's edits mark
+  the page. A block whose text is new since the last render pulses.
 
-Not built yet. The agent's side: `produce-review.md` in agent-threads speaks
-only of the commit message, so it needs a section saying an `[Edit]` on a
-file's card is `user-intent.md`'s edit, applied to the file and committed
-in the round. The reload pulse (`pulseDiffDelta`) lights only new code
-lines, not the markdown blocks the agent changed. Table cells take no edit.
-A double click on a word git replaced takes both words, old and new, since
-git draws them against each other with no space between; a comment's
-double click does the same.
+Not built: table cells take no edit. A double click on a word git replaced
+takes both words, old and new, since git draws them against each other with
+no space between; a comment's double click does the same.
 
 `test/review-doc-edit.test.js` drives the controller on a card in jsdom;
 `test/e2e/review-md-edit.mjs` drives a real review: the gap, the drawn
 removed words, the sent envelope and anchor, the resting marks through a
-regeneration, and ⌫ on an added and on a removed word.
+regeneration, ⌫ on an added and on a removed word, and the pulse when the
+agent changes the file.
 `review_test.CardEditAnchors` pins the generator's verdict.
