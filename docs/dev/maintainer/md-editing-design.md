@@ -3594,6 +3594,46 @@ edit, against a polled store), `test/markdown-editing.test.js` (a
 selection on a sealed block), `test/e2e/md-unseen-replies.mjs` (a sealed
 paragraph's comment and the store file, in the app).
 
+## The caret shows over a code span (2026-12-13)
+
+The user, 2026-12-13: while editing, the caret sometimes disappears
+altogether.
+
+- **Chromium paints a block caret under inline backgrounds.** A random
+  drive of the editor in the app (clicks on gaps, on words and after a
+  block's end, typing, ⌫ and Delete, the arrows, Shift+Enter, undo),
+  checked against the window's pixels after each step, lost the caret only
+  where the block sat on a character inside a code span: a click on a
+  space in `npm run build`, or the caret resting there after ⌫ or ←. The
+  code's grey is opaque and painted over the block. A bar there shows
+  (Chromium paints it over the backgrounds), and so does a block under a
+  translucent background, a strike's pink, tinted.
+- **There the block is drawn.** `markGapCaret` finds the character the
+  block covers; where an inline box around it, inside its line's block,
+  has a background, the native caret hides and the block's `::after` is
+  drawn over that character at its measured place and size
+  (`.md-gap-caret-drawn`), multiplied so the character shows through, and
+  blinking as the end caret does. A strike's pink counts as a background
+  too, so the caret there is its own amber. The review's editor shares
+  `markGapCaret` and has the rule too: its code spans are opaque as well
+  (`--code-bg`).
+- **A joined strike comes back whole.** Taking back a strike joined from
+  several (`joinStrikes` keeps a text node for each word and space) threw
+  half way: each text node was lifted from the strike it was in when the
+  take-back began, and the first lift had moved the rest into a strike of
+  their own. The same drive found it. Each node is now lifted from the mark
+  around it at that moment.
+
+Costs. The drawn block's place is measured when it is shown: a reflow
+while it waits, the window resized under it, leaves it where the
+character was until the next key or click, as the cell's end caret
+already does.
+
+Tests: `test/edit-marks.test.js` (the joined strike; where the block is
+drawn and where it is not, on stubbed boxes), `test/e2e/md-code-caret.mjs`
+(the caret's pixels over a code span, and the native block on a plain
+space).
+
 ## Open questions
 
 - A highlight on the terminal that outlives its words. A comment set

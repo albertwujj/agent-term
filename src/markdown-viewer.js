@@ -1216,6 +1216,17 @@ function ensureStyles() {
       content: ''; display: block; position: absolute; margin: 0; pointer-events: none;
       left: var(--md-caret-x, 0); top: var(--md-caret-y, 0);
     }
+    /* Over an inline background, a code span's grey, the native block is
+       painted under it, out of sight: the block is drawn over the character
+       instead, multiplied so the character still shows through it. */
+    .md-viewer-body .md-rendered-editing.md-gap-caret-drawn { position: relative; caret-color: transparent; }
+    .md-viewer-body .md-rendered-editing.md-gap-caret-drawn:focus::after {
+      content: ''; display: block; position: absolute; pointer-events: none;
+      left: var(--md-caret-x, 0); top: var(--md-caret-y, 0);
+      width: var(--md-caret-w, 0.28em); height: var(--md-caret-h, 1.2em);
+      background: #b45309; mix-blend-mode: multiply;
+      animation: md-gap-end-blink 1s steps(1, end) infinite;
+    }
     /* Over a gap the pointer turns amber: a click there inserts. */
     .md-spread-layout.md-gap-hover .md-viewer-body,
     .md-spread-layout.md-gap-hover .md-viewer-body * {

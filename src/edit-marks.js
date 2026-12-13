@@ -260,10 +260,15 @@ function createMarkEngine({ beforeMutate } = {}) {
     const from = screenOffset(block, range.startContainer, range.startOffset);
     let to = screenOffset(block, range.endContainer, range.endOffset);
     let land = after ? to : from;
-    for (const { node, s, e, mark } of parts) {
+    for (const { node, s, e } of parts) {
       let mid = node;
       if (s > 0) mid = mid.splitText(s);
       if (mid.data.length > (e - s)) mid.splitText(e - s);
+      // The mark around the text as it is now: a strike joined from several
+      // (joinStrikes) holds several text nodes, and taking back the first
+      // moves the rest into a strike of their own.
+      const mark = markWrapping(mid, 'del.md-pending-del, ins.md-pending-ins');
+      if (!mark) continue;
       if (mark.nodeName === 'INS') {
         if (after) land -= mid.data.length; // removed text before the landing point
         to -= mid.data.length;
@@ -834,17 +839,34 @@ function emptyCellAtPoint(block, x, y) {
 // table. It is placed over the cell's end instead, at a spot measured here
 // (CSS .md-gap-caret-cell): after the cell's last character, or where an
 // empty cell's first would go.
+//
+// Chromium paints a block caret under the backgrounds of the inline boxes on
+// its line (a bar it paints over them), so over a code span's grey the
+// native block cannot be seen. There too the native caret hides, and the
+// ::after draws the block over the character it covers, at a spot measured
+// here (CSS .md-gap-caret-drawn).
 function markGapCaret(block, atEnd, cell = null) {
-  block.classList.add('md-gap-caret');
-  block.classList.toggle('md-gap-caret-end', !!atEnd);
-  block.classList.toggle('md-gap-caret-cell', !!(atEnd && cell));
-  if (!atEnd) return;
   const glyph = (node, k) => {
     const r = document.createRange();
     r.setStart(node, k);
     r.setEnd(node, k + 1);
     return typeof r.getBoundingClientRect === 'function' ? r.getBoundingClientRect() : { width: 0, height: 0 }; // no layout: the CSS fallbacks
   };
+  const covered = atEnd ? null : charAfterCaret(block);
+  const hidden = covered && underInlineBackground(covered.node, block) ? glyph(covered.node, covered.index) : null;
+  const drawn = !!(hidden && hidden.height > 0 && typeof block.getBoundingClientRect === 'function');
+  block.classList.add('md-gap-caret');
+  block.classList.toggle('md-gap-caret-end', !!atEnd);
+  block.classList.toggle('md-gap-caret-cell', !!(atEnd && cell));
+  block.classList.toggle('md-gap-caret-drawn', drawn);
+  if (drawn) {
+    const host = block.getBoundingClientRect();
+    block.style.setProperty('--md-caret-x', `${hidden.left - host.left - (block.clientLeft || 0)}px`);
+    block.style.setProperty('--md-caret-y', `${hidden.top - host.top - (block.clientTop || 0)}px`);
+    if (hidden.width > 0) block.style.setProperty('--md-caret-w', `${hidden.width}px`); // a space collapsed at a line's end has none
+    block.style.setProperty('--md-caret-h', `${hidden.height}px`);
+  }
+  if (!atEnd) return;
   const textOf = (root) => textNodesOf(root).filter((n) => n.data.length);
   const spaceIn = (nodes) => {
     for (let i = nodes.length - 1; i >= 0; i--) {
@@ -888,9 +910,41 @@ function markGapCaret(block, atEnd, cell = null) {
   block.style.setProperty('--md-caret-y', `${y - host.top - (block.clientTop || 0)}px`);
 }
 
+// The character a block caret at the selection covers, the first after it
+// in the block: { node, index }, or null at the block's end.
+function charAfterCaret(block) {
+  const s = window.getSelection && window.getSelection();
+  if (!s || !s.rangeCount || !block.contains(s.focusNode)) return null;
+  const caret = document.createRange();
+  caret.setStart(s.focusNode, s.focusOffset);
+  for (const node of textNodesOf(block)) {
+    if (isBetweenCells(node)) continue;
+    if (node === s.focusNode) {
+      if (s.focusOffset < node.data.length) return { node, index: s.focusOffset };
+    } else if (node.data.length && caret.comparePoint(node, 0) > 0) {
+      return { node, index: 0 };
+    }
+  }
+  return null;
+}
+
+// Whether an inline box around `node`, inside its line's block, paints a
+// background over it. A box of its own (a cell, an inline-block) is where
+// the line is: its background is under the caret it paints.
+function underInlineBackground(node, block) {
+  for (let el = node.parentElement; el && el !== block; el = el.parentElement) {
+    const cs = window.getComputedStyle(el);
+    if (cs.display !== 'inline') return false;
+    if (cs.backgroundImage && cs.backgroundImage !== 'none') return true;
+    const color = cs.backgroundColor || '';
+    if (color && color !== 'transparent' && !/^rgba\(.*,\s*0\)$/.test(color)) return true;
+  }
+  return false;
+}
+
 function unmarkGapCaret(block) {
-  block.classList.remove('md-gap-caret', 'md-gap-caret-end', 'md-gap-caret-cell');
-  for (const name of ['--md-space-w', '--md-caret-h', '--md-caret-x', '--md-caret-y']) block.style.removeProperty(name);
+  block.classList.remove('md-gap-caret', 'md-gap-caret-end', 'md-gap-caret-cell', 'md-gap-caret-drawn');
+  for (const name of ['--md-space-w', '--md-caret-w', '--md-caret-h', '--md-caret-x', '--md-caret-y']) block.style.removeProperty(name);
   if (!block.getAttribute('style')) block.removeAttribute('style');
 }
 

@@ -2395,6 +2395,13 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
         + 'width:var(--md-space-w,.28em);height:var(--md-caret-h,1.2em);margin-right:calc(-1 * var(--md-space-w,.28em));'
         + 'background:#b45309;animation:md-gap-end-blink 1s steps(1,end) infinite}',
       '@keyframes md-gap-end-blink{0%{opacity:1}50%{opacity:0}}',
+      // Over an inline background, a code span's grey, the native block is
+      // painted under it, out of sight: the block is drawn over the character
+      // instead, multiplied so the character still shows through it.
+      ED + ' .md-rendered-editing.md-gap-caret-drawn{position:relative;caret-color:transparent}',
+      ED + ' .md-rendered-editing.md-gap-caret-drawn:focus::after{content:"";display:block;position:absolute;pointer-events:none;'
+        + 'left:var(--md-caret-x,0);top:var(--md-caret-y,0);width:var(--md-caret-w,.28em);height:var(--md-caret-h,1.2em);'
+        + 'background:#b45309;mix-blend-mode:multiply;animation:md-gap-end-blink 1s steps(1,end) infinite}',
       // Over a gap the pointer turns amber: a click there inserts.
       'body.rv-gap-hover :is(#commit,section.file .md-render),body.rv-gap-hover :is(#commit,section.file .md-render) *{cursor:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'16\' height=\'24\' viewBox=\'0 0 16 24\'%3E%3Cpath d=\'M5 3h6M8 3v18M5 21h6\' stroke=\'white\' stroke-width=\'4\' stroke-linecap=\'round\'/%3E%3Cpath d=\'M5 3h6M8 3v18M5 21h6\' stroke=\'%23b45309\' stroke-width=\'2\' stroke-linecap=\'round\'/%3E%3C/svg%3E") 8 12,text}',
       // The edit's one control: note + Revert + Send under the block. Spans the

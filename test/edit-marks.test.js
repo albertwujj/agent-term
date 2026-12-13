@@ -159,6 +159,31 @@ const marks = (el) => el.innerHTML
   check('no empty markup is left behind in the strike', el.innerHTML === 'a <del class="md-pending-del">x</del><strong>b</strong> e', el.innerHTML);
 }
 
+// A strike joined from two holds a text node of each word and one of the
+// space between: taking it back lifts them out one by one, each from the
+// strike that holds it by then.
+{
+  const el = block('one two three four');
+  caretTo(el, 13);
+  engine.eraseAtCaret(el, { backward: true, repeat: false });
+  engine.eraseAtCaret(el, { backward: true, repeat: false });
+  check('two words struck in a row are one strike of three text nodes',
+    marks(el) === 'one [two three] four' && el.querySelector('del').childNodes.length === 3, marks(el));
+  let threw = null;
+  try { eraseSelection(el, 4, 13); } catch (error) { threw = error.message; }
+  check('a selection takes all of a joined strike back', !threw && marks(el) === 'one two three four', threw || marks(el));
+}
+
+{
+  const el = block('one <del class="md-pending-del">two</del> three');
+  caretTo(el, 13);
+  for (let i = 0; i < 5; i++) press(el); // "three", joined with "two"
+  caretTo(el, 4);
+  let threw = null;
+  try { engine.eraseAtCaret(el, { backward: false, repeat: false }); } catch (error) { threw = error.message; }
+  check('Delete before a joined strike brings back its first word whole', !threw && marks(el) === 'one two[ three]', threw || marks(el));
+}
+
 {
   const el = block('<del class="md-pending-del">ab</del><ins class="md-pending-ins">X</ins><del class="md-pending-del">cd</del> e');
   caretTo(el, 3);
@@ -367,6 +392,61 @@ function caretIn(cell, offset) {
   check('in a table a changed cell shows alone, and two cells apart',
     changed(tableInner) === '<del>Designer</del><ins> Artist</ins> · <ins>Manager</ins>', changed(tableInner));
   check('a body with no marks gives nothing', changed('- old line\n+ new line') === '');
+}
+
+// The block caret over an inline background: Chromium paints it under the
+// background, so it is drawn over the character instead, at the measured
+// spot. Elsewhere the native block stays.
+{
+  const { markGapCaret, unmarkGapCaret } = require('../src/edit-marks');
+  const RangeProto = window.Range.prototype;
+  const ElementProto = window.HTMLElement.prototype;
+  const hadRange = Object.prototype.hasOwnProperty.call(RangeProto, 'getBoundingClientRect');
+  const savedRange = RangeProto.getBoundingClientRect;
+  const savedElement = ElementProto.getBoundingClientRect;
+  RangeProto.getBoundingClientRect = () => ({ left: 30, top: 5, right: 38, bottom: 23, width: 8, height: 18 });
+  ElementProto.getBoundingClientRect = () => ({ left: 10, top: 2, right: 400, bottom: 40, width: 390, height: 38 });
+  const at = (el, node, offset) => {
+    const r = document.createRange();
+    r.setStart(node, offset);
+    r.collapse(true);
+    sel().removeAllRanges();
+    sel().addRange(r);
+    return el;
+  };
+  try {
+    const el = block('Run <code style="background-color: #e2e8ef">npm run</code> now');
+    at(el, el.querySelector('code').firstChild, 3); // before the space in the code
+    markGapCaret(el, false);
+    check('over a code span\'s grey the block is drawn',
+      el.classList.contains('md-gap-caret') && el.classList.contains('md-gap-caret-drawn'), el.className);
+    check('over the character it covers, measured from the block',
+      ['--md-caret-x', '--md-caret-y', '--md-caret-w', '--md-caret-h'].map((p) => el.style.getPropertyValue(p)).join(' ') === '20px 3px 8px 18px',
+      el.getAttribute('style'));
+    unmarkGapCaret(el);
+    check('and nothing of it is left once the caret moves on',
+      !el.classList.contains('md-gap-caret-drawn') && !el.hasAttribute('style'), el.outerHTML);
+
+    at(el, el.firstChild, 3); // before the space after "Run"
+    markGapCaret(el, false);
+    check('on the page\'s own space the native block stays', !el.classList.contains('md-gap-caret-drawn'), el.className);
+    unmarkGapCaret(el);
+
+    at(el, el.firstChild, 4); // the code span's first letter, from the end of the text before it
+    markGapCaret(el, false);
+    check('a caret just before a code span covers its first letter, and is drawn', el.classList.contains('md-gap-caret-drawn'), el.className);
+    unmarkGapCaret(el);
+
+    const clear = block('a <strong style="background-color: rgba(0, 0, 0, 0)">bold words</strong> b');
+    at(clear, clear.querySelector('strong').firstChild, 4);
+    markGapCaret(clear, false);
+    check('an inline box with no background leaves the native block', !clear.classList.contains('md-gap-caret-drawn'), clear.className);
+    unmarkGapCaret(clear);
+  } finally {
+    if (hadRange) RangeProto.getBoundingClientRect = savedRange;
+    else delete RangeProto.getBoundingClientRect;
+    ElementProto.getBoundingClientRect = savedElement;
+  }
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);
