@@ -10,6 +10,7 @@ Electron terminal for coding agents, on macOS and Windows (on Windows the shell 
 
 ## Rules for this repo
 
+- The design rules in @AGENTS.md hold for every change.
 - When Codex contributes to a commit, include `Co-authored-by: Codex <noreply@openai.com>` in its commit message.
 - User docs under `docs/` say what a reader is glad to know before using the app, in plain sentences, and leave out what using it shows them: the UI's own words (labels, hints, key lists, messages) and what a reader already expects. A key the UI never surfaces is the one exception, named once. Read [docs/dev/user-docs.md](docs/dev/user-docs.md) before writing or editing one.
 - Do not create GitHub releases or tags, and do not bump the version in `package.json`; it is kept as historical build metadata.
