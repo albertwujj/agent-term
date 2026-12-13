@@ -37,8 +37,10 @@ Small, only if daily use snags on them.
 - Where annotations live on wide windows: margin cards (Google-Docs shaped) vs a
   second column whose job is the *turn* (pending cards, agent activity,
   reconciliation). Prototype both when building the pending-batch UI.
-- Whether the unsent pending batch persists in the sidecar (crash-safe drafts,
-  no keep-or-discard prompt on close) or only sent exchanges do.
+- Whether the unsent pending batch persists in the sidecar (crash-safe drafts)
+  or only sent exchanges do. Since 2026-12-13 it is kept in memory when the
+  viewer leaves its document (md-editing-design.md, "Unsent work stays with
+  its document"), so only closing the window loses it.
 - Hunk grouping threshold (how many unchanged lines separate two hunks).
 - Instruction/pointer template wording, tuned against real agent behavior.
 

@@ -5,8 +5,8 @@
 //  - ctrl/cmd/alt+click follows — a web link to the browser, a relative path to
 //    the doc it names, resolved against this doc's own directory
 //  - a link is plain text while its block is being edited
-//  - unsent work (an open card, a queued comment, a pending edit) blocks the
-//    doc swap that following a link performs, since open() would drop it
+//  - unsent work (an open card, a queued comment, a pending edit) holds no
+//    doc swap back: it stays with its doc (keepUnsentWork)
 //  - fragments and mailto: are swallowed, never handed to the app shell
 
 const { JSDOM } = require('jsdom');
@@ -201,7 +201,8 @@ async function run() {
   key({ key: 'Escape' }); // revert the edit
   await sleep(10);
 
-  // --- unsent work outranks the link ---
+  // --- unsent work stays with the doc, and the link is followed ---
+  // (markdown-kept-work.test.js has the work coming back with the doc.)
   reset();
   clickBlock('no links at all');
   await sleep(5);
@@ -210,8 +211,8 @@ async function run() {
   check('a comment card is open', !!document.querySelector('.md-comment-card, .md-comment-composer'),
     document.body.innerHTML.slice(0, 200));
   clickLink('sibling.md', { follow: true });
-  check('unsent work blocks the doc swap', opened.docs.length === 0, opened.docs);
-  check('and says why', /send or discard/i.test(opened.toasts.join(' ')), opened.toasts);
+  check('unsent work holds no doc swap back', opened.docs.length === 1 && opened.docs[0] === '/fake/notes/sibling.md', opened.docs);
+  check('and asks for no Send first', !/send or discard/i.test(opened.toasts.join(' ')), opened.toasts);
 }
 
 run().then(() => {

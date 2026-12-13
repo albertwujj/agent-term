@@ -1591,7 +1591,9 @@ function createMarkdownViewer({
     fileStatSignature: '',
     fileMtimeMs: null, // when the document on screen was written (editLandedIn)
     pendingRefreshResult: null,
-    pendingRefreshBeforeSend: false, // held when a Send went out (sentFromViewer)
+    // The held content moves no band: it was read before a Send went out
+    // (sentFromViewer), or while the document was away (catchUpKeptDocument).
+    pendingRefreshBeforeSend: false,
     pendingRefreshSignature: '',
     pendingRefreshStatSignature: '',
     refreshPollTimer: null,
@@ -5791,11 +5793,49 @@ function createMarkdownViewer({
     syncSecondaryPane();
   }
 
+  // What is typed here and not sent stays with its document when the viewer
+  // leaves it, whatever takes the band (a review, another document, a page,
+  // ✕), and is there again when that document opens: queued comments,
+  // edits and reply drafts, with what was still open rested first, as a
+  // change of view rests it. A review keeps its own in its store (click-away
+  // parks a comment there); a document's store is the agent's, where being
+  // there means sent, so this is kept in memory, for the window's life. It
+  // comes back over the text it was written against (open), and the agent's
+  // changes since come in through the usual rules (catchUpKeptDocument):
+  // queued comments ride them, an edit holds them until it is sent.
+  // Document path → { sourceText, signatures, queued, overlays, replyDrafts, replyStartedAt }.
+  const keptWork = new Map();
+
+  // Called as the document goes, with its poll stopped, so the rest below
+  // applies no held refresh on the way out. A document's entry is taken as
+  // it opens, so one with nothing waiting has none to clear; and a closed
+  // viewer still holds its document, emptied, when the next open resets it.
+  function keepUnsentWork() {
+    const key = state.resolvedPath || state.filePath;
+    if (!key || !state.doc) return;
+    settleForViewChange();
+    const replyDrafts = new Map(Array.from(state.replyDrafts).filter(([, text]) => String(text || '').trim()));
+    if (!state.queuedComments.length && !state.blockOverlays.size && !replyDrafts.size) return;
+    keptWork.set(key, {
+      sourceText: state.sourceText,
+      fileSignature: state.fileSignature,
+      fileStatSignature: state.fileStatSignature,
+      fileMtimeMs: state.fileMtimeMs,
+      // The same records: clearing the queue takes their marks off the page,
+      // and relayoutThroughQueuedComments seats them again by anchor id.
+      queued: state.queuedComments.slice(),
+      overlays: new Map(state.blockOverlays),
+      replyDrafts,
+      replyStartedAt: new Map(Array.from(state.replyStartedAt).filter(([id]) => replyDrafts.has(id))),
+    });
+  }
+
   // The viewer's own teardown — runs from band.onClose (✕, or md.close()).
   function teardownMarkdown() {
     state.openToken += 1;
     reservedArticleImages.clear();
     stopMarkdownAutoRefresh();
+    keepUnsentWork();
     if (state.search.isOpen && typeof closeSearchBar === 'function') {
       closeSearchBar();
     } else {
@@ -9451,6 +9491,19 @@ function createMarkdownViewer({
     } catch (error) {
       result = { success: false, error: error && error.message };
     }
+    // A document with work kept for it (keepUnsentWork) has its threads read
+    // with it, to draw with it: the work's edits hold the thread layer's
+    // renders, as they did before it was left, so the poll's read would not.
+    // The document already shown, opened again, keeps its work as it resets.
+    const keptPath = result && result.success ? (result.path || filePath) : '';
+    const keeps = keptWork.has(keptPath) || (replacing && keptPath === (state.resolvedPath || state.filePath));
+    let keptStore = null;
+    if (keeps && typeof readMarkdownThreads === 'function') {
+      try {
+        const read = await readMarkdownThreads({ docPath: keptPath });
+        keptStore = read && read.success ? read.data : null;
+      } catch {}
+    }
     // A later open, or a close, owns the band now.
     if (request !== state.openRequest || readToken !== state.openToken) return false;
     if (!result || !result.success) {
@@ -9464,17 +9517,32 @@ function createMarkdownViewer({
     if (replacing && typeof onOpen === 'function') onOpen(filePath);
     state.filePath = filePath;
     state.resolvedPath = result.path || filePath;
-    state.sourceText = result.content || '';
+    // What was left here unsent (keepUnsentWork) comes back over the text it
+    // was written against; catchUpKeptDocument brings in what the file says
+    // now.
+    const kept = keptWork.get(state.resolvedPath) || null;
+    keptWork.delete(state.resolvedPath);
+    state.sourceText = kept ? kept.sourceText : (result.content || '');
     state.doc = renderMarkdownDocument(state.sourceText, markdownImageOptions(result));
-    state.fileSignature = getMarkdownReadSignature(result);
-    state.fileStatSignature = getMarkdownStatSignature(result);
-    state.fileMtimeMs = Number.isFinite(result.mtimeMs) ? result.mtimeMs : null;
+    state.fileSignature = kept ? kept.fileSignature : getMarkdownReadSignature(result);
+    state.fileStatSignature = kept ? kept.fileStatSignature : getMarkdownStatSignature(result);
+    state.fileMtimeMs = kept ? kept.fileMtimeMs : (Number.isFinite(result.mtimeMs) ? result.mtimeMs : null);
+    if (kept) {
+      state.queuedComments.push(...kept.queued);
+      state.blockOverlays = kept.overlays;
+      state.replyDrafts = kept.replyDrafts;
+      state.replyStartedAt = kept.replyStartedAt;
+      adoptThreadStore(keptStore);
+    }
     setTitle(state.resolvedPath);
     band.open();
     requestAnimationFrame(() => {
-      layoutSpread();
-      landAt({ line, endLine, matchText, landingKind, view, keepKeyboard });
+      // Draws the document and seats any queued comment on it.
+      relayoutThroughQueuedComments();
+      // The poll starts before the catch-up: starting clears a held refresh.
       startMarkdownAutoRefresh(token);
+      if (kept) catchUpKeptDocument(result);
+      landAt({ line, endLine, matchText, landingKind, view, keepKeyboard });
       readPolledThreadStore(token).then((update) => {
         if (update) adoptPolledThreadStore(update);
         // Opened from a thread's reference: on that thread, once its store is read.
@@ -9484,6 +9552,21 @@ function createMarkdownViewer({
       });
     });
     return true;
+  }
+
+  // Kept work came back over the text it was written against (open): what
+  // the file says now comes in at once, before a line asked for is landed
+  // on, as a refresh comes in while the document is up: its changes marked,
+  // under queued comments, or held behind an edit, or behind a comment it
+  // leaves nowhere to sit, until Send.
+  function catchUpKeptDocument(result) {
+    const signature = getMarkdownReadSignature(result);
+    if (!signature || signature === state.fileSignature) return;
+    state.pendingRefreshResult = result;
+    state.pendingRefreshSignature = signature;
+    state.pendingRefreshStatSignature = getMarkdownStatSignature(result);
+    state.pendingRefreshBeforeSend = true;
+    applyPendingMarkdownRefreshIfReady();
   }
 
   // A notice over the document from where it was opened: a review's card
@@ -9526,6 +9609,7 @@ function createMarkdownViewer({
     const token = ++state.openToken;
     reservedArticleImages.clear();
     stopMarkdownAutoRefresh();
+    keepUnsentWork();
     if (state.search.isOpen && typeof closeSearchBar === 'function') {
       closeSearchBar();
     } else {
@@ -9571,15 +9655,8 @@ function createMarkdownViewer({
       return;
     }
     if (target.kind !== 'path' || typeof openDocPath !== 'function') return;
-    // Opening another doc resets the viewer, and queued comments, an open card,
-    // a pending edit batch and resting reply drafts all belong to the doc they
-    // were written against — the same reason a pending batch freezes
-    // auto-refresh. Unsent work outranks an incidental click on a link, so say
-    // so instead of dropping it.
-    if (hasPendingMarkdownWork() || state.queuedComments.length > 0 || restingReplyDrafts().length) {
-      if (typeof showToast === 'function') showToast('Send or discard your changes to follow that link');
-      return;
-    }
+    // What waits here unsent stays with this doc (keepUnsentWork), so the
+    // link is followed whatever waits.
     openDocPath(target.path);
   }
 

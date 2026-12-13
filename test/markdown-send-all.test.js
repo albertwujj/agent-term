@@ -5,8 +5,9 @@
 // the page stayed behind, though the comment composer's Send flushed them,
 // and no Send carried a reply draft resting in its card. Now every Send takes
 // everything waiting — queued comments, edits, resting reply drafts — in one
-// batch and one turn, and a link will not drop a resting draft either. Either
-// way the Send leaves the band where it is, since the user may be reading on,
+// batch and one turn, and a link followed leaves a resting draft with its
+// document (markdown-kept-work.test.js). Either way the Send leaves the band
+// where it is, since the user may be reading on,
 // and the agent's answer landing in the store brings a split picked by hand
 // back up full (viewer-band.js; the decision is unit-tested in
 // viewer-band.test.js, the wiring from the store here).
@@ -213,12 +214,11 @@ async function run() {
   await sleep(20);
   check('the reply rests as a draft row', !!find('.md-thread-draft-mark'));
 
-  // Following a file link would drop it, so the link waits, as for a comment.
+  // A file link is followed: the draft stays with this document.
   const link = Array.from(primary().querySelectorAll('a')).find((a) => a.textContent === 'the notes');
   link.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, metaKey: true, ctrlKey: true }));
   await sleep(20);
-  check('a resting draft holds a file link back', calls.opened.length === 0, calls.opened);
-  check('and says why', calls.toasts.includes('Send or discard your changes to follow that link'), calls.toasts);
+  check('a resting draft holds no file link back', calls.opened.length === 1, calls.opened);
 
   clickBlock('Second paragraph');
   key('p');
@@ -245,12 +245,20 @@ async function run() {
   const strip = () => document.querySelector('.md-thread-reply .md-runbook-notice');
   const stripButton = (label) => Array.from(strip() ? strip().querySelectorAll('button') : [])
     .find((b) => b.textContent === label);
+  // A reply the step before left unsent stays with the document as its
+  // draft (markdown-kept-work.test.js), and the reply goes on from it.
   async function freshReply() {
     viewer.close();
     store = { version: 1, turn: 2, threads: [blocked] };
     await viewer.open({ filePath: '/fake/doc.md' });
     await sleep(40);
-    await openReplyOn('t-needs');
+    const draft = find('.md-thread-draft-mark');
+    if (draft) {
+      click(draft);
+      await sleep(20);
+    } else {
+      await openReplyOn('t-needs');
+    }
     typeInto(find('.md-thread-reply textarea'), 'the second half');
     check('the regression case is a standalone reply', !!replyButton('Send') && !replyButton('Send all'));
   }

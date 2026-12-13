@@ -1229,7 +1229,7 @@ function createCommitEditController(io) {
         if (io.discardThread) done = io.discardThread(sess.revisit.threadId);
       } else revert();
       if (alsoSend && io.sendPending) Promise.resolve(done).then(() => io.sendPending({ toPrompt }));
-      return;
+      return done;
     }
     const body = wrapEditEnvelope(inner);
     const note = (sess.note || '').trim();
@@ -1243,7 +1243,7 @@ function createCommitEditController(io) {
           anchor: anchorFor(sess.block, sess.origText),
           body, note, alsoSend: !!alsoSend, toPrompt, ...begun,
         });
-    Promise.resolve(write).then((res) => {
+    return Promise.resolve(write).then((res) => {
       if (!res || !res.success) {
         if (io.onToast) io.onToast((res && res.error) || 'Could not save edit');
       }
@@ -1362,6 +1362,9 @@ function createCommitEditController(io) {
     // composer beside the page): the open edit goes as its own Enter would,
     // and the rest that waits with it. False when no edit is open.
     send: (opts) => { if (!session) return false; commit(true, opts || {}); return true; },
+    // The page is going (web-viewer-preload.js, rv-rest): an open edit rests
+    // as a click away rests it. The store's write, or null with none open.
+    rest: () => (session ? commit(false) : null),
     blockForRange,
     editFromComment,
     // The page opened a comment on all of a card block it armed: that

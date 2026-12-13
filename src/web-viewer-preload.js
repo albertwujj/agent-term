@@ -425,6 +425,22 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   // comment (no send) — see the capture-phase mousedown in bindSelection. Cleared when it closes.
   let activeComposer = null;
 
+  // The page is about to go: the band closes, or another page, or this one
+  // again, takes the view (web-viewer.js, restPage). What is open in it rests
+  // as a click away rests it, in the store and not sent, so it is here when
+  // the review opens again, as a document keeps its own (markdown-viewer.js,
+  // keepUnsentWork). The host is told once the store has it. Bound before
+  // the page's own guard, so any page with this preload answers.
+  ipcRenderer.on('rv-rest', function (_e, token) {
+    const writes = [];
+    try {
+      if (activeComposer && activeComposer.root && document.body.contains(activeComposer.root)) writes.push(activeComposer.commit());
+    } catch {}
+    try { if (commitEdit) writes.push(commitEdit.rest()); } catch {}
+    Promise.all(writes.map(function (w) { return Promise.resolve(w).catch(function () {}); }))
+      .then(function () { try { ipcRenderer.sendToHost('rv-rested', token); } catch {} });
+  });
+
   function disarmQuote() {
     quoteArmed = false;
     clearHighlight();
@@ -1135,8 +1151,8 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     document.body.appendChild(panel);
     activeComposer = { root: panel, commit: function () {
       activeComposer = null;
-      if (c.textarea.value.trim()) submitNew(anchor, c.textarea, c.root, false, closeQuoteComposer, null, begun);
-      else closeQuoteComposer();
+      if (c.textarea.value.trim()) return submitNew(anchor, c.textarea, c.root, false, closeQuoteComposer, null, begun);
+      closeQuoteComposer();
     }, send: function (opts) {
       activeComposer = null;
       if (c.textarea.value.trim() || store.threads.some(threadNeedsSend)) submitNew(anchor, c.textarea, c.root, true, closeQuoteComposer, opts, begun);
@@ -1214,8 +1230,8 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     insertAfterRvRows(row, tr, anchor.side);
     activeComposer = { root: tr, commit: function () {
       activeComposer = null;
-      if (c.textarea.value.trim()) submitNew(anchor, c.textarea, c.root, false, closeComposer, null, begun);
-      else closeComposer();
+      if (c.textarea.value.trim()) return submitNew(anchor, c.textarea, c.root, false, closeComposer, null, begun);
+      closeComposer();
     }, send: function (opts) {
       activeComposer = null;
       if (c.textarea.value.trim() || store.threads.some(threadNeedsSend)) submitNew(anchor, c.textarea, c.root, true, closeComposer, opts, begun);
@@ -1238,7 +1254,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     }
     const btns = el.querySelectorAll('button');
     btns.forEach(function (b) { b.disabled = true; });
-    ipcRenderer.invoke('rv-add-thread', {
+    return ipcRenderer.invoke('rv-add-thread', {
       commentsUrl: commentsUrl, anchor: anchor, body: body, unseen: unseenOn(anchorUnit(anchor), startedAt),
     }).then(function (res) {
       if (!res || !res.success) {
@@ -2108,8 +2124,8 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     div.appendChild(box);
     activeComposer = { root: box, commit: function () {
       activeComposer = null;
-      if (c.textarea.value.trim()) sendReply(threadId, c.textarea, c.root, false, null, begun);
-      else box.remove();
+      if (c.textarea.value.trim()) return sendReply(threadId, c.textarea, c.root, false, null, begun);
+      box.remove();
     }, send: function (opts) {
       activeComposer = null;
       if (c.textarea.value.trim() || store.threads.some(threadNeedsSend)) sendReply(threadId, c.textarea, c.root, true, opts, begun);
@@ -2192,7 +2208,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     box.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
     const thread = store.threads.find(function (t) { return t.id === threadId; });
     const unseen = unseenOn(thread ? threadUnit(thread) : null, startedAt, threadId);
-    ipcRenderer.invoke('rv-add-message', { commentsUrl: commentsUrl, threadId: threadId, author: 'user', body: body, unseen: unseen })
+    return ipcRenderer.invoke('rv-add-message', { commentsUrl: commentsUrl, threadId: threadId, author: 'user', body: body, unseen: unseen })
       .then(function (res) {
         if (!res || !res.success) {
           toast((res && res.error) || 'Could not reply');

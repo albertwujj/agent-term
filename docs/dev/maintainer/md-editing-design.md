@@ -3635,6 +3635,60 @@ drawn and where it is not, on stubbed boxes), `test/e2e/md-code-caret.mjs`
 space), `test/e2e/review-code-caret.mjs` (the caret's pixels over the code
 span of a review's markdown card).
 
+## Unsent work stays with its document (2026-12-13)
+
+The band holds one viewer at a time. A review opened while a document had
+work waiting (a click on its link, the selector, a thread's reference)
+closed the document's viewer, and its teardown dropped the queued
+comments, edits and reply drafts, and a comment still being typed, without
+a word. Opening another document did the same through `resetForNextDoc`,
+the same document opened again on one of its lines too, and so did ✕.
+Only a followed link was held back, with a toast to send or discard first.
+A review lost a comment still being typed the same way the other round: a
+document opened beside it closes it, and its page goes before anything
+rests the comment, which only a click inside the page does.
+
+The work is kept now, and nothing is blocked.
+
+- **A document keeps its work in memory** (`keepUnsentWork`), by its
+  path, as its viewer leaves it, whatever takes the band. What is still
+  open rests first, as a change of view rests it (`settleForViewChange`):
+  a comment queued, a reply to its draft, an edit committed to its
+  overlay. Opening the document takes it back: the work is drawn over the
+  text it was written against, and what the file says now comes in at
+  once as a refresh would, had the document stayed
+  (`catchUpKeptDocument`): queued comments ride it (2026-10-13), an edit
+  holds it until Send (Conflicts). So a line asked for lands on the file
+  as it is, unless an edit holds the old text. The edits hold the poll's
+  thread renders as well, so a document with work kept for it has its
+  threads read with the file and drawn with it.
+- **Not in the sidecar store.** A review parks a clicked-away comment in
+  its store, unsent by its turn stamp. A document's store is what the agent
+  reads, and there being in it means sent; moving that boundary to turn
+  stamps is a change to the agent-threads contract. So the kept work lives
+  as long as the window, as the open document's work always has, and
+  "persist-on-send" (Layout and persistence decisions) still holds for the
+  store.
+- **A followed link is not held back.** It was held back only because the
+  switch dropped the work.
+- **A review rests what is open before its page goes** (`restPage`,
+  web-viewer.js): closed, or replaced by another page or by the same review
+  opened again, which reloads it. The host asks the page (`rv-rest`), the
+  page rests its open composer or edit as a click away does and answers
+  once the store's write is back (`rv-rested`), and the page goes then, or
+  after a second without an answer. A page still loading has nothing open.
+
+Costs. A navigation away from a review waits for the page's answer, a few
+milliseconds. A document whose kept edit holds the agent's later change
+shows the text the edit was written against, and a line asked for is found
+in that text.
+
+Tests: `test/markdown-kept-work.test.js` (close, another document and the
+same one opened again; the edit holding the agent's change; a queued
+comment riding it as the document opens), `test/e2e/viewer-switch-keeps-work.mjs`
+(a document's comment being typed as a review opens; a review's comment
+being typed as the document or another review takes the view).
+
 ## Open questions
 
 - A highlight on the terminal that outlives its words. A comment set

@@ -76,7 +76,10 @@ function createWebViewer({
   let hintEl = null;
   let imageCopyUrl = '';
   let navReady = false;
-  let destroyTimer = null;
+  // A close (or a page taking the view) bumps these: a destroy or a
+  // navigation still waiting on the page's rest (restPage) is dropped.
+  let destroySeq = 0;
+  let navSeq = 0;
   let entryUrl = null;       // the url passed to open() — what we route to the browser on a block
   let blockedFired = false;  // fire onDeviceAuthBlock at most once per open()
   // A <webview> is a separate document host CSS can't reach, so its page renders the OS-native
@@ -130,8 +133,12 @@ function createWebViewer({
       unseen.reset();
       closeFind();
       setImageCopyUrl('');
-      if (destroyTimer) clearTimeout(destroyTimer);
-      destroyTimer = setTimeout(() => { destroyView(); destroyTimer = null; }, 200);
+      navSeq += 1;
+      // The page goes after the fade, and after what is open in it has
+      // rested in the review's store.
+      const seq = ++destroySeq;
+      Promise.all([restPage(), new Promise((resolve) => setTimeout(resolve, 200))])
+        .then(() => { if (seq === destroySeq) destroyView(); });
       if (typeof onClose === 'function') onClose();
     },
   });
@@ -595,6 +602,7 @@ function createWebViewer({
         if (typeof message === 'string') window.pty.reportDiagnostic('webview ' + message);
       }
       if (e.channel === 'rv-find' && band.isOpen()) openFind();
+      if (e.channel === 'rv-rested') pageRested(e.args && e.args[0]);
       if (e.channel === 'rv-column-at' && band.isOpen() && isReview()) columnAt();
       if (e.channel === 'rv-hint') setHint(isReview() ? e.args && e.args[0] : '');
       // A thread's row asks for its reference in the terminal; the page is
@@ -777,24 +785,61 @@ function createWebViewer({
     }
     entryUrl = target;
     blockedFired = false;
-    if (destroyTimer) { clearTimeout(destroyTimer); destroyTimer = null; }
+    destroySeq += 1;
     // A reload held for a composer on the previous page must not fire on this one.
     if (heldReloadTimer) { clearTimeout(heldReloadTimer); heldReloadTimer = null; }
     // The three columns are a review's.
     if (!review) leaveColumn();
-    ensureView(review ? 'review' : 'remote');
-    syncColumnButton();
-    setImageCopyUrl(safeUrl() === target ? target : '');
-    band.open();
-    setTitle(target);
-    // Opening takes the keyboard from nobody, as on the band's page: a
-    // review may open by itself, for the agent's link, while the user types.
-    if (review) resumeColumn({ keepKeyboard: true });
-    // Each clicked URL is a normal navigation, so back returns to the previous
-    // page. Navigate via src (reliable pre-dom-ready).
-    view.setAttribute('src', target);
-    if (typeof onOpen === 'function') onOpen(target);
+    // A review's page up now goes once what is open in it has rested
+    // (restPage): this page, or the same one again, which reloads it. A
+    // closed band's page rested as it closed.
+    const seq = ++navSeq;
+    const navigate = () => {
+      if (seq !== navSeq) return;
+      ensureView(review ? 'review' : 'remote');
+      syncColumnButton();
+      setImageCopyUrl(safeUrl() === target ? target : '');
+      band.open();
+      setTitle(target);
+      // Opening takes the keyboard from nobody, as on the band's page: a
+      // review may open by itself, for the agent's link, while the user types.
+      if (review) resumeColumn({ keepKeyboard: true });
+      // Each clicked URL is a normal navigation, so back returns to the previous
+      // page. Navigate via src (reliable pre-dom-ready).
+      view.setAttribute('src', target);
+      if (typeof onOpen === 'function') onOpen(target);
+    };
+    if (isReview() && (band.isOpen() || band.isHidden())) restPage().then(navigate);
+    else navigate();
     return true;
+  }
+
+  // What is typed in a review's page lives in the page until a click away
+  // rests it in the review's store (web-viewer-preload.js). Before the page
+  // goes, closed or replaced, it is asked to rest it the same way, so it is
+  // there when the review opens again. The page says when the store has it
+  // ('rv-rested'); one that does not answer is let go after REST_WAIT_MS. A
+  // page still loading has nothing open in it.
+  const REST_WAIT_MS = 1000;
+  let restSeq = 0;
+  const restWaits = new Map();
+  function restPage() {
+    if (!isReview()) return Promise.resolve();
+    let loading = true;
+    try { loading = view.isLoading(); } catch {}
+    if (loading) return Promise.resolve();
+    const token = ++restSeq;
+    const page = view;
+    return new Promise((resolve) => {
+      const done = () => { if (restWaits.delete(token)) resolve(); };
+      restWaits.set(token, done);
+      setTimeout(done, REST_WAIT_MS);
+      try { page.send('rv-rest', token); } catch { done(); }
+    });
+  }
+  function pageRested(token) {
+    const done = restWaits.get(token);
+    if (done) done();
   }
 
   // Reload the current page (review auto-refresh after the agent edits the
