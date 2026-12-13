@@ -30,7 +30,7 @@
 
 const { ipcRenderer } = require('electron');
 const { normWS, nearestHeading, toast, createComposer, toPromptAction, modKeyLabel, highlightRange, clearHighlight, highlightRanges, rangeOfText, isPasteCommentShortcut } = require('./comment-ui'); // bundled in by esbuild
-const { createCommitEditController } = require('./review-commit-edit');
+const { createCommitEditController, newSideText } = require('./review-commit-edit');
 const { snapRangeToWords } = require('./word-snap');
 const { findSentenceRange } = require('./sentence-selection');
 const { createSymbolScan } = require('./review-symbol-scan');
@@ -686,6 +686,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     if (!armed || !document.body.contains(armed.el)) { disarmBlock(); return; }
     disarmBlock();
     if (armed.ln) { openComposer(armed.ln, seed, seedFrom); return; }
+    if (commitEdit) commitEdit.commentingOn(armed.el);
     const range = document.createRange();
     range.selectNodeContents(armed.el);
     const sel = window.getSelection();
@@ -930,7 +931,10 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       composerBlocked: function () {
         return !!document.querySelector('.rv-quote-compose, .rv-compose-row, .rv-replybox');
       },
-      onEditStart: function () { disarmQuote(); },
+      // The page's own arming gives way to the edit a gap's click opened
+      // on a card's block (bindArming ran first, on the same click).
+      onEditStart: function () { disarmQuote(); disarmBlock(); },
+      hostArmedBlock: function () { return armedBlock && document.body.contains(armedBlock.el) ? armedBlock.el : null; },
       // A letter on an armed commit block comments on it — the whole-block
       // quote path, as a selection of the whole block makes. To comment
       // hands its words over the same way, with the range it struck when the
@@ -1683,6 +1687,12 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
         blocks.push(b);
       });
     });
+    // A block's text as shown, and as the file now reads: a card's edit
+    // quotes the latter (review-commit-edit.js, anchorFor).
+    function readsAs(b, text) {
+      return normWS(b.textContent).indexOf(text) !== -1
+        || (!!b.querySelector('del') && normWS(newSideText(b)).indexOf(text) !== -1);
+    }
     function innermost(filter) {
       const m = blocks.filter(filter);
       for (let i = 0; i < m.length; i++) {
@@ -1701,7 +1711,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       });
       if (byCtx) return byCtx;
     }
-    return innermost(function (b) { return normWS(b.textContent).indexOf(snip) !== -1; });
+    return innermost(function (b) { return readsAs(b, snip); });
   }
 
   // Where to put a region thread whose quote is no longer on the page: the
@@ -1888,7 +1898,9 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       if (editDecorated) {
         const note = document.createElement('span');
         note.className = 'rv-edit-inplace';
-        note.textContent = 'suggested edit — marked in the commit message above';
+        // On the commit message, or on a file's card, where it says which.
+        const onFile = t.anchor && t.anchor.path && t.anchor.path !== '(commit message)';
+        note.textContent = 'suggested edit — marked in ' + (onFile ? t.anchor.path : 'the commit message') + ' above';
         slot.appendChild(note);
       } else {
         slot.appendChild(buildEnvelopeDiffNode(editParsed));
@@ -2197,6 +2209,9 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     if (document.getElementById('rv-style')) return;
     const st = document.createElement('style');
     st.id = 'rv-style';
+    // What the reader can edit: the commit message, and a markdown file's
+    // card (review-commit-edit.js).
+    const ED = ':is(#commit,section.file .md-render)';
     st.textContent = [
       '.rv-thread{border:1px solid #d1d9e0;border-left:3px solid #8b949e;border-radius:6px;background:#fff;',
       'padding:6px 9px;margin:6px 0;font:12px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#1f2328;max-width:780px}',
@@ -2280,18 +2295,27 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       '.rv-pulse{animation:rv-pulse-kf 3000ms ease-in-out 3;border-radius:4px}',
       // reduced motion: no animation — a strong static tint that clears when the class is removed.
       '@media (prefers-reduced-motion:reduce){.rv-pulse{animation:none;background:rgba(9,105,218,.30);box-shadow:inset 4px 0 0 #0969da}}',
-      // --- commit-message editing (review-commit-edit.js) ---
+      // --- editing the commit message and a markdown file's card
+      // (review-commit-edit.js) ---
       // Track-changes marks, the md viewer's palette: deleted struck rose,
       // inserted amber underline (never a fill — fills read as highlights);
-      // sent edits rest in slate until the agent resolves them.
-      '#commit del.md-pending-del{color:#9f1239;background:rgba(244,63,94,.12);text-decoration:line-through;border-radius:3px;padding:0 1px}',
-      '#commit ins.md-pending-ins{color:#b45309;background:none;text-decoration:underline;text-decoration-thickness:2px;',
-      'text-underline-offset:2px;text-decoration-color:rgba(217,119,6,.85);white-space:pre-wrap}',
-      '#commit del.md-sent-del{color:#64748b;background:rgba(100,116,139,.14);text-decoration:line-through;border-radius:3px;padding:0 1px}',
-      '#commit ins.md-sent-ins{color:#475569;background:none;text-decoration:underline;text-decoration-thickness:2px;',
-      'text-underline-offset:2px;text-decoration-color:rgba(100,116,139,.7);white-space:pre-wrap}',
-      '#commit ins.md-pending-break{white-space:pre-wrap}',
-      '#commit ins.md-pending-break::before{content:"¶";color:rgba(217,119,6,.55)}',
+      // sent edits rest in slate until the agent resolves them. On a card
+      // they outrank the page's diff colours (.md-render ins *, del *), so
+      // a mark of the reader's never wears git's fill, even inside a run git
+      // added.
+      ED + ' del.md-pending-del{color:#9f1239;background:rgba(244,63,94,.12);text-decoration:line-through;border-radius:3px;padding:0 1px;box-shadow:none}',
+      ED + ' ins.md-pending-ins{color:#b45309;background:none;text-decoration:underline;text-decoration-thickness:2px;',
+      'text-underline-offset:2px;text-decoration-color:rgba(217,119,6,.85);white-space:pre-wrap;box-shadow:none}',
+      ED + ' del.md-sent-del{color:#64748b;background:rgba(100,116,139,.14);text-decoration:line-through;border-radius:3px;padding:0 1px;box-shadow:none}',
+      ED + ' ins.md-sent-ins{color:#475569;background:none;text-decoration:underline;text-decoration-thickness:2px;',
+      'text-underline-offset:2px;text-decoration-color:rgba(100,116,139,.7);white-space:pre-wrap;box-shadow:none}',
+      ED + ' ins.md-pending-break{white-space:pre-wrap}',
+      ED + ' ins.md-pending-break::before{content:"¶";color:rgba(217,119,6,.55)}',
+      // Git's removed words in a card block an edit is open or rests on:
+      // drawn, not text (inertDeletions), and faded, so the reader's own
+      // strikes are the ones that stand out.
+      '.md-render .rv-git-del::before{content:attr(data-text);color:#8c959f;background:var(--del-bg,#ffebe9);',
+      'text-decoration:line-through;text-decoration-color:rgba(140,149,159,.8);opacity:.75}',
       // The md viewer's click rules (md-editing-design.md, "Click, caret and
       // highlight"): the block a comment is about wears the comment yellow,
       // paler than a selection's; the open editor has no wash, its caret
@@ -2311,19 +2335,19 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       // The floating quote composer grows to its row (To edit makes four
       // buttons) rather than wrapping a label onto two lines.
       '.rv-quote-compose .cu-btn{white-space:nowrap}',
-      '#commit .md-rendered-editing{outline:none;border-radius:4px;cursor:text;caret-color:#b45309}',
+      ED + ' .md-rendered-editing{outline:none;border-radius:4px;cursor:text;caret-color:#b45309}',
       // A click between two words puts a block caret on the space: nothing is
       // inserted and nothing moves; the first key or caret move returns the bar.
-      '#commit .md-rendered-editing.md-gap-caret{caret-shape:block}',
+      ED + ' .md-rendered-editing.md-gap-caret{caret-shape:block}',
       // At a block's end the native block is a digit wide; draw one a space
       // wide instead (markGapCaret in edit-marks.js).
-      '#commit .md-rendered-editing.md-gap-caret-end{caret-color:transparent}',
-      '#commit .md-rendered-editing.md-gap-caret-end:focus::after{content:"";display:inline-block;vertical-align:text-bottom;'
+      ED + ' .md-rendered-editing.md-gap-caret-end{caret-color:transparent}',
+      ED + ' .md-rendered-editing.md-gap-caret-end:focus::after{content:"";display:inline-block;vertical-align:text-bottom;'
         + 'width:var(--md-space-w,.28em);height:var(--md-caret-h,1.2em);margin-right:calc(-1 * var(--md-space-w,.28em));'
         + 'background:#b45309;animation:md-gap-end-blink 1s steps(1,end) infinite}',
       '@keyframes md-gap-end-blink{0%{opacity:1}50%{opacity:0}}',
       // Over a gap the pointer turns amber: a click there inserts.
-      'body.rv-gap-hover #commit,body.rv-gap-hover #commit *{cursor:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'16\' height=\'24\' viewBox=\'0 0 16 24\'%3E%3Cpath d=\'M5 3h6M8 3v18M5 21h6\' stroke=\'white\' stroke-width=\'4\' stroke-linecap=\'round\'/%3E%3Cpath d=\'M5 3h6M8 3v18M5 21h6\' stroke=\'%23b45309\' stroke-width=\'2\' stroke-linecap=\'round\'/%3E%3C/svg%3E") 8 12,text}',
+      'body.rv-gap-hover :is(#commit,section.file .md-render),body.rv-gap-hover :is(#commit,section.file .md-render) *{cursor:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'16\' height=\'24\' viewBox=\'0 0 16 24\'%3E%3Cpath d=\'M5 3h6M8 3v18M5 21h6\' stroke=\'white\' stroke-width=\'4\' stroke-linecap=\'round\'/%3E%3Cpath d=\'M5 3h6M8 3v18M5 21h6\' stroke=\'%23b45309\' stroke-width=\'2\' stroke-linecap=\'round\'/%3E%3C/svg%3E") 8 12,text}',
       // The edit's one control: note + Revert + Send under the block. Spans the
       // commit body's columns (the section is two-column but the control is a
       // block-level thing, not column content).

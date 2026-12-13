@@ -1669,6 +1669,17 @@ def _visible_text(html_str):
     return " ".join(html.unescape(s).split())
 
 
+# The words a markdown card's diff removed (html_word_diff): only that diff
+# puts <del> on the page, markdown's own strikethrough being <s>.
+_DEL_RE = re.compile(r"<del>.*?</del>", re.S)
+
+
+def _page_texts(page):
+    """The page's text as shown, and as the files now read: an edit on a
+    markdown card quotes its block without the words git removed."""
+    return [_visible_text(page), _visible_text(_DEL_RE.sub("", page))]
+
+
 def _fuzzy_reanchor(line_text, snip, old_line, window=3, threshold=0.6):
     """An in-place edit (same spot, reworded line) leaves no exact snippet match,
     but the line is still there. Compare `snip` to the text now within +/- window
@@ -1729,8 +1740,10 @@ def reanchor_comments(comments_path, index, page_text=""):
     elsewhere -> moved (line updated to the nearest occurrence); not found ->
     lost. A *region* anchor (a quoted selection in prose / commit message /
     markdown preview, with no side/line) is ok while its quote still appears on
-    the page, else lost. The viewer renders this verdict; the agent only has to
-    act on `lost` (and on lines it rewrote).
+    the page, else lost. `page_text` is the page's text, or a list of its
+    readings (_page_texts): the quote is ok in any one of them. The viewer
+    renders this verdict; the agent only has to act on `lost` (and on lines it
+    rewrote).
 
     The anchor judged is the one the thread's readers see: the store's, with the
     agent's repoints from the journal over it. The agent answers `lost` by
@@ -1753,7 +1766,8 @@ def reanchor_comments(comments_path, index, page_text=""):
     # space wherever a tag stood (_visible_text), and the viewer's quote, read
     # from the DOM, has none where inline markup meets a letter or a mark
     # (`<strong>blocked</strong>:`, `<del>reply</del><ins>Say</ins>`).
-    page_bare = "".join((page_text or "").split())
+    texts = page_text if isinstance(page_text, (list, tuple)) else [page_text or ""]
+    page_bares = ["".join((t or "").split()) for t in texts]
     # Inverse of the snippet->lines index (line -> normalized text, per file+side),
     # so the fuzzy fallback can ask "what's at/near the anchored line now?" when the
     # exact snippet is gone because the line was edited in place.
@@ -1803,7 +1817,7 @@ def reanchor_comments(comments_path, index, page_text=""):
             # snippet alone is ambiguous — key off the context, so a stray match of
             # a short snippet elsewhere can't read as ok once the real spot moved.
             target = "".join((str(a.get("context", "")).strip() or snip).split())
-            status = "ok" if (target and target in page_bare) else "lost"
+            status = "ok" if (target and any(target in bare for bare in page_bares)) else "lost"
         mutations.append({"id": t.get("id"), "anchor": a, "anchor_status": status})
     out = comments_path.with_name(
         re.sub(r"-comments\.json$", "-reanchor.json", comments_path.name))
@@ -2176,7 +2190,7 @@ def main(argv=None):
     # anchor against the new diff (ok/moved/lost). Never touches message bodies
     # or status — only anchors — so it can't clobber the in-flight review.
     comments_path = out.with_name(out.stem + "-comments.json")
-    reanchor_comments(comments_path, index, _visible_text(page))
+    reanchor_comments(comments_path, index, _page_texts(page))
 
     distro = os.environ.get("WSL_DISTRO_NAME")
     url = f"file://wsl.localhost/{distro}{out}" if distro else out.as_uri()

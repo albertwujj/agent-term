@@ -677,3 +677,78 @@ all, and the amber one was a sent edit from an earlier session.
 
 `test/e2e/review-unseen-replies.mjs` drives a line's comment, a comment on
 a sealed commit paragraph, a reply, and a comment after the answer shows.
+
+## A markdown file's card is edited as a document is (2026-12-12)
+
+The user asked which of the document's ways of editing a review's markdown
+could take, given that a review shows the change in place and a document
+shows only its latest text. What was taken: the editing itself, on a card's
+blocks, by the commit message's controller. What was left: anything that
+assumes the page shows one version of the text.
+
+- **What edits.** A card's paragraph, heading, list item holding no blocks
+  of its own, and block of code take everything the commit message takes:
+  strike a word, insert at a gap, before punctuation or at the end,
+  Shift+Enter, To edit and To comment, ⌘Z, a note, reopening an unsent
+  edit, and a sent one taking comments only. `review-commit-edit.js` serves
+  both (`EDIT_BLOCK_SEL`, `isEditableBlock`). Comments only: a table's
+  cells, since cell editing is the document's (`markdown-viewer.js`); a
+  block git removed whole, which has no text in the file; and the agent's
+  prose, a note beside a `:::code` slice included, which has no file behind
+  it. This reverses "nothing in the prose is edited" (2026-12-09) for a
+  file's card: a click between two words there opens the editor. A click on
+  a word still arms the block, by the page's own `bindArming`; the
+  controller takes only a gap and the reader's own marks, and the page's
+  arming gives way when it opens the editor (`onEditStart`).
+- **The edit is over the file as it now reads.** The words git removed are
+  not in the file, so no caret, strike, word step or offset may reach them.
+  When an edit opens on a block, and while one rests on it, each `<del>`
+  becomes an empty `span.rv-git-del` that draws its words from `data-text`
+  (`inertDeletions`), struck and faded. Removing them would reflow the line
+  under the click that opened the edit; leaving them as text would let the
+  engine strike words the file no longer has. The controller's offsets skip
+  them as well, so a spot found before they go inert is the same spot after.
+  ⌫ over removed words alone strikes nothing and says to comment instead; a
+  selection that reaches the file's words strikes only those.
+- **Git's added words stay `<ins>`** with their fill, and striking one asks
+  to drop it. The envelope unwraps them (`withoutGitMarks`), so in an
+  `[Edit]` every `<del>` and `<ins>` is the reader's.
+- **Two kinds of marks on one block.** The page's diff colours
+  (`.md-render ins *`, `.md-render del *`) would paint the reader's marks as
+  git's. The reader's mark rules are scoped to
+  `:is(#commit, section.file .md-render)`, which outranks them: an insertion
+  has no fill even inside a run git added, and a strike there is rose over
+  the green. Git's removed words fade, so the reader's strikes stand out.
+- **The anchor quotes the new text.** A whole-block region anchor: the
+  card's file as path, the block's text without git's removed words as
+  snippet, and the heading before it in its run. The generator judges a
+  region anchor against the page's text and against it without `<del>` runs
+  (`_page_texts`), and the page finds a quote's block by either
+  (`findQuoteBlock`, `readsAs`). A quote comment still quotes what is shown,
+  removed words and all.
+- **Drawn back from the store in place.** A stored edit re-marks its block
+  keeping the inline markup (`markSegmentsInPlace`): a strike is one `<del>`
+  per text node it crosses, and an insertion goes to the side of a node
+  boundary nearer the block, never inside a strike. The commit message
+  keeps its plain-text rebuild. The md viewer's `decorateMergedIntoBlock`
+  does the same job with its own rules for headings and cells, and stays
+  where it is.
+- **A selection crosses the change as offsets.** In jsdom a live Range
+  ending in a sibling of a replaced `<del>` moved to the wrong place, so the
+  selection an edit opens on is carried across `inertDeletions` as offsets
+  in the file's text and rebuilt.
+
+Not built yet. The agent's side: `produce-review.md` in agent-threads speaks
+only of the commit message, so it needs a section saying an `[Edit]` on a
+file's card is `user-intent.md`'s edit, applied to the file and committed
+in the round. The reload pulse (`pulseDiffDelta`) lights only new code
+lines, not the markdown blocks the agent changed. Table cells take no edit.
+A double click on a word git replaced takes both words, old and new, since
+git draws them against each other with no space between; a comment's
+double click does the same.
+
+`test/review-doc-edit.test.js` drives the controller on a card in jsdom;
+`test/e2e/review-md-edit.mjs` drives a real review: the gap, the drawn
+removed words, the sent envelope and anchor, the resting marks through a
+regeneration, and ⌫ on an added and on a removed word.
+`review_test.CardEditAnchors` pins the generator's verdict.

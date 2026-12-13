@@ -1093,6 +1093,8 @@ actions"), and the mark-click strip, and renames "Edit instead".
   (`review-comments-design.md`, 2026-11-25), and since 2026-12-09 so does
   the rest of the review, with nothing to edit: a click arms a block of
   its prose or a line of its code ("A review's clicks are a document's").
+  Since 2026-12-12 a markdown file's card edits as the commit message does
+  ("A markdown file's card is edited as a document is").
 
 ## Pages are sheets; repeated lines are shaded (2026-11-29)
 

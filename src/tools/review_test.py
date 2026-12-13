@@ -231,6 +231,29 @@ class DecisionHeadings(unittest.TestCase):
                 self.assertEqual(store.read_bytes(), original)
 
 
+class CardEditAnchors(unittest.TestCase):
+    """An edit on a markdown card quotes its block as the file now reads,
+    without the words git removed; a quote of the block as shown still holds."""
+
+    def test_quote_of_the_new_text_is_found(self):
+        page = ('<section class="card file" data-path="plan.md"><div class="md-render">'
+                '<p>The <del>quick</del><ins>slow</ins> fox <strong>jumps</strong>.</p></div></section>')
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / 'review-comments.json'
+            store.write_text(json.dumps({'threads': [
+                {'id': 'edit', 'anchor': {'path': 'plan.md', 'snippet': 'The slow fox jumps.', 'wholeBlock': True},
+                 'messages': [{'author': 'user', 'body': '[Edit]\nThe slow <del>fox </del>jumps.\n[/Edit]'}]},
+                {'id': 'shown', 'anchor': {'path': 'plan.md', 'snippet': 'quickslow fox'},
+                 'messages': [{'author': 'user', 'body': 'why?'}]},
+                {'id': 'gone', 'anchor': {'path': 'plan.md', 'snippet': 'The quick fox jumps.'},
+                 'messages': [{'author': 'user', 'body': 'and this?'}]},
+            ]}))
+            review.reanchor_comments(store, {}, review._page_texts(page))
+            verdicts = {t['id']: t['anchor_status'] for t in json.loads(
+                (Path(tmp) / 'review-reanchor.json').read_text())['threads']}
+        self.assertEqual(verdicts, {'edit': 'ok', 'shown': 'ok', 'gone': 'lost'})
+
+
 class JournalRepoints(unittest.TestCase):
     """A thread the agent repointed in its journal is judged where it now points."""
 

@@ -1,16 +1,28 @@
-// Commit-message editing on a review page — the md viewer's "edit is a
-// comment" model on the review surface (docs/dev/maintainer/md-editing-design.md; marks semantics
-// in agent-threads/md/user-intent.md). The commit section is a frozen render
+// Editing on a review page — the md viewer's "edit is a comment" model on
+// the review surface (docs/dev/maintainer/md-editing-design.md; marks semantics
+// in agent-threads/md/user-intent.md), on the commit message and on the
+// blocks of a markdown file's card (review-comments-design.md, "A markdown
+// file's card is edited as a document is"). Both are frozen renders
 // regenerated from git, so a user edit is a pure suggestion: strike-in-place
 // marks over the rendered text, committed as an [Edit] thread in the review
-// store with a region anchor. The agent amends the commit message; the regen
-// shows the result. Nothing here writes anything — the host's io does.
+// store with a region anchor. The agent amends the commit message, or changes
+// the file; the regen shows the result. Nothing here writes anything — the
+// host's io does.
+//
+// A card shows git's change in place: the words it removed in <del>, the
+// words it added in <ins>. An edit is over the file as it now reads, so while
+// an edit is open on a block, or rests on it, each removed run becomes an
+// empty span that draws its words (inertDeletions): they still show, but no
+// caret, strike or word step reaches them, and no offset counts them. Git's
+// added words stay where they are; striking one asks to drop it.
 //
 // Clicks on the commit blocks (.commit-subject and the .commit-body
 // paragraphs) follow the md viewer's rules (md-editing-design.md "Click,
 // caret and highlight"): a click on a word arms the block for a comment (the
 // comment yellow, no caret), and any character typed then opens a comment on
-// the whole block (io.openBlockComment). A click on the space between two
+// the whole block (io.openBlockComment). On a card's blocks the page arms a
+// word's click itself, as it does all of the prose (web-viewer-preload.js,
+// bindArming); the rest below holds for both. A click on the space between two
 // words, or after the last one, opens the editor with a block caret there,
 // and one on a reopenable edit's own marks reopens it at the click. Over a
 // selection inside one commit block, ⌫ strikes the selection and punctuation
@@ -43,49 +55,282 @@ const {
 const { snapRangeToWords, startsNewWord, HOLD_WORD_MS } = require('./word-snap');
 
 const COMMIT_BLOCK_SEL = '#commit .commit-subject, #commit .commit-body p';
+// A markdown file's card: the blocks of its rendered diff (isEditableBlock
+// narrows these to the ones an edit can be over).
+const DOC_BLOCK_SEL = ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'pre']
+  .map((tag) => `section.file .md-render ${tag}`).join(', ');
+const EDIT_BLOCK_SEL = `${COMMIT_BLOCK_SEL}, ${DOC_BLOCK_SEL}`;
+// Git's marks on a card, the words its change removed and added; the user's
+// own marks carry a class.
+const GIT_DEL = 'del:not(.md-pending-del):not(.md-sent-del)';
+const GIT_INS = 'ins:not(.md-pending-ins):not(.md-sent-ins)';
 const OVERLAY_SEL = '.rv-thread, .rv-quote-thread, .rv-filehdr-thread, .rv-row, '
   + '.rv-compose-row, .rv-quote-compose, .cu-composer, .rv-replybox, .rv-edit-compose';
+// Why erasing words git removed strikes nothing.
+const REMOVED_REASON = 'These words are gone in this change — comment to keep them';
+
+// A card block, as opposed to the commit message's.
+function isDocBlock(block) {
+  return !!block && !block.closest('#commit');
+}
+
+// A block an edit can be over. A card's block must be its file's own (a
+// note beside a :::code slice is the agent's prose, in a section of its
+// own), must hold no blocks of its own (a list item with a nested list or
+// paragraphs is edited in those), must not be a table's, and must have text
+// in the file as it now reads (a block git removed whole has none).
+function isEditableBlock(block) {
+  if (!block || !block.matches || !block.matches(EDIT_BLOCK_SEL)) return false;
+  if (!isDocBlock(block)) return true;
+  const section = block.closest('section[data-path]');
+  if (!section || !section.classList.contains('file')) return false;
+  if (block.closest('table')) return false;
+  if (block.tagName !== 'PRE' && block.querySelector('p, ul, ol, pre, blockquote, table, h1, h2, h3, h4, h5, h6')) return false;
+  return /\S/.test(newSideText(block));
+}
+
+// The editable block a node sits in, or null.
+function editableBlockOf(node) {
+  const el = node && (node.nodeType === 1 ? node : node.parentElement);
+  const block = el && el.closest ? el.closest(EDIT_BLOCK_SEL) : null;
+  return isEditableBlock(block) ? block : null;
+}
+
+// A block's text as the file now reads: without git's removed words. An
+// inert deletion draws its words from an attribute, so holds no text.
+function newSideText(el) {
+  const clone = el.cloneNode(true);
+  clone.querySelectorAll(GIT_DEL).forEach((d) => d.remove());
+  return clone.textContent;
+}
+
+function newSideTextOf(html) {
+  const tmp = document.createElement('div');
+  tmp.innerHTML = html;
+  return newSideText(tmp);
+}
+
+// Git's removed words, out of an edit's reach: each run becomes an empty
+// span that draws them (the page's CSS, ::before from data-text). They hold
+// no text, so the engine's strikes, word steps and offsets pass over them,
+// and the line does not reflow under the click that opened the edit.
+function inertDeletions(block) {
+  for (const del of Array.from(block.querySelectorAll(GIT_DEL))) {
+    const span = document.createElement('span');
+    span.className = 'rv-git-del';
+    span.setAttribute('data-text', del.textContent);
+    del.replaceWith(span);
+  }
+}
+
+// Marked HTML as the envelope reads it: git's additions are the file's text
+// like the rest, and its removals are not in it.
+function withoutGitMarks(html) {
+  const tmp = document.createElement('div');
+  tmp.innerHTML = html;
+  tmp.querySelectorAll(`${GIT_DEL}, .rv-git-del`).forEach((d) => d.remove());
+  for (const ins of Array.from(tmp.querySelectorAll(GIT_INS))) ins.replaceWith(...Array.from(ins.childNodes));
+  return tmp.innerHTML;
+}
 
 // Text offset of (node, offset) within root, and back — the minimal caret
 // bookkeeping the session needs (undo restore, entry-caret placement). The md
-// viewer has a richer shared model; commit blocks are plain text, so a bare
-// text-node walk is exact.
+// viewer has a richer shared model. Offsets count the block's text as the
+// file now reads, so a spot found before git's removed words went inert
+// (a click's) is the same spot after; a spot inside them is where they stand.
 function textOffsetIn(root, node, offset) {
-  if (node && node.nodeType === 1) {
-    // Element position: the boundary before its offset-th child.
-    let acc = 0;
-    const kids = node.childNodes;
-    for (let i = 0; i < Math.min(offset, kids.length); i++) acc += kids[i].textContent.length;
-    return textOffsetInPrefix(root, node) + acc;
-  }
-  const SHOW_TEXT = (window.NodeFilter && window.NodeFilter.SHOW_TEXT) || 4;
-  const walker = document.createTreeWalker(root, SHOW_TEXT, null);
-  let sum = 0; let n;
-  while ((n = walker.nextNode())) {
-    if (n === node) return sum + offset;
-    sum += n.data.length;
-  }
-  return sum;
-}
-
-// Total text length of everything before `el` inside root.
-function textOffsetInPrefix(root, el) {
   const r = document.createRange();
-  r.selectNodeContents(root);
-  try { r.setEndBefore(el); } catch { return 0; }
-  return r.toString().length;
+  try {
+    r.setStart(root, 0);
+    r.setEnd(node, offset);
+  } catch {
+    return 0;
+  }
+  const frag = r.cloneContents();
+  frag.querySelectorAll(GIT_DEL).forEach((d) => d.remove());
+  return frag.textContent.length;
 }
 
-function caretAt(root, offset) {
+// The text position at `offset`. Where two text nodes meet, a caret goes
+// to the start of the later, where the next character is typed beside
+// (the engine's caretAtScreenOffset), and a range's end (`end`) to the end
+// of the earlier, so it takes in no node it does not reach.
+function caretAt(root, offset, end = false) {
   const SHOW_TEXT = (window.NodeFilter && window.NodeFilter.SHOW_TEXT) || 4;
   const walker = document.createTreeWalker(root, SHOW_TEXT, null);
   let remaining = Math.max(0, offset); let n; let lastNode = null;
   while ((n = walker.nextNode())) {
+    if (n.parentElement && n.parentElement.closest(GIT_DEL)) continue;
     lastNode = n;
-    if (remaining <= n.data.length) return { node: n, offset: remaining };
+    if (end ? remaining <= n.data.length : remaining < n.data.length) return { node: n, offset: remaining };
     remaining -= n.data.length;
   }
   return lastNode ? { node: lastNode, offset: lastNode.data.length } : null;
+}
+
+// The words of a card block's heading: the nearest heading before it in its
+// run of the card, as a quote comment names it (comment-ui.js,
+// nearestHeading).
+function headingBefore(block) {
+  const root = block.closest('.md-render');
+  if (!root) return '';
+  const FOLLOWING = (window.Node && window.Node.DOCUMENT_POSITION_FOLLOWING) || 4;
+  let best = '';
+  for (const h of root.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
+    if (h === block || !(h.compareDocumentPosition(block) & FOLLOWING)) break;
+    best = normWS(h.textContent);
+  }
+  return best;
+}
+
+// Marks an edit's segments onto a card block whose text reads as the edit's
+// original (its text and struck runs), keeping the block's inline markup:
+// each struck run is wrapped where it stands, one <del> per text node it
+// crosses, and each insertion goes in where it was typed. Spaces are
+// elastic, as normWS compares them. False, with the block untouched, when
+// the text does not line up. (The md viewer's decorateMergedIntoBlock does
+// the same for a document, with its rules for headings and table cells.)
+function markSegmentsInPlace(block, segments, pending) {
+  const SHOW_TEXT = (window.NodeFilter && window.NodeFilter.SHOW_TEXT) || 4;
+  const insClass = pending ? 'md-pending-ins' : 'md-sent-ins';
+  // The block's text nodes, each with its start: the text it held before
+  // any mark went in, so an insertion made here is not counted.
+  const walk = () => {
+    const nodes = [];
+    const walker = document.createTreeWalker(block, SHOW_TEXT, null);
+    let n;
+    let acc = 0;
+    while ((n = walker.nextNode())) {
+      if (n.parentElement && n.parentElement.closest(`ins.${insClass}`)) continue;
+      nodes.push({ node: n, start: acc });
+      acc += n.data.length;
+    }
+    return nodes;
+  };
+  const before = walk();
+  const text = before.map((t) => t.node.data).join('');
+  const original = segments.filter((s) => s.kind !== 'ins').map((s) => s.text).join('');
+  const toText = offsetMap(original, text);
+  if (!toText) return false;
+  // A boundary in the block's text as (node, offset). Between two nodes,
+  // the one nearer the block holds it, so an insertion beside a bold word
+  // is not made bold; of two as near, the earlier. Never a strike's, or the
+  // insertion would read struck.
+  const depth = (t) => {
+    let d = t.parentElement && t.parentElement.closest('del.md-pending-del, del.md-sent-del') ? 1000 : 0;
+    for (let e = t.parentNode; e && e !== block; e = e.parentNode) d += 1;
+    return d;
+  };
+  const pointAt = (nodes, at) => {
+    let found = null;
+    for (const { node, start } of nodes) {
+      if (at < start || at > start + node.data.length) continue;
+      if (!found || depth(node) < depth(found.node)) found = { node, offset: at - start };
+    }
+    return found;
+  };
+  // What to do, in the text's offsets; done from the end back, so what one
+  // does leaves every earlier offset where it was.
+  const ops = [];
+  let o = 0;
+  for (const seg of segments) {
+    if (seg.kind === 'ins') {
+      if (seg.text) ops.push({ kind: 'ins', at: toText.start(o), text: seg.text, order: ops.length });
+      continue;
+    }
+    const end = o + seg.text.length;
+    if (seg.kind === 'del' && seg.text) ops.push({ kind: 'del', from: toText.start(o), to: toText.end(end), order: ops.length });
+    o = end;
+  }
+  const at = (op) => (op.kind === 'ins' ? op.at : op.from);
+  ops.sort((a, b) => at(b) - at(a) || b.order - a.order);
+  const made = [];
+  try {
+    for (const op of ops) {
+      const nodes = walk();
+      if (op.kind === 'ins') {
+        const p = pointAt(nodes, op.at);
+        if (!p) throw new Error('unplaced');
+        const ins = document.createElement('ins');
+        ins.className = insClass;
+        ins.textContent = op.text;
+        const r = document.createRange();
+        r.setStart(p.node, p.offset);
+        r.collapse(true);
+        r.insertNode(ins);
+        made.push(ins);
+        continue;
+      }
+      // A strike: within each text node it crosses, from the last back.
+      for (let i = nodes.length - 1; i >= 0; i--) {
+        const { node, start } = nodes[i];
+        const a = Math.max(op.from, start);
+        const b = Math.min(op.to, start + node.data.length);
+        if (b <= a) continue;
+        let mid = node;
+        if (b - start < mid.data.length) mid.splitText(b - start);
+        if (a > start) mid = mid.splitText(a - start);
+        const del = document.createElement('del');
+        del.className = pending ? 'md-pending-del' : 'md-sent-del';
+        mid.parentNode.insertBefore(del, mid);
+        del.appendChild(mid);
+        made.push(del);
+      }
+    }
+  } catch {
+    for (const el of made.reverse()) {
+      if (!el.parentNode) continue;
+      if (el.tagName === 'DEL') el.replaceWith(...Array.from(el.childNodes));
+      else el.remove();
+    }
+    block.normalize();
+    return false;
+  }
+  return true;
+}
+
+// Offsets in `from` mapped to offsets in `to`, two texts that read the same
+// once their runs of white space are one space and their ends are trimmed:
+// { start(k), end(k) }, a boundary where a span starts and where one ends.
+// Null when they do not read the same.
+function offsetMap(from, to) {
+  if (from === to) return { start: (k) => k, end: (k) => k };
+  const a = collapsed(from);
+  const b = collapsed(to);
+  if (a.text !== b.text) return null;
+  const last = b.text.length;
+  const endOf = b.from.length ? b.from[b.from.length - 1] + 1 : 0;
+  return {
+    // Before the character the boundary's collapsed place stands on.
+    start: (k) => { const m = a.at[k]; return m < last ? b.from[m] : endOf; },
+    // After the last character before it.
+    end: (k) => { const m = a.at[k]; return m > 0 ? b.from[m - 1] + 1 : (b.from.length ? b.from[0] : 0); },
+  };
+}
+
+// A text with runs of white space made one space and its ends trimmed:
+// the text, `at[k]` the collapsed place of the original's boundary k, and
+// `from[m]` the original index of collapsed character m.
+function collapsed(s) {
+  let text = '';
+  const at = [];
+  const from = [];
+  for (let k = 0; k < s.length; k++) {
+    at.push(text.length);
+    if (/\s/.test(s[k])) {
+      if (text && text[text.length - 1] !== ' ') { text += ' '; from.push(k); }
+    } else {
+      text += s[k];
+      from.push(k);
+    }
+  }
+  at.push(text.length);
+  if (text.endsWith(' ')) {
+    text = text.slice(0, -1);
+    from.pop();
+    for (let k = 0; k < at.length; k++) at[k] = Math.min(at[k], text.length);
+  }
+  return { text, at, from };
 }
 
 function setCaret(root, offset) {
@@ -112,6 +357,7 @@ function createCommitEditController(io) {
   //   sendLabel(revisitThreadId|null) -> string,   // null = this edit is new
   //   threadNeedsSend(thread) -> bool,   // pending (amber) vs sent (slate) marks
   //   threadWhollyUnsent(thread) -> bool, // gate for revisit/dissolve-discard
+  //   hostArmedBlock() -> Element|null,  // the card block the page armed (bindArming)
   //   onToast(msg),
   //   platform,
   // }
@@ -133,8 +379,14 @@ function createCommitEditController(io) {
 
   const engine = createMarkEngine({ beforeMutate: () => pushUndo() });
 
-  function commitBlocks() {
-    return Array.from(document.querySelectorAll(COMMIT_BLOCK_SEL));
+  // The blocks an edit anchored to `path` can be on: the commit message's,
+  // or the editable blocks of that file's cards.
+  function blocksFor(path) {
+    if (!path || path === '(commit message)') return Array.from(document.querySelectorAll(COMMIT_BLOCK_SEL));
+    return Array.from(document.querySelectorAll(DOC_BLOCK_SEL)).filter((b) => {
+      const section = b.closest('section[data-path]');
+      return section && section.getAttribute('data-path') === path && isEditableBlock(b);
+    });
   }
 
   function disarm() {
@@ -148,29 +400,38 @@ function createCommitEditController(io) {
   let blockComment = null;
 
   // The gap under (x, y) as a text offset: just before the space between two
-  // words, or after the block's last word. Null elsewhere.
+  // words, or after the block's last word. Null elsewhere, and on a space
+  // between words git removed: the file has no such spot.
   function gapOffsetIn(block, x, y) {
     const gap = gapCharAtPoint(block, x, y);
-    if (gap) return textOffsetIn(block, gap.node, gap.index);
+    if (gap) {
+      const el = gap.node.parentElement;
+      return el && el.closest(GIT_DEL) ? null : textOffsetIn(block, gap.node, gap.index);
+    }
     const end = blockEndAtPoint(block, x, y);
     return end ? textOffsetIn(block, end.node, end.offset) : null;
   }
 
   // ——— arming: a click on a commit block's words arms it for a comment ———
+  // On a card's block a word's click is the page's: it arms the block as it
+  // does the rest of the prose. Here only a gap or a mark of the user's own,
+  // which open the editor.
   function onDocClick(event) {
     if (session) return; // session has its own click-away handling
     const t = event.target;
     if (!t || !t.closest) { disarm(); return; }
     if (t.closest(OVERLAY_SEL)) return; // clicks in overlay UI never disarm-toggle
     blockComment = null;
-    const block = t.closest(COMMIT_BLOCK_SEL);
+    const block = editableBlockOf(t);
     if (!block) { disarm(); return; }
+    const doc = isDocBlock(block);
     const sel = window.getSelection && window.getSelection();
-    if (sel && !sel.isCollapsed && String(sel)) { disarm(); armed = { block }; return; } // the selection is the target
+    if (sel && !sel.isCollapsed && String(sel)) { disarm(); if (!doc) armed = { block }; return; } // the selection is the target
     // A block whose sent edit awaits the agent takes comments only: a click
     // anywhere on it, a gap or a mark included, arms it for one.
     if (sealedReason(block)) {
       disarm();
+      if (doc) return;
       armed = { block };
       block.classList.add('rv-edit-armed');
       return;
@@ -187,6 +448,8 @@ function createCommitEditController(io) {
     if (onMark || gapAt != null) {
       openSession(block, null, gapAt != null ? gapAt : at, null);
       if (session) {
+        // A link beside the gap is text here, as everywhere in the prose.
+        if (t.closest('a[href]')) event.preventDefault();
         if (gapAt != null) {
           session.gapOpened = true;
           showGapCaret(gapAt);
@@ -196,6 +459,7 @@ function createCommitEditController(io) {
         return;
       }
     }
+    if (doc) return;
     armed = { block };
     block.classList.add('rv-edit-armed');
   }
@@ -220,19 +484,20 @@ function createCommitEditController(io) {
       return;
     }
 
-    // Selection inside ONE commit block: ⌫ strikes it as an edit; punctuation
-    // or Space types over it. Letters and digits are the page's: its quote
-    // comment takes the selection.
+    // Selection inside ONE editable block: ⌫ strikes it as an edit;
+    // punctuation or Space types over it. Letters and digits are the page's:
+    // its quote comment takes the selection.
     const sel = window.getSelection && window.getSelection();
     if (sel && !sel.isCollapsed && String(sel)) {
       const k = event.key;
       if (isEditEntryKey(event) && (k === 'Backspace' || k === 'Delete' || (typeof k === 'string' && [...k].length === 1))) {
         const range = sel.rangeCount ? sel.getRangeAt(0) : null;
-        const block = range && enclosingCommitBlock(range.commonAncestorContainer);
+        const block = range && editableBlockOf(range.commonAncestorContainer);
         if (block && block.contains(range.startContainer) && block.contains(range.endContainer)) {
           // On a sealed block every character is the quote comment's, and
-          // erasing says why it strikes nothing.
-          const sealed = sealedReason(block);
+          // erasing says why it strikes nothing. So it is on words git
+          // removed, which the file no longer has.
+          const sealed = sealedReason(block) || (onlyRemoved(range) ? REMOVED_REASON : '');
           if (sealed && k !== 'Backspace' && k !== 'Delete') return;
           event.preventDefault();
           event.stopPropagation();
@@ -245,7 +510,17 @@ function createCommitEditController(io) {
     }
 
     // An armed block holds no caret: every typed character opens a comment on
-    // the whole block. Erasing on a sealed one says why it strikes nothing.
+    // the whole block. Erasing on a sealed one says why it strikes nothing;
+    // a card's block is armed by the page, and only that is said here.
+    const hostArmed = !armed && io.hostArmedBlock ? editableBlockOf(io.hostArmedBlock()) : null;
+    if (hostArmed && (event.key === 'Backspace' || event.key === 'Delete') && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      const sealed = sealedReason(hostArmed);
+      if (sealed && io.onToast) {
+        event.preventDefault();
+        io.onToast(sealed);
+      }
+      return;
+    }
     if (!armed || !armed.block || !document.body.contains(armed.block)) return;
     if ((event.key === 'Backspace' || event.key === 'Delete') && !event.metaKey && !event.ctrlKey && !event.altKey) {
       const sealed = sealedReason(armed.block);
@@ -265,9 +540,15 @@ function createCommitEditController(io) {
     }
   }
 
-  function enclosingCommitBlock(node) {
-    const el = node && (node.nodeType === 1 ? node : node.parentElement);
-    return el && el.closest ? el.closest(COMMIT_BLOCK_SEL) : null;
+  // Whether a range holds only words git removed: none of the file's text.
+  function onlyRemoved(range) {
+    const anc = range.commonAncestorContainer;
+    const el = anc && (anc.nodeType === 1 ? anc : anc.parentElement);
+    if (el && el.closest && el.closest(GIT_DEL)) return true;
+    const frag = range.cloneContents();
+    if (!frag.querySelector(GIT_DEL)) return false;
+    frag.querySelectorAll(GIT_DEL).forEach((d) => d.remove());
+    return !/\S/.test(frag.textContent);
   }
 
   // ——— the edit session ———
@@ -316,12 +597,6 @@ function createCommitEditController(io) {
     syncToComment();
   }
 
-  function cleanTextOf(html) {
-    const tmp = document.createElement('div');
-    tmp.innerHTML = html;
-    return tmp.textContent;
-  }
-
   // entryText: a comment's words moving in by To edit; they enter as those
   // keystrokes would have (over the selection, or at the caret).
   // A block whose edit is sent takes comments only until the agent answers
@@ -347,12 +622,20 @@ function createCommitEditController(io) {
     disarm();
     if (io.onEditStart) io.onEditStart(); // host disarms its quote and highlight
     block.normalize();
+    // The selection's ends survive git's removed words going inert, carried
+    // across as offsets in the file's text (an end inside them lands where
+    // they stand); a block with none keeps its range as it is.
+    const carried = entrySelection && block.querySelector(GIT_DEL) ? {
+      start: textOffsetIn(block, entrySelection.startContainer, entrySelection.startOffset),
+      end: textOffsetIn(block, entrySelection.endContainer, entrySelection.endOffset),
+    } : null;
+    let entryRange = entrySelection && !carried ? entrySelection.cloneRange() : null;
     session = {
       block,
       revisit,
       baseHtml: block.innerHTML, // Esc target: for a revisit, the marked state
       cleanHtml: revisit ? revisit.cleanHtml : block.innerHTML,
-      origText: revisit ? cleanTextOf(revisit.cleanHtml) : block.textContent,
+      origText: revisit ? newSideTextOf(revisit.cleanHtml) : newSideText(block),
       note: revisit ? (revisit.note || '') : '',
       undoStack: [],
       redoStack: [],
@@ -370,11 +653,21 @@ function createCommitEditController(io) {
       revisitInfo.delete(block);
       block.classList.remove('rv-edit-decorated', 'rv-edit-pending', 'rv-edit-revisitable');
     }
+    inertDeletions(block);
+    if (carried) {
+      const a = caretAt(block, carried.start);
+      const b = caretAt(block, carried.end, true);
+      if (a && b) {
+        entryRange = document.createRange();
+        entryRange.setStart(a.node, a.offset);
+        entryRange.setEnd(b.node, b.offset);
+      }
+    }
     session.unwire = wireSurface(block);
     refreshGapHover(); // the pointer turns amber over all of the block
     attachStrip(session, block);
     try { block.focus({ preventScroll: true }); } catch {}
-    enterSession(session, block, entryEvent, caretOffset, entrySelection, entryText);
+    enterSession(session, block, entryEvent, caretOffset, entryRange, entryText);
     syncToComment();
   }
 
@@ -719,7 +1012,7 @@ function createCommitEditController(io) {
       letter.setEnd(node, at + 1);
       const box = letter.getBoundingClientRect();
       if (x < box.left - 1 || x > box.right + 1) continue;
-      const word = snapRangeToWords(letter, enclosingCommitBlock);
+      const word = snapRangeToWords(letter, editableBlockOf);
       if (!word) return false;
       const sel = window.getSelection();
       sel.removeAllRanges();
@@ -795,7 +1088,7 @@ function createCommitEditController(io) {
   function clearGapCaret() {
     const open = !!(session && session.gapCaret);
     if (session) session.gapCaret = null;
-    for (const el of document.querySelectorAll('#commit .md-gap-caret')) unmarkGapCaret(el);
+    for (const el of document.querySelectorAll('.md-gap-caret')) unmarkGapCaret(el);
     return open;
   }
 
@@ -849,7 +1142,7 @@ function createCommitEditController(io) {
     let range = null;
     if (struck && entrySelection) {
       const a = caretAt(block, entrySelection.start);
-      const b = caretAt(block, entrySelection.end);
+      const b = caretAt(block, entrySelection.end, true);
       if (a && b) {
         range = document.createRange();
         range.setStart(a.node, a.offset);
@@ -861,14 +1154,16 @@ function createCommitEditController(io) {
     if (io.openBlockComment) io.openBlockComment(block, text, range, undefined, startedAt);
   }
 
-  // The commit block a quote can become an edit in: a selection inside one
-  // block. A comment on a whole armed block has nowhere to edit at.
-  // The commit block a range lies in, when an edit can take it: not one
-  // being commented on, and not a sealed one (it takes comments only).
+  // The block a quote can become an edit in: a selection inside one block.
+  // A comment on a whole armed block has nowhere to edit at.
+  // The block a range lies in, when an edit can take it: not one being
+  // commented on, not a sealed one (it takes comments only), and not where
+  // the range holds only words git removed.
   function blockForRange(range) {
     if (!range) return null;
-    const a = enclosingCommitBlock(range.startContainer);
-    if (!a || a !== enclosingCommitBlock(range.endContainer) || a === blockComment || sealedReason(a)) return null;
+    const a = editableBlockOf(range.startContainer);
+    if (!a || a !== editableBlockOf(range.endContainer) || a === blockComment || sealedReason(a)) return null;
+    if (onlyRemoved(range)) return null;
     return a;
   }
 
@@ -907,7 +1202,7 @@ function createCommitEditController(io) {
         try { el = document.elementFromPoint(p.x, p.y); } catch {}
       }
       el = el || p.el;
-      const block = el && el.closest ? el.closest(COMMIT_BLOCK_SEL) : null;
+      const block = editableBlockOf(el);
       const editable = block && (!block.classList.contains('rv-edit-decorated') || revisitInfo.has(block));
       const editsOn = !!session && block === session.block;
       document.body.classList.toggle('rv-gap-hover', !!(editsOn || (editable && gapOffsetIn(block, p.x, p.y) != null)));
@@ -920,7 +1215,7 @@ function createCommitEditController(io) {
     clearGapCaret();
     settleGapInsertions(sess.block);
     const hasMarks = !!sess.block.querySelector('del.md-pending-del, ins.md-pending-ins');
-    const serialized = hasMarks ? serializeMarkedBlock(sess.block) : '';
+    const serialized = hasMarks ? withoutGitMarks(serializeMarkedBlock(sess.block)) : '';
     const inner = hasMarks ? overlayToEnvelope(serialized) : '';
     const marked = /<del>|<ins>/.test(inner);
     if (!marked) {
@@ -945,13 +1240,7 @@ function createCommitEditController(io) {
     const write = sess.revisit
       ? io.updateEditThread({ threadId: sess.revisit.threadId, body, note, alsoSend: !!alsoSend, toPrompt, ...begun })
       : io.addEditThread({
-          anchor: {
-            path: '(commit message)',
-            snippet: normWS(sess.origText).slice(0, 600),
-            context: '',
-            wholeBlock: true,
-            heading: 'Commit message',
-          },
+          anchor: anchorFor(sess.block, sess.origText),
           body, note, alsoSend: !!alsoSend, toPrompt, ...begun,
         });
     Promise.resolve(write).then((res) => {
@@ -961,10 +1250,29 @@ function createCommitEditController(io) {
     });
   }
 
+  // A new edit's anchor: the whole block it marks, quoted as the file (or
+  // the commit message) now reads.
+  function anchorFor(block, origText) {
+    const snippet = normWS(origText).slice(0, 600);
+    if (!isDocBlock(block)) {
+      return { path: '(commit message)', snippet, context: '', wholeBlock: true, heading: 'Commit message' };
+    }
+    const section = block.closest('section[data-path]');
+    return {
+      path: section ? section.getAttribute('data-path') : '',
+      snippet,
+      context: '',
+      wholeBlock: true,
+      heading: headingBefore(block),
+    };
+  }
+
   // ——— rendering stored edit threads in place ———
-  // An unfinished [Edit] thread whose original text still matches a commit
-  // block re-strikes that block: text+del segments must reproduce the block
-  // verbatim (commit blocks are plain text, so the reconstruction is exact).
+  // An unfinished [Edit] thread whose original text still matches a block of
+  // its path re-strikes that block. A commit block is plain text, so its
+  // text+del segments reproduce it verbatim; a card's block keeps its inline
+  // markup and git's added words, its removed words gone inert, with the
+  // marks put in where they stand (markSegmentsInPlace).
   // Pending (un-sent) edits wear the amber/rose marks; sent ones slate.
   function decorateEditThreads(threads) {
     for (const [el, html] of decorated) {
@@ -974,7 +1282,6 @@ function createCommitEditController(io) {
     decorated.clear();
     decoratedState = new Map();
     revisitInfo.clear();
-    const blocks = commitBlocks();
     for (const t of (threads || [])) {
       if (threadHasBeenAnswered(t)) continue;
       if (t.anchor_status === 'lost') continue;
@@ -985,26 +1292,34 @@ function createCommitEditController(io) {
       const original = parsed.segments
         .filter((s) => s.kind !== 'ins')
         .map((s) => s.text).join('');
-      const block = blocks.find((b) => !decorated.has(b)
+      const block = blocksFor(t.anchor && t.anchor.path).find((b) => !decorated.has(b)
         && (!session || session.block !== b)
-        && normWS(b.textContent) === normWS(original));
+        && normWS(newSideText(b)) === normWS(original));
       if (!block) continue;
       const cleanHtml = block.innerHTML;
-      decorated.set(block, cleanHtml);
       const pending = !io.threadNeedsSend || io.threadNeedsSend(t);
       const userOnly = (t.messages || []).every((m) => (m.author || 'user') === 'user');
-      block.textContent = '';
-      for (const seg of parsed.segments) {
-        if (seg.kind === 'text') block.append(document.createTextNode(seg.text));
-        else {
-          const el = document.createElement(seg.kind === 'del' ? 'del' : 'ins');
-          el.className = seg.kind === 'del'
-            ? (pending ? 'md-pending-del' : 'md-sent-del')
-            : (pending ? 'md-pending-ins' : 'md-sent-ins');
-          el.textContent = seg.text;
-          block.appendChild(el);
+      if (isDocBlock(block)) {
+        inertDeletions(block);
+        if (!markSegmentsInPlace(block, parsed.segments, pending)) {
+          block.innerHTML = cleanHtml; // the card carries the edit's diff instead
+          continue;
+        }
+      } else {
+        block.textContent = '';
+        for (const seg of parsed.segments) {
+          if (seg.kind === 'text') block.append(document.createTextNode(seg.text));
+          else {
+            const el = document.createElement(seg.kind === 'del' ? 'del' : 'ins');
+            el.className = seg.kind === 'del'
+              ? (pending ? 'md-pending-del' : 'md-sent-del')
+              : (pending ? 'md-pending-ins' : 'md-sent-ins');
+            el.textContent = seg.text;
+            block.appendChild(el);
+          }
         }
       }
+      decorated.set(block, cleanHtml);
       block.classList.add('rv-edit-decorated', pending ? 'rv-edit-pending' : 'rv-edit-waiting');
       // Pending and wholly the user's → clicking back in re-enters the edit.
       // The note seeds only from the two-message shape (envelope + note);
@@ -1049,7 +1364,10 @@ function createCommitEditController(io) {
     send: (opts) => { if (!session) return false; commit(true, opts || {}); return true; },
     blockForRange,
     editFromComment,
+    // The page opened a comment on all of a card block it armed: that
+    // comment offers no To edit, as one on an armed commit block does not.
+    commentingOn: (block) => { blockComment = block || null; },
   };
 }
 
-module.exports = { createCommitEditController, COMMIT_BLOCK_SEL };
+module.exports = { createCommitEditController, COMMIT_BLOCK_SEL, newSideText };
