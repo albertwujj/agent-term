@@ -1524,6 +1524,7 @@ function createMarkdownViewer({
     // must not move because a spacer above it was recomputed.
     keepSpacerByKey: new Map(),
     replyDrafts: new Map(), // thread id → reply text typed and clicked away (rests as a row in the card)
+    replyStartedAt: new Map(), // thread id → when its reply draft was begun (unseenRepliesOn)
     resolvedExpanded: new Set(), // block anchorIds whose resolved history is unfolded to lines
     expandedThreads: new Set(), // thread ids opened from a resolved/waiting line into a full card
     foldedFresh: new Set(), // thread ids whose new answer was folded by hand (answerShowsCard)
@@ -3318,6 +3319,7 @@ function createMarkdownViewer({
       state.threadStore = data;
       syncChangeAgeToStoreTurn(data);
       noteSessionTurn(data);
+      noteRepliesShown(data);
       // The agent's new words are new content; the first read after an open
       // only sets the baseline.
       const marks = agentMarks(data);
@@ -3373,6 +3375,76 @@ function createMarkdownViewer({
     state.agentMarks = agentMarks(data);
     syncChangeAgeToStoreTurn(data);
     noteSessionTurn(data);
+    noteRepliesShown(data);
+  }
+
+  // ——— What you had seen of the agent's replies when you began a message ———
+  // A message you send carries the threads on its block whose reply you had
+  // not seen when you began it (`unseen_replies`, agent-threads format.md),
+  // so the agent does not read it as an answer to words it never showed
+  // you. When each of the agent's messages was first shown is when the
+  // viewer first held it: it shows a reply by its block as soon as it holds
+  // it. Both times are this window's clock, never the agent's.
+  const replyShownAt = new Map(); // thread id + the message's ts and length → ms
+  const replyKey = (thread, m) => `${thread.id}|${m.ts}|${String(m.body || '').length}`;
+  function noteRepliesShown(store) {
+    const now = Date.now();
+    for (const t of (store && Array.isArray(store.threads) ? store.threads : [])) {
+      if (!t || !t.id) continue;
+      for (const m of (Array.isArray(t.messages) ? t.messages : [])) {
+        if (m && m.author === 'agent' && !replyShownAt.has(replyKey(t, m))) replyShownAt.set(replyKey(t, m), now);
+      }
+    }
+  }
+
+  // What a thread is on: its block, and in a table the cell it names (none
+  // for one on the whole table). Null when it is not placed.
+  function threadUnit(thread) {
+    const target = resolveThreadTarget(state.article, thread);
+    if (!target) return null;
+    const cell = target.tagName === 'TABLE' ? cellIndexOf(target, threadCellIn(target, thread)) : null;
+    return { anchorId: getAnchorIdForTarget(target), cell };
+  }
+
+  // One block, and in a table one cell unless either is the whole table's.
+  function sameUnit(a, b) {
+    return !!a && !!b && !!a.anchorId && a.anchorId === b.anchorId && (!a.cell || !b.cell || sameCell(a.cell, b.cell));
+  }
+
+  // The threads on `unit` whose reply you had not seen when you began a
+  // message at `startedAt`: sent to the agent before then, and either not
+  // answered where you could see it by then, or answered again since.
+  // A reply's own thread counts wherever it is placed (`own`).
+  function unseenRepliesOn(unit, startedAt, { own = null } = {}) {
+    const store = state.threadStore;
+    if ((!unit && !own) || !Number.isFinite(startedAt) || !store || !Array.isArray(store.threads)) return [];
+    const out = [];
+    for (const t of store.threads) {
+      const msgs = t && Array.isArray(t.messages) ? t.messages : [];
+      const sent = msgs.filter((m) => m && m.author === 'user' && m.turn != null && Number.isFinite(m.ts) && m.ts < startedAt);
+      if (!sent.length) continue;
+      const lastSent = Math.max(...sent.map((m) => m.ts));
+      // The agent's words since your last message on it, by when they showed.
+      const shown = msgs.filter((m) => m && m.author === 'agent')
+        .map((m) => replyShownAt.get(replyKey(t, m)))
+        .filter((at) => Number.isFinite(at) && at > lastSent);
+      if (shown.some((at) => at < startedAt) && !shown.some((at) => at >= startedAt)) continue;
+      if (t.id === own || sameUnit(threadUnit(t), unit)) out.push(t.id);
+    }
+    return out;
+  }
+
+  // A payload with its stamp, when there is one to carry.
+  function withUnseen(payload, ids) {
+    return ids && ids.length ? { ...payload, unseen: ids } : payload;
+  }
+
+  // A reply's: the threads on its thread's block, its own among them, whose
+  // reply you had not seen when you began it.
+  function replyUnseen(threadId) {
+    const store = state.threadStore;
+    const thread = store && Array.isArray(store.threads) ? store.threads.find((t) => t && t.id === threadId) : null;
+    return thread ? unseenRepliesOn(threadUnit(thread), state.replyStartedAt.get(threadId), { own: threadId }) : [];
   }
 
   // The store's turn, and the time, when this window first read each
@@ -5746,6 +5818,7 @@ function createMarkdownViewer({
     clearMarkdownChangeHighlightState();
     closeThreadReply({ render: false });
     state.replyDrafts.clear();
+    state.replyStartedAt.clear();
     state.threadStore = null;
     state.threadStoreSig = '';
     state.agentMarks = null;
@@ -5869,6 +5942,8 @@ function createMarkdownViewer({
       id: existing && Number.isFinite(existing.id) ? existing.id : ++state.nextCommentId,
       // Authoring order — the id sequence already is it, no clock needed.
       createdAt: existing && Number.isFinite(existing.createdAt) ? existing.createdAt : state.nextCommentId,
+      // When it was begun, on this window's clock (unseenRepliesOn).
+      startedAt: existing && Number.isFinite(existing.startedAt) ? existing.startedAt : Date.now(),
       anchorId,
       endAnchorId,
       target,
@@ -6873,7 +6948,7 @@ function createMarkdownViewer({
     return null;
   }
 
-  function openRenderedEditor(target, range, blockSource, entryEvent, clickCaret, entrySelection, entryText = null) {
+  function openRenderedEditor(target, range, blockSource, entryEvent, clickCaret, entrySelection, entryText = null, startedAt = null) {
     // The block's original text: struck text is still the document's, an
     // insertion is not. A revisit whose marks are all taken back is this
     // text again, so it commits to no edit.
@@ -6901,6 +6976,10 @@ function createMarkdownViewer({
       cell,
       key,
       note: existing ? (existing.note || '') : '',
+      // When the edit was begun (unseenRepliesOn): a reopened one, when it
+      // first was; a comment turned edit, when the comment was.
+      startedAt: Number.isFinite(startedAt) ? startedAt
+        : (existing && Number.isFinite(existing.startedAt) ? existing.startedAt : Date.now()),
       // What To comment needs: a block with no earlier edit converts back, and
       // a selection struck at entry converts back to a comment on it.
       fresh: !existing,
@@ -7213,6 +7292,7 @@ function createMarkdownViewer({
     const { anchorId } = session;
     // Words typed into a table go to a comment on the cell they were typed in.
     const cellIndex = session.cell;
+    const { startedAt } = session;
     revertBlockEditor();
     const article = pane === 'right' ? state.secondaryArticle : state.article;
     const target = article && getArticleAnchorById(article, anchorId);
@@ -7224,7 +7304,7 @@ function createMarkdownViewer({
     } else {
       armBlock(target, { cell: cellAt(target, cellIndex) });
     }
-    return openCommentCard(text);
+    return openCommentCard(text, { startedAt });
   }
 
   // Why a block refuses the in-place editor, as its toast line; '' when it
@@ -7241,10 +7321,22 @@ function createMarkdownViewer({
     return '';
   }
 
+  // Why a target, with the selection on it, takes comments only (a block or
+  // cell whose sent edit awaits the agent, an image block), or ''. There a
+  // selection is armed as a clicked block is: every key typed comments,
+  // and the comment card offers no To edit.
+  function commentsOnlyReason(target, selection = state.activeSelection) {
+    if (!target) return '';
+    return blockEditBlockedReason(target, cellAt(target, entryCellOf(target, null, null, selection, null)));
+  }
+  function takesCommentsOnly(target, selection) {
+    return !!commentsOnlyReason(target, selection);
+  }
+
   // entryText: a comment card switching to an edit hands its typed text in
   // here; it enters the block exactly as those keystrokes would have, had the
   // first one been an editing key (see openRenderedEditor).
-  function openBlockEditor(target, entryEvent, { entryText = null, caret = null } = {}) {
+  function openBlockEditor(target, entryEvent, { entryText = null, caret = null, startedAt = null } = {}) {
     if (state.editing || !target) return;
     // A virtual-drag selection has no live DOM range — it exists only in the
     // armed record, which the target clear below wipes. Carry it in by hand.
@@ -7263,7 +7355,7 @@ function createMarkdownViewer({
     // (bold, links, lists) strike like prose. There is no source-textarea
     // fallback; the source is never touched.
     const blockSource = blockSourceForRange(range);
-    openRenderedEditor(target, range, blockSource, entryEvent, caret, entrySelection, entryText);
+    openRenderedEditor(target, range, blockSource, entryEvent, caret, entrySelection, entryText, startedAt);
   }
 
   function commitBlockEditor() {
@@ -7293,7 +7385,7 @@ function createMarkdownViewer({
       } else {
         html = buildDerivedOverlayHtml(session);
       }
-      if (anchorId && html) state.blockOverlays.set(anchorId, { anchorId, cell: null, html, note });
+      if (anchorId && html) state.blockOverlays.set(anchorId, { anchorId, cell: null, html, note, startedAt: session.startedAt });
       else if (anchorId) state.blockOverlays.delete(anchorId);
     }
     reapplyEditDecorations();
@@ -7320,7 +7412,10 @@ function createMarkdownViewer({
       const key = editKey(anchorId, index);
       const before = state.blockOverlays.get(key);
       const mine = sameCell(index, session.cell);
-      state.blockOverlays.set(key, { anchorId, cell: index, html, note: mine ? note : ((before && before.note) || '') });
+      state.blockOverlays.set(key, {
+        anchorId, cell: index, html, note: mine ? note : ((before && before.note) || ''),
+        startedAt: (!mine && before && Number.isFinite(before.startedAt)) ? before.startedAt : session.startedAt,
+      });
       kept.add(key);
     }
     for (const [key, ov] of Array.from(state.blockOverlays)) {
@@ -7936,13 +8031,17 @@ function createMarkdownViewer({
         ? state.doc
         : renderMarkdownDocument(finalText, markdownImageOptions({ path: doc }));
       const editThreads = overlayEntries
-        .map(([, ov]) => buildEditThreadPayload(ov, finalDoc, finalText))
+        .map(([, ov]) => {
+          const payload = buildEditThreadPayload(ov, finalDoc, finalText);
+          return payload && withUnseen(payload, unseenRepliesOn({ anchorId: ov.anchorId, cell: ov.cell }, ov.startedAt));
+        })
         .filter(Boolean);
       const editCount = editThreads.length;
-      const comments = commentRecords.map(getMarkdownThreadPayload);
+      const comments = commentRecords.map((record) => withUnseen(getMarkdownThreadPayload(record),
+        unseenRepliesOn({ anchorId: record.anchorId, cell: record.cell }, record.startedAt)));
       const commentCount = comments.length;
       const threads = [...editThreads, ...comments];
-      const followUps = [...drafts, ...(reply ? [reply] : [])];
+      const followUps = [...drafts, ...(reply ? [reply] : [])].map((f) => withUnseen(f, replyUnseen(f.threadId)));
       let sentWithTerminal = 0;
       if (threads.length || followUps.length) {
         const batchKind = editCount && threads.length + followUps.length > editCount
@@ -7960,6 +8059,7 @@ function createMarkdownViewer({
       if (reply) state.threadReply = null; // its holder vanishes in the re-render
       for (const { threadId } of followUps) {
         state.replyDrafts.delete(threadId);
+        state.replyStartedAt.delete(threadId);
         state.expandedThreads.delete(threadId);
       }
       state.blockOverlays = new Map();
@@ -9081,6 +9181,10 @@ function createMarkdownViewer({
 
   function openThreadReply(card, thread) {
     collapseThreadReply(); // another card's open reply rests as its draft
+    // A reply is begun when its draft is: one resting from before keeps its start.
+    if (!String(state.replyDrafts.get(thread.id) || '').trim() || !state.replyStartedAt.has(thread.id)) {
+      state.replyStartedAt.set(thread.id, Date.now());
+    }
     const counterpart = counterpartKeepBox(card);
     refreshThreadFoot(card, thread, { composing: true });
     refreshThreadFoot(counterpart, thread, { composing: true });
@@ -9134,13 +9238,13 @@ function createMarkdownViewer({
     try {
       const sendOptions = await prepareMarkdownSend(composer.root, doc);
       if (!sendOptions) { composer.primaryButton.disabled = false; return; }
-      const result = await addMarkdownThreadMessage({
+      const result = await addMarkdownThreadMessage(withUnseen({
         docPath: doc,
         threadId: thread.id,
         body: text,
         allowMissingRunbook: sendOptions.allowMissingRunbook,
         toPrompt,
-      });
+      }, replyUnseen(thread.id)));
       if (!result || !result.success) {
         if (typeof showToast === 'function') showToast((result && result.error) || 'Could not send reply');
         composer.primaryButton.disabled = false;
@@ -9148,6 +9252,7 @@ function createMarkdownViewer({
       }
       state.threadReply = null; // its holder vanishes in the re-render
       state.replyDrafts.delete(thread.id);
+      state.replyStartedAt.delete(thread.id);
       // Replying makes the thread sent again (main.js), the agent's move,
       // the same state as a fresh comment, so it rests as the waiting line
       // rather than staying expanded.
@@ -9441,6 +9546,7 @@ function createMarkdownViewer({
     clearMarkdownChangeHighlightState();
     closeThreadReply({ render: false });
     state.replyDrafts.clear();
+    state.replyStartedAt.clear();
     state.threadStore = null;
     state.threadStoreSig = '';
     state.agentMarks = null;
@@ -11537,7 +11643,8 @@ function createMarkdownViewer({
   function showHint(target, { selection = null, link = null } = {}) {
     hideHint();
     if (!state.barHint) return;
-    state.barHint.textContent = (selection && !selection.cell ? 'letters and digits comment · other keys edit' : 'type to comment')
+    const edits = selection && !selection.cell && !takesCommentsOnly(target, selection);
+    state.barHint.textContent = (edits ? 'letters and digits comment · other keys edit' : 'type to comment')
       + (state.activeImage && (!fullViewState() || imageOpensOverColumn()) ? ' · double-click to expand' : '') + (link ? FOLLOW_HINT : '');
     state.barHint.classList.add('on');
     state.hint = state.barHint;
@@ -11553,6 +11660,7 @@ function createMarkdownViewer({
     queueMode = false,
     queueIndex = null,
     originalQueuedComment = null,
+    startedAt = null, // an edit turned comment was begun as the edit
   } = {}) {
     const target = state.activeTarget;
     if (!target || state.activeCard) return false;
@@ -11590,8 +11698,9 @@ function createMarkdownViewer({
       }
       if (!getBlockSourceRange(target)) return;
       const text = composer.textarea.value;
+      const startedAt = state.activeCard ? state.activeCard.startedAt : null;
       closeActiveCard();
-      openBlockEditor(target, null, { entryText: text });
+      openBlockEditor(target, null, { entryText: text, startedAt });
     };
     // Enter always sends; queueing happens by moving to another paragraph. The
     // primary flushes everything — this comment plus anything already queued.
@@ -11620,7 +11729,7 @@ function createMarkdownViewer({
         // and a revisited queued comment is a comment. A table's clicked cell
         // has one: a cell holds a value, and typing a new one over it is the
         // habit a table teaches, so the text replaces the cell's.
-        ...(queueMode || !state.activeSelection ? [] : [{
+        ...(queueMode || !state.activeSelection || takesCommentsOnly(target, state.activeSelection) ? [] : [{
           label: 'To edit',
           key: 'e',
           shortcut: modKeyLabel('e'),
@@ -11689,6 +11798,8 @@ function createMarkdownViewer({
       queueMode,
       queueIndex,
       originalQueuedComment,
+      startedAt: Number.isFinite(startedAt) ? startedAt
+        : (originalQueuedComment && Number.isFinite(originalQueuedComment.startedAt) ? originalQueuedComment.startedAt : Date.now()),
     };
     updateSelectionHighlights();
 
@@ -11986,7 +12097,10 @@ function createMarkdownViewer({
     // A block armed for a comment holds no caret, so Space and the arrows turn
     // pages there as they do with nothing armed; over a selection they edit.
     // A table's armed cell is a block in this: a click there costs nothing.
-    const blockArmed = !!state.activeTarget && (!state.activeSelection || !!state.activeSelection.cell);
+    // So is a selection on what takes comments only (a sent edit awaiting the
+    // agent): it holds nothing to edit.
+    const blockArmed = !!state.activeTarget && (!state.activeSelection || !!state.activeSelection.cell
+      || takesCommentsOnly(state.activeTarget, state.activeSelection));
     if ((!state.activeTarget || pageOnlyKey || blockArmed) && state.shell.contains(flipTarget) && !inBandField) {
       const forward = event.key === 'PageDown' || event.key === 'ArrowDown'
         || (event.key === ' ' && !event.shiftKey);
@@ -12030,6 +12144,13 @@ function createMarkdownViewer({
         return;
       }
       openCommentCard(event.key, { seedFrom: 'key' });
+      return;
+    }
+    // ⌫ or Delete on a sent edit says why nothing is struck.
+    if (blockArmed && (event.key === 'Backspace' || event.key === 'Delete')
+      && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      const why = commentsOnlyReason(state.activeTarget);
+      if (why && typeof showToast === 'function') showToast(why);
       return;
     }
     if (!blockArmed && isEditEntryKey(event)) {

@@ -6819,6 +6819,16 @@ function pasteMdPointer(doc, storePosix, runbook, batchKind, { toPrompt = false,
 // One user send-batch of md comments: tick the store's turn clock, append one
 // open thread per comment and any follow-up a reply's Send carried (every Send
 // is a Send all), then paste the pointer.
+// The threads on the same block whose reply the user had not seen when they
+// began a message (markdown-viewer.js unseenRepliesOn), kept on the message
+// as `unseen_replies` (agent-threads format.md): ids the store holds, other
+// than the message's own new thread.
+function unseenRepliesField(ids, store) {
+  const held = new Set(store.threads.map((t) => t.id));
+  const keep = [...new Set((Array.isArray(ids) ? ids : []).map(String))].filter((id) => held.has(id));
+  return keep.length ? { unseen_replies: keep } : {};
+}
+
 ipcMain.handle('md-add-threads', async (event, { docPath, threads, followUps, batchKind, allowMissingRunbook, toPrompt = false, lead = '' } = {}) => {
   const doc = String(docPath || '');
   if (!doc.startsWith('/') || !isMarkdownFilePath(doc)) {
@@ -6831,10 +6841,11 @@ ipcMain.handle('md-add-threads', async (event, { docPath, threads, followUps, ba
       // appended as a second message so the envelope stays pure diff.
       note: String((t && t.note) || '').trim(),
       anchor: (t && t.anchor) || {},
+      unseen: t && t.unseen,
     }))
     .filter((t) => t.body);
   const replies = (Array.isArray(followUps) ? followUps : [])
-    .map((f) => ({ threadId: String((f && f.threadId) || ''), body: String((f && f.body) || '').trim() }))
+    .map((f) => ({ threadId: String((f && f.threadId) || ''), body: String((f && f.body) || '').trim(), unseen: f && f.unseen }))
     .filter((f) => f.threadId && f.body);
   if (!items.length && !replies.length) return { success: false, error: 'Empty comment batch' };
   const runbook = await resolveMdRunbook(doc);
@@ -6853,7 +6864,7 @@ ipcMain.handle('md-add-threads', async (event, { docPath, threads, followUps, ba
       replies.forEach((f, i) => {
         const t = repliedTo[i];
         if (!Array.isArray(t.messages)) t.messages = [];
-        t.messages.push({ author: 'user', body: f.body, ts: Date.now(), turn: store.turn });
+        t.messages.push({ author: 'user', body: f.body, ts: Date.now(), turn: store.turn, ...unseenRepliesField(f.unseen, store) });
       });
       const sent = new Set(repliedTo.map((t) => t.id));
       for (const item of items) {
@@ -6882,7 +6893,7 @@ ipcMain.handle('md-add-threads', async (event, { docPath, threads, followUps, ba
           // the agent's, in its journal, and the merge sets it.
           anchor_status: 'ok',
           messages: [
-            { author: 'user', body: item.body, ts: Date.now(), turn: store.turn },
+            { author: 'user', body: item.body, ts: Date.now(), turn: store.turn, ...unseenRepliesField(item.unseen, store) },
             ...(item.note ? [{ author: 'user', body: item.note, ts: Date.now(), turn: store.turn }] : []),
           ],
         });
@@ -6951,7 +6962,7 @@ ipcMain.handle('md-thread-ref', async (_event, { number } = {}) => {
 // A follow-up on an existing thread. Same send semantics as a new batch —
 // Enter always sends in the md grammar — so it reopens the thread, ticks the
 // turn clock, and pastes the pointer.
-ipcMain.handle('md-add-message', async (event, { docPath, threadId, body, allowMissingRunbook, toPrompt = false } = {}) => {
+ipcMain.handle('md-add-message', async (event, { docPath, threadId, body, unseen, allowMissingRunbook, toPrompt = false } = {}) => {
   const doc = String(docPath || '');
   if (!doc.startsWith('/') || !isMarkdownFilePath(doc)) {
     return { success: false, error: 'Not a markdown document path' };
@@ -6973,7 +6984,7 @@ ipcMain.handle('md-add-message', async (event, { docPath, threadId, body, allowM
       if (!Array.isArray(t.messages)) t.messages = [];
       // The reopen is derived, never written: this follow-up postdates any
       // journal `resolved`, so the merge's recency rule reopens the thread.
-      t.messages.push({ author: 'user', body: text, ts: Date.now(), turn: store.turn });
+      t.messages.push({ author: 'user', body: text, ts: Date.now(), turn: store.turn, ...unseenRepliesField(unseen, store) });
       numberThreads(mdThreadRefDir(), doc, [t]);
       await saveCommentStore(p, store);
       if (!pasteMdPointer(doc, storePosix, runbook, undefined, { toPrompt })) {

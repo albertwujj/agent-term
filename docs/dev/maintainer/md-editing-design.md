@@ -3535,6 +3535,52 @@ the band's moves, which now leave the three columns by the bar and land
 in them: `viewer-auto-moves`, `viewer-away`, `viewer-land-on-change`,
 `review-land-on-change`, `md-table-change-cells`.
 
+## A sent edit takes comments, and a message says what it was begun before (2026-12-12)
+
+The user, 2026-12-12: once an edit is sent, its block takes no edit until
+the agent answers, and a comment should still go there; and the agent,
+reading a comment written while it worked, took it as an answer to a reply
+the user had not yet seen, and decided wrongly.
+
+- **A sealed block takes comments only.** A click there already armed it
+  for a comment (a gap included). A selection on it was armed as an
+  editable one: the bar offered `other keys edit`, punctuation went to the
+  editor and was refused with a toast, and the card offered To edit. Now a
+  selection on what takes comments only (`commentsOnlyReason`: a block or
+  cell whose sent edit awaits the agent, or an image block) is armed as a
+  clicked block is: every character typed comments, the bar says `type to
+  comment`, the card has no To edit, and ⌫ or Delete gives the toast.
+- **A message carries the threads on its block whose reply was not seen
+  when it was begun** (`unseen_replies` on the message, agent-threads
+  `format.md`; `md/threads.py` prints it beside the message). The user's
+  rule: comments and edits alike, and only the threads on the same block
+  (in a table, the same cell, or the whole table's). A thread counts when
+  it was sent before the message was begun and either had no answer shown
+  by then or has had one shown since. "Shown" is when the viewer first
+  held the agent's message (`replyShownAt`, kept as each store is adopted),
+  and "begun" is when the comment card, the edit or the reply composer
+  first opened for this draft (`startedAt`, kept on queued comments,
+  pending edits and reply drafts, and carried across To edit and To
+  comment). Both are this window's clock; the agent's `ts` is never
+  compared with it, so a skewed clock under WSL cannot move a thread
+  across the line. The viewer computes the list (`unseenRepliesOn`) and
+  sends it with the message; main keeps the ids the store holds
+  (`unseenRepliesField`).
+- **No rule for the agent.** The guide states the field as a fact and the
+  tool prints it as one; what the agent makes of it is its own reading
+  (the user, 2026-12-11, on rules that order the agent's work).
+
+Costs. A draft begun before a reply and finished after reading it is
+still stamped: the start is all the viewer knows. The poll reads the store
+only while the viewer is open, so a reply that came while it was closed is
+shown, and counted, when it opens again. The review page does not stamp
+yet.
+
+Tests: `test/markdown-unseen-replies.test.js` (comments, a cell, a reply
+and an edit, against a polled store), `test/markdown-editing.test.js` (a
+selection on a sealed block), `test/e2e/md-unseen-replies.mjs` (a sealed
+paragraph's comment and the store file, in the app).
+
 ## Open questions
 
 - A highlight on the terminal that outlives its words. A comment set

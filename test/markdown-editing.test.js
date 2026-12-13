@@ -100,6 +100,7 @@ let diskContent = FIXTURE;
 let diskMtime = 1;
 
 const noop = () => {};
+const toasts = [];
 const viewer = createMarkdownViewer({
   readMarkdownFile: async () => ({ success: true, path: '/fake/doc.md', content: diskContent, mtimeMs: diskMtime, size: diskContent.length }),
   statMarkdownFile: async () => ({ success: true, mtimeMs: diskMtime, size: diskContent.length }),
@@ -131,7 +132,7 @@ const viewer = createMarkdownViewer({
     diskMtime += 1;
     return { success: true, path: '/fake/doc.md', mtimeMs: diskMtime, size: content.length };
   },
-  showToast: noop,
+  showToast: (message) => toasts.push(message),
   openURL: noop,
   getTerminalMetrics: () => ({ cols: 80, rows: 24, cellWidth: 8, cellHeight: 16 }),
   focusTerminal: () => { focusTerminalCalls += 1; },
@@ -769,6 +770,43 @@ async function run() {
   check('a sealed block refuses in-place editing (roll back to change)', !editing());
   key({ key: 'Escape' });
   await sleep(5);
+
+  // --- a sealed block takes comments only: a selection on it is armed as a
+  //     clicked block is, so every key typed comments and ⌫ says why ---
+  {
+    const sealed = Array.from(primary().querySelectorAll('p.md-sealed')).find((el) => el.textContent.includes('Second paragraph'));
+    const selectIn = (word) => {
+      const walker = document.createTreeWalker(sealed, 4, null);
+      let n;
+      while ((n = walker.nextNode()) && !n.data.includes(word));
+      const range = document.createRange();
+      range.setStart(n, n.data.indexOf(word));
+      range.setEnd(n, n.data.indexOf(word) + word.length);
+      dom.window.getSelection().removeAllRanges();
+      dom.window.getSelection().addRange(range);
+      primary().dispatchEvent(new dom.window.MouseEvent('mouseup', { bubbles: true }));
+    };
+    const hintText = () => (document.querySelector('.md-bar-hint.on') || { textContent: '' }).textContent;
+    selectIn('paragraph');
+    await sleep(10);
+    check('a selection on a sealed block says type to comment', hintText() === 'type to comment', hintText());
+    const before = toasts.length;
+    key({ key: 'Backspace' });
+    await sleep(5);
+    check('⌫ there strikes nothing and says why', !editing() && toasts.slice(before).some((t) => /awaiting the agent/.test(t)), toasts.slice(before));
+    key({ key: ',' });
+    await sleep(10);
+    const ta = document.querySelector('.md-comment-card textarea');
+    check('punctuation there opens a comment', !!ta && ta.value === ',' && !editing(), ta && ta.value);
+    check('whose card offers no To edit', !Array.from(document.querySelectorAll('.md-comment-card button')).some((b) => b.textContent.startsWith('To edit')));
+    // Back out of the card and the selection, and no further: one Esc past
+    // nothing open would roll the band up.
+    for (let i = 0; i < 3 && (document.querySelector('.md-comment-card') || document.querySelector('.md-bar-hint.on')); i++) {
+      key({ key: 'Escape' });
+      await sleep(5);
+    }
+    dom.window.getSelection().removeAllRanges();
+  }
 
   // --- the sealed edit's note is an annotation, not content: it rests as the
   //     same bordered waiting row a sent comment gets, never as a bare line ---
