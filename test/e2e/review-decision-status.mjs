@@ -86,6 +86,7 @@ try {
       rects: [...headings, ...nav, document.querySelector('section.file')].map(rect),
       ids: headings.map(e => e.id), links: nav.map(e => e.getAttribute('href')),
       color: getComputedStyle(headings[0]).backgroundColor,
+      selection: [headings[0], headings[0].querySelector('strong')].map(e => getComputedStyle(e, '::selection').backgroundColor),
       mark: getComputedStyle(headings[0].querySelector('.rv-decision-mark'), '::before').content,
       aria: headings[0].getAttribute('aria-label'),
       inlineFormat: headings[0].querySelector('strong')?.textContent,
@@ -109,6 +110,9 @@ try {
   assert.equal(initial.mark, '"○"');
   assert.ok(initial.aria.endsWith('unconfirmed'));
   assert.equal(initial.nestedIndent, '17px');
+  // The heading's own yellow hid the pale prose selection while dragging.
+  assert.deepEqual(initial.selection, ['rgba(250, 204, 21, 0.4)', 'rgba(250, 204, 21, 0.4)'],
+    'a selection on a decision heading wears the composer\'s yellow');
   fs.writeFileSync(pkg, pending.replaceAll('[unconfirmed]', '[confirmed]'));
   await waitFor(() => inReview('!!document.querySelector("h2.rv-decision-confirmed")'), 'settled heading missing');
   await sleep(500);

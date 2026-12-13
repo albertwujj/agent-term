@@ -2341,6 +2341,11 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       // prose and the commit message. Code keeps the browser's, as its
       // comments are on its lines.
       '.md-render ::selection,#commit ::selection{background:#fff3bf;color:inherit}',
+      // A decision heading is itself yellow (#fff4ce while unconfirmed), which
+      // hides that pale selection. There the selection wears the yellow the
+      // composer marks it with (comment-ui.js cu-sel), so a drag shows what a
+      // key will comment on; translucent, it reads on a confirmed green too.
+      '.md-render .rv-decision::selection,.md-render .rv-decision ::selection{background:rgba(250,204,21,.4);color:inherit}',
       // region/quote commenting
       '.rv-quote-compose{position:fixed;z-index:2147483002;width:max-content;min-width:340px;max-width:92vw;background:#fff;',
       'border:1px solid #d1d9e0;border-radius:8px;box-shadow:0 8px 28px rgba(0,0,0,.22);padding:9px;',
