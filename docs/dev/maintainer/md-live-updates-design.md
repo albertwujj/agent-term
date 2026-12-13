@@ -130,7 +130,11 @@ real use would say which stage is worth the most.
 - **Stage 5: editing.** The same patching, plus remapping unsent edits' ids
   and source ranges. The edited block stays frozen while everything else
   updates. This is last because it touches the rebase at Send, the riskiest
-  code here.
+  code here. On 2026-12-13 the user kept the hold for resting edits while
+  the document stays open, so the text being worked on never moves; a
+  document opened again shows a draft whose text changed under the block
+  that took its place (md-editing-design.md, "Unsent work is a draft in the
+  store").
 
 Also on the table if selection holds bite: track a sentence through a rewrite
 with a word diff of the old block against the new, highlight the rewritten

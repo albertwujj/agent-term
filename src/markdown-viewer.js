@@ -1430,9 +1430,10 @@ function ensureStyles() {
     }
     .md-queued-comment-mark { border-left-color: rgba(217, 119, 6, 0.85); color: #92610a; }
     .md-queued-comment-mark .md-sent-chip { flex: none; }
-    /* A draft from before whose text the document no longer holds: at the
-       document's end, amber (unsent, yours), what it says in full, and
-       Discard. Send all sends it as it stands. */
+    /* A draft from before whose text the document no longer holds: under
+       the block that took its place or at the document's end, amber
+       (unsent, yours), what it says in full, and Discard. Send all sends it
+       as it stands. */
     .md-draft-unplaced {
       margin: 10px 0;
       padding: 6px 10px;
@@ -1460,6 +1461,14 @@ function ensureStyles() {
       cursor: pointer;
     }
     .md-draft-unplaced .md-anno-text { white-space: pre-wrap; }
+    .md-draft-unplaced-quote {
+      color: #64748b;
+      font-style: italic;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
     .md-draft-unplaced .md-pending-diff { margin: 6px 0 0; }
     /* A reply typed and clicked away rests inside its card as a draft row, in
        the queued comment's grammar (amber = unsent, yours); click reopens the
@@ -6059,8 +6068,9 @@ function createMarkdownViewer({
   // The document's drafts, drawn as the page drew them before: a comment as
   // its queued mark, on the words it quotes; an edit as its marks, on a block
   // that still reads as the edit's old words; a reply as the draft in its
-  // card. A draft whose text the document no longer holds is drawn at the
-  // document's end, to send as it stands or discard (unplacedDrafts).
+  // card. A draft whose text the document no longer holds is drawn under the
+  // block that took its place, or at the document's end, to send as it
+  // stands or discard (unplacedDrafts, rewriteSeatOf).
   function restoreDrafts(store) {
     const ctx = state.draftCtx;
     if (!ctx) return;
@@ -6165,6 +6175,76 @@ function createMarkdownViewer({
 
   // A draft drawn nowhere: at the document's end, in both pages, with what
   // it says and Discard. Send all sends it as it stands.
+  // Where a draft whose words are gone is drawn: under the block that took
+  // their place. Only a document opened again has such drafts, and it has no
+  // earlier copy of the file to tell which block that is, as a refresh does
+  // (findReplacementAnchor); while the document stays open, an edit holds
+  // the agent's change instead. So the draft's own words say it: the block
+  // that holds most of them, each word weighed by how few blocks have it, so
+  // the words every paragraph shares say little and a word now in no block
+  // counts as a rare one that was not kept. In the draft's section while the
+  // section is there, the shortest of equals. A block holding less than half
+  // the weight, or fewer than two of the words, takes nothing, and the draft
+  // waits at the end. Worked out once for each document as it reads.
+  const rewriteSeats = new WeakMap(); // doc → Map(thread → block id, or null)
+  function rewriteSeatOf(thread) {
+    if (!state.doc || !state.article) return null;
+    let seats = rewriteSeats.get(state.doc);
+    if (!seats) rewriteSeats.set(state.doc, (seats = new Map()));
+    if (!seats.has(thread)) seats.set(thread, findRewriteOf(thread));
+    return seats.get(thread);
+  }
+
+  const PLAIN_WORDS = new Set(['a', 'an', 'and', 'are', 'as', 'at', 'be', 'but', 'by', 'for', 'from', 'has',
+    'have', 'in', 'is', 'it', 'its', 'not', 'of', 'on', 'or', 'so', 'that', 'the', 'this', 'to', 'was', 'were',
+    'will', 'with']);
+  function contentWords(text) {
+    return (normalizeChangeMatchText(text).toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])
+      .filter((word) => !PLAIN_WORDS.has(word));
+  }
+
+  function findRewriteOf(thread) {
+    const anchor = thread.anchor || {};
+    // A quote's block says more than the quote: a short one's anchor carries
+    // its block as the context, and a cell's its row.
+    const words = contentWords(anchor.context || anchor.snippet);
+    if (words.length < 2) return null;
+    const heading = normalizeChangeMatchText(anchor.heading);
+    const blocks = [];
+    const spread = new Map(); // word → how many blocks have it
+    let headingEl = null;
+    for (const el of state.article.querySelectorAll('[data-md-anchor-id]')) {
+      if (el.matches('h1,h2,h3,h4,h5,h6')) { headingEl = el; continue; }
+      const reading = el.querySelector('ins.md-pending-ins, ins.md-sent-ins') ? blockSourceReading(el) : getRenderedText(el);
+      const own = contentWords(reading);
+      const counts = new Map();
+      for (const word of own) counts.set(word, (counts.get(word) || 0) + 1);
+      for (const word of counts.keys()) spread.set(word, (spread.get(word) || 0) + 1);
+      blocks.push({ el, counts, size: own.length, inSection: !!heading && headingReadsAs(headingEl, heading) });
+    }
+    const weight = (word) => Math.log((blocks.length + 2) / (Math.max(spread.get(word) || 0, 1) + 1));
+    const total = words.reduce((sum, word) => sum + weight(word), 0);
+    if (!total) return null;
+    let best = null;
+    for (const block of blocks) {
+      const left = new Map(block.counts);
+      let held = 0;
+      let heldWeight = 0;
+      for (const word of words) {
+        if (!left.get(word)) continue;
+        left.set(word, left.get(word) - 1);
+        held += 1;
+        heldWeight += weight(word);
+      }
+      if (held < 2 || heldWeight * 2 < total) continue;
+      // In order: in its section, holding more of its weight, shorter.
+      const score = [block.inSection ? 1 : 0, heldWeight / total, -block.size];
+      const differs = best ? score.findIndex((v, k) => v !== best.score[k]) : -1;
+      if (!best || (differs >= 0 && score[differs] > best.score[differs])) best = { el: block.el, score };
+    }
+    return best ? getAnchorIdForTarget(best.el) : null;
+  }
+
   function buildUnplacedDraftRow(thread) {
     const row = document.createElement('div');
     row.className = 'md-draft-unplaced';
@@ -6198,6 +6278,14 @@ function createMarkdownViewer({
     if (parseEditEnvelope(first.body)) {
       row.append(buildSentDiffElement(thread));
     } else {
+      // What it was said about, as the text read then.
+      const quoted = String((thread.anchor && thread.anchor.snippet) || '').trim();
+      if (quoted) {
+        const quote = document.createElement('div');
+        quote.className = 'md-draft-unplaced-quote';
+        quote.textContent = `“${quoted}”`;
+        row.append(quote);
+      }
       const text = document.createElement('div');
       text.className = 'md-anno-text';
       text.textContent = String(first.body || '');
@@ -9506,10 +9594,17 @@ function createMarkdownViewer({
         resolvedByBlock.clear();
       }
     }
-    // Drafts whose text is gone wait at the end, after every thread.
+    // Drafts whose text is gone wait under the block that took its place
+    // (rewriteSeatOf), or at the end, after every thread.
     for (const article of [state.article, state.secondaryArticle]) {
       if (!article) continue;
-      for (const thread of state.unplacedDrafts) article.appendChild(buildUnplacedDraftRow(thread));
+      for (const thread of state.unplacedDrafts) {
+        const seat = rewriteSeatOf(thread);
+        const target = seat && getArticleAnchorById(article, seat);
+        const row = buildUnplacedDraftRow(thread);
+        if (target) insertCommentFlowElementAfterTarget(target, row);
+        else article.appendChild(row);
+      }
     }
     // The readback rides the same render that shows the cards: open cards mark
     // their quoted text in the doc, everything else clears the mark.

@@ -329,21 +329,37 @@ async function run() {
     .replace('Echo paragraph', 'Echo paragraph, rewritten by the agent,')
     .replace('Foxtrot paragraph takes a comment the agent will rewrite.', 'Foxtrot is gone, the agent wrote this instead.');
   mtime[A] += 1;
-  // And a draft from another run, on words long gone.
+  // And drafts from another run: one on words long gone, one on a block the
+  // agent has reworded since.
   stores[A].threads.push({ id: 'd-stale', title: '', anchor: { snippet: 'No such words anywhere.' }, anchor_status: 'ok',
     messages: [{ author: 'user', body: 'a stale draft', ts: 1 }] });
+  stores[A].threads.push({ id: 'd-moved', title: '', anchor: { snippet: 'Echo paragraph links to the notes.', heading: 'Plan' },
+    anchor_status: 'ok', messages: [{ author: 'user', body: 'is this link still right?', ts: 1 }] });
   await viewer.open({ filePath: A });
   await sleep(60);
   check('it opens on the document as it is now', shows('rewritten by the agent') && shows('Foxtrot is gone'));
   check('the drafts on untouched blocks sit where they were', queuedMarks().length === 2 && !!draftRow() && edited(),
     { queued: queuedMarks(), draft: !!draftRow(), edited: edited() });
-  check('the drafts whose words are gone wait at the end', unplaced().length === 2
-    && unplaced()[0].textContent.includes('about foxtrot'), unplaced().map((r) => r.textContent));
+  const seatedUnder = (row) => row.getAttribute('data-md-comment-anchor-id');
+  const atEnd = unplaced().filter((row) => !seatedUnder(row));
+  check('the drafts whose words are gone wait at the end', atEnd.length === 2
+    && atEnd[0].textContent.includes('about foxtrot') && atEnd[1].textContent.includes('a stale draft'),
+  atEnd.map((r) => r.textContent));
+  const reworded = unplaced().find(seatedUnder);
+  check('one whose block the agent reworded waits under the rewrite', !!reworded
+    && seatedUnder(reworded) === block('rewritten by the agent').getAttribute('data-md-anchor-id')
+    && reworded.textContent.includes('is this link still right?'), reworded && seatedUnder(reworded));
+  check('saying what it was on', !!reworded && reworded.querySelector('.md-draft-unplaced-quote').textContent
+    === '“Echo paragraph links to the notes.”');
   // Discarded while an edit rests on the page, which holds the layer's render.
-  click(Array.from(unplaced()[1].querySelectorAll('button')).find((b) => b.textContent === 'Discard'));
-  check('a discarded one leaves the page at once', unplaced().length === 1 && edited(), unplaced().length);
+  const discardRow = (words) => click(Array.from(unplaced().find((r) => r.textContent.includes(words))
+    .querySelectorAll('button')).find((b) => b.textContent === 'Discard'));
+  discardRow('a stale draft');
+  check('a discarded one leaves the page at once', unplaced().length === 2 && edited(), unplaced().length);
+  discardRow('is this link still right?');
   await sleep(POLL);
-  check('and the store', unplaced().length === 1 && !draftBodies().includes('a stale draft'), draftBodies());
+  check('and the store', unplaced().length === 1 && !draftBodies().includes('a stale draft')
+    && !draftBodies().includes('is this link still right?'), draftBodies());
 
   click(find('.md-queued-comment-mark'));
   await sleep(20);

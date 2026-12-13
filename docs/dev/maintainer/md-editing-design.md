@@ -3697,17 +3697,27 @@ went where a review's already was.
   on the words it quotes; an edit as its marks, rebuilt from its envelope
   on a block that still reads as the edit's old words, in a table on its
   cell; a reply as the draft in its card. The next write gives each back as
-  it was read (the test checks that). A draft whose text the document no
-  longer holds (the agent rewrote it meanwhile) waits at the document's
-  end, with what it says and Discard, and Send all sends it as it stands.
+  it was read (the test checks that). A draft whose text the document no longer holds (the agent rewrote it
+  meanwhile) is shown under the block that took its place, with what it
+  says, what it was on, and Discard, and Send all sends it as it stands.
+  Opened again, the page has no earlier copy of the file to tell which
+  block took the place, as a refresh does (`findReplacementAnchor`), so the
+  draft's own words say it (`rewriteSeatOf`): the block holding most of
+  them, each word weighed by how few blocks have it, in the draft's section
+  first. A block holding less than half the weight takes nothing, and the
+  draft waits at the document's end. Plain overlap was tried first and
+  seated a rewritten block's comment under a neighbour that shared its
+  common words.
   A queued comment carried by a refresh while the document is up writes
   its new anchor to its draft, so the store follows the mark.
-- **The holds are as they were.** An edit resting on a block still holds
-  the agent's change until Send, and a queued comment with nowhere to sit
-  still holds it (md-live-updates-design.md). Letting resting edits ride
-  the agent's writes is that doc's stage 5, unchanged by this. A document
-  opened after the agent changed it opens on the change; only drafts on
-  rewritten text are affected, as above.
+- **The holds are as they were.** While the document stays open, an edit
+  resting on a block still holds the agent's change until Send, and a
+  queued comment with nowhere to sit still holds it
+  (md-live-updates-design.md): the text being worked on does not move
+  under the user. Only a document opened again shows a draft against text
+  the agent changed meanwhile, as above. Letting resting edits ride the
+  agent's writes while the document stays open (that doc's stage 5) was
+  proposed and declined: the user keeps the hold there (2026-12-13).
 - **A followed link is not held back.** It was held back only because the
   switch dropped the work.
 - **A review rests what is open before its page goes** (`restPage`,
@@ -3730,7 +3740,7 @@ by those rules: close, another document and the same one opened again; a
 draft revised and discarded; one from an earlier run; drafts on rewritten
 text; Send stamping all; a queued draft following its block; another
 window's drafts; a failed write; a read a write crossed; a cell's edit and
-a quote round-tripped),
+a quote round-tripped; drafts on a reworded block under the rewrite),
 `test/e2e/viewer-switch-keeps-work.mjs` (a document's comment being typed
 as a review opens, a draft in the store, and there after a relaunch; a
 review's comment being typed as the document or another review takes the
