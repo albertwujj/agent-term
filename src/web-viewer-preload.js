@@ -89,9 +89,20 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   // disclosure by default (less clutter); this remembers the ones clicked open.
   // Guest-local, so a full reload re-collapses them — the intended default.
   const expandedSet = new Set();
-  // Resolved threads the user folded by hand, overriding the keep-open below.
-  // Guest-local like expandedSet, and cleared by a full reload the same way.
-  const collapsedSet = new Set();
+  // Cards the user folded by hand: thread id -> the state it was folded in,
+  // answered or waiting, and how many words of the user's it held. The fold
+  // holds while both do, as a document's does (markdown-viewer.js,
+  // foldedFresh): a follow-up shows the card again, and so does the answer
+  // to a waiting one. Guest-local like expandedSet, and cleared by a full
+  // reload the same way.
+  const foldedAt = new Map();
+  function userWords(t) {
+    return (t.messages || []).filter(function (m) { return (m.author || 'user') === 'user'; }).length;
+  }
+  function foldedByHand(t, state) {
+    const f = foldedAt.get(t.id);
+    return !!f && f.state === state && f.users === userWords(t);
+  }
   // Commit-message editing (review-commit-edit.js): strike-in-place marks on
   // the commit blocks, committed as [Edit] threads. Bound on review pages only.
   let commitEdit = null;
@@ -1238,7 +1249,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   }
 
   // --- render threads ---
-  let anchorRanges = []; // each placed region thread's exact anchored text Range
+  let anchorRanges = []; // the quoted text of each open card on a selection, as a Range
   // Thread id -> the block placeRegionThread seated it under, rebuilt each
   // render: how a decision heading knows which threads are about it.
   let seatedAt = new Map();
@@ -1400,7 +1411,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     const sel = (window.CSS && CSS.escape) ? CSS.escape(id) : id;
     if (!((store.threads) || []).some(function (t) { return String(t.id) === id; })) return;
     wantThread = '';
-    if (!expandedSet.has(id)) { expandedSet.add(id); collapsedSet.delete(id); render(); }
+    if (!expandedSet.has(id)) { expandedSet.add(id); foldedAt.delete(id); render(); }
     const card = document.querySelector('.rv-thread[data-rv-tid="' + sel + '"]');
     if (!card) return;
     // The reader's place kept across a change of view (web-viewer.js,
@@ -1601,7 +1612,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     // ARE the edit); their cards then skip the redundant diff body.
     if (commitEdit) commitEdit.decorateEditThreads(threads);
     for (let i = 0; i < threads.length; i++) placeThread(threads[i]);
-    highlightRanges('cu-anchor', anchorRanges); // mark each comment's exact text, not the whole block
+    highlightRanges('cu-anchor', anchorRanges); // an open card's quoted text, never a whole block
     decorateDecisions();
   }
 
@@ -1663,20 +1674,20 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       return;
     }
     const block = t.anchor_status === 'lost' ? null : findQuoteBlock(a.snippet, a.context);
-    // Whole-block anchor → highlight the whole block (the capped snippet would clip
-    // a long paragraph). Otherwise highlight just the quoted text.
-    let range = null;
-    if (block) {
-      if (a.wholeBlock) { range = document.createRange(); range.selectNodeContents(block); }
-      else { range = rangeOfText(block, a.snippet); }
-    }
+    // The readback is a document's (markdown-viewer.js, createThreadAnchorRanges):
+    // a selection's quoted text is marked while its card is open. A whole-block
+    // comment or edit gets none, as its card already sits under the block it
+    // means; a mark over the block would hide the words another thread there
+    // was about. A folded row marks nothing.
+    const range = block && !a.wholeBlock ? rangeOfText(block, a.snippet) : null;
     const box = document.createElement('div');
     box.className = 'rv-quote-thread';
-    // A real highlight → drop the redundant quote from the card; no highlight → keep it.
-    box.appendChild(threadCard(t, !!range));
+    // Seated under its block, or its words marked: the card needs no quote.
+    const card = threadCard(t, a.wholeBlock ? !!block : !!range);
+    box.appendChild(card);
     if (block && block.parentNode) {
       // A tick needs no highlight: its heading's own mark already shows it.
-      if (range && !confirmOnly(t)) anchorRanges.push(range);
+      if (range && !confirmOnly(t) && !card.classList.contains('rv-collapsed')) anchorRanges.push(range);
       seatedAt.set(t.id, block);
       block.parentNode.insertBefore(box, block.nextSibling);
       return;
@@ -1824,8 +1835,8 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     // folds: the wave rule the awaiting cards already follow, one wave later.
     // No send this session folds everything, since nothing was answered while
     // you were watching. Set membership against the last send's snapshot —
-    // "was it already answered when I last handed work over?" The fold button
-    // still folds it by hand any time.
+    // "was it already answered when I last handed work over?" A click on the
+    // card still folds it by hand any time (below).
     // A decision's confirm has nothing to read in its answer: the package
     // records it, and the agent's reply only acknowledges it.
     const answeredWord = (t.messages || []).filter(function (m) { return (m.author || 'user') === 'user'; }).pop();
@@ -1835,7 +1846,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     const answer = (t.messages || []).filter(function (m) { return m.author === 'agent'; }).pop();
     const arrivedHere = !!answer && Number.isFinite(answer.ts) && sessionStart > 0 && answer.ts > sessionStart;
     const answeredUnread = answered && (!!sessionFirstTurn || arrivedHere) && !answeredAtSend.has(t.id)
-      && !collapsedSet.has(t.id) && !isConfirmMessage(answeredWord);
+      && !foldedByHand(t, 'answered') && !isConfirmMessage(answeredWord);
     // Words of the user's still to send keep the card open, answered or not:
     // a follow-up typed, or a decision's confirm that joined the thread.
     if (answered && !expandedSet.has(t.id) && !answeredUnread && !threadNeedsSend(t)) {
@@ -1843,7 +1854,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       div.innerHTML = '<button class="rv-resolved-head" title="Show thread">'
         + esc(threadGist(t, '(answered)')) + '</button>';
       div.querySelector('.rv-resolved-head').onclick = function () {
-        expandedSet.add(t.id); collapsedSet.delete(t.id); renderAndTrack(false);
+        expandedSet.add(t.id); foldedAt.delete(t.id); renderAndTrack(false);
       };
       return div;
     }
@@ -1860,22 +1871,18 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     const needsSend = threadNeedsSend(t);
     const waiting = !answered && !needsSend;
     // Covered by a send older than the latest one: old context, folds to a
-    // line, unless the agent has explained itself there since.
+    // line, unless the agent has explained itself there since. Any waiting
+    // card folds to the same line by hand.
     const sentTurn = maxUserTurn(t);
     const earlierWave = sentTurn > 0 && sentTurn < storeTurn();
-    if (waiting && userLast && earlierWave && !expandedSet.has(t.id)) {
+    if (waiting && (foldedByHand(t, 'waiting') || (userLast && earlierWave && !expandedSet.has(t.id)))) {
       div.classList.add('rv-collapsed', 'rv-waiting');
       div.innerHTML = '<button class="rv-waiting-head" title="Sent — awaiting agent. Click to open">'
         + '<span class="rv-waiting-tag">sent</span>' + esc(threadGist(t, '(sent)', true)) + '</button>';
-      div.querySelector('.rv-waiting-head').onclick = function () { expandedSet.add(t.id); renderAndTrack(false); };
+      div.querySelector('.rv-waiting-head').onclick = function () { expandedSet.add(t.id); foldedAt.delete(t.id); renderAndTrack(false); };
       return div;
     }
     if (waiting) div.classList.add('rv-waiting');
-    // An answered card folds by hand with its fold button. Nothing names a
-    // state: the reply sitting there says it is answered.
-    const badge = answered
-      ? '<button class="rv-badge rv-badge-btn" data-act="collapse" title="Collapse">▾</button>'
-      : '';
     // Comment is a follow-up, which sends the thread back to the agent
     // (contract.md); there is no Resolve or Reopen. A thread carries Send only while it holds user
     // words the agent was never pinged about (its last message is the user's and
@@ -1898,7 +1905,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     // A confirm is a tick, not text to revise: its thread adds words instead.
     const hasConfirm = (t.messages || []).some(isConfirmMessage);
     const editable = discardable && !editParsed && !hasConfirm;
-    div.innerHTML = badge + lost + moved + quote + msgs
+    div.innerHTML = lost + moved + quote + msgs
       + '<div class="rv-thread-actions">'
       + '<button class="rv-link" data-act="' + (editable ? 'edit' : 'comment') + '">' + (editable ? 'Edit' : 'Comment') + '</button>'
       + (needsSend ? '<button class="rv-link" data-act="send">' + esc(sendLabel(0)) + '</button>' : '')
@@ -1939,10 +1946,31 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     if (toPromptBtn) toPromptBtn.onclick = function () { sendThread(null, { toPrompt: true }); };
     const discardBtn = div.querySelector('[data-act=discard]');
     if (discardBtn) discardBtn.onclick = function () { discardThread(t.id, editParsed ? 'Edit' : confirmOnly(t) ? 'Confirm' : 'Comment'); };
-    const collapseBtn = div.querySelector('[data-act=collapse]');
-    if (collapseBtn) collapseBtn.onclick = function () {
-      expandedSet.delete(t.id); collapsedSet.add(t.id); renderAndTrack(false);
-    };
+    // An answered or waiting card folds to its row on a click anywhere on
+    // it, as a document's card does (markdown-viewer.js buildThreadCard):
+    // the row opens on a click, and the card closes the same way, from
+    // wherever in a tall card the reader is. A card holding words still to
+    // send does not fold, as its Send is the reader's next move. Buttons, a
+    // link and the reply box keep their clicks, a drag that selects is
+    // reading, and a click that closes this card's open reply only closes it.
+    // The page's own click still runs: the press disarms a block as any
+    // click away from it does.
+    if (answered || waiting) {
+      div.classList.add('rv-foldable');
+      // Pointer events come before the mouse's, so this sees the reply box
+      // before the press away from it commits it (bindSelection).
+      div.addEventListener('pointerdown', function () { div._rvHadReply = !!div.querySelector('.rv-replybox'); });
+      div.addEventListener('click', function (e) {
+        if (e.button !== 0) return;
+        if (e.target.closest && e.target.closest('button, a[href], textarea, input, .rv-replybox')) return;
+        const sel = window.getSelection && window.getSelection();
+        if (sel && sel.rangeCount && !sel.isCollapsed) return;
+        if (div._rvHadReply || div.querySelector('.rv-replybox')) return;
+        expandedSet.delete(t.id);
+        foldedAt.set(t.id, { state: answered ? 'answered' : 'waiting', users: userWords(t) });
+        renderAndTrack(false);
+      });
+    }
     return div;
   }
 
@@ -2241,8 +2269,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       'font:12px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#59636e;cursor:pointer;',
       'white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
       '.rv-thread.rv-answered.rv-collapsed:hover{opacity:.85}.rv-resolved-head:hover{color:#1f2328}',
-      '.rv-badge{float:right;font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:#59636e;border:1px solid #d1d9e0;border-radius:10px;padding:0 7px}',
-      '.rv-badge-btn{background:none;cursor:pointer;font-family:inherit}.rv-badge-btn:hover{color:#1f2328;border-color:#8c959f}',
+      '.rv-thread.rv-foldable{cursor:pointer}.rv-thread.rv-foldable .rv-replybox{cursor:auto}',
       '.rv-msg{margin:3px 0}.rv-who{font-weight:600;margin-right:6px}.rv-msg.rv-agent .rv-who{color:#0969da}',
       '.rv-lost{font-size:11px;color:#9a6700;margin-bottom:3px}',
       '.rv-moved{font-size:11px;color:#0550ae;margin-bottom:3px}',

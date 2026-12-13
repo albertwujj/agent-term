@@ -840,9 +840,11 @@ function ensureStyles() {
       font-size: 0.8em;
       transition: background-color 200ms ease;
     }
-    /* Every open card folds to its one-line row on click (a waiting card only
-       exists expanded-for-reading), so the whole card affords. */
-    .md-thread-card.waiting { border-left-color: #94a3b8; cursor: pointer; }
+    /* Every open card folds to its one-line row on click, so the whole card
+       affords. */
+    .md-thread-card { cursor: pointer; }
+    .md-thread-card .md-thread-reply { cursor: auto; }
+    .md-thread-card.waiting { border-left-color: #94a3b8; }
     /* Answered (the class keeps the old name): history, no turn. Grey. */
     .md-thread-card.resolved {
       border-left-color: #94a3b8;

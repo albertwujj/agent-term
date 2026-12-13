@@ -157,7 +157,7 @@ try {
   assert.deepEqual([ticked.toc, ticked.glyph, ticked.act, ticked.card], ['confirmed', '"✓"', 'Take back', 'You✓ confirmed']);
   assert.ok(ticked.aria.endsWith('— confirmed'));
   assert.deepEqual(ticked.actions.split(','), ['comment', 'send', 'toprompt', 'discard']);
-  assert.equal(await inReview(`CSS.highlights.get('cu-anchor')?.size ?? 0`), 1, 'only the asked thread\'s quote is highlighted');
+  assert.equal(await inReview(`CSS.highlights.get('cu-anchor')?.size ?? 0`), 0, 'a tick, or a thread on the whole heading, marked words');
   console.log('PASS a click confirms in place and parks a [Confirm] thread for the next send');
 
   await clickMark(0);
