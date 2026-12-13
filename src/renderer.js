@@ -617,6 +617,7 @@ function captureViewerCandidates(data) {
     }
     if (entry.kind !== 'review' || !looksLikeRealViewerUrl(entry.key)) continue;
     pendingReviewSurveys.add(entry.key);
+    if (Date.now() - gridResizedAt < RESIZE_REPAINT_MS) resizeRepaintSightings.add(entry.key);
     if (reviewSightings.has(entry.key)) continue;
     reviewSightings.set(entry.key, null);
     // First sighting captures the reviewed branch and auto-opens a real package.
@@ -655,7 +656,8 @@ function scheduleReviewSurvey() {
 // marker's row is the same copy; a marker whose row is gone or holds the link
 // no more is a copy lost; a copy on a row without a marker is new. More new
 // than lost means the agent printed the link again — a repaint only moves
-// copies (one lost, one new) or redraws them in place (neither).
+// copies (one lost, one new) or redraws them in place (neither), except one
+// that answers a change of the grid's size (RESIZE_REPAINT_MS, below).
 function surveyReviewSightings() {
   const buffer = terminal.buffer.active;
   // Markers live on the normal buffer: a TUI on the alternate screen is
@@ -671,6 +673,7 @@ function surveyReviewSightings() {
     foundRows.get(entry.key).push(row);
   }
   for (const key of keys) {
+    const repaint = resizeRepaintSightings.delete(key);
     if (!reviewSightings.has(key)) continue;
     const known = reviewSightings.get(key);
     const rows = foundRows.get(key) || [];
@@ -689,9 +692,26 @@ function surveyReviewSightings() {
       if (marker) kept.push(marker);
     }
     reviewSightings.set(key, kept);
-    if (known !== null && rows.length > lost) maybeRevealReprintedReview(key);
+    if (known !== null && !repaint && rows.length > lost) maybeRevealReprintedReview(key);
   }
 }
+
+// A repaint that answers a change of the grid's size can add a copy. The
+// CLI repaints its screen while the terminal re-wraps the rows above, and
+// where the two disagree a stale copy of part of the screen stays in the
+// scrollback (terminal-dock.js; md-editing-design.md has the measurements):
+// a link on the screen among long lines comes out of a resize with a copy
+// more. The three columns change the width on the way in and out, so
+// leaving them for the terminal would bring the review straight back up.
+// A sighting in output that arrives within RESIZE_REPAINT_MS of a resize is
+// taken as the CLI's answer to it: its survey records the copies it finds
+// and reveals nothing. The CLI answers in about a tenth of that. The cost is
+// a deliberate re-print that lands in the window (or in the same survey as
+// such a sighting), which goes unrevealed, with its link still clickable.
+const RESIZE_REPAINT_MS = 1500;
+let gridResizedAt = -Infinity;
+const resizeRepaintSightings = new Set();
+function noteGridResized() { gridResizedAt = Date.now(); }
 
 // An agent's handoff opens on its own, so the user needn't click it: a
 // review:// link (produce-review's) or a conversation doc's path
@@ -1488,7 +1508,10 @@ window.pty.start(terminal.cols, terminal.rows);
 // size has the CLI (and ConPTY, on Windows) draw for a screen that is not
 // there. Its scrolls land short, so the lines just written are painted over
 // and stale rows stay at the bottom, until the next window resize.
-terminal.onResize(({ cols, rows }) => window.pty.resize(cols, rows));
+terminal.onResize(({ cols, rows }) => {
+  window.pty.resize(cols, rows);
+  noteGridResized();
+});
 
 // Streaming buffer watcher: polls the active xterm buffer, pushes
 // snapshots (or alt-screen flip events) to main via IPC. Quiet until

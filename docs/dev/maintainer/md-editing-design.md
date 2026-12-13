@@ -1962,7 +1962,12 @@ however often it is done. A document opened from the column leaves one
 view for another, and the release waits for the second (`leave({ follows
 })`). What is left is the cost of one visit: a width in and a width out,
 which with long lines on the screen leaves a few stale rows each way. The
-two-screen redraw that would remove them is the CLI's to do.
+two-screen redraw that would remove them is the CLI's to do. A stale row
+can hold a review link, and the survey of the link's copies read the copy
+more as the agent printing it again, which brought a review rolled up from
+the three columns straight back up in them. A link sighted within a beat of
+a change of size is now the repaint's (`RESIZE_REPAINT_MS` in renderer.js,
+`test/e2e/review-resize-repaint.mjs`).
 
 The width out is the grid the view found, asked for as that when the
 terminal's box at home is the size it was (`settle`). A fit alone counts
