@@ -61,6 +61,15 @@ window is still navigating and evaluate throws).
   querySelectorAll match is often below the left page's fold — the click
   silently hits the pane and nothing happens. Iterate the copies and pick
   the one `document.elementFromPoint(x, y)` confirms is really there.
+- **A review's page is a `<webview>`, and `page.screenshot` does not show
+  it as it is.** In the three columns it comes out blank on the first
+  entry and, on a later one, at the band's width cut off by the column,
+  while the page itself is laid out right (its `innerWidth` is the
+  column's). Capture from main instead, which composites the guest, and
+  write the file there: `app.evaluate(async ({ BrowserWindow }, file) => {
+  const img = await BrowserWindow.getAllWindows()[0].capturePage();
+  process.mainModule.require('fs').writeFileSync(file, img.toPNG()); },
+  '<abs-path>.png')`.
 - Screenshot each stage to files and READ the images; the visual defects
   are the findings, DOM assertions alone miss them.
 - The md viewer's editing flow is also testable headlessly in jsdom
