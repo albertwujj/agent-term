@@ -15,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchElectron } from './electron.mjs';
+import { showPages } from './view-switch.mjs';
 
 const require = createRequire(import.meta.url);
 const APP_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -176,6 +177,9 @@ try {
   await sleep(700);
   await send('open-recent-viewer-url');
   await page.waitForSelector('.vb-shell.vb-web.open', { timeout: 30_000 });
+  // A review opens in the three columns; the band's page comes first here,
+  // and the columns at the end, by its button.
+  await showPages(app, page);
   await waitFor(() => inReview('!!document.querySelector(\'section[data-path="limits.py"] .d-split\') && !!document.querySelector(".md-render p")'),
     'the review did not draw', 30_000);
   await sleep(1200);
