@@ -1,6 +1,6 @@
 # Contributing to AgentTerm
 
-AgentTerm [runs from source](docs/dev/install.md). Each new window picks up the current code from that checkout. See the [repository instructions](CLAUDE.md) and [development guide](docs/dev/development.md).
+AgentTerm [runs from source](docs/dev/install.md). Each new window picks up the current code from that checkout. See the [repository instructions](AGENTS.md) and [development guide](docs/dev/development.md).
 
 Before submitting a code change:
 

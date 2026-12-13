@@ -55,7 +55,7 @@ Named in the design record, not yet scheduled.
 
 - Streaming: source-side client that streams sessions to a self-hosted hub
   for remote viewing. Spec/schema/roadmap in `../agent-stream-hub/stream.md`
-  (see CLAUDE.md).
+  (see AGENTS.md).
 
 ## Recently shipped (context)
 
