@@ -5798,8 +5798,10 @@ function createMarkdownViewer({
   // ✕), and is there again when that document opens: queued comments,
   // edits and reply drafts, with what was still open rested first, as a
   // change of view rests it. A review keeps its own in its store (click-away
-  // parks a comment there); a document's store is the agent's, where being
-  // there means sent, so this is kept in memory, for the window's life. It
+  // parks a comment there, unsent by its missing turn, which threads.py
+  // leaves out); this viewer keeps unsent work out of its store, its own
+  // rule (store presence = sent), so it is kept in memory, for the window's
+  // life, until the pending model moves into the store as the review's did. It
   // comes back over the text it was written against (open), and the agent's
   // changes since come in through the usual rules (catchUpKeptDocument):
   // queued comments ride them, an edit holds them until it is sent.

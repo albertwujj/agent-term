@@ -38,9 +38,12 @@ Small, only if daily use snags on them.
   second column whose job is the *turn* (pending cards, agent activity,
   reconciliation). Prototype both when building the pending-batch UI.
 - Whether the unsent pending batch persists in the sidecar (crash-safe drafts)
-  or only sent exchanges do. Since 2026-12-13 it is kept in memory when the
-  viewer leaves its document (md-editing-design.md, "Unsent work stays with
-  its document"), so only closing the window loses it.
+  or only sent exchanges do. The agent side already allows it: a user message
+  without `turn` is a draft, which `threads.py` leaves out on a document as on
+  a review. Since 2026-12-13 the batch is kept in memory when the viewer
+  leaves its document (md-editing-design.md, "Unsent work stays with its
+  document"), so only closing the window loses it; parking it in the store,
+  as the review does, belongs with the unification pass above.
 - Hunk grouping threshold (how many unchanged lines separate two hunks).
 - Instruction/pointer template wording, tuned against real agent behavior.
 

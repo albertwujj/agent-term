@@ -3662,13 +3662,18 @@ The work is kept now, and nothing is blocked.
   as it is, unless an edit holds the old text. The edits hold the poll's
   thread renders as well, so a document with work kept for it has its
   threads read with the file and drawn with it.
-- **Not in the sidecar store.** A review parks a clicked-away comment in
-  its store, unsent by its turn stamp. A document's store is what the agent
-  reads, and there being in it means sent; moving that boundary to turn
-  stamps is a change to the agent-threads contract. So the kept work lives
-  as long as the window, as the open document's work always has, and
-  "persist-on-send" (Layout and persistence decisions) still holds for the
-  store.
+- **Not in the sidecar store, for now.** A review parks a clicked-away
+  comment in its store, unsent by its missing turn. The agent side already
+  reads a document's store the same way: a user message without `turn` is
+  a draft (agent-threads `format.md`), `threads.py` leaves drafts out on
+  either surface, and the document's runbook has the agent read through it.
+  Keeping unsent work out of a document's store is this viewer's own rule
+  (store presence = sent): its pending model (queued comments seated by
+  line diff, edits as overlays on the frozen text that hold refreshes and
+  are reconciled at Send, reply drafts) lives in memory, and moving it into
+  the store is the unification with the review (pending-work.md), not a
+  change of where it is saved. Until then the kept work lives as long as
+  the window, as the open document's work always has.
 - **A followed link is not held back.** It was held back only because the
   switch dropped the work.
 - **A review rests what is open before its page goes** (`restPage`,
