@@ -37,6 +37,7 @@ const { createSymbolScan } = require('./review-symbol-scan');
 const { parseEditEnvelope, buildEnvelopeDiffNode } = require('./edit-marks');
 const { confirmBody, isConfirmMessage, pendingConfirm } = require('./decision-confirm');
 const { threadAwaitsAgent, threadIsAnswered, passageToCome } = require('./agent-journal');
+const { createReplyShownClock, unseenReplies } = require('./unseen-replies');
 const { installWebViewerPreloadCommon } = require('./web-viewer-preload-common');
 const { elementIsShown } = require('./viewer-updates');
 
@@ -934,7 +935,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       // quote path, as a selection of the whole block makes. To comment
       // hands its words over the same way, with the range it struck when the
       // edit was typed over a selection.
-      openBlockComment: function (block, seed, quoteRange, seedFrom) {
+      openBlockComment: function (block, seed, quoteRange, seedFrom, startedAt) {
         let range = quoteRange;
         if (!range) {
           range = document.createRange();
@@ -944,11 +945,12 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
         sel.removeAllRanges();
         sel.addRange(range);
         refreshQuote();
-        if (quoteSel) openQuoteComposer(seed, seedFrom);
+        if (quoteSel) openQuoteComposer(seed, seedFrom, startedAt);
       },
       addEditThread: function (item) {
         return ipcRenderer.invoke('rv-add-thread', {
           commentsUrl: commentsUrl, anchor: item.anchor, body: item.body, note: item.note,
+          unseen: unseenOn(item.block, item.startedAt),
         }).then(function (res) {
           if (!res || !res.success) { if (item.alsoSend) sendFailed(); return res; }
           store = res.data;
@@ -960,6 +962,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       updateEditThread: function (item) {
         return ipcRenderer.invoke('rv-update-thread', {
           commentsUrl: commentsUrl, threadId: item.threadId, body: item.body, note: item.note,
+          unseen: revisedUnseen(item.threadId, item.block, item.startedAt),
         }).then(function (res) {
           if (!res || !res.success) { if (item.alsoSend) sendFailed(); return res; }
           store = res.data;
@@ -1060,8 +1063,9 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     return maxUserTurn(t) === 0;
   }
 
-  function openQuoteComposer(initialText, seedFrom) {
+  function openQuoteComposer(initialText, seedFrom, startedAt) {
     if (!quoteSel) return;
+    const begun = Number.isFinite(startedAt) ? startedAt : Date.now();
     // Remove any prior composer + disarm the quote, but KEEP the in-place highlight so
     // the user can see what they're commenting on while typing. It's cleared on
     // cancel / submit / click-away (closeQuoteComposer / the mousedown handler),
@@ -1087,8 +1091,8 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       seedFrom: seedFrom,
       onCancel: closeQuoteComposer,
       actions: [
-        { label: sendLabel(1), primary: true, title: 'Enter', onClick: function (ctx) { activeComposer = null; submitNew(anchor, ctx.textarea, ctx.root, true, closeQuoteComposer); } },
-        toPromptAction(function (ctx) { activeComposer = null; submitNew(anchor, ctx.textarea, ctx.root, true, closeQuoteComposer, { toPrompt: true }); }),
+        { label: sendLabel(1), primary: true, title: 'Enter', onClick: function (ctx) { activeComposer = null; submitNew(anchor, ctx.textarea, ctx.root, true, closeQuoteComposer, null, begun); } },
+        toPromptAction(function (ctx) { activeComposer = null; submitNew(anchor, ctx.textarea, ctx.root, true, closeQuoteComposer, { toPrompt: true }, begun); }),
         { label: 'Discard', onClick: closeQuoteComposer },
       ].concat(editable ? [{
         label: 'To edit',
@@ -1099,7 +1103,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
           const text = ctx.textarea.value;
           activeComposer = null;
           closeQuoteComposer();
-          commitEdit.editFromComment(quoteRange, text);
+          commitEdit.editFromComment(quoteRange, text, begun);
         },
       }] : []),
     });
@@ -1107,11 +1111,11 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     document.body.appendChild(panel);
     activeComposer = { root: panel, commit: function () {
       activeComposer = null;
-      if (c.textarea.value.trim()) submitNew(anchor, c.textarea, c.root, false, closeQuoteComposer);
+      if (c.textarea.value.trim()) submitNew(anchor, c.textarea, c.root, false, closeQuoteComposer, null, begun);
       else closeQuoteComposer();
     }, send: function (opts) {
       activeComposer = null;
-      if (c.textarea.value.trim() || store.threads.some(threadNeedsSend)) submitNew(anchor, c.textarea, c.root, true, closeQuoteComposer, opts);
+      if (c.textarea.value.trim() || store.threads.some(threadNeedsSend)) submitNew(anchor, c.textarea, c.root, true, closeQuoteComposer, opts, begun);
       else closeQuoteComposer();
     } };
     const r = quoteSel.rect;
@@ -1154,6 +1158,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
 
   function openComposer(lnCell, seed, seedFrom) {
     closeComposer();
+    const begun = Date.now();
     const sec = lnCell.closest('section[data-path]');
     if (!sec) return;
     const codeCell = lnCell.nextElementSibling; // <td class="code"> follows <td class="ln">
@@ -1175,8 +1180,8 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       seedFrom: seedFrom,
       onCancel: closeComposer,
       actions: [
-        { label: sendLabel(1), primary: true, title: 'Enter', onClick: function (ctx) { activeComposer = null; submitNew(anchor, ctx.textarea, ctx.root, true, closeComposer); } },
-        toPromptAction(function (ctx) { activeComposer = null; submitNew(anchor, ctx.textarea, ctx.root, true, closeComposer, { toPrompt: true }); }),
+        { label: sendLabel(1), primary: true, title: 'Enter', onClick: function (ctx) { activeComposer = null; submitNew(anchor, ctx.textarea, ctx.root, true, closeComposer, null, begun); } },
+        toPromptAction(function (ctx) { activeComposer = null; submitNew(anchor, ctx.textarea, ctx.root, true, closeComposer, { toPrompt: true }, begun); }),
         { label: 'Discard', onClick: closeComposer },
       ],
     });
@@ -1185,17 +1190,17 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     insertAfterRvRows(row, tr, anchor.side);
     activeComposer = { root: tr, commit: function () {
       activeComposer = null;
-      if (c.textarea.value.trim()) submitNew(anchor, c.textarea, c.root, false, closeComposer);
+      if (c.textarea.value.trim()) submitNew(anchor, c.textarea, c.root, false, closeComposer, null, begun);
       else closeComposer();
     }, send: function (opts) {
       activeComposer = null;
-      if (c.textarea.value.trim() || store.threads.some(threadNeedsSend)) submitNew(anchor, c.textarea, c.root, true, closeComposer, opts);
+      if (c.textarea.value.trim() || store.threads.some(threadNeedsSend)) submitNew(anchor, c.textarea, c.root, true, closeComposer, opts, begun);
       else closeComposer();
     } };
     c.focus();
   }
 
-  function submitNew(anchor, ta, el, alsoSend, onClose, opts) {
+  function submitNew(anchor, ta, el, alsoSend, onClose, opts, startedAt) {
     const body = ta.value.trim();
     if (!body) {
       // An empty box is no comment, but Send keeps the "Send all (n)" the
@@ -1209,7 +1214,9 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     }
     const btns = el.querySelectorAll('button');
     btns.forEach(function (b) { b.disabled = true; });
-    ipcRenderer.invoke('rv-add-thread', { commentsUrl: commentsUrl, anchor: anchor, body: body }).then(function (res) {
+    ipcRenderer.invoke('rv-add-thread', {
+      commentsUrl: commentsUrl, anchor: anchor, body: body, unseen: unseenOn(anchorUnit(anchor), startedAt),
+    }).then(function (res) {
       if (!res || !res.success) {
         toast((res && res.error) || 'Could not add comment');
         btns.forEach(function (b) { b.disabled = false; });
@@ -1231,6 +1238,42 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   // Thread id -> the block placeRegionThread seated it under, rebuilt each
   // render: how a decision heading knows which threads are about it.
   let seatedAt = new Map();
+
+  // --- what a message was begun before (unseen-replies.js) ---
+  // A message names the threads on its block whose reply the reader had not
+  // seen when they began it. Shown is when the page first drew the agent's
+  // words (render); a store the page does not draw, while a composer is
+  // open (load), shows nothing. Begun is when the composer or the edit
+  // opened. On code the block is the line.
+  const replyShown = createReplyShownClock();
+  function lineUnit(a) { return 'line\n' + a.path + '\n' + a.side + '\n' + a.line; }
+  function threadUnit(t) {
+    const a = t.anchor || {};
+    if (a.side) return lineUnit(a);
+    return (commitEdit && commitEdit.decoratedBlockFor(t.id)) || seatedAt.get(t.id) || null;
+  }
+  // A new thread's: its line, or the block its quote will be seated under.
+  function anchorUnit(a) {
+    if (!a) return null;
+    return a.side ? lineUnit(a) : findQuoteBlock(a.snippet, a.context);
+  }
+  function unseenOn(unit, startedAt, own) {
+    if (!unit && !own) return [];
+    return unseenReplies(store.threads, startedAt, replyShown, function (t) {
+      return !!unit && threadUnit(t) === unit;
+    }, own || null);
+  }
+  // A draft revised keeps what it was begun before, and adds what the
+  // revision was.
+  function revisedUnseen(threadId, unit, startedAt) {
+    const t = store.threads.find(function (x) { return x.id === threadId; });
+    const had = [];
+    ((t && t.messages) || []).forEach(function (m) {
+      if ((m.author || 'user') === 'user' && Array.isArray(m.unseen_replies)) had.push.apply(had, m.unseen_replies);
+    });
+    const now = unseenOn(unit || (t && threadUnit(t)), startedAt, threadId);
+    return had.concat(now).filter(function (id, i, all) { return all.indexOf(id) === i; });
+  }
 
   // --- change pulse: on an EXTERNAL refresh (rv-refresh = the agent wrote to the store),
   // briefly highlight just what changed vs the previous render — new messages (agent replies)
@@ -1532,6 +1575,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   }
 
   function render() {
+    replyShown.note(store);
     document.querySelectorAll('.rv-row, .rv-filehdr-thread, .rv-quote-thread').forEach(function (e) { e.remove(); });
     anchorRanges = [];
     seatedAt = new Map();
@@ -1961,9 +2005,10 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   function confirmDecision(h) {
     const text = normWS(h.textContent);
     const host = threadsSeatedAt(h).pop();
+    const unseen = unseenOn(h, Date.now(), host && host.id);
     settleDecision(host
-      ? ipcRenderer.invoke('rv-add-message', { commentsUrl: commentsUrl, threadId: host.id, author: 'user', body: confirmBody(text) })
-      : ipcRenderer.invoke('rv-add-thread', { commentsUrl: commentsUrl, body: confirmBody(text), anchor: {
+      ? ipcRenderer.invoke('rv-add-message', { commentsUrl: commentsUrl, threadId: host.id, author: 'user', body: confirmBody(text), unseen: unseen })
+      : ipcRenderer.invoke('rv-add-thread', { commentsUrl: commentsUrl, body: confirmBody(text), unseen: unseen, anchor: {
           path: regionPathOf(h), snippet: text.slice(0, 400), wholeBlock: true, heading: nearestHeading(h),
           context: snippetAmbiguous(text, h.textContent) ? text.slice(0, 600) : '',
         } }),
@@ -1986,13 +2031,14 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     if (existing) { existing.querySelector('textarea').focus(); return; }
     const box = document.createElement('div');
     box.className = 'rv-replybox'; // mount: appended under the thread
+    const begun = Date.now();
     const c = createComposer({
       placeholder: 'Comment…',
       rows: 2,
       onCancel: function () { box.remove(); activeComposer = null; },
       actions: [
-        { label: sendLabel(sendExtraFor(threadId)), primary: true, title: 'Enter', onClick: function (ctx) { activeComposer = null; sendReply(threadId, ctx.textarea, ctx.root, true); } },
-        toPromptAction(function (ctx) { activeComposer = null; sendReply(threadId, ctx.textarea, ctx.root, true, { toPrompt: true }); }),
+        { label: sendLabel(sendExtraFor(threadId)), primary: true, title: 'Enter', onClick: function (ctx) { activeComposer = null; sendReply(threadId, ctx.textarea, ctx.root, true, null, begun); } },
+        toPromptAction(function (ctx) { activeComposer = null; sendReply(threadId, ctx.textarea, ctx.root, true, { toPrompt: true }, begun); }),
         { label: 'Discard', onClick: function () { box.remove(); activeComposer = null; } },
       ],
     });
@@ -2000,11 +2046,11 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     div.appendChild(box);
     activeComposer = { root: box, commit: function () {
       activeComposer = null;
-      if (c.textarea.value.trim()) sendReply(threadId, c.textarea, c.root, false);
+      if (c.textarea.value.trim()) sendReply(threadId, c.textarea, c.root, false, null, begun);
       else box.remove();
     }, send: function (opts) {
       activeComposer = null;
-      if (c.textarea.value.trim() || store.threads.some(threadNeedsSend)) sendReply(threadId, c.textarea, c.root, true, opts);
+      if (c.textarea.value.trim() || store.threads.some(threadNeedsSend)) sendReply(threadId, c.textarea, c.root, true, opts, begun);
       else box.remove();
     } };
     c.focus();
@@ -2026,36 +2072,37 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       .filter(Boolean)
       .join('\n\n');
     function cancel() { box.remove(); activeComposer = null; }
+    const begun = Date.now();
     const c = createComposer({
       placeholder: 'Edit comment…',
       seed: seed,
       rows: 2,
       onCancel: cancel,
       actions: [
-        { label: sendLabel(0), primary: true, title: 'Enter', onClick: function (ctx) { updatePendingComment(thread.id, ctx.textarea, ctx.root, true); } },
-        toPromptAction(function (ctx) { updatePendingComment(thread.id, ctx.textarea, ctx.root, true, { toPrompt: true }); }),
+        { label: sendLabel(0), primary: true, title: 'Enter', onClick: function (ctx) { updatePendingComment(thread.id, ctx.textarea, ctx.root, true, null, begun); } },
+        toPromptAction(function (ctx) { updatePendingComment(thread.id, ctx.textarea, ctx.root, true, { toPrompt: true }, begun); }),
         { label: 'Cancel', onClick: cancel },
       ],
     });
     box.appendChild(c.root);
     div.appendChild(box);
     activeComposer = { root: box, commit: function () {
-      if (c.textarea.value.trim()) updatePendingComment(thread.id, c.textarea, c.root, false);
+      if (c.textarea.value.trim()) updatePendingComment(thread.id, c.textarea, c.root, false, null, begun);
       else cancel();
     }, send: function (opts) {
-      if (c.textarea.value.trim()) updatePendingComment(thread.id, c.textarea, c.root, true, opts);
+      if (c.textarea.value.trim()) updatePendingComment(thread.id, c.textarea, c.root, true, opts, begun);
       else { cancel(); if (store.threads.some(threadNeedsSend)) sendThread('Sent to agent', opts); }
     } };
     c.focus();
   }
 
-  function updatePendingComment(threadId, ta, box, alsoSend, opts) {
+  function updatePendingComment(threadId, ta, box, alsoSend, opts, startedAt) {
     const body = ta.value.trim();
     if (!body) { ta.focus(); return; }
     const currentComposer = activeComposer;
     activeComposer = null;
     box.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
-    ipcRenderer.invoke('rv-update-thread', { commentsUrl: commentsUrl, threadId: threadId, body: body })
+    ipcRenderer.invoke('rv-update-thread', { commentsUrl: commentsUrl, threadId: threadId, body: body, unseen: revisedUnseen(threadId, null, startedAt) })
       .then(function (res) {
         if (!res || !res.success) {
           toast((res && res.error) || 'Could not update comment');
@@ -2070,7 +2117,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       });
   }
 
-  function sendReply(threadId, ta, box, alsoSend, opts) {
+  function sendReply(threadId, ta, box, alsoSend, opts, startedAt) {
     const body = ta.value.trim();
     if (!body) {
       // Empty follow-up = no follow-up; Send still flushes what's pending.
@@ -2081,7 +2128,9 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       return;
     }
     box.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
-    ipcRenderer.invoke('rv-add-message', { commentsUrl: commentsUrl, threadId: threadId, author: 'user', body: body })
+    const thread = store.threads.find(function (t) { return t.id === threadId; });
+    const unseen = unseenOn(thread ? threadUnit(thread) : null, startedAt, threadId);
+    ipcRenderer.invoke('rv-add-message', { commentsUrl: commentsUrl, threadId: threadId, author: 'user', body: body, unseen: unseen })
       .then(function (res) {
         if (!res || !res.success) {
           toast((res && res.error) || 'Could not reply');

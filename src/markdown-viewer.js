@@ -27,6 +27,7 @@ const { createUnseenTracker, elementIsShown } = require('./viewer-updates');
 const { createComposer, toPromptAction, shiftModEnterLabel, modKeyLabel, isModKey, isMac, isPasteCommentShortcut } = require('./comment-ui');
 const { AGENT_THREADS_CLONE_PROMPT } = require('./loop-install');
 const { threadAwaitsAgent, threadIsAnswered, threadHasBeenAnswered, passageToCome } = require('./agent-journal');
+const { createReplyShownClock, unseenReplies } = require('./unseen-replies');
 const { threadRefText, threadRefNumber } = require('./thread-ref');
 const {
   isPlainCommentKey,
@@ -3385,17 +3386,8 @@ function createMarkdownViewer({
   // you. When each of the agent's messages was first shown is when the
   // viewer first held it: it shows a reply by its block as soon as it holds
   // it. Both times are this window's clock, never the agent's.
-  const replyShownAt = new Map(); // thread id + the message's ts and length → ms
-  const replyKey = (thread, m) => `${thread.id}|${m.ts}|${String(m.body || '').length}`;
-  function noteRepliesShown(store) {
-    const now = Date.now();
-    for (const t of (store && Array.isArray(store.threads) ? store.threads : [])) {
-      if (!t || !t.id) continue;
-      for (const m of (Array.isArray(t.messages) ? t.messages : [])) {
-        if (m && m.author === 'agent' && !replyShownAt.has(replyKey(t, m))) replyShownAt.set(replyKey(t, m), now);
-      }
-    }
-  }
+  const replyShown = createReplyShownClock();
+  function noteRepliesShown(store) { replyShown.note(store); }
 
   // What a thread is on: its block, and in a table the cell it names (none
   // for one on the whole table). Null when it is not placed.
@@ -3412,26 +3404,12 @@ function createMarkdownViewer({
   }
 
   // The threads on `unit` whose reply you had not seen when you began a
-  // message at `startedAt`: sent to the agent before then, and either not
-  // answered where you could see it by then, or answered again since.
-  // A reply's own thread counts wherever it is placed (`own`).
+  // message at `startedAt` (unseen-replies.js). A reply's own thread counts
+  // wherever it is placed (`own`).
   function unseenRepliesOn(unit, startedAt, { own = null } = {}) {
     const store = state.threadStore;
-    if ((!unit && !own) || !Number.isFinite(startedAt) || !store || !Array.isArray(store.threads)) return [];
-    const out = [];
-    for (const t of store.threads) {
-      const msgs = t && Array.isArray(t.messages) ? t.messages : [];
-      const sent = msgs.filter((m) => m && m.author === 'user' && m.turn != null && Number.isFinite(m.ts) && m.ts < startedAt);
-      if (!sent.length) continue;
-      const lastSent = Math.max(...sent.map((m) => m.ts));
-      // The agent's words since your last message on it, by when they showed.
-      const shown = msgs.filter((m) => m && m.author === 'agent')
-        .map((m) => replyShownAt.get(replyKey(t, m)))
-        .filter((at) => Number.isFinite(at) && at > lastSent);
-      if (shown.some((at) => at < startedAt) && !shown.some((at) => at >= startedAt)) continue;
-      if (t.id === own || sameUnit(threadUnit(t), unit)) out.push(t.id);
-    }
-    return out;
+    if ((!unit && !own) || !store) return [];
+    return unseenReplies(store.threads, startedAt, replyShown, (t) => sameUnit(threadUnit(t), unit), own);
   }
 
   // A payload with its stamp, when there is one to carry.

@@ -642,3 +642,38 @@ in the IDE from the terminal, and the review has no reason to differ.
 
 `test/e2e/review-doc-link.mjs` drives the link, both landings, the way
 back, and the notice for an uncommitted and a committed change.
+
+## A review's message says what it was begun before (2026-12-12)
+
+A review stamps its messages as a document does (md-editing-design.md, "A
+sent edit takes comments, and a message says what it was begun before"),
+by the same rule (`unseen-replies.js`): a comment, a commit-message edit,
+a reply, a revised draft and a decision's confirm carry, as
+`unseen_replies`, the threads on their block whose reply the reader had
+not seen when they began it. agent-threads' `code/threads.py` prints it
+beside the message.
+
+- **The block.** On code it is the line: the anchor's path, side and line.
+  In the prose and the commit message it is the block a thread is seated
+  under (`seatedAt`), or for a commit-message edit the block it marks
+  (`decoratedBlockFor`); a new comment's is where its quote will be seated
+  (`findQuoteBlock`).
+- **Shown.** The page notes the agent's words when it draws them
+  (`render`). A store read while a composer is open is not drawn (`load`),
+  so a reply that came then is not counted as shown until it is.
+- **Begun.** When the line's composer, the quote's, the reply box, the
+  draft's Edit box or the commit-message edit opened. To edit and To
+  comment carry the time across.
+- **Written at the draft, not the send.** A review keeps a draft in the
+  store from click-away (`rv-add-thread`, `rv-add-message`), so the page
+  puts the list on the message then; a send stamps only the turn. A draft
+  revised keeps what it named and adds what the revision names
+  (`revisedUnseen`): the words were begun at both times.
+
+A sealed commit paragraph's toast now always says the edit is sent and
+awaits the agent. The "has agent replies" line it chose for an amber
+(needs Send) block was wrong: an edit any reply has touched is not drawn at
+all, and the amber one was a sent edit from an earlier session.
+
+`test/e2e/review-unseen-replies.mjs` drives a line's comment, a comment on
+a sealed commit paragraph, a reply, and a comment after the answer shows.

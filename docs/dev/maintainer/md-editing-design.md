@@ -3555,17 +3555,20 @@ the user had not yet seen, and decided wrongly.
   `format.md`; `md/threads.py` prints it beside the message). The user's
   rule: comments and edits alike, and only the threads on the same block
   (in a table, the same cell, or the whole table's). A thread counts when
-  it was sent before the message was begun and either had no answer shown
-  by then or has had one shown since. "Shown" is when the viewer first
-  held the agent's message (`replyShownAt`, kept as each store is adopted),
-  and "begun" is when the comment card, the edit or the reply composer
-  first opened for this draft (`startedAt`, kept on queued comments,
-  pending edits and reply drafts, and carried across To edit and To
-  comment). Both are this window's clock; the agent's `ts` is never
-  compared with it, so a skewed clock under WSL cannot move a thread
-  across the line. The viewer computes the list (`unseenRepliesOn`) and
-  sends it with the message; main keeps the ids the store holds
-  (`unseenRepliesField`).
+  it has been sent and nothing the agent said after its last send had been
+  shown when the message was begun, or something has been shown since; a
+  thread sent after the message was begun counts too, since its answer
+  cannot have been seen. "After" is the merge's order, the one
+  `threadIsAnswered` reads. "Shown" is when the viewer first held the
+  agent's message (`createReplyShownClock`, noted as each store is
+  adopted), and "begun" is when the comment card, the edit or the reply
+  composer first opened for this draft (`startedAt`, kept on queued
+  comments, pending edits and reply drafts, and carried across To edit and
+  To comment). Both are this window's clock; the agent's `ts` is never
+  compared with them, so a skewed clock under WSL cannot move a thread
+  across the line. The rule is `unseen-replies.js`, shared with the review
+  page; the viewer puts the list on the message (`unseenRepliesOn`), and
+  main keeps the ids the store holds (`unseenRepliesField`).
 - **No rule for the agent.** The guide states the field as a fact and the
   tool prints it as one; what the agent makes of it is its own reading
   (the user, 2026-12-11, on rules that order the agent's work).
@@ -3573,11 +3576,13 @@ the user had not yet seen, and decided wrongly.
 Costs. A draft begun before a reply and finished after reading it is
 still stamped: the start is all the viewer knows. The poll reads the store
 only while the viewer is open, so a reply that came while it was closed is
-shown, and counted, when it opens again. The review page does not stamp
-yet.
+shown, and counted, when it opens again. A review stamps the same way
+(review-comments-design.md, "A review's message says what it was begun
+before").
 
-Tests: `test/markdown-unseen-replies.test.js` (comments, a cell, a reply
-and an edit, against a polled store), `test/markdown-editing.test.js` (a
+Tests: `test/unseen-replies.test.js` (the rule),
+`test/markdown-unseen-replies.test.js` (comments, a cell, a reply and an
+edit, against a polled store), `test/markdown-editing.test.js` (a
 selection on a sealed block), `test/e2e/md-unseen-replies.mjs` (a sealed
 paragraph's comment and the store file, in the app).
 

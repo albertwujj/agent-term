@@ -103,11 +103,11 @@ function setCaret(root, offset) {
 
 function createCommitEditController(io) {
   // io: {
-  //   addEditThread({anchor, body, note, alsoSend}) -> Promise<{success,...}>,
-  //   updateEditThread({threadId, body, note, alsoSend}) -> Promise<{success,...}>,
+  //   addEditThread({anchor, body, note, alsoSend, block, startedAt}) -> Promise<{success,...}>,
+  //   updateEditThread({threadId, body, note, alsoSend, block, startedAt}) -> Promise<{success,...}>,
   //   discardThread(threadId) -> Promise (or undefined),
   //   sendPending({toPrompt}),   // flush pending threads; no-op when none
-  //   openBlockComment(block, seed, quoteRange, seedFrom),  // seedFrom 'key': the key that opened it
+  //   openBlockComment(block, seed, quoteRange, seedFrom, startedAt),  // seedFrom 'key': the key that opened it
   //   composerBlocked() -> bool,
   //   sendLabel(revisitThreadId|null) -> string,   // null = this edit is new
   //   threadNeedsSend(thread) -> bool,   // pending (amber) vs sent (slate) marks
@@ -167,7 +167,7 @@ function createCommitEditController(io) {
     if (!block) { disarm(); return; }
     const sel = window.getSelection && window.getSelection();
     if (sel && !sel.isCollapsed && String(sel)) { disarm(); armed = { block }; return; } // the selection is the target
-    // A block whose edit is sent or answered takes comments only: a click
+    // A block whose sent edit awaits the agent takes comments only: a click
     // anywhere on it, a gap or a mark included, arms it for one.
     if (sealedReason(block)) {
       disarm();
@@ -324,17 +324,18 @@ function createCommitEditController(io) {
 
   // entryText: a comment's words moving in by To edit; they enter as those
   // keystrokes would have (over the selection, or at the caret).
-  // A block whose edit is sent or answered takes comments only: why it
-  // takes no edit, as its toast line, or ''. One revisitable (pending and
-  // wholly the user's) edits on.
+  // A block whose edit is sent takes comments only until the agent answers
+  // it: why it takes no edit, as its toast line, or ''. Only an edit no
+  // reply has touched is drawn (decorateEditThreads), so a drawn one that is
+  // not revisitable (wholly unsent) was sent, in this session or an earlier.
   function sealedReason(block) {
     if (!block || !block.classList.contains('rv-edit-decorated') || revisitInfo.has(block)) return '';
-    return block.classList.contains('rv-edit-pending')
-      ? 'This edit has agent replies — follow up on its card'
-      : 'This edit is sent — awaiting the agent';
+    return 'This edit is sent — awaiting the agent';
   }
 
-  function openSession(block, entryEvent, caretOffset, entrySelection, entryText = null) {
+  // startedAt: when the words were begun, if before this session (a comment
+  // turned into the edit); a message names what it was begun before.
+  function openSession(block, entryEvent, caretOffset, entrySelection, entryText = null, startedAt = null) {
     if (session) return;
     const revisit = revisitInfo.get(block) || null;
     const sealed = sealedReason(block);
@@ -360,6 +361,7 @@ function createCommitEditController(io) {
       // and offsets).
       entrySelection: null,
       gapCaret: null,
+      startedAt: Number.isFinite(startedAt) ? startedAt : Date.now(),
     };
     if (revisit) {
       // The session owns the block now; the decoration pass must not restore
@@ -842,7 +844,7 @@ function createCommitEditController(io) {
     const inss = outerInsertions(sess.block);
     const text = inss.length ? inss[0].textContent.trim() : '';
     const struck = !!sess.block.querySelector('del.md-pending-del');
-    const { block, entrySelection } = sess;
+    const { block, entrySelection, startedAt } = sess;
     revert();
     let range = null;
     if (struck && entrySelection) {
@@ -856,7 +858,7 @@ function createCommitEditController(io) {
     } else {
       blockComment = block;
     }
-    if (io.openBlockComment) io.openBlockComment(block, text, range);
+    if (io.openBlockComment) io.openBlockComment(block, text, range, undefined, startedAt);
   }
 
   // The commit block a quote can become an edit in: a selection inside one
@@ -871,14 +873,14 @@ function createCommitEditController(io) {
   }
 
   // To edit from the quote composer: the words type over the quoted text.
-  function editFromComment(range, text) {
+  function editFromComment(range, text, startedAt = null) {
     const block = blockForRange(range);
     if (!block || session) return false;
     disarm();
     const r = range.cloneRange();
     if (!block.contains(r.startContainer)) r.setStart(block, 0);
     if (!block.contains(r.endContainer)) r.setEnd(block, block.childNodes.length);
-    openSession(block, null, null, r, text);
+    openSession(block, null, null, r, text, startedAt);
     return !!session;
   }
 
@@ -939,8 +941,9 @@ function createCommitEditController(io) {
     // Restore the block first: the stored thread is the single truth, and the
     // decoration pass re-marks it from the store on the next render.
     teardown(sess.cleanHtml);
+    const begun = { block: sess.block, startedAt: sess.startedAt };
     const write = sess.revisit
-      ? io.updateEditThread({ threadId: sess.revisit.threadId, body, note, alsoSend: !!alsoSend, toPrompt })
+      ? io.updateEditThread({ threadId: sess.revisit.threadId, body, note, alsoSend: !!alsoSend, toPrompt, ...begun })
       : io.addEditThread({
           anchor: {
             path: '(commit message)',
@@ -949,7 +952,7 @@ function createCommitEditController(io) {
             wholeBlock: true,
             heading: 'Commit message',
           },
-          body, note, alsoSend: !!alsoSend, toPrompt,
+          body, note, alsoSend: !!alsoSend, toPrompt, ...begun,
         });
     Promise.resolve(write).then((res) => {
       if (!res || !res.success) {

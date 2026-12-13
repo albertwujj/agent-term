@@ -21,6 +21,8 @@ You can edit a [rendered plan](plan.md) or a [review's commit message](review.md
 
 Send a note at once, or move on to the next passage without sending: the notes and edits accumulate and go in the next send, and you can revise them until then.
 
+If you start a note before the agent's reply on the same passage has reached you, the agent is told that you wrote it without having seen that reply.
+
 ## Useful details
 
 To comment on a terminal link that opens upon click, drag-select its text ([what a click does](clicks.md)).

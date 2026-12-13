@@ -6313,7 +6313,7 @@ function threadRetractError(t, events) {
   return null;
 }
 
-ipcMain.handle('rv-add-thread', async (event, { commentsUrl, anchor, body, note } = {}) => {
+ipcMain.handle('rv-add-thread', async (event, { commentsUrl, anchor, body, note, unseen } = {}) => {
   const p = commentsPathFromUrl(commentsUrl);
   if (!validCommentsPath(p)) return { success: false, error: 'not a comments store' };
   const text = String(body == null ? '' : body).trim();
@@ -6349,7 +6349,7 @@ ipcMain.handle('rv-add-thread', async (event, { commentsUrl, anchor, body, note 
         // the merge sets it; a user follow-up newer than it takes it back.
         anchor_status: 'ok',
         messages: [
-          { author: 'user', body: text, ts },
+          { author: 'user', body: text, ts, ...unseenRepliesField(unseen, store) },
           ...(noteText ? [{ author: 'user', body: noteText, ts }] : []),
         ],
       });
@@ -6364,7 +6364,7 @@ ipcMain.handle('rv-add-thread', async (event, { commentsUrl, anchor, body, note 
 // one message; edits use the envelope + optional note shape. The same guard as
 // discard below keeps already-sent conversation immutable. A fresh ts keeps the
 // revision ahead of the sent boundary (needs-send).
-ipcMain.handle('rv-update-thread', async (event, { commentsUrl, threadId, body, note } = {}) => {
+ipcMain.handle('rv-update-thread', async (event, { commentsUrl, threadId, body, note, unseen } = {}) => {
   const p = commentsPathFromUrl(commentsUrl);
   if (!validCommentsPath(p)) return { success: false, error: 'not a comments store' };
   const text = String(body == null ? '' : body).trim();
@@ -6380,7 +6380,7 @@ ipcMain.handle('rv-update-thread', async (event, { commentsUrl, threadId, body, 
       if (sealed) return { success: false, error: sealed };
       const ts = Date.now();
       t.messages = [
-        { author: 'user', body: text, ts },
+        { author: 'user', body: text, ts, ...unseenRepliesField(unseen, store) },
         ...(noteText ? [{ author: 'user', body: noteText, ts }] : []),
       ];
       await saveCommentStore(p, store);
@@ -6410,7 +6410,7 @@ ipcMain.handle('rv-discard-thread', async (event, { commentsUrl, threadId } = {}
   });
 });
 
-ipcMain.handle('rv-add-message', async (event, { commentsUrl, threadId, body } = {}) => {
+ipcMain.handle('rv-add-message', async (event, { commentsUrl, threadId, body, unseen } = {}) => {
   const p = commentsPathFromUrl(commentsUrl);
   if (!validCommentsPath(p)) return { success: false, error: 'not a comments store' };
   const text = String(body == null ? '' : body).trim();
@@ -6423,7 +6423,7 @@ ipcMain.handle('rv-add-message', async (event, { commentsUrl, threadId, body } =
       if (!Array.isArray(t.messages)) t.messages = [];
       // The reopen is derived, never written: this follow-up postdates any
       // journal `resolved`, so the merge's recency rule reopens the thread.
-      t.messages.push({ author: 'user', body: text, ts: Date.now() });
+      t.messages.push({ author: 'user', body: text, ts: Date.now(), ...unseenRepliesField(unseen, store) });
       await saveCommentStore(p, store);
       return { success: true, data: mergeStoreWithJournal(store, await readJournalEvents(p)) };
     } catch (e) { return { success: false, error: e.message }; }
@@ -6816,19 +6816,19 @@ function pasteMdPointer(doc, storePosix, runbook, batchKind, { toPrompt = false,
   return pasteAgentPing(before ? `${before}\n\n${pointer}` : pointer, { toPrompt });
 }
 
-// One user send-batch of md comments: tick the store's turn clock, append one
-// open thread per comment and any follow-up a reply's Send carried (every Send
-// is a Send all), then paste the pointer.
 // The threads on the same block whose reply the user had not seen when they
-// began a message (markdown-viewer.js unseenRepliesOn), kept on the message
-// as `unseen_replies` (agent-threads format.md): ids the store holds, other
-// than the message's own new thread.
+// began a message (unseen-replies.js; a document's viewer and a review's page
+// each work it out), kept on the message as `unseen_replies` (agent-threads
+// format.md): ids the store holds, other than the message's own new thread.
 function unseenRepliesField(ids, store) {
   const held = new Set(store.threads.map((t) => t.id));
   const keep = [...new Set((Array.isArray(ids) ? ids : []).map(String))].filter((id) => held.has(id));
   return keep.length ? { unseen_replies: keep } : {};
 }
 
+// One user send-batch of md comments: tick the store's turn clock, append one
+// open thread per comment and any follow-up a reply's Send carried (every Send
+// is a Send all), then paste the pointer.
 ipcMain.handle('md-add-threads', async (event, { docPath, threads, followUps, batchKind, allowMissingRunbook, toPrompt = false, lead = '' } = {}) => {
   const doc = String(docPath || '');
   if (!doc.startsWith('/') || !isMarkdownFilePath(doc)) {

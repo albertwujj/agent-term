@@ -195,4 +195,4 @@ function threadHasAgentEvents(events, threadId) {
   return Array.isArray(events) && events.some((e) => e.thread === threadId);
 }
 
-module.exports = { journalPathForStore, parseJournal, repointsKey, mergeStoreWithJournal, threadAwaitsAgent, threadIsAnswered, threadHasBeenAnswered, passageToCome, threadHasAgentEvents };
+module.exports = { journalPathForStore, parseJournal, repointsKey, mergeStoreWithJournal, lastSentIndex, threadAwaitsAgent, threadIsAnswered, threadHasBeenAnswered, passageToCome, threadHasAgentEvents };
