@@ -8985,10 +8985,16 @@ function createMarkdownViewer({
   // A card longer than the page is folded from whichever page of it is being
   // read, and the row it folds to sits where the card began, which can be a
   // page back. Folding turns the spread to the row; one already on show stays
-  // where it is.
+  // where it is. An older card in a folded history folds into the count on
+  // the history's first row, so that row is where it went.
   function bringThreadRowIntoSpread(thread) {
     if (!state.article) return;
-    const row = state.article.querySelector(`[data-md-keep-key="${escapeSelectorValue(`thread:${thread.id}`)}"]`);
+    let row = state.article.querySelector(`[data-md-keep-key="${escapeSelectorValue(`thread:${thread.id}`)}"]`);
+    if (!row) {
+      const target = resolveThreadTarget(state.article, thread);
+      const key = (target && getAnchorIdForTarget(target)) || ORPHAN_THREAD_KEY;
+      row = state.article.querySelector(`.md-resolved-first[data-md-resolved-of="${escapeSelectorValue(key)}"]`);
+    }
     if (row && !row.classList.contains('md-thread-card')) bringIntoSpread(row);
   }
 
@@ -8997,19 +9003,23 @@ function createMarkdownViewer({
   // folds back on click — so the fold lives beside it, not on it: a gutter
   // caret, the one place a second control fits without spending a line, and
   // folded, the count of what is hidden as the line's tail, which unfolds too.
-  // The caret exists exactly when there is something to fold.
-  function addResolvedFoldControl(el, key, expanded, hidden) {
+  // The caret exists exactly when there is something to fold. `older` are
+  // the threads behind the newest: folding closes their cards too, so the
+  // fold leaves the newest alone.
+  function addResolvedFoldControl(el, key, expanded, hidden, older) {
     if (!el) return;
     const toggle = (event) => {
       event.preventDefault();
       event.stopPropagation();
       applyThreadFold(() => {
-        if (state.resolvedExpanded.has(key)) state.resolvedExpanded.delete(key);
-        else state.resolvedExpanded.add(key);
+        if (!expanded) { state.resolvedExpanded.add(key); return; }
+        state.resolvedExpanded.delete(key);
+        for (const thread of older) state.expandedThreads.delete(thread.id);
       });
     };
     const stop = (event) => { event.preventDefault(); event.stopPropagation(); };
     el.classList.add('md-resolved-first');
+    el.dataset.mdResolvedOf = key;
     const caret = document.createElement('button');
     caret.type = 'button';
     caret.className = 'md-resolved-caret';
@@ -9318,14 +9328,9 @@ function createMarkdownViewer({
     if (!thread || !state.article || !band.isOpen()) return false;
     const target = resolveThreadTarget(state.article, thread);
     if (!fullViewState()) enterColumnFocus(target, { keepKeyboard });
-    applyThreadFold(() => {
-      if (isThreadResolved(thread)) {
-        state.resolvedExpanded.add((target && getAnchorIdForTarget(target)) || ORPHAN_THREAD_KEY);
-        state.expandedThreads.add(thread.id);
-      } else {
-        setThreadCardOpen(thread, true);
-      }
-    });
+    // An open card shows in a folded history too, so showing one leaves the
+    // rest of its block's history as it was.
+    applyThreadFold(() => setThreadCardOpen(thread, true));
     const row = state.article.querySelector(`[data-md-keep-key="${escapeSelectorValue(`thread:${thread.id}`)}"]`);
     const at = (row && row.getClientRects().length ? row : null) || resolveThreadTarget(state.article, thread);
     if (!at) return true;
@@ -9569,7 +9574,9 @@ function createMarkdownViewer({
         // shows — a line per thread (your opening ask) when unfolded — and the
         // full card only for the ones you open. The newest is the same row in
         // both states, so folding never moves it and its card opens without
-        // unfolding the rest.
+        // unfolding the rest. An older thread's card open in a folded history
+        // (one shown from its reference) shows in its place there, and folds
+        // back into the count: showing one thread unfolds no others.
         for (const [key, { target, threads: group }] of resolvedByBlock) {
           const ordered = sortThreadsNewestFirst(group);
           // A lone resolved thread has no fold to manage: its row IS the
@@ -9580,7 +9587,9 @@ function createMarkdownViewer({
             if (target) insertCommentFlowElementAfterTarget(target, el);
             else article.appendChild(el);
           };
-          const rows = (expanded ? ordered : ordered.slice(0, 1)).map((thread) => {
+          const shown = expanded ? ordered
+            : ordered.filter((thread, i) => i === 0 || state.expandedThreads.has(thread.id));
+          const rows = shown.map((thread) => {
             if (!state.expandedThreads.has(thread.id)) {
               return stampKeepKey(buildResolvedThreadLine(thread), `thread:${thread.id}`);
             }
@@ -9588,7 +9597,9 @@ function createMarkdownViewer({
             return stampKeepKey(buildThreadCard(thread, !target), `thread:${thread.id}`);
           });
           for (const row of rows) row.classList.add('md-resolved-item');
-          if (!single) addResolvedFoldControl(rows[0], key, expanded, ordered.length - 1);
+          // Every older card open shows them all: that is unfolded too.
+          const unfolded = shown.length === ordered.length;
+          if (!single) addResolvedFoldControl(rows[0], key, unfolded, ordered.length - shown.length, ordered.slice(1));
           for (const row of rows) put(row);
         }
         resolvedByBlock.clear();

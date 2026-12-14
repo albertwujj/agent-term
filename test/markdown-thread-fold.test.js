@@ -274,6 +274,39 @@ async function run() {
   await sleep(20);
   check('the card folds to the line with its tail', shape().join() === 'line' && tail() === '+2 more', [shape(), tail()]);
 
+  // --- a thread shown from its reference (a press in the terminal, or a
+  // card's "In the terminal") opens its card, and unfolds no other ---
+  await viewer.showThread({ filePath: '/fake/doc.md', threadId: 'r-mid' });
+  await sleep(20);
+  check('an older thread shown from its reference opens under the folded newest',
+    shape().join() === 'line,card' && /middle/.test(rows()[1].textContent), shape());
+  check('the history stays folded, its count less the card', caret() === '▸' && tail() === '+1 more', [caret(), tail()]);
+  click(rows()[1]);
+  await sleep(20);
+  check('folding that card folds it back into the count', shape().join() === 'line' && tail() === '+2 more', [shape(), tail()]);
+
+  await viewer.showThread({ filePath: '/fake/doc.md', threadId: 'r-new' });
+  await sleep(20);
+  check('the newest shown from its reference opens in place', shape().join() === 'card' && caret() === '▸', shape());
+  click(rows()[0]);
+  await sleep(20);
+  check('and folds back to the folded history', shape().join() === 'line' && tail() === '+2 more', [shape(), tail()]);
+
+  // Unfolded, then folded with an older card open: the fold closes it.
+  click(rows()[0].querySelector('.md-resolved-more'));
+  await sleep(20);
+  click(rows()[2]);
+  await sleep(20);
+  check('an older card opens in the unfolded history', shape().join() === 'line,line,card', shape());
+  click(rows()[0].querySelector('.md-resolved-caret'));
+  await sleep(20);
+  check('folding closes it with the rest', shape().join() === 'line' && tail() === '+2 more', [shape(), tail()]);
+  click(rows()[0].querySelector('.md-resolved-more'));
+  await sleep(20);
+  check('and unfolding again shows it as its line', shape().join() === 'line,line,line', shape());
+  click(rows()[0].querySelector('.md-resolved-caret'));
+  await sleep(20);
+
   viewer.close();
   // Reopen a completed edit through the actual Reply / Send gestures. The
   // journal re-anchors the thread to the agent's updated text. A follow-up
