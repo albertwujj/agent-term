@@ -1314,6 +1314,10 @@ const terminal = new Terminal({
   allowProposedApi: true, // Required for registerDecoration() and registerMarker()
   linkHandler: {
     activate: (_event, text) => {
+      // xterm activates a link on the release of any button. The middle
+      // button is the way to the end (terminal-mouse.js) and the right one
+      // types the word, so only the primary opens it.
+      if (_event && _event.button !== 0) return;
       if (pressConsumedByDecoration) {
         console.info(`[links] skipped osc8 (decoration handled this press): ${text}`);
         return;
@@ -1433,6 +1437,8 @@ const terminalDock = createTerminalDock({
   covered: () => !!document.querySelector('.vb-shell.open.vb-full'),
   fillsWindow: !!window.pty.viewsFillWindow,
   marks: (first, last) => dockMarksByRow(first, last),
+  // The middle button over a side, as over the terminal.
+  toEnd: () => terminalToEnd(),
   // A pill armed on a selection is put where its rows were; they are
   // somewhere else now. What counts the waiting comments and says the output
   // is held changes hands: the footer and the pill at home, the view's bar
@@ -3573,12 +3579,15 @@ terminal.buffer.onBufferChange(() => {
   }, NOTICE_DWELL_MS);
 });
 
-// Mouse shortcuts: middle-click scrolls to end everywhere.
-attachTerminalMouseShortcuts({
-  screenElement,
-  terminal,
-  isClickableMatchEvent: (event) => !!getClickableMatchAtMouseEvent(event),
-});
+// The middle button: to where the CLI is writing, with the keyboard in it.
+// Output held for a selection or for comments set aside is released first,
+// as typing releases it: the end of held output is not where the CLI is.
+function terminalToEnd() {
+  if (terminalOutputFrozen) unfreezeTerminalOutput('middle-click');
+  terminal.scrollToBottom();
+  terminal.focus();
+}
+attachTerminalMouseShortcuts({ screenElement, toEnd: terminalToEnd });
 
 screenElement.addEventListener('mousemove', (event) => {
   const match = getClickableMatchAtMouseEvent(event);

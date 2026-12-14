@@ -1,28 +1,18 @@
-const DECORATION_SELECTOR = '.xterm-decoration-overview-container, .xterm-decoration-container';
-
-function isTerminalDecorationTarget(target) {
-  return !!target && typeof target.closest === 'function' && target.closest(DECORATION_SELECTOR) !== null;
-}
-
-function attachTerminalMouseShortcuts({
-  screenElement,
-  terminal,
-  isClickableMatchEvent,
-}) {
+// The middle button anywhere on the terminal goes back to where the CLI is
+// writing, with the keyboard in it (toEnd). That includes a path or a link
+// under the pointer: neither has anything of its own for this button, and
+// output is full of them.
+function attachTerminalMouseShortcuts({ screenElement, toEnd }) {
   if (!screenElement) return;
 
   screenElement.addEventListener('mousedown', (e) => {
     if (e.button !== 1) return;
-    if (typeof isClickableMatchEvent === 'function' && isClickableMatchEvent(e)) return;
-    if (isTerminalDecorationTarget(e.target)) return;
     e.preventDefault();
     e.stopPropagation();
-    terminal.scrollToBottom();
-    terminal.focus();
+    toEnd();
   });
 }
 
 module.exports = {
   attachTerminalMouseShortcuts,
-  isTerminalDecorationTarget,
 };

@@ -461,6 +461,7 @@ async function run() {
     const dock = createTerminalDock({
       terminal, container, fit: () => { terminal.cols = 264; }, covered: () => false, measure: () => CELL,
       marks: (first, last) => { asked.push([first, last]); return found; }, onDock: () => { docks += 1; }, onUndock: () => { undocks += 1; },
+      toEnd: () => { terminal.scrollToBottom(); terminal.focus(); },
     });
     // 2560 wide, sheets 1020 high: 89 columns, 49 rows on the right and 47 on the left.
     const wide = viewOf(2560);

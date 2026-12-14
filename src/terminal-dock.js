@@ -372,7 +372,7 @@ const linesAbove = (count) => (count > 0
 // marks: what a search has found in the buffer, as a Map from a buffer row
 // to its runs of cells (terminal-rows.js), or null; asked for at each
 // painting. onDock: the terminal has gone into a view.
-function createTerminalDock({ terminal, container, fit, covered, measure, fillsWindow = false, marks, onDock, onUndock } = {}) {
+function createTerminalDock({ terminal, container, fit, covered, measure, fillsWindow = false, marks, toEnd, onDock, onUndock } = {}) {
   let held = null; // the grid a view found: { cols, rows }
   let free = false; // no view needs the hold any more
   let slot = null; // the view's element the sides are put in
@@ -507,15 +507,14 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
   };
   // The middle button over a side is the middle button over the terminal
   // (terminal-mouse.js): back to where the CLI is writing, the keyboard in
-  // it. Over the drawn rows and the air around them alike, as the wheel; a
-  // link in a drawn row has nothing of its own for this button. Over the
-  // terminal itself it is the terminal's.
+  // it (toEnd). Over the drawn rows and the air around them alike, as the
+  // wheel; a link in a drawn row has nothing of its own for this button.
+  // Over the terminal itself it is the terminal's.
   const onSideMiddle = (event) => {
     if (event.button !== 1 || !docked || container.contains(event.target)) return;
     event.preventDefault();
     event.stopPropagation();
-    try { terminal.scrollToBottom(); } catch {}
-    try { terminal.focus(); } catch {}
+    toEnd();
   };
   // A press on a side is a press on the terminal: the keyboard goes to it.
   // What the press picked out is the terminal's own selection, which the

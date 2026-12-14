@@ -35,10 +35,7 @@ global.cancelAnimationFrame = (id) => clearTimeout(id);
 
 // Now require xterm (it needs DOM globals)
 const { Terminal } = require('@xterm/xterm');
-const {
-  attachTerminalMouseShortcuts,
-  isTerminalDecorationTarget,
-} = require('../src/terminal-mouse');
+const { attachTerminalMouseShortcuts } = require('../src/terminal-mouse');
 const {
   extractDroppedPaths,
   hasSupportedPathDropType,
@@ -656,31 +653,11 @@ test('Ctrl+V pastes on Windows', () => {
 
 console.log('\n--- terminal mouse shortcuts ---\n');
 
-test('detects decoration targets within terminal overlays', () => {
+test('middle-click goes to the end', () => {
   const screen = document.createElement('div');
-  const decoration = document.createElement('div');
-  const child = document.createElement('span');
+  let ends = 0;
 
-  decoration.className = 'xterm-decoration-container';
-  decoration.appendChild(child);
-  screen.appendChild(decoration);
-
-  assertTrue(isTerminalDecorationTarget(child), 'Nested decoration child should be detected');
-  assertTrue(!isTerminalDecorationTarget(screen), 'Plain terminal screen should not be detected as a decoration');
-});
-
-test('middle-click scrolls terminal to bottom and refocuses', () => {
-  const screen = document.createElement('div');
-  let scrollCalls = 0;
-  let focusCalls = 0;
-
-  attachTerminalMouseShortcuts({
-    screenElement: screen,
-    terminal: {
-      scrollToBottom: () => { scrollCalls++; },
-      focus: () => { focusCalls++; },
-    },
-  });
+  attachTerminalMouseShortcuts({ screenElement: screen, toEnd: () => { ends++; } });
 
   const event = new window.MouseEvent('mousedown', {
     bubbles: true,
@@ -691,27 +668,23 @@ test('middle-click scrolls terminal to bottom and refocuses', () => {
   const defaultAllowed = screen.dispatchEvent(event);
 
   assertEqual(defaultAllowed, false, 'Middle-click should prevent the browser default');
-  assertEqual(scrollCalls, 1, 'Middle-click should scroll once');
-  assertEqual(focusCalls, 1, 'Middle-click should refocus the terminal');
+  assertEqual(ends, 1, 'Middle-click should go to the end once');
 });
 
-test('middle-click ignores decorated terminal targets', () => {
+test('middle-click over a decoration goes to the end too', () => {
+  // A path or a link under the pointer has nothing of its own for the middle
+  // button; output is full of them, and skipping them made the button work
+  // only sometimes.
   const screen = document.createElement('div');
   const decoration = document.createElement('div');
   const child = document.createElement('span');
-  let scrollCalls = 0;
+  let ends = 0;
 
   decoration.className = 'xterm-decoration-container';
   decoration.appendChild(child);
   screen.appendChild(decoration);
 
-  attachTerminalMouseShortcuts({
-    screenElement: screen,
-    terminal: {
-      scrollToBottom: () => { scrollCalls++; },
-      focus: () => {},
-    },
-  });
+  attachTerminalMouseShortcuts({ screenElement: screen, toEnd: () => { ends++; } });
 
   const event = new window.MouseEvent('mousedown', {
     bubbles: true,
@@ -721,45 +694,15 @@ test('middle-click ignores decorated terminal targets', () => {
 
   const defaultAllowed = child.dispatchEvent(event);
 
-  assertEqual(defaultAllowed, true, 'Decorated middle-click should fall through');
-  assertEqual(scrollCalls, 0, 'Decorated middle-click should not scroll');
-});
-
-test('middle-click ignores callbacks that report clickable matches', () => {
-  const screen = document.createElement('div');
-  let scrollCalls = 0;
-
-  attachTerminalMouseShortcuts({
-    screenElement: screen,
-    terminal: {
-      scrollToBottom: () => { scrollCalls++; },
-      focus: () => {},
-    },
-    isClickableMatchEvent: () => true,
-  });
-
-  const event = new window.MouseEvent('mousedown', {
-    bubbles: true,
-    cancelable: true,
-    button: 1,
-  });
-
-  const defaultAllowed = screen.dispatchEvent(event);
-
-  assertEqual(defaultAllowed, true, 'Clickable middle-click should fall through');
-  assertEqual(scrollCalls, 0, 'Clickable middle-click should not scroll');
+  assertEqual(defaultAllowed, false, 'Decorated middle-click should be taken');
+  assertEqual(ends, 1, 'Decorated middle-click should go to the end');
 });
 
 test('right-click leaves terminal targets alone', () => {
   const screen = document.createElement('div');
+  let ends = 0;
 
-  attachTerminalMouseShortcuts({
-    screenElement: screen,
-    terminal: {
-      scrollToBottom: () => {},
-      focus: () => {},
-    },
-  });
+  attachTerminalMouseShortcuts({ screenElement: screen, toEnd: () => { ends++; } });
 
   const event = new window.MouseEvent('contextmenu', {
     bubbles: true,
@@ -770,6 +713,7 @@ test('right-click leaves terminal targets alone', () => {
   const defaultAllowed = screen.dispatchEvent(event);
 
   assertEqual(defaultAllowed, true, 'Right-click should fall through');
+  assertEqual(ends, 0, 'Only the middle button goes to the end');
 });
 
 test('right-click leaves decorated terminal targets alone', () => {
@@ -780,14 +724,9 @@ test('right-click leaves decorated terminal targets alone', () => {
   decoration.className = 'xterm-decoration-container';
   decoration.appendChild(child);
   screen.appendChild(decoration);
+  let ends = 0;
 
-  attachTerminalMouseShortcuts({
-    screenElement: screen,
-    terminal: {
-      scrollToBottom: () => {},
-      focus: () => {},
-    },
-  });
+  attachTerminalMouseShortcuts({ screenElement: screen, toEnd: () => { ends++; } });
 
   const event = new window.MouseEvent('contextmenu', {
     bubbles: true,
@@ -798,18 +737,14 @@ test('right-click leaves decorated terminal targets alone', () => {
   const defaultAllowed = child.dispatchEvent(event);
 
   assertEqual(defaultAllowed, true, 'Decorated right-click should fall through');
+  assertEqual(ends, 0, 'Only the middle button goes to the end');
 });
 
 test('right-button mousedown is left alone', () => {
   const screen = document.createElement('div');
+  let ends = 0;
 
-  attachTerminalMouseShortcuts({
-    screenElement: screen,
-    terminal: {
-      scrollToBottom: () => {},
-      focus: () => {},
-    },
-  });
+  attachTerminalMouseShortcuts({ screenElement: screen, toEnd: () => { ends++; } });
 
   const event = new window.MouseEvent('mousedown', {
     bubbles: true,
@@ -820,6 +755,7 @@ test('right-button mousedown is left alone', () => {
   const defaultAllowed = screen.dispatchEvent(event);
 
   assertEqual(defaultAllowed, true, 'Right-button mousedown should fall through');
+  assertEqual(ends, 0, 'Only the middle button goes to the end');
 });
 
 
