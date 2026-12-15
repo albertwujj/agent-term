@@ -8,7 +8,7 @@ The copy button at the right of the viewer's bottom bar copies the document you 
 
 **Formatted text, for Word, Outlook or Teams.** A rich editor receives the document as it reads in the viewer: headings, bold and italic, lists with their numbering, code, tables, and clickable links. Images are left out.
 
-**Message text, for a plain paste.** A plain-text destination, or a paste as plain text into a rich one, receives the same copy as a message: headings drop out, each paragraph becomes one line, and a blank line separates paragraphs and top-level list items. Ordered lists keep their numbers, nested items stay on their own lines, and code keeps its line breaks. Link URLs are written out, and each table row becomes a labeled block.
+**Message text, for a plain paste.** A chat, or a paste as plain text into a rich editor, receives the document as a message, with each paragraph on one line and the headings left out.
 
 **Copy takes what you have clicked.** With nothing clicked, the whole document. With a heading clicked, the section under it, up to the next heading of the same level. With a paragraph, a list, or a code block clicked, that block. With text selected, the selection, formatting included.
 
