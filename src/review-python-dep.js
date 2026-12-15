@@ -19,8 +19,8 @@ const REVIEW_PYTHON_PACKAGE = 'markdown-it-py';
 const REVIEW_PYTHON_MODULE = 'markdown_it';
 
 function reviewDepInstallPrompt(python) {
-  return `AgentTerm renders reviews with ${python}, and they need the ${REVIEW_PYTHON_PACKAGE} package. `
-    + 'Install it for that Python.';
+  // The path in backticks, so the period after it is not read as its end.
+  return `AgentTerm uses this Python for reviews: \`${python}\`. Install ${REVIEW_PYTHON_PACKAGE} for it.`;
 }
 
 module.exports = { REVIEW_PYTHON_PACKAGE, REVIEW_PYTHON_MODULE, reviewDepInstallPrompt };
