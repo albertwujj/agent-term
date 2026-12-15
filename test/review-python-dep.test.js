@@ -80,11 +80,11 @@ test("the prompt asks for the package setup installs for reviews, and the import
   assert.ok(review.includes(`pip install ${REVIEW_PYTHON_PACKAGE}`), 'review.py no longer names the package the prompt installs');
 });
 
-test('the prompt says the goal and the task, and names the interpreter by its path', () => {
+test('the prompt asks for a setup requirement, and names the interpreter by its path', () => {
   const python = '/home/me/.pyenv/versions/3.12.4/bin/python3';
   const prompt = reviewDepInstallPrompt(python);
-  assert.strictEqual(prompt, `Reviews can't open in AgentTerm: ${python}, the Python it renders them with, `
-    + 'is missing markdown-it-py. Install it for that Python.');
+  assert.strictEqual(prompt, `AgentTerm renders reviews with ${python}, and they need the markdown-it-py package. `
+    + 'Install it for that Python.');
   assert.ok(!/\n/.test(prompt), 'one line, since it is pasted and submitted as one');
 });
 
