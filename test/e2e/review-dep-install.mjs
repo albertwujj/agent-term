@@ -65,7 +65,7 @@ fs.writeFileSync(shell, '#!/bin/sh\nwhile IFS= read -r line; do printf \'%s\\n\'
 fs.chmodSync(shell, 0o755);
 const unbracket = (s) => s.replace(/\x1b\[200~/g, '').replace(/\x1b\[201~/g, '');
 const typedLines = () => (fs.existsSync(typed) ? fs.readFileSync(typed, 'utf8').split('\n').filter(Boolean) : []);
-const promptLines = () => typedLines().filter((l) => /^Install markdown-it-py for /.test(unbracket(l)));
+const promptLines = () => typedLines().filter((l) => /is missing markdown-it-py\./.test(unbracket(l)));
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let failures = 0;
