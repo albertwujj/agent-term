@@ -1,23 +1,27 @@
-# The curated review
+<a name="the-curated-review"></a>
 
-<p align="center">
-<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/review-loop.gif"><img src="assets/review-loop.gif" alt="the review loop: comment on a line, the agent fixes it and replies, the review re-renders in place"></a>
-<br><strong>Code: what you propose and what the agent changes</strong>
-</p>
+# Curated code review
 
-When the agent finishes, it prepares your review: it hands you the parts that need your judgment, ordered and explained, with each trade-off it chose flagged as a decision you can confirm in one click, and leaves out what doesn't need it: the routine changes (renames, imports, boilerplate) and what you already settled during the session. [Comment inline](comment.md), on the code *and* on its reasoning; it edits and replies in the thread, with the latest version shown in real time.
+You place an order and the request times out. **Should the client try again?** If the server processed the order but its reply never arrived, a retry could place the order twice.
 
-<p align="center">
-<a href="assets/curated-review-example.png"><img src="assets/curated-review-example.png" alt="The reviewer confirms reusing the error classifier and questions retrying writes in an inline diff comment."></a>
-<br><em>An illustrative review, with one choice confirmed and another questioned on the code.</em>
-</p>
+In a curated review, your agent flags decisions like this and explains the trade-offs beside the code. You can confirm a choice with one click or [comment on the code or the explanation](comment.md).
 
-You can ask the agent to expand any part, or include all changes in the review, with the parts that most need your judgment first.
+[![The reviewer agrees to reuse the error classifier but asks the agent to retry reads only.](assets/curated-review-example.png)](assets/curated-review-example.png)
 
-Right-click a symbol to highlight everywhere it appears in the review and read each use in context.
+The agent usually skips routine changes like import updates and renames. You can ask for more context or the full diff at any time.
 
-The loop's instruction docs live in [agent-threads](https://github.com/albertwujj/agent-threads): name [produce-review.md](https://github.com/albertwujj/agent-threads/blob/main/code/produce-review.md) in a prompt, where `@produce-r` completes to it, and the agent produces the package and prints its `review://` link, which this terminal opens on its own.
+## Ask for a review
 
-The protocol is open, and any other host can support it too.
+Follow the [Quick start](../README.md#quick-start) to set up AgentTerm and [agent-threads](https://github.com/albertwujj/agent-threads). Reviews also need [`markdown-it-py`](setup.md#install-the-terminal) for the `python3` in your shell.
 
-Read [Curated code review: explanations grounded in code](https://yunxin.github.io/rethink-terminal/curated-review/) for the design choices behind this workflow.
+After your agent makes a change, send [`@produce-review.md`](https://github.com/albertwujj/agent-threads/blob/main/code/produce-review.md) on its own. Reviews compare Git commits, so the agent commits the change first if needed. AgentTerm opens the review in the same window.
+
+## Review changes in place
+
+Right-click a symbol to highlight every use in the review. On macOS, the [combined view](viewer.md#combined-view-and-full-view) keeps the terminal beside the review.
+
+You can send several comments together. The agent replies in each thread, and the review updates as the agent revises the code.
+
+[![A reviewer comments on a line in a URL shortener. The agent replies and the revised code appears in the same review.](assets/review-loop.gif)](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/review-loop.gif)
+
+[Why pair explanations with code?](https://yunxin.github.io/rethink-terminal/curated-review/) · [Open review protocol](https://github.com/albertwujj/agent-threads/blob/main/docs/protocol.md)

@@ -1,39 +1,41 @@
 # Plan, draft, and revise
 
+A draft spec says “60 requests per minute.” **Per account or per device?** You may have settled that in the conversation, but a reviewer only has the spec.
+
+Ask your agent to save the draft as a Markdown file. [Click the filename in the terminal](clicks.md) to open it. On macOS, the [combined view](viewer.md#combined-view-and-full-view) keeps the latest draft beside the conversation.
+
+## Ask about a passage
+
+Select “60 requests per minute” and [ask your question](comment.md) right there. Your agent can check the code, clarify the limit in the spec and reply below the sentence.
+
+[![A spec with the per-account limit clarified. The terminal shows why switching networks leaves 18 requests available.](assets/combined-view-question-16559cc118f9.png)](assets/combined-view-question-16559cc118f9.png)
+
+The next paragraph raises another question. When a phone switches networks and starts a new session, does the count reset? Your agent can walk through the numbers in the terminal while you keep the spec open.
+
+## Suggest a change in place
+
+Sometimes it’s easier to show what you mean. Try typing “same account, still 18 left on 5G” over the sentence about reconnecting.
+
+**Your edit is a suggestion.** Focus on the point you want to make. Your agent has the rest of the draft and your earlier discussion to work from. It can handle the wording and formatting when it updates the file.
+
+Here’s one way the revised paragraph could read.
+
+> Switching from Wi-Fi to 5G starts a new session. The request count stays with your account. If you’ve already used 42 of your 60 requests, you still have 18 left for that minute.
+
+You can keep reading and mark other passages while the agent works. To suggest a new section, use Shift+Enter for a new line. The agent can turn rough notes into headings, paragraphs and lists.
+
+[![An agent turns a few lines typed on the page into a heading and a list.](assets/doc-edit-loop.gif)](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/doc-edit-loop.gif)
+
+## Read it as a reviewer
+
+Hover over a marked paragraph or table cell to see the exact words the agent changed.
+
 <p align="center">
-<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/doc-edit-loop.gif"><img src="assets/doc-edit-loop.gif" alt="the plan loop: type raw lines into the rendered doc, send, and the agent shapes them into a heading and list"></a>
-<br><strong>Docs: what you propose and what the agent changes</strong>
+<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/change-highlight-framed-78e94b782e20.svg"><img src="assets/change-highlight-framed-78e94b782e20.svg" width="65%" alt="A revised paragraph with the changed words highlighted."></a>
 </p>
 
-Ask your agent to write a plan or draft to a markdown file, then click its name, and the doc opens rendered in the viewer above the prompt ([what a click does](clicks.md)). The viewer turns markdown into a place you write English. A doc opens rendered and shows both your proposals and how the agent applies them: you [comment on any passage](comment.md) or edit the rendered text directly, and the agent processes and polishes. You write in the preview, never touching raw markdown or switching edit/preview modes, and the agent maintains the source.
+Earlier threads collapse under each passage. Before you share the spec, try reading it in [full view](viewer.md#combined-view-and-full-view). Could a teammate who missed the conversation tell how many requests are left after switching networks?
 
-<p align="center">
-<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/viewer-window.png"><img src="assets/viewer-window.png" alt="AgentTerm window with an illustrated two-page document, an agent reply beside the revised heading, and the terminal conversation below"></a>
-<br><strong>Work on a document right in the terminal.</strong>
-</p>
+You can [copy the whole document or a section](copy.md) as plain text for email or as Markdown for GitHub.
 
-Click anywhere, and the bottom bar hints at the actions available there.
-
-<p align="center">
-<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/md-bar-guide.png"><img src="assets/md-bar-guide.png" width="340" alt="the viewer's bottom bar after a click on a link: type to comment · ⌘click follows, and the copy button reading ⧉ paragraph"></a>
-</p>
-
-In the [full view](viewer.md#combined-view-and-full-view) it reads as a book: two pages side by side, short lines. Pages turn rather than scroll.
-
-English is where the real planning happens: much of a design is settled in words before any code. A plan converges here the way code does: commented, revised in place, settled before anything is final.
-
-**The same loop is a drafting aid in its own right.** An essay, notes, research, a post: the working directory organizes your context.
-
-Editing supports new sections and blocks: Shift+Enter starts a new line on the rendered page, and the agent formats what you typed into headings, paragraphs and bullets.
-
-<p align="center">
-<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/change-highlight-framed-78e94b782e20.svg"><img src="assets/change-highlight-framed-78e94b782e20.svg" width="65%" alt="a long changed paragraph: a bar in the margin marks the block, and hovering shows the exact words that changed"></a>
-</p>
-
-You can also track what the agent changed. A bar in the margin marks each block it edited, and in a table an outline marks the cells. Hover one and the exact words show.
-
-When a draft is ready to go out, one button copies the whole or any section, as plain text for Teams or email, or as markdown for GitHub ([copy a doc into a message](copy.md)).
-
-Plans and document feedback use [agent-threads](https://github.com/albertwujj/agent-threads), included in the [recommended setup](setup.md#recommended-setup).
-
-Read [Why documents, code and images open right in the agent’s terminal window](https://yunxin.github.io/rethink-terminal/files-in-terminal/) for the design choices behind this workflow.
+[Quick start](../README.md#quick-start) includes [agent-threads](https://github.com/albertwujj/agent-threads), the guides your agent uses to handle document feedback. [Why the document and terminal share a window](https://yunxin.github.io/rethink-terminal/files-in-terminal/)
