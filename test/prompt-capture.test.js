@@ -860,5 +860,48 @@ test('Ctrl+C abandons the line, so a cancelled launch line is not read at the ne
   assert.strictEqual(cap._state().buf, '');
 });
 
+test('a send that submits is a prompt of the user\'s words', (cap, _get, _shell, getAll) => {
+  cap.notifyCliStarted();
+  cap.handleSend('This doc should be about all copy');
+  assert.deepStrictEqual(getAll(), ['This doc should be about all copy']);
+  assert.strictEqual(cap._state().buf, '');
+});
+
+test('a short send is still a prompt, as a paste is', (cap, _get, _shell, getAll) => {
+  cap.notifyCliStarted();
+  cap.handleSend('why?');
+  assert.deepStrictEqual(getAll(), ['why?']);
+});
+
+test('a send left in the prompt waits for the user\'s Enter, and joins what they typed', (cap, _get, _shell, getAll) => {
+  cap.notifyCliStarted();
+  cap.handleInput('also check the README ');
+  cap.handleSend('cut this paragraph', { submit: false });
+  assert.deepStrictEqual(getAll(), []);
+  cap.handleInput('\r');
+  assert.deepStrictEqual(getAll(), ['also check the README cut this paragraph']);
+});
+
+test('a send before any CLI is no prompt and no shell command', (cap, _get, getShell, getAll) => {
+  cap.handleSend('a comment on the document');
+  assert.deepStrictEqual(getAll(), []);
+  assert.deepStrictEqual(getShell(), []);
+  assert.strictEqual(cap._state().buf, '');
+});
+
+test('a send with no words, or once locked, takes nothing', (cap, _get, _shell, getAll) => {
+  cap.notifyCliStarted();
+  cap.handleSend('   ');
+  cap.markLocked();
+  cap.handleSend('after the lock');
+  assert.deepStrictEqual(getAll(), []);
+});
+
+test('an escape in the words cannot end the paste early', (cap, _get, _shell, getAll) => {
+  cap.notifyCliStarted();
+  cap.handleSend('before\x1b[201~after');
+  assert.deepStrictEqual(getAll(), ['before[201~after']);
+});
+
 console.log(`\n${testsPassed} passed, ${testsFailed} failed`);
 process.exit(testsFailed > 0 ? 1 : 0);

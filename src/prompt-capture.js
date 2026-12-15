@@ -57,6 +57,10 @@
 //      inserted after the rest of a prompt still appears first. Other
 //      escape sequences are stripped; history and vertical navigation
 //      cannot reconstruct text that never passed through this capture.
+//   5. A comment send (a document's, a review's, the terminal's) reaches the
+//      CLI from the main process, as a pointer in the host's wording, not as
+//      keystrokes. handleSend takes the user's own words in its place, so a
+//      session worked through sends is named for what the user said.
 //
 // Tradeoff of MIN_TYPED_PROMPT_LEN: a typed line this short is taken for a
 // dialog answer, so a two- or three-letter prompt ("why", "go") is skipped
@@ -568,6 +572,19 @@ function createPromptCapture({ onPrompt, onShellCommand, onResumeCommand, classi
     }
   }
 
+  // A comment send from a document, a review or the terminal (main.js,
+  // pasteAgentPing). The CLI is sent a pointer in the host's wording; the
+  // capture takes the user's own words in its place (sent-words.js), as a
+  // paste, so they join whatever is typed in the prompt. A send that submits
+  // brings its Enter too; one left in the prompt is the user's to submit. A
+  // send before any CLI is no prompt, and is not taken for a shell command.
+  function handleSend(words, { submit = true } = {}) {
+    if (locked || !cliStarted) return;
+    const text = String(words == null ? '' : words).replace(/\x1b/g, '').trim();
+    if (!text) return;
+    handleInput(`${PASTE_START}${text}${PASTE_END}${submit ? '\r' : ''}`);
+  }
+
   // Force the capture into the "locked" state without firing onPrompt.
   function markLocked() {
     locked = true;
@@ -579,6 +596,7 @@ function createPromptCapture({ onPrompt, onShellCommand, onResumeCommand, classi
 
   return {
     handleInput,
+    handleSend,
     notifyCliStarted,
     markLocked,
     isLocked: () => locked,

@@ -46,6 +46,7 @@ if (!app.isPackaged) {
 }
 
 const { commentHeader } = require('./comment-format');
+const { threadSendWords, terminalCommentWords } = require('./sent-words');
 const { mdStorePosixPath, uncFromPosix } = require('./md-thread-store');
 const { threadRefDir, readThreadRef, keepThreadRefs, numberThreads } = require('./thread-ref-index');
 const {
@@ -737,9 +738,12 @@ function setViewerAutoOpenArmed(armed) {
 // it); and the typing suppression releases so the progress
 // bar can show the pickup. Text left in the prompt has no pickup to show: it is
 // a composition like any typed line, and the compose hold must cover it, or a
-// host notice's CR submits it.
-function pasteAgentPing(body, { toPrompt = false } = {}) {
+// host notice's CR submits it. `words` are the user's own in a comment send
+// (sent-words.js): the prompt capture takes them for the pointer, so a session
+// worked through its documents and reviews is named for what the user said.
+function pasteAgentPing(body, { toPrompt = false, words = '' } = {}) {
   if (!pasteCommentMessage(body, { toPrompt })) return false;
+  if (words && promptCapture) promptCapture.handleSend(words, { submit: !toPrompt });
   setViewerAutoOpenArmed(true);
   pendingResumeIntercept = false;
   lastInputTime = Date.now();
@@ -3656,7 +3660,7 @@ ipcMain.handle('submit-inline-comment', async (event, body, { toPrompt = false }
   const text = normalizeInlineCommentSubmission(body);
   if (!text) return { success: false, error: 'Empty comment' };
 
-  const ok = pasteAgentPing(text, { toPrompt });
+  const ok = pasteAgentPing(text, { toPrompt, words: terminalCommentWords(text) });
   if (!ok) return { success: false, error: 'No active terminal process' };
   return { success: true };
 });
@@ -6557,10 +6561,12 @@ ipcMain.handle('rv-send-to-agent', async (event, { commentsUrl, toPrompt = false
   // still pluralizes by the count at paste time (its convention carries no
   // number, so it can't mislead the same way).
   let n = 0;
+  let words = '';
   try {
     const { merged } = await mergedCommentStore(p);
     const sent = merged.threads.filter((t) => !t.status);
     n = sent.length;
+    words = threadSendWords(merged.threads);
   } catch { n = 0; }
   // Prompts point, they don't teach: the journal schema, the store's
   // read-only rule, and commit-before-resolve all live in the runbook the
@@ -6577,7 +6583,9 @@ ipcMain.handle('rv-send-to-agent', async (event, { commentsUrl, toPrompt = false
   const addressLine = threadsAddressLine(agentPath, runbook);
   const pointer = [commentHeader(`review://${pkg}`, n || 1), addressLine].join('\n');
   const before = normalizeInlineCommentSubmission(lead);
-  const ok = pasteAgentPing(before ? `${before}\n\n${pointer}` : pointer, { toPrompt });
+  const ok = pasteAgentPing(before ? `${before}\n\n${pointer}` : pointer, {
+    toPrompt, words: words || terminalCommentWords(before),
+  });
   if (!ok) return { success: false, error: 'No active terminal process' };
   // Record the send IN the store, after the ping actually went out: tick the
   // turn and stamp every user message this hands over. A failed stamp only
@@ -6842,10 +6850,13 @@ function buildMdPointerText(doc, storePosix, runbook, batchKind) {
 // lead: what goes to the agent in the same message, before the pointer: the
 // comments waiting on the terminal beside the document, which a Send from
 // its view takes along (renderer.js, submitMarkdownThreadsWithTerminal).
-function pasteMdPointer(doc, storePosix, runbook, batchKind, { toPrompt = false, lead = '' } = {}) {
+// threads: the ones the send hands over, whose words the prompt capture takes.
+function pasteMdPointer(doc, storePosix, runbook, batchKind, { toPrompt = false, lead = '', threads = [] } = {}) {
   const pointer = buildMdPointerText(doc, storePosix, runbook, batchKind);
   const before = normalizeInlineCommentSubmission(lead);
-  return pasteAgentPing(before ? `${before}\n\n${pointer}` : pointer, { toPrompt });
+  return pasteAgentPing(before ? `${before}\n\n${pointer}` : pointer, {
+    toPrompt, words: threadSendWords(threads) || terminalCommentWords(before),
+  });
 }
 
 // A document's anchor, as its viewer gives it (contract.md prose anchor):
@@ -6937,7 +6948,8 @@ ipcMain.handle('md-add-threads', async (event, { docPath, threads, followUps, ba
       const sending = [...items.map((t) => ids[t.key]).filter(Boolean), ...replies.map((f) => f.threadId)];
       if (!sending.length) return { success: false, error: 'Empty comment batch' };
       await saveCommentStore(p, store);
-      if (!pasteMdPointer(doc, storePosix, runbook, batchKind, { toPrompt, lead })) {
+      const handing = sending.map((id) => store.threads.find((x) => x.id === id)).filter(Boolean);
+      if (!pasteMdPointer(doc, storePosix, runbook, batchKind, { toPrompt, lead, threads: handing })) {
         // The drafts stay, unsent, under the ids they now have (`t<i>`, the
         // batch's order), so the viewer's next write does not add them again.
         return { success: false, error: 'No active terminal process', ids };
@@ -7027,7 +7039,7 @@ ipcMain.handle('md-add-message', async (event, { docPath, threadId, body, unseen
       // journal `resolved`, so the merge's recency rule reopens the thread.
       setDraftReply(store, t, text, unseen);
       await saveCommentStore(p, store);
-      if (!pasteMdPointer(doc, storePosix, runbook, undefined, { toPrompt })) {
+      if (!pasteMdPointer(doc, storePosix, runbook, undefined, { toPrompt, threads: [t] })) {
         return { success: false, error: 'No active terminal process' };
       }
       stampSend(store, [t.id]);
