@@ -2,8 +2,9 @@
 // markdown-it-py is missing, and the user asks it to: the setup guide's own
 // step for reviews (docs/setup.md, "Install the terminal"), for the one
 // Python that matters, the python3 AgentTerm runs the renderer with (main.js,
-// runReviewRender). It reads as the setup requirement it is, not a fault,
-// and names that interpreter twice: where AgentTerm takes it from (a login
+// runReviewRender). It reads as the setup requirement it is, not a fault:
+// what is required and not installed first, then the interpreter, named
+// twice: where AgentTerm takes it from (a login
 // bash's PATH, on macOS and in WSL alike) and the path it resolves to. The
 // agent cannot find either for itself, since its own shell can find another
 // python3, or a virtualenv's, where an install changes nothing AgentTerm
@@ -22,7 +23,8 @@ const REVIEW_PYTHON_MODULE = 'markdown_it';
 
 function reviewDepInstallPrompt(python) {
   // The path in backticks, so the period after it is not read as its end.
-  return `AgentTerm uses \`python3\` from a login bash's PATH for reviews: \`${python}\`. `
+  return `${REVIEW_PYTHON_PACKAGE} is required for AgentTerm reviews and is not installed. `
+    + `AgentTerm renders them with \`python3\` from a login bash's PATH: \`${python}\`. `
     + `Install ${REVIEW_PYTHON_PACKAGE} for it.`;
 }
 

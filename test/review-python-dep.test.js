@@ -83,7 +83,8 @@ test("the prompt asks for the package setup installs for reviews, and the import
 test('the prompt asks for a setup requirement, and names the interpreter by its path', () => {
   const python = '/home/me/.pyenv/versions/3.12.4/bin/python3';
   const prompt = reviewDepInstallPrompt(python);
-  assert.strictEqual(prompt, `AgentTerm uses \`python3\` from a login bash's PATH for reviews: \`${python}\`. `
+  assert.strictEqual(prompt, 'markdown-it-py is required for AgentTerm reviews and is not installed. '
+    + `AgentTerm renders them with \`python3\` from a login bash's PATH: \`${python}\`. `
     + 'Install markdown-it-py for it.');
   assert.ok(!/\n/.test(prompt), 'one line, since it is pasted and submitted as one');
 });
