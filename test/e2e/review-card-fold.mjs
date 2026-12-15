@@ -1,6 +1,7 @@
 // A review's thread cards fold and mark their words as a document's do
 // (markdown-viewer.js): a click anywhere on an answered or waiting card folds
 // it to its row, and only an open card on a selection marks its quoted words.
+// A card opened from its row to read folds at the next send.
 // A whole-block thread marks nothing, so a selection in the same block still
 // shows. A thread sent to a previous session's agent and sent again stands
 // with the send that took it to this one. Driven with real mouse input.
@@ -153,6 +154,10 @@ try {
     return c.classList.contains('rv-waiting') ? (c.classList.contains('rv-collapsed') ? 'row' : 'card') : 'other'; })()`);
   assert.equal(await old(), 'card', 'the thread this send took to the new agent folded as old');
   console.log('PASS a thread sent again to this session\'s agent stands with that send');
+  // The card opened from its row to read is behind the send, as an answer
+  // read in the round before it is.
+  assert.equal(await folded('whole'), true, 'the card opened by hand stayed open through the send');
+  console.log('PASS the send folds the card opened by hand');
   await click('wait', '.rv-msg');
   assert.equal(await folded('wait'), true, 'a click on the waiting card did not fold it');
   assert.equal(await inReview(`!!document.querySelector('.rv-thread[data-rv-tid="wait"] .rv-waiting-head')`), true);
@@ -161,6 +166,7 @@ try {
   assert.equal(await folded('wait'), false, 'the waiting row did not open');
   console.log('PASS a waiting card folds to its sent row by hand and opens again');
 
+  await click('whole', '.rv-resolved-head');
   await click('whole', '[data-act=comment]');
   assert.equal(await inReview(`!!document.querySelector('.rv-thread[data-rv-tid="whole"] .rv-replybox textarea')`), true, 'Comment opened no reply');
   assert.equal(await folded('whole'), false, 'Comment folded the card');

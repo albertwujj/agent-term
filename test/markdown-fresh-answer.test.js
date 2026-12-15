@@ -135,8 +135,9 @@ async function run() {
 
   tcFollowUp();
   await sleep(POLL);
-  // Opened by hand, it stays open, now as a card waiting on the agent.
-  check('a follow-up sends it back to the agent', shape('tc') === 'waiting card', shapes());
+  // Opened by hand, it was open until this Send; now it waits on the agent
+  // as its line, as a reply sent from its card does.
+  check('a follow-up sends it back to the agent', shape('tc') === 'waiting', shapes());
 
   viewer.close();
   console.log(`\n--- Results: ${passed} passed, ${failed} failed ---`);

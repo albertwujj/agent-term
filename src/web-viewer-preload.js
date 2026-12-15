@@ -94,15 +94,20 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   // and says "the open threads", so one send covers every open thread at once —
   // there is no per-thread version of this question.
   function anySendThisSession() { return !!sessionFirstTurn; }
-  // Resolved thread ids the user expanded. Resolved threads collapse to a one-line
-  // disclosure by default (less clutter); this remembers the ones clicked open.
-  // Guest-local, so a full reload re-collapses them — the intended default.
-  const expandedSet = new Set();
+  // Thread cards the user opened from their row: thread id -> the store turn
+  // it was opened in. Resolved threads collapse to a one-line disclosure by
+  // default (less clutter); a card opened to read stays open through the
+  // round and folds at the next send, as an unread answer does, and as a
+  // document's do (markdown-viewer.js, openedByHand). Guest-local, so a full
+  // reload re-collapses them too.
+  const openedAt = new Map();
+  function openedByHand(t) { return openedAt.get(t.id) >= storeTurn(); }
+  function openByHand(id) { openedAt.set(id, storeTurn()); foldedAt.delete(id); }
   // Cards the user folded by hand: thread id -> the state it was folded in,
   // answered or waiting, and how many words of the user's it held. The fold
   // holds while both do, as a document's does (markdown-viewer.js,
   // foldedFresh): a follow-up shows the card again, and so does the answer
-  // to a waiting one. Guest-local like expandedSet, and cleared by a full
+  // to a waiting one. Guest-local like openedAt, and cleared by a full
   // reload the same way.
   const foldedAt = new Map();
   function userWords(t) {
@@ -1436,7 +1441,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     const sel = (window.CSS && CSS.escape) ? CSS.escape(id) : id;
     if (!((store.threads) || []).some(function (t) { return String(t.id) === id; })) return;
     wantThread = '';
-    if (!expandedSet.has(id)) { expandedSet.add(id); foldedAt.delete(id); render(); }
+    if (!openedByHand({ id: id })) { openByHand(id); render(); }
     const card = document.querySelector('.rv-thread[data-rv-tid="' + sel + '"]');
     if (!card) return;
     // The reader's place kept across a change of view (web-viewer.js,
@@ -1850,8 +1855,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     const last = (t.messages || [])[(t.messages || []).length - 1];
     // Answered threads collapse to a single disclosure line — the first
     // comment — so threads the agent has answered stop crowding out the
-    // others. Click to expand (remembered in expandedSet until the next full
-    // reload).
+    // others. Click to expand (openedAt: until the next send).
     //
     // EXCEPT the answer you have not read yet. A code thread commonly runs
     // several turns, and the card sits beside the very lines it is about, so
@@ -1874,12 +1878,12 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       && !foldedByHand(t, 'answered') && !isConfirmMessage(answeredWord);
     // Words of the user's still to send keep the card open, answered or not:
     // a follow-up typed, or a decision's confirm that joined the thread.
-    if (answered && !expandedSet.has(t.id) && !answeredUnread && !threadNeedsSend(t)) {
+    if (answered && !openedByHand(t) && !answeredUnread && !threadNeedsSend(t)) {
       div.classList.add('rv-collapsed');
       div.innerHTML = '<button class="rv-resolved-head" title="Show thread">'
         + esc(threadGist(t, '(answered)')) + '</button>';
       div.querySelector('.rv-resolved-head').onclick = function () {
-        expandedSet.add(t.id); foldedAt.delete(t.id); renderAndTrack(false);
+        openByHand(t.id); renderAndTrack(false);
       };
       return div;
     }
@@ -1900,11 +1904,11 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     // card folds to the same line by hand.
     const sentTurn = handedTurn(t);
     const earlierWave = sentTurn > 0 && sentTurn < storeTurn();
-    if (waiting && (foldedByHand(t, 'waiting') || (userLast && earlierWave && !expandedSet.has(t.id)))) {
+    if (waiting && (foldedByHand(t, 'waiting') || (userLast && earlierWave && !openedByHand(t)))) {
       div.classList.add('rv-collapsed', 'rv-waiting');
       div.innerHTML = '<button class="rv-waiting-head" title="Sent — awaiting agent. Click to open">'
         + '<span class="rv-waiting-tag">sent</span>' + esc(threadGist(t, '(sent)', true)) + '</button>';
-      div.querySelector('.rv-waiting-head').onclick = function () { expandedSet.add(t.id); foldedAt.delete(t.id); renderAndTrack(false); };
+      div.querySelector('.rv-waiting-head').onclick = function () { openByHand(t.id); renderAndTrack(false); };
       return div;
     }
     if (waiting) div.classList.add('rv-waiting');
@@ -1991,7 +1995,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
         const sel = window.getSelection && window.getSelection();
         if (sel && sel.rangeCount && !sel.isCollapsed) return;
         if (div._rvHadReply || div.querySelector('.rv-replybox')) return;
-        expandedSet.delete(t.id);
+        openedAt.delete(t.id);
         foldedAt.set(t.id, { state: answered ? 'answered' : 'waiting', users: userWords(t) });
         renderAndTrack(false);
       });

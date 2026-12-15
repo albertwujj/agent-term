@@ -1588,8 +1588,9 @@ function createMarkdownViewer({
     keepSpacerByKey: new Map(),
     replyDrafts: new Map(), // thread id → reply text typed and clicked away (rests as a row in the card)
     replyStartedAt: new Map(), // thread id → when its reply draft was begun (unseenRepliesOn)
-    resolvedExpanded: new Set(), // block anchorIds whose resolved history is unfolded to lines
-    expandedThreads: new Set(), // thread ids opened from a resolved/waiting line into a full card
+    drawnDoc: null, // the doc whose blocks the page shows: state.doc runs ahead of it while a render is held
+    resolvedExpanded: new Map(), // block anchorId → store turn its resolved history was unfolded to lines in (historyUnfolded)
+    expandedThreads: new Map(), // thread id → store turn it was opened from its line into a full card in (openedByHand)
     foldedFresh: new Set(), // thread ids whose new answer was folded by hand (answerShowsCard)
     cellGaps: new Set(), // table cells (editKey) whose notes were opened under their row by hand
     editing: null, // open block-editor session
@@ -5669,6 +5670,7 @@ function createMarkdownViewer({
       const html = state.doc.html || '<div class="md-viewer-loading">Empty markdown file</div>';
       state.article.innerHTML = html;
       state.secondaryArticle.innerHTML = html;
+      state.drawnDoc = state.doc;
       adoptTableFocusAnchor(); // a refresh's new id, with the blocks that carry it
       for (const landing of landings) {
         for (const target of landingElements(landing)) target.classList.add('md-landing-target');
@@ -6175,24 +6177,31 @@ function createMarkdownViewer({
 
   // A draft drawn nowhere: at the document's end, in both pages, with what
   // it says and Discard. Send all sends it as it stands.
-  // Where a draft whose words are gone is drawn: under the block that took
-  // their place. Only a document opened again has such drafts, and it has no
-  // earlier copy of the file to tell which block that is, as a refresh does
-  // (findReplacementAnchor); while the document stays open, an edit holds
-  // the agent's change instead. So the draft's own words say it: the block
-  // that holds most of them, each word weighed by how few blocks have it, so
-  // the words every paragraph shares say little and a word now in no block
-  // counts as a rare one that was not kept. In the draft's section while the
-  // section is there, the shortest of equals. A block holding less than half
-  // the weight, or fewer than two of the words, takes nothing, and the draft
-  // waits at the end. Worked out once for each document as it reads.
-  const rewriteSeats = new WeakMap(); // doc → Map(thread → block id, or null)
+  // Where a thread whose words are gone is drawn: under the block that took
+  // their place. A draft has such words only in a document opened again,
+  // which has no earlier copy of the file to tell which block that is, as a
+  // refresh does (findReplacementAnchor); while the document stays open, an
+  // edit holds the agent's change instead. A sent thread has them from the
+  // agent's write that rewrote its block until the agent repoints it, and
+  // the page need not have read the file before that write. So the thread's
+  // own words say it: the block that holds most of them, each word weighed
+  // by how few blocks have it, so the words every paragraph shares say
+  // little and a word now in no block counts as a rare one that was not
+  // kept. In the thread's section while the section is there, the shortest
+  // of equals. A block holding less than half the weight, or fewer than two
+  // of the words, takes nothing. Worked out once for each anchor on each
+  // document the page shows (not the newer one a held render waits with):
+  // the store is read again on every change, its threads with it.
+  const rewriteSeats = new WeakMap(); // drawn doc → Map(anchor's words → block id, or null)
   function rewriteSeatOf(thread) {
-    if (!state.doc || !state.article) return null;
-    let seats = rewriteSeats.get(state.doc);
-    if (!seats) rewriteSeats.set(state.doc, (seats = new Map()));
-    if (!seats.has(thread)) seats.set(thread, findRewriteOf(thread));
-    return seats.get(thread);
+    const drawn = state.drawnDoc;
+    if (!drawn || !state.article) return null;
+    let seats = rewriteSeats.get(drawn);
+    if (!seats) rewriteSeats.set(drawn, (seats = new Map()));
+    const anchor = thread.anchor || {};
+    const key = JSON.stringify([anchor.heading || '', anchor.context || anchor.snippet || '']);
+    if (!seats.has(key)) seats.set(key, findRewriteOf(thread));
+    return seats.get(key);
   }
 
   const PLAIN_WORDS = new Set(['a', 'an', 'and', 'are', 'as', 'at', 'be', 'but', 'by', 'for', 'from', 'has',
@@ -6321,7 +6330,7 @@ function createMarkdownViewer({
     state.unseenTargets.clear();
     unseen.reset();
     state.threadRenderPending = false;
-    state.resolvedExpanded = new Set();
+    state.resolvedExpanded = new Map();
     state.foldedFresh = new Set();
     state.cellGaps = new Set();
     state.editing = null;
@@ -6338,12 +6347,14 @@ function createMarkdownViewer({
     setTitle(filePath || 'Markdown');
     state.article.innerHTML = '<div class="md-viewer-loading">Loading markdown...</div>';
     if (state.secondaryArticle) state.secondaryArticle.innerHTML = '';
+    state.drawnDoc = null;
   }
 
   function showError(message) {
     ensureMounted();
     state.article.innerHTML = '';
     if (state.secondaryArticle) state.secondaryArticle.innerHTML = '';
+    state.drawnDoc = null;
     const error = document.createElement('div');
     error.className = 'md-viewer-error';
     error.textContent = message || 'Could not load markdown';
@@ -8578,7 +8589,6 @@ function createMarkdownViewer({
       for (const { threadId } of followUps) {
         state.replyDrafts.delete(threadId);
         state.replyStartedAt.delete(threadId);
-        state.expandedThreads.delete(threadId);
         if (state.draftCtx) state.draftCtx.replyIds.delete(threadId);
       }
       // Sent, they are drafts no more.
@@ -8755,6 +8765,16 @@ function createMarkdownViewer({
       const nth = Number(anchor.occurrence);
       return (Number.isInteger(nth) && fits[nth - 1]) || fits[0];
     }
+    // Its words are gone: the agent rewrote the block, and repoints the
+    // thread only once it has written. Until then the thread stays with the
+    // block that took the words' place (rewriteSeatOf), rather than going up
+    // to its heading, above the block and apart from the block's other
+    // threads. A heading's own anchor has too few words to tell a rewrite by.
+    if (!/^#{1,6} /.test(normalizeChangeMatchText(anchor.snippet))) {
+      const seat = rewriteSeatOf(thread);
+      const rewrite = seat && getArticleAnchorById(article, seat);
+      if (rewrite) return rewrite;
+    }
     return resolveThreadHeadingTarget(article, anchor.heading);
   }
 
@@ -8854,7 +8874,25 @@ function createMarkdownViewer({
   // An open thread, awaiting the agent, rests as a line, and shows its full
   // card once opened by hand; a fresh answer stands as its card.
   function openThreadShowsCard(thread) {
-    return state.expandedThreads.has(thread.id) || answerShowsCard(thread);
+    return openedByHand(thread) || answerShowsCard(thread);
+  }
+
+  function storeTurn() {
+    const store = state.threadStore;
+    return store && Number.isFinite(store.turn) ? store.turn : 0;
+  }
+
+  // What you open by hand to read, a thread's card or a block's history,
+  // stays open through the round and folds at your next Send, as a fresh
+  // answer does (answerIsFresh): the Send hands the work over, and what
+  // you read for it is behind you. The store's turn tells it, so a Send
+  // from another window on the document folds it too.
+  function openedByHand(thread) {
+    return state.expandedThreads.get(thread.id) >= storeTurn();
+  }
+
+  function historyUnfolded(key) {
+    return state.resolvedExpanded.get(key) >= storeTurn();
   }
 
   // An answer in the latest round that you have not read: the agent's
@@ -8887,7 +8925,7 @@ function createMarkdownViewer({
   // Open or fold one thread by hand. A row opens into its card.
   function setThreadCardOpen(thread, open) {
     if (open) {
-      state.expandedThreads.add(thread.id);
+      state.expandedThreads.set(thread.id, storeTurn());
       state.foldedFresh.delete(thread.id);
     } else {
       state.expandedThreads.delete(thread.id);
@@ -9012,7 +9050,7 @@ function createMarkdownViewer({
       event.preventDefault();
       event.stopPropagation();
       applyThreadFold(() => {
-        if (!expanded) { state.resolvedExpanded.add(key); return; }
+        if (!expanded) { state.resolvedExpanded.set(key, storeTurn()); return; }
         state.resolvedExpanded.delete(key);
         for (const thread of older) state.expandedThreads.delete(thread.id);
       });
@@ -9582,15 +9620,15 @@ function createMarkdownViewer({
           // A lone resolved thread has no fold to manage: its row IS the
           // thread line — click opens the card, the card folds on click.
           const single = ordered.length === 1;
-          const expanded = single || state.resolvedExpanded.has(key);
+          const expanded = single || historyUnfolded(key);
           const put = (el) => {
             if (target) insertCommentFlowElementAfterTarget(target, el);
             else article.appendChild(el);
           };
           const shown = expanded ? ordered
-            : ordered.filter((thread, i) => i === 0 || state.expandedThreads.has(thread.id));
+            : ordered.filter((thread, i) => i === 0 || openedByHand(thread));
           const rows = shown.map((thread) => {
-            if (!state.expandedThreads.has(thread.id)) {
+            if (!openedByHand(thread)) {
               return stampKeepKey(buildResolvedThreadLine(thread), `thread:${thread.id}`);
             }
             if (target) anchorRanges.push(...createThreadAnchorRanges(target, thread));
@@ -9802,9 +9840,9 @@ function createMarkdownViewer({
       state.replyStartedAt.delete(thread.id);
       if (state.draftCtx) state.draftCtx.replyIds.delete(thread.id); // main sent it in the draft's place
       // Replying makes the thread sent again (main.js), the agent's move,
-      // the same state as a fresh comment, so it rests as the waiting line
-      // rather than staying expanded.
-      state.expandedThreads.delete(thread.id);
+      // the same state as a fresh comment, so it rests as the waiting line:
+      // the Send moved the turn past the one its card was opened in
+      // (openedByHand).
       adoptThreadStore(result.data);
       if (!toPrompt) sentFromViewer();
       if (state.pendingRefreshResult) state.pendingRefreshBeforeSend = true;
@@ -10127,7 +10165,7 @@ function createMarkdownViewer({
     state.unseenTargets.clear();
     unseen.reset();
     state.threadRenderPending = false;
-    state.resolvedExpanded = new Set();
+    state.resolvedExpanded = new Map();
     state.foldedFresh = new Set();
     state.cellGaps = new Set();
     state.editing = null;
@@ -11074,7 +11112,7 @@ function createMarkdownViewer({
   function stampThreadCell(el, thread, table, cell) {
     stampCell(el, table, cell);
     if (!el || !el.hasAttribute('data-md-cell')) return el;
-    if (el.classList.contains('md-thread-card') && !state.expandedThreads.has(thread.id)) el.setAttribute('data-md-cell-pin', '');
+    if (el.classList.contains('md-thread-card') && !openedByHand(thread)) el.setAttribute('data-md-cell-pin', '');
     return el;
   }
 
