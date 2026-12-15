@@ -203,8 +203,8 @@ try {
       sealedCells: [...document.querySelectorAll('.primary :is(td, th).md-sealed')].map((el) => el.textContent.trim()),
       toast: (document.querySelector('.md-full-view-toast') || {}).textContent || '',
       // What the queued comments' highlight covers, one range per page copy.
-      highlighted: CSS.highlights.has('md-comment-selection')
-        ? [...CSS.highlights.get('md-comment-selection')].map((range) => range.toString()) : [],
+      highlighted: CSS.highlights.has('md-queued-selection')
+        ? [...CSS.highlights.get('md-queued-selection')].map((range) => range.toString()) : [],
       waitingLabel: (() => {
         const group = document.querySelector('.md-full-view-pending');
         return group && !group.hidden ? group.querySelector('.md-full-view-count').textContent : '';

@@ -302,6 +302,13 @@ function ensureStyles() {
       background: rgba(250, 204, 21, 0.38);
       color: inherit;
     }
+    /* A queued comment's words: the same yellow, faint, so the words being
+       written about stand out from those waiting to be sent. Hovering a
+       queued mark lifts its own words to the full yellow (liftQueuedWords). */
+    ::highlight(md-queued-selection) {
+      background: rgba(250, 204, 21, 0.16);
+      color: inherit;
+    }
     /* A submitted comment's quoted text, marked while its thread card is open.
        Same yellow the selection wore while composing, softened so an armed
        draft still reads stronger than a readback. */
@@ -1567,6 +1574,7 @@ function createMarkdownViewer({
     activeLink: null, // the link a click armed its block on, for the hint
     activeCard: null,
     queuedComments: [],
+    liftedQueuedComment: null, // the queued comment whose mark is under the pointer
     // Drafts the store holds that this page cannot draw where they were
     // written: their text is no longer in the document (restoreDrafts).
     unplacedDrafts: [],
@@ -4818,8 +4826,11 @@ function createMarkdownViewer({
     const highlights = window.CSS && window.CSS.highlights;
     if (!highlights || typeof highlights.delete !== 'function') return;
     highlights.delete('md-comment-selection');
+    highlights.delete('md-queued-selection');
   }
 
+  // The words being commented on now: a drag in progress, the armed
+  // selection, or the one whose composer is open.
   function getSelectionHighlightRecords() {
     const records = [];
     if (state.vdrag && state.vdrag.active && state.vdrag.record) {
@@ -4832,10 +4843,19 @@ function createMarkdownViewer({
     } else if (state.activeSelection && state.activeSelection.selectedText && !state.activeSelection.cell) {
       records.push(state.activeSelection);
     }
-    for (const comment of state.queuedComments) {
-      if (isMarkdownSelectionKind(comment.targetKind) && comment.selectedText) records.push(comment);
-    }
     return records;
+  }
+
+  function getQueuedSelectionRecords() {
+    return state.queuedComments.filter((comment) => isMarkdownSelectionKind(comment.targetKind) && comment.selectedText);
+  }
+
+  // A queued mark under its pointer lifts its words to the full yellow, so
+  // a mark is paired with its words when several rest under one block.
+  function liftQueuedWords(comment) {
+    if (state.liftedQueuedComment === comment) return;
+    state.liftedQueuedComment = comment;
+    updateSelectionHighlights();
   }
 
   function isMarkdownSelectionKind(kind) {
@@ -4912,16 +4932,22 @@ function createMarkdownViewer({
     const highlights = window.CSS.highlights;
 
     const ranges = [];
+    const queuedRanges = [];
     for (const record of getSelectionHighlightRecords()) {
       ranges.push(...createSelectionHighlightRanges(record));
     }
-
-    if (ranges.length === 0) {
-      clearSelectionHighlights();
-      return true;
+    for (const record of getQueuedSelectionRecords()) {
+      const lifted = record === state.liftedQueuedComment;
+      (lifted ? ranges : queuedRanges).push(...createSelectionHighlightRanges(record));
     }
+
     try {
-      highlights.set('md-comment-selection', new window.Highlight(...ranges));
+      for (const [name, list, priority] of [['md-comment-selection', ranges, 1], ['md-queued-selection', queuedRanges, 0]]) {
+        if (!list.length) { highlights.delete(name); continue; }
+        const highlight = new window.Highlight(...list);
+        highlight.priority = priority; // where they overlap, the words being written about show
+        highlights.set(name, highlight);
+      }
       return true;
     } catch {
       showSelectionHighlightError();
@@ -6570,6 +6596,8 @@ function createMarkdownViewer({
   }
 
   function removeQueuedMarkdownCommentCard(comment) {
+    // A mark taken away under the pointer gets no mouseleave.
+    if (comment && state.liftedQueuedComment === comment) state.liftedQueuedComment = null;
     preserveSpreadTopAcross(() => {
       try { if (comment && comment.card) comment.card.remove(); } catch {}
       try { if (comment && comment.cardCounterpart) comment.cardCounterpart.remove(); } catch {}
@@ -6596,6 +6624,8 @@ function createMarkdownViewer({
     text.textContent = String(comment.comment || '').split('\n')[0].replace(/\s+/g, ' ').trim();
     card.append(text);
     card.title = `${comment.comment} — click to edit`;
+    card.addEventListener('mouseenter', () => liftQueuedWords(comment));
+    card.addEventListener('mouseleave', () => liftQueuedWords(null));
     card.addEventListener('mousedown', (event) => event.stopPropagation());
     card.addEventListener('click', (event) => {
       event.preventDefault();

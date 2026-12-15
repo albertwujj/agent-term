@@ -872,6 +872,15 @@ actions"), and the mark-click strip, and renames "Edit instead".
   alike (a grey wash first, too faint on the grey page; no edge bar, since
   left bars mean change and landing). A selection target shows only its own
   yellow. The open editor carries none.
+- **Full yellow for the words being written about, faint for the queue**
+  (2026-12-15). A queued comment's words wore the composer's yellow, so a
+  draft and a queued comment in one block could not be told apart. Queued
+  words are faint now; the mark under the pointer lifts its own words to
+  the full yellow, which pairs marks with words when several rest under one
+  block. The pairing runs from the mark only: reading paints nothing.
+  Strength, not form: an underline is an edit's inserted text, and a hue or
+  a number per comment would put a second meaning into the yellow. At 0.10
+  the faint yellow vanished on a code block's grey; 0.16 holds on both.
 - **A caret means typing edits there.** A clicked block holds no caret:
   clicking mid-word to edit is not a gesture anyone makes, so every
   character typed there opens a comment on the block, punctuation, digits

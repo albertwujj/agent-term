@@ -205,7 +205,7 @@ const press = (selector) => {
 };
 // What the queued comments' highlight covers, per page copy.
 const highlighted = () => {
-  const highlight = dom.window.CSS.highlights.get('md-comment-selection');
+  const highlight = dom.window.CSS.highlights.get('md-queued-selection');
   return highlight ? highlight.ranges.map((range) => range.toString()) : [];
 };
 async function expand() {

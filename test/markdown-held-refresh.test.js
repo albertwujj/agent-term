@@ -121,9 +121,10 @@ async function commentOnWords(text, words, body) {
   await sleep(20);
   typeInto(find('.md-comment-card textarea'), body);
 }
+// The words marked on the page: the one being written about, then the queued.
 function highlighted() {
-  const highlight = dom.window.CSS.highlights.get('md-comment-selection');
-  return highlight ? highlight.ranges.map((r) => r.toString()) : [];
+  return ['md-comment-selection', 'md-queued-selection']
+    .flatMap((name) => (dom.window.CSS.highlights.get(name)?.ranges || []).map((r) => r.toString()));
 }
 function blockAboveMark() {
   let el = find('.md-queued-comment-mark');
