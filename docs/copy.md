@@ -1,6 +1,6 @@
 # Smart copy
 
-A plan the agent wrote, a passage of its output, or an image often ends up in another app: a Word document, a Teams post, an email, a reply on GitHub. AgentTerm copies each in the form its destination needs, so nothing is retyped or cleaned up on the other side.
+A plan the agent wrote, a passage of its output, or an image often ends up in another app: a Word document, a Teams post, an email, a reply on GitHub. AgentTerm copies each in the form its destination needs, so nothing needs to be retyped or cleaned up on the other side.
 
 ## Copy a document
 
