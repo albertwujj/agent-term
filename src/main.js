@@ -54,6 +54,7 @@ const {
 } = require('./thread-drafts');
 const { VOICE_RUNBOOK, voicePromptPrefix } = require('./voice-prompt');
 const { agentThreadsClonePrompt } = require('./loop-install');
+const { REVIEW_PYTHON_MODULE, reviewDepInstallPrompt } = require('./review-python-dep');
 const { checkoutPointer } = require('./checkout-pointer');
 const net = require('net');
 const pty = require('node-pty');
@@ -4939,6 +4940,69 @@ async function runReviewRender(pkg, repo) {
   return posixSh(`cd ${shellEscape(repo)} && python3 ${shellEscape(tool)} ${shellEscape(pkg)}`);
 }
 
+// The Python a review renders with is the python3 a login shell finds in the
+// reviewed repo (runReviewRender), which a version manager can pick by
+// folder, so it is asked the same way, from the same place: through the seam,
+// so on Windows it is WSL's. It prints its path, and exits 3 when
+// markdown-it-py does not import, which is where review.py's parser stops.
+const REVIEW_PYTHON_PROBE = [
+  'import sys',
+  'print(sys.executable)',
+  'try:',
+  `    import ${REVIEW_PYTHON_MODULE}`,
+  'except ImportError:',
+  '    sys.exit(3)',
+].join('\n');
+
+// { python, installed, missing }. Missing only when the interpreter ran and
+// the import failed: a shell with no python3 is not a package to install. The
+// cap is for a stuck shell, which on Windows would hold the WSL helper every
+// other probe goes through; a probe it cuts off says neither, and the offer's
+// wait asks again.
+const REVIEW_PYTHON_PROBE_CAP_MS = 10_000;
+async function reviewPythonState(repo) {
+  const r = await posixSh(`cd ${shellEscape(repo)} && python3 -c ${shellEscape(REVIEW_PYTHON_PROBE)}`,
+    { timeout: REVIEW_PYTHON_PROBE_CAP_MS });
+  // A login shell's profile can print first; the interpreter's line is last.
+  const python = r.stdout.trim().split('\n').pop().trim();
+  const ran = python.startsWith('/');
+  return { python: ran ? python : null, installed: ran && r.code === 0, missing: ran && r.code === 3 };
+}
+
+function reviewPackageArg(packagePath) {
+  const pkg = String(packagePath || '');
+  return /\.md$/i.test(pkg) && pkg.startsWith('/') ? pkg : null;
+}
+
+// The install offer's wait (review-dep-offer.js): does the import work now?
+ipcMain.handle('review-dep-state', async (_event, packagePath) => {
+  const pkg = reviewPackageArg(packagePath);
+  if (!pkg) return { installed: false };
+  try {
+    return { installed: (await reviewPythonState(reviewRepoOf(pkg))).installed };
+  } catch {
+    return { installed: false };
+  }
+});
+
+// The offer's ask: the prompt for the interpreter found now, pasted into the
+// agent's composer and submitted, as the agent-threads clone's is
+// (md-runbook-clone). Found installed already, there is nothing to ask.
+ipcMain.handle('review-dep-install', async (_event, packagePath) => {
+  const pkg = reviewPackageArg(packagePath);
+  if (!pkg) return { ok: false, error: 'Not a review package path' };
+  try {
+    const state = await reviewPythonState(reviewRepoOf(pkg));
+    if (state.installed) return { ok: true, installed: true };
+    if (!state.missing) return { ok: false, error: 'python3 was not found' };
+    return pasteAgentPing(reviewDepInstallPrompt(state.python))
+      ? { ok: true }
+      : { ok: false, error: 'No active terminal process' };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+});
+
 // review.py does not write the comments store: main is its sole writer. The
 // renderer emits its re-anchor verdicts as a <stem>-reanchor.json mutations
 // file and main applies them here, under the same per-path lock every other
@@ -5222,6 +5286,9 @@ ipcMain.handle('render-review-package', async (event, packagePath) => {
     }
     const inputs = await readReviewInputs(pkg, repo); // before the render reads them
     const res = await runReviewRender(pkg, repo);
+    // A render that failed for want of markdown-it-py is one the agent can
+    // fix: the renderer offers to ask it (review-dep-offer.js).
+    const dep = res.code !== 0 ? await reviewPythonState(repo) : null;
     await applyReanchorMutations(pkg);
     await startReviewSync(pkg, repo, htmlPath, inputs); // auto-refresh as package/source evolve
     return {
@@ -5229,6 +5296,9 @@ ipcMain.handle('render-review-package', async (event, packagePath) => {
       reject,
       htmlPath,
       error: res.code !== 0 ? (res.stderr.trim() || `renderer exited ${res.code}`) : undefined,
+      ...(dep && dep.missing
+        ? { missingDep: { python: dep.python, prompt: reviewDepInstallPrompt(dep.python) } }
+        : {}),
     };
   } catch (e) {
     return { ok: false, error: e.message };

@@ -11,8 +11,11 @@
 //                            a standalone strip across the window, for a
 //                            notice with no band to belong to
 //
-// The ✕ removes the notice alone. An `action` ({ label, onClick }) is the one
-// step the notice offers, as a button before the ✕; onClick gets the button.
+// The ✕ removes the notice alone, then calls `onClose`, for a notice whose
+// owner has something running on its behalf. An `action` ({ label, onClick,
+// title }) is the one step the notice offers, as a button before the ✕;
+// onClick gets the button. A `link` ({ label, onClick }) follows the text,
+// for where to read more.
 
 const NOTICE_CSS = `
 .at-notice {
@@ -44,6 +47,12 @@ const NOTICE_CSS = `
 .at-notice-text {
   flex: 1 1 auto;
   min-width: 0;
+}
+.at-notice-link {
+  color: #f1e9d6;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--at-notice-accent) 70%, transparent);
+  cursor: pointer;
 }
 .at-notice-action {
   flex: 0 0 auto;
@@ -90,24 +99,36 @@ function injectNoticeStyles() {
   document.head.appendChild(style);
 }
 
-function noticeElement(message, { action = null } = {}) {
+function noticeElement(message, { action = null, link = null, onClose = null } = {}) {
   injectNoticeStyles();
   const el = document.createElement('div');
   el.className = 'at-notice';
   const text = document.createElement('span');
   text.className = 'at-notice-text';
   text.textContent = message;
+  if (link) {
+    const a = document.createElement('a');
+    a.className = 'at-notice-link';
+    a.href = '#';
+    a.textContent = link.label;
+    a.addEventListener('click', (event) => { event.preventDefault(); link.onClick(); });
+    text.append(' ', a);
+  }
   const close = document.createElement('button');
   close.className = 'at-notice-close';
   close.setAttribute('aria-label', 'Dismiss');
   close.title = 'Dismiss';
   close.textContent = '✕';
-  close.addEventListener('click', () => el.remove());
+  close.addEventListener('click', () => {
+    el.remove();
+    if (onClose) onClose();
+  });
   el.append(text);
   if (action) {
     const button = document.createElement('button');
     button.className = 'at-notice-action';
     button.textContent = action.label;
+    if (action.title) button.title = action.title;
     button.addEventListener('click', () => action.onClick(button));
     el.append(button);
   }
@@ -115,8 +136,8 @@ function noticeElement(message, { action = null } = {}) {
   return el;
 }
 
-function showNotice(message, { top = '0px', action = null } = {}) {
-  const el = noticeElement(message, { action });
+function showNotice(message, { top = '0px', action = null, link = null, onClose = null } = {}) {
+  const el = noticeElement(message, { action, link, onClose });
   el.classList.add('at-notice-standalone');
   el.style.top = top;
   document.body.appendChild(el);

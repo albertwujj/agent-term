@@ -30,6 +30,7 @@ const { isBandFilePath } = require('./band-viewable');
 const chromeBar = require('./chrome-bar');
 const resumeHint = require('./resume-hint');
 const { showNotice } = require('./notice-strip');
+const { offerReviewDepInstall } = require('./review-dep-offer');
 const launcherBand = require('./launcher-band');
 const { parseLaunch } = require('./cli-detect');
 const { resumeLaunch } = require('./cli-conversation');
@@ -562,10 +563,16 @@ async function renderAndOpenReview(reviewUrl) {
     }
   }
   if (opened) openReviewUrl = reviewUrl;
+  // A review that rendered is the one asked for last, and its Python has the
+  // package: an offer still up has nothing left to do.
+  if (res && res.ok) takeDownReviewDepOffer();
   // Never auto-prompt the agent — any problem surfaces as an in-page banner with a
   // Notify button (the scope-error page, the out-of-date and directive-errors banners),
-  // pinged only on click.
-  if (res && res.reject) {
+  // pinged only on click. A missing markdown-it-py has no page to carry it, so
+  // its offer stands under the chrome bar instead of the error toast.
+  if (res && res.missingDep) {
+    offerReviewDep(reviewUrl, pkgPath, res.missingDep);
+  } else if (res && res.reject) {
     showToast('Review needs a fix — see the banner');
   } else if (!res || !res.ok) {
     showToast((res && res.error) || 'Render failed', { variant: 'error' });
@@ -573,6 +580,40 @@ async function renderAndOpenReview(reviewUrl) {
     showToast('Review opened');
   }
   return opened;
+}
+
+// The review's render needs markdown-it-py for the Python main runs it with:
+// when that is what failed, offer to have the agent install it, and open the
+// review once it is in (review-dep-offer.js). One offer at a time, for the
+// review asked for last.
+let reviewDepOffer = null;
+function takeDownReviewDepOffer() {
+  if (!reviewDepOffer) return;
+  reviewDepOffer.remove();
+  reviewDepOffer = null;
+}
+function offerReviewDep(reviewUrl, pkgPath, { python, prompt } = {}) {
+  takeDownReviewDepOffer();
+  const offer = offerReviewDepInstall({
+    python,
+    prompt,
+    top: NOTICE_TOP,
+    requestInstall: () => window.pty.reviewDepInstall(pkgPath),
+    depState: () => window.pty.reviewDepState(pkgPath),
+    canOpen: () => !userIsTyping(),
+    recede: () => {
+      for (const viewer of [webViewer, markdownViewer]) {
+        try { if (viewer && viewer.isOpen() && viewer.recede) viewer.recede(); } catch {}
+      }
+    },
+    openLink: (url) => openHttpUrl(url, 'review-dep'),
+    onError: (message) => showToast(message, { variant: 'error' }),
+    onInstalled: () => {
+      if (reviewDepOffer === offer) reviewDepOffer = null;
+      openUrlFromTerminal(reviewUrl, 'review-dep', false);
+    },
+  });
+  reviewDepOffer = offer;
 }
 
 // Raw PTY capture is the durable source for full-screen TUIs: alternate buffers

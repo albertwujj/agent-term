@@ -12810,6 +12810,9 @@ function createMarkdownViewer({
     openSearch,
     runSearch,
     toggle: () => band.toggle(),
+    // The user asked for something that plays out in the terminal (the
+    // review's missing markdown-it-py): a full band drops to show it.
+    recede: () => band.recede(),
     // The size chord: the split, and from the split the two pages at full;
     // from a view over them, the split (band.toggleFullSize).
     toggleFullSize: () => (fullViewState() || fullscreenViewer.isOpen()

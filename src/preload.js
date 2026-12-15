@@ -94,6 +94,10 @@ contextBridge.exposeInMainWorld('pty', {
   resolveFileUrl: (path, context) => ipcRenderer.invoke('resolve-file-url', path, context || {}),
   // Render an agent-authored review package (review:// launch) → { ok, htmlPath, issues }.
   renderReviewPackage: (packagePath) => ipcRenderer.invoke('render-review-package', packagePath),
+  // A render that failed for want of markdown-it-py: does the import work now,
+  // and the offer's ask, which pastes the install prompt to the agent.
+  reviewDepState: (packagePath) => ipcRenderer.invoke('review-dep-state', packagePath),
+  reviewDepInstall: (packagePath) => ipcRenderer.invoke('review-dep-install', packagePath),
   reviewDocState: (packagePath, relPath) => ipcRenderer.invoke('review-doc-state', packagePath, relPath),
   // Cheap existence check (no state change) for auto-open of a freshly-printed review:// link.
   reviewPackageExists: (packagePath) => ipcRenderer.invoke('review-package-exists', packagePath),
