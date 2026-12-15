@@ -2,7 +2,7 @@
 
 The viewer band sits above the prompt and shows what you are working on: the agent's markdown docs and its reviews ([edit](plan.md) and [comment](comment.md)), plus images, video, audio, PDFs, and local pages. It is part of the terminal, so it expands and hides on its own.
 
-You can copy an open image to paste into chat, email, or other apps.
+You can [copy an open image](copy.md#copy-an-image) to paste into chat, email, or other apps.
 
 ## Find and open a file
 

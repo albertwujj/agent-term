@@ -117,7 +117,7 @@ To set this up yourself, clone [agent-term](https://github.com/albertwujj/agent-
 ## What's next
 
 - [Open files by name](docs/viewer.md#find-and-open-a-file) with `Ctrl/Cmd+Shift+U`, including files the agent hasn’t mentioned.
-- [Copy a passage](docs/copy.md) into a message with its paragraphs intact.
+- [Copy a document](docs/copy.md) into Word, Outlook or Teams with its formatting intact.
 - [Jump to a line in your JetBrains IDE](docs/ide.md) from a reference in the terminal.
 - The [full setup](docs/setup.md#recommended-setup) adds guides for [sharing a checkout](docs/lock.md), [long jobs](docs/jobs.md) and interpreting [voice input from your phone](docs/phone.md#reply-from-the-same-terminal).
 

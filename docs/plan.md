@@ -36,6 +36,6 @@ Hover over a marked paragraph or table cell to see the exact words the agent cha
 
 Earlier threads collapse under each passage. Before you share the spec, try reading it in [full view](viewer.md#combined-view-and-full-view). Could a teammate who missed the conversation tell how many requests are left after switching networks?
 
-You can [copy the whole document or a section](copy.md) as plain text for email or as Markdown for GitHub.
+You can [copy the whole document or a section](copy.md) into Word or Outlook with its formatting, into a chat as plain text, or into GitHub as Markdown.
 
 [Quick start](../README.md#quick-start) includes [agent-threads](https://github.com/albertwujj/agent-threads), the guides your agent uses to handle document feedback. [Why the document and terminal share a window](https://yunxin.github.io/rethink-terminal/files-in-terminal/)
