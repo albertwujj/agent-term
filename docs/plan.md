@@ -8,7 +8,7 @@ Ask your agent to save the draft as a Markdown file. [Click the filename in the 
 
 Select “60 requests per minute” and [ask your question](comment.md) right there. Your agent can check the code, clarify the limit in the spec and reply below the sentence.
 
-[![A spec with the per-account limit clarified. The terminal shows why switching networks leaves 18 requests available.](assets/combined-view-question-16559cc118f9.png)](assets/combined-view-question-16559cc118f9.png)
+[![A spec with the per-account limit clarified. The terminal shows why switching networks leaves 18 requests available.](assets/combined-view-question-16559cc118f9.png)](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/combined-view-question-16559cc118f9.png)
 
 The next paragraph raises another question. When a phone switches networks and starts a new session, does the count reset? Your agent can walk through the numbers in the terminal while you keep the spec open.
 

@@ -6,7 +6,7 @@ You place an order and the request times out. **Should the client try again?** I
 
 In a curated review, your agent flags decisions like this and explains the trade-offs beside the code. You can confirm a choice with one click or [comment on the code or the explanation](comment.md).
 
-[![The reviewer agrees to reuse the error classifier but asks the agent to retry reads only.](assets/curated-review-example.png)](assets/curated-review-example.png)
+[![The reviewer agrees to reuse the error classifier but asks the agent to retry reads only.](assets/curated-review-example.png)](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/curated-review-example.png)
 
 The agent usually skips routine changes like import updates and renames. You can ask for more context or the full diff at any time.
 

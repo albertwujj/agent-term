@@ -14,7 +14,7 @@ AgentTerm is a terminal for Claude Code, Codex and other CLI agents. Each active
 
 <a name="combined-view"></a>
 
-<a href="docs/assets/combined-view-question-16559cc118f9.png"><img src="docs/assets/combined-view-question-16559cc118f9.png" width="1480" alt="A design spec with a revised request limit and an inline reply. A second comment asks whether reconnecting resets the count. The answer stays bright in the terminal while the earlier output fades."></a>
+<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/combined-view-question-16559cc118f9.png"><img src="docs/assets/combined-view-question-16559cc118f9.png" width="1480" alt="A design spec with a revised request limit and an inline reply. A second comment asks whether reconnecting resets the count. The answer stays bright in the terminal while the earlier output fades."></a>
 
 *The terminal fades while you read the spec. The agent’s answer lights up beside it.*
 
@@ -62,8 +62,8 @@ Press `Cmd+Shift+N` on macOS or `Ctrl+Shift+N` on Windows to open a new window w
 Each session has its own **Dock tile on macOS** or **taskbar button on Windows**. Look for the session’s color and the first few letters of your prompt. A bar shows when the agent is working.
 
 <p align="center">
-<a href="docs/assets/hero-session-resume.png"><img src="docs/assets/hero-session-resume.png" width="405" alt="The session picker finds prompts and titles containing the word fix."></a>
-<a href="docs/assets/hero-session-switching.gif"><img src="docs/assets/hero-session-switching.gif" width="405" alt="Switching between sessions using colored Dock tiles on macOS and taskbar buttons on Windows."></a>
+<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/hero-session-resume.png"><img src="docs/assets/hero-session-resume.png" width="405" alt="The session picker finds prompts and titles containing the word fix."></a>
+<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/hero-session-switching.gif?v=bd822b091be5"><img src="docs/assets/hero-session-switching.gif?v=bd822b091be5" width="405" alt="Switching between sessions using colored Dock tiles on macOS and taskbar buttons on Windows."></a>
 </p>
 
 To focus on one session at a time, you can maximize its window or give it its own desktop.
@@ -76,7 +76,7 @@ Closing a window leaves its agent running in the background. When you’re done 
 
 [Select a few words in the terminal](docs/comment.md) and type your question. AgentTerm sends the exact quote with your comment, even if it’s hundreds of lines back.
 
-[![A question about a proposed five-minute batch window, attached to the words “every five minutes” in the terminal.](docs/assets/comment-brainstorm.png)](docs/assets/comment-brainstorm.png)
+[![A question about a proposed five-minute batch window, attached to the words “every five minutes” in the terminal.](docs/assets/comment-brainstorm.png)](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/comment-brainstorm.png)
 
 You can comment wherever you see terminal output, even [with a document open in the same window](#combined-view).
 
@@ -100,7 +100,7 @@ A 47-second tour of sessions, terminal comments, documents, code reviews and pho
 
 [![stills from the terminal: session tiles, the picker, commenting on output, writing on a plan, a curated review, and phone status and session views](docs/assets/hero-demo-e15f93a91bc1.gif)](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/hero-demo-e15f93a91bc1.gif)
 
-[macOS tiles](docs/assets/frames/sessions-1.png) · [Windows taskbar](docs/assets/frames/sessions-2.png) · [Session picker](docs/assets/hero-session-resume.png) · [Comment](docs/assets/frames/comment.png) · [Document](docs/assets/frames/docs-3.png) · [Review](docs/assets/curated-review-example.png) · [Phone](docs/assets/hero-phone-voice-bdfc76906a51.png)
+[macOS tiles](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/frames/sessions-1.png?v=7bf806f6fa73) · [Windows taskbar](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/frames/sessions-2.png?v=9d883735668d) · [Session picker](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/hero-session-resume.png) · [Comment](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/frames/comment.png) · [Document](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/frames/docs-3.png?v=08a1a3cecb05) · [Review](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/curated-review-example.png) · [Phone](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/hero-phone-voice-bdfc76906a51.png)
 
 <a id="or-start-with-the-terminal-plans-and-reviews"></a>
 <a name="macos"></a>
@@ -141,7 +141,7 @@ AgentTerm runs your CLI in your shell using Electron, xterm.js and node-pty. It 
 
 [Agent-threads](https://github.com/albertwujj/agent-threads) gives agents a shared way to read feedback and record replies in files. The same guides work across CLIs. [How the text interface works](https://yunxin.github.io/rethink-terminal/plain-text-interface/)
 
-[Architecture](docs/assets/architecture.svg) · [Capabilities](docs/assets/agentterm-capabilities.svg) · [What AgentTerm reads, writes and connects to](SECURITY.md#what-agentterm-touches) · [Design notes](https://yunxin.github.io/rethink-terminal/)
+[Architecture](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/architecture.svg?v=7dcf7402781f) · [Capabilities](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/agentterm-capabilities.svg?v=b8ddfd59a51c) · [What AgentTerm reads, writes and connects to](SECURITY.md#what-agentterm-touches) · [Design notes](https://yunxin.github.io/rethink-terminal/)
 
 <a name="make-it-fit"></a>
 
