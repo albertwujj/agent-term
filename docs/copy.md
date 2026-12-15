@@ -10,7 +10,7 @@ The copy button at the right of the viewer's bottom bar copies the document you 
 
 **Message text, for a plain paste.** A chat, or a paste as plain text into a rich editor, receives the document as a message, with each paragraph on one line and the headings left out.
 
-**Copy takes what you have clicked.** With nothing clicked, the whole document. With a heading clicked, the section under it, up to the next heading of the same level. With a paragraph, a list, or a code block clicked, that block. With text selected, the selection, formatting included.
+**Copy takes what you have clicked.** With nothing clicked, the whole document. With a heading clicked, the section under it. With a paragraph, a list, or a code block clicked, that block. With text selected, the selection, formatting included.
 
 <p align="center">
 <a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/copy-states-c6393cc225fe.png"><img src="assets/copy-states-c6393cc225fe.png" width="117" alt="the copy button's four states: ⧉ document with nothing clicked, ⧉ section with a heading clicked, ⧉ paragraph with a paragraph clicked, and ✓ md after a markdown copy"></a>
