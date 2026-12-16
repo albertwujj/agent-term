@@ -312,7 +312,11 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
         ? /^L(\d+)-(\d+)$/.exec(stat.textContent.trim()) : null;
       const link = document.createElement('a');
       link.className = 'rv-doc-link';
-      link.href = path + (range ? '#L' + range[1] + '-L' + range[2] : '');
+      // The click opens the document (below); the href only names it, as a
+      // path under the page. The name goes in a segment at a time, encoded,
+      // so a file named like a URL ("javascript:…") is still a path.
+      link.href = './' + path.split('/').map(function (s) { return encodeURIComponent(s); }).join('/')
+        + (range ? '#L' + Number(range[1]) + '-L' + Number(range[2]) : '');
       link.draggable = false;
       link.dataset.path = path;
       if (range) { link.dataset.line = range[1]; link.dataset.endLine = range[2]; }

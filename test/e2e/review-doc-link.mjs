@@ -42,7 +42,12 @@ const base = git('rev-parse', 'HEAD');
 const CHANGED = [24, 25, 26];
 fs.writeFileSync(path.join(repo, 'docs', 'guide.md'), guide(new Set([...CHANGED, 2, ...Array.from({ length: 50 }, (_, k) => k + 5)])));
 fs.writeFileSync(path.join(repo, 'limits.py'), 'def limit(tenant):\n    return 12\n');
-git('commit', '-qam', 'Count the limit per session');
+// A document named like a URL: its link is still a path under the page.
+const ODD = 'javascript:alert(1)/note.md';
+fs.mkdirSync(path.join(repo, path.dirname(ODD)));
+fs.writeFileSync(path.join(repo, ODD), 'A note.\n');
+git('add', '.');
+git('commit', '-qm', 'Count the limit per session');
 const dir = path.join(repo, '.git', 'review', 'main');
 fs.mkdirSync(dir, { recursive: true });
 const pkg = path.join(dir, 'main.md');
@@ -60,6 +65,10 @@ fs.writeFileSync(pkg, `---\nrange: ${base}..${git('rev-parse', 'HEAD')}\n---\n
 ## The code
 
 :::diff limits.py L1-2
+
+## A note
+
+:::diff ${ODD} L1-1
 `);
 fs.writeFileSync(path.join(dir, 'main-comments.json'), JSON.stringify({ version: 1, turn: 1, threads: [] }));
 
@@ -109,7 +118,7 @@ try {
     await sleep(700);
     await send('open-recent-viewer-url');
     await page.waitForSelector('.vb-shell.vb-web.open', { timeout: 30_000 });
-    await waitFor(() => inReview('document.querySelectorAll("a.rv-doc-link").length === 2'), 'the review did not draw its document links', 30_000);
+    await waitFor(() => inReview('document.querySelectorAll("a.rv-doc-link").length === 3'), 'the review did not draw its document links', 30_000);
     await sleep(800);
   }
   // A press of the reader's mouse on the card's link, the pointer coming
@@ -170,9 +179,13 @@ try {
     const a = s.querySelector('h2 a.rv-doc-link');
     return s.dataset.path + ':' + (a ? a.textContent.replace(/\\s+/g, ' ').trim() : '-');
   })`);
-  assert.deepEqual(links, [`docs/guide.md:docs/guide.md ${SPAN}`, `docs/guide.md:docs/guide.md ${TALL}`, 'limits.py:-'],
+  assert.deepEqual(links, [`docs/guide.md:docs/guide.md ${SPAN}`, `docs/guide.md:docs/guide.md ${TALL}`, 'limits.py:-', `${ODD}:${ODD} L1-1`],
     'a markdown card\'s name and lines are one link; a code card has none');
   console.log('PASS a markdown card\'s name and lines are one link, and a code card has none');
+  const offPage = await inReview(`[...document.querySelectorAll('a.rv-doc-link')]
+    .filter((a) => new URL(a.href).protocol !== location.protocol).map((a) => a.getAttribute('href'))`);
+  assert.deepEqual(offPage, [], 'every document link is a path under the page, whatever the file is named');
+  console.log('PASS a document named like a URL still links as a path under the page');
 
   // --- a span that fits: in the column's middle, each block marked ---
   await inReview(`document.querySelector('a.rv-doc-link').scrollIntoView({ block: 'center' })`);
