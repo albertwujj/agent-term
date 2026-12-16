@@ -8,6 +8,11 @@
 // are underlined, and asserts a click on the head, on the tail's path, or on
 // its `:67` opens the doc in the viewer landed on line 67.
 //
+// Claude Code's echo of a sent prompt breaks a long path over three rows or
+// more, each continuation a whole row under the indent. The second layout
+// prints a real doc that way and asserts every fragment is underlined and a
+// click on the middle one opens the doc.
+//
 // Run: npm run test:e2e   (builds the renderer first, then this)
 
 import { launchElectron } from './electron.mjs';
@@ -43,6 +48,27 @@ const rows = [
   '  page entry.',
 ];
 
+const promptDocPath = path.join(tmp, 'agentterm-launch', 'reddit', 'claudecode-tip-combined-view.md');
+fs.mkdirSync(path.dirname(promptDocPath), { recursive: true });
+fs.writeFileSync(promptDocPath, '# Three-row fixture\n\nThe sent prompt named this doc.\n');
+const middleStart = promptDocPath.indexOf('agentterm-launch');
+const tailStart = promptDocPath.indexOf('combined-view.md');
+const promptRows = [
+  '› My edits on markdown document:',
+  `  ${promptDocPath.slice(0, middleStart)}`,
+  `  ${promptDocPath.slice(middleStart, tailStart)}`,
+  `  ${promptDocPath.slice(tailStart)}`,
+];
+
+async function visibleDecorations(page) {
+  return page.evaluate(() => Array.from(document.querySelectorAll('.xterm-decoration'))
+    .map((el) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.left, y: r.top, w: r.width, h: r.height, border: el.style.borderBottom };
+    })
+    .filter((r) => r.w > 0 && r.h > 0).sort((a, b) => a.y - b.y));
+}
+
 async function main() {
   const app = await launchElectron({ executablePath: ELECTRON_BIN, args: ['--no-sandbox', APP_DIR], timeout: 45_000 });
   try {
@@ -59,12 +85,7 @@ async function main() {
       .send('pty-output', data), `\x1b[2J\x1b[H${rows.join('\r\n')}\r\n\r\n`);
     await sleep(1500);                      // let the decoration loop run
 
-    const decos = await page.evaluate(() => Array.from(document.querySelectorAll('.xterm-decoration'))
-      .map((el) => {
-        const r = el.getBoundingClientRect();
-        return { x: r.left, y: r.top, w: r.width, h: r.height, border: el.style.borderBottom };
-      })
-      .filter((r) => r.w > 0 && r.h > 0).sort((a, b) => a.y - b.y));
+    const decos = await visibleDecorations(page);
     check('both fragments are decorated as one target', decos.length === 2, `(got ${decos.length})`);
     check('and underlined at rest', decos.every((d) => /dotted/.test(d.border)), JSON.stringify(decos));
     if (decos.length !== 2) return;
@@ -85,6 +106,24 @@ async function main() {
       const landed = await page.evaluate(() => document.querySelector('.md-landing-target')?.textContent.trim() || null);
       check(`a click on ${name} lands on line 67`, landed === 'Paragraph at line 67.', `(landed on ${landed})`);
     }
+
+    await page.evaluate(() => document.querySelector('.vb-shell.vb-md.open .vb-close')?.click());
+    await sleep(400);
+    await app.evaluate(({ BrowserWindow }, data) => BrowserWindow.getAllWindows()[0].webContents
+      .send('pty-output', data), `\x1b[2J\x1b[H${promptRows.join('\r\n')}\r\n\r\n`);
+    await sleep(1500);
+
+    const promptDecos = await visibleDecorations(page);
+    check('all three fragments of the sent path are decorated', promptDecos.length === 3, `(got ${promptDecos.length})`);
+    if (promptDecos.length !== 3) return;
+    const middle = promptDecos[1];
+    await page.mouse.move(middle.x + middle.w / 2, middle.y + middle.h / 2);
+    await sleep(150);
+    await page.mouse.click(middle.x + middle.w / 2, middle.y + middle.h / 2);
+    await page.waitForSelector('.vb-shell.vb-md.open', { timeout: 10_000 }).catch(() => {});
+    await sleep(500);
+    const opened = await page.evaluate(() => document.querySelector('.vb-shell.vb-md.open')?.textContent || '');
+    check('a click on the middle fragment opens the doc', opened.includes('The sent prompt named this doc.'), `(viewer: ${opened.slice(0, 120)})`);
   } finally {
     await app.close();
     fs.rmSync(tmp, { recursive: true, force: true });

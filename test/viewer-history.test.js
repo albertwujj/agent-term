@@ -8,6 +8,8 @@ const {
   collectBufferViewerMatchRows,
   extractViewerCandidateMatches,
   extractViewerCandidates,
+  rendererWrappedRunStart,
+  rendererWrappedTargetsAt,
   sameViewer,
   stripTerminalSequences,
   viewerFileUrlToPath,
@@ -456,6 +458,97 @@ test('a wrapped line reference may be a range or carry a column', () => {
   assert.strictEqual(
     analyzeRendererWrappedTarget(fakeBuffer([{ text: 'See (/tmp/run-' }, { text: '  notes.md) here.' }]), 0).line,
     null
+  );
+});
+
+// Claude Code's echo of a sent prompt: the text word-wraps at a 2-column
+// indent, so a long path breaks at its slashes and hyphens over three rows.
+const SENT_PROMPT_ROWS = [
+  '› My edits on markdown document:',
+  '  /Users/me/Documents/GitHub/',
+  '  agentterm-launch/reddit/claudecode-tip-',
+  '  combined-view.md',
+  '',
+  '  Read the notes in /Users/me/',
+  '  Documents/GitHub/agentterm-launch/',
+  '  reddit/notes-on-the-tip.md, then /Users/',
+  '  me/Documents/GitHub/agent-threads/md/',
+  '  user-intent.md.',
+];
+
+test('renderer-wrapped analysis joins a path across whole-fragment middle rows', () => {
+  const buffer = fakeBuffer(SENT_PROMPT_ROWS.map((text) => ({ text })));
+  const analysis = analyzeRendererWrappedTarget(buffer, 1);
+  assert(analysis);
+  assert.strictEqual(analysis.entry.key, '/Users/me/Documents/GitHub/agentterm-launch/reddit/claudecode-tip-combined-view.md');
+  assert.deepStrictEqual([analysis.headRow, analysis.tailRow, analysis.endRow], [1, 3, 3]);
+  assert.deepStrictEqual(analysis.lines.map((line) => line.startRow), [1, 2, 3]);
+  assert.deepStrictEqual(
+    analysis.segments.map(({ row, start, text }) => `${row}@${start}:${text}`),
+    ['1@2:/Users/me/Documents/GitHub/', '2@2:agentterm-launch/reddit/claudecode-tip-', '3@2:combined-view.md']
+  );
+  assert.deepStrictEqual(analysis.spans.map(({ row }) => row), [1, 2, 3]);
+
+  // A head after prose, with its tail running on into prose.
+  assert.strictEqual(
+    analyzeRendererWrappedTarget(buffer, 5).entry.key,
+    '/Users/me/Documents/GitHub/agentterm-launch/reddit/notes-on-the-tip.md'
+  );
+  assert.strictEqual(
+    analyzeRendererWrappedTarget(buffer, 7).entry.key,
+    '/Users/me/Documents/GitHub/agent-threads/md/user-intent.md'
+  );
+  assert.deepStrictEqual(keys(collectBufferViewerCandidates(buffer)), [
+    'md:/Users/me/Documents/GitHub/agent-threads/md/user-intent.md',
+    'md:/Users/me/Documents/GitHub/agentterm-launch/reddit/notes-on-the-tip.md',
+    'md:/Users/me/Documents/GitHub/agentterm-launch/reddit/claudecode-tip-combined-view.md',
+  ]);
+});
+
+test('a middle or tail row finds the target it belongs to, from its head', () => {
+  const buffer = fakeBuffer(SENT_PROMPT_ROWS.map((text) => ({ text })));
+  for (const row of [1, 2, 3]) {
+    assert.strictEqual(rendererWrappedRunStart(buffer, row), 1, `row ${row}`);
+    assert.deepStrictEqual(rendererWrappedTargetsAt(buffer, row).map((a) => a.headRow), [1], `row ${row}`);
+  }
+  // A tail that a later head shares: both targets have a fragment on it.
+  assert.strictEqual(rendererWrappedRunStart(buffer, 9), 5);
+  assert.deepStrictEqual(rendererWrappedTargetsAt(buffer, 6).map((a) => a.headRow), [5]);
+  assert.deepStrictEqual(rendererWrappedTargetsAt(buffer, 7).map((a) => a.headRow), [5, 7]);
+  assert.deepStrictEqual(rendererWrappedTargetsAt(buffer, 9).map((a) => a.headRow), [7]);
+  assert.deepStrictEqual(rendererWrappedTargetsAt(buffer, 4), []);
+  assert.strictEqual(rendererWrappedRunStart(buffer, 4), 4);
+});
+
+test('a middle row ending in a complete name ends the path there', () => {
+  const buffer = fakeBuffer([
+    { text: '  /Users/me/launch/' },
+    { text: '  notes.md' },
+    { text: '  plan.md' },
+  ]);
+  const analysis = analyzeRendererWrappedTarget(buffer, 0);
+  assert.strictEqual(analysis.entry.key, '/Users/me/launch/notes.md');
+  assert.strictEqual(analysis.tailRow, 1);
+});
+
+test('a resize-soft-wrapped middle row maps to its physical rows', () => {
+  const buffer = fakeBuffer([
+    { text: '  /Users/me/launch/' },
+    { text: '  a-long-folder-' },
+    { text: 'name/more-', wrapped: true },
+    { text: '  notes.md' },
+  ]);
+  const analysis = analyzeRendererWrappedTarget(buffer, 0);
+  assert.strictEqual(analysis.entry.key, '/Users/me/launch/a-long-folder-name/more-notes.md');
+  assert.deepStrictEqual(analysis.segments.map(({ row }) => row), [0, 1, 2, 3]);
+  assert.strictEqual(analysis.segments.map(({ text }) => text).join(''), analysis.entry.key);
+  assert.strictEqual(rendererWrappedRunStart(buffer, 2), 0);
+});
+
+test('reconstructs a review link wrapped over three rows', () => {
+  assert.deepStrictEqual(
+    keys(extractViewerCandidates('review:///home/me/.git/review/\n  work-long-name/work-long-\n  name.md\n')),
+    ['review:review:///home/me/.git/review/work-long-name/work-long-name.md']
   );
 });
 

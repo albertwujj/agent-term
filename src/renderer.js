@@ -55,6 +55,8 @@ const {
   collectBufferViewerCandidates,
   collectBufferViewerMatchRows,
   readBufferLogicalLine,
+  rendererWrappedRunStart,
+  rendererWrappedTargetsAt,
   sameViewer,
   viewerFileUrlToPath,
 } = require('./viewer-history');
@@ -6940,13 +6942,7 @@ function getRowText(bufferLineIndex) {
 // opening on a continuation row still decorates the join whole rather than
 // its tail as a misleading standalone `ng.md` target.
 function decorationScanStart(buffer, row) {
-  let start = bufferLogicalLineStart(buffer, row);
-  while (start > 0) {
-    const previousStart = bufferLogicalLineStart(buffer, start - 1);
-    if (!analyzeRendererWrappedTarget(buffer, previousStart)) break;
-    start = previousStart;
-  }
-  return start;
+  return rendererWrappedRunStart(buffer, row);
 }
 
 function getMouseBufferPosition(event) {
@@ -7052,19 +7048,6 @@ function rendererWrappedTargetSegmentMatch(analysis, segment) {
     trimToContent: pattern.trimToContent,
     priority: pattern.priority || 'high',
   };
-}
-
-// The renderer-wrapped targets with a fragment on the logical line starting at
-// `logicalStart`: the one it continues and the one it begins.
-function rendererWrappedTargetsAt(buffer, logicalStart) {
-  const analyses = [];
-  if (logicalStart > 0) {
-    const previous = analyzeRendererWrappedTarget(buffer, bufferLogicalLineStart(buffer, logicalStart - 1));
-    if (previous) analyses.push(previous);
-  }
-  const own = analyzeRendererWrappedTarget(buffer, logicalStart);
-  if (own) analyses.push(own);
-  return analyses;
 }
 
 function overlapsSpan(match, spans) {
@@ -7381,7 +7364,8 @@ function decorateRendererWrappedTargetRow(buffer, row) {
   const claimed = joins
     .filter(({ validation }) => validation.status !== 'invalid')
     .flatMap(({ analysis }) => analysis.spans);
-  const lines = [joins[0].analysis.lines[0], ...joins.map(({ analysis }) => analysis.lines[1])];
+  // Each join after the first begins on the line the one before it ends on.
+  const lines = joins.flatMap(({ analysis }, index) => (index ? analysis.lines.slice(1) : analysis.lines));
   const rowDecorations = [];
   for (const line of lines) {
     const lineClaims = claimed.filter((span) => span.row === line.startRow);

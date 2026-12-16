@@ -48,6 +48,7 @@ const {
 const {
   analyzeRendererWrappedTarget,
   collectBufferViewerCandidates,
+  rendererWrappedRunStart,
 } = require('../src/viewer-history');
 
 // =============================================================================
@@ -1358,6 +1359,34 @@ test('a markdown path word-wrapped mid-sentence joins across full hard rows', as
     '30/README.md',
     'The continuation row gives up only the fragment, leaving the rest of its links'
   );
+
+  terminal.dispose();
+});
+
+test('a path word-wrapped over three hard rows joins through its middle row', async () => {
+  // Claude Code's echo of a sent prompt hangs the rest of a long path under a
+  // 2-column indent, a whole row at a time.
+  const rows = [
+    '  /Users/me/Documents/GitHub/',
+    '  agentterm-launch/reddit/claudecode-tip-',
+    '  combined-view.md',
+  ];
+  const terminal = createTestTerminal({ cols: 44, rows: 6 });
+  await writeAndWait(terminal, `${rows.join('\r\n')}\r\n`);
+
+  const buffer = terminal.buffer.active;
+  assertEqual(buffer.getLine(2)?.isWrapped, false, 'Fixture must use hard row boundaries');
+  const analysis = analyzeRendererWrappedTarget(buffer, 0);
+  assertTrue(analysis !== null, 'The three hard rows should reconstruct one markdown target');
+  assertEqual(analysis.entry.key, '/Users/me/Documents/GitHub/agentterm-launch/reddit/claudecode-tip-combined-view.md');
+  assertEqual(analysis.segments.map(({ row }) => row), [0, 1, 2]);
+  assertEqual(rendererWrappedRunStart(buffer, 2), 0, 'The tail row should find its head two rows up');
+
+  terminal.resize(24, 6);
+  const reflowed = analyzeRendererWrappedTarget(terminal.buffer.active, 0);
+  assertTrue(reflowed !== null, 'The join should survive resize reflow of its rows');
+  assertEqual(reflowed.entry.key, analysis.entry.key);
+  assertEqual(reflowed.segments.map(({ text }) => text).join(''), analysis.entry.key);
 
   terminal.dispose();
 });

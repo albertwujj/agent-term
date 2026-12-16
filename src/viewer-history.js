@@ -20,7 +20,7 @@ const PATH_TOKEN_SOURCE = String.raw`[a-zA-Z0-9_.+$~\/\\\u2026%-]`;
 const RENDERER_GUTTER_SOURCE = String.raw`(?:[ \t]{2,}|[ \t]*[│┃|▎][ \t]*)`;
 const RENDERER_ROW_END_SOURCE = String.raw`(?:[ \t]+[│┃|▎])?[ \t]*`;
 const RENDERER_WRAP_SOURCE = String.raw`${RENDERER_ROW_END_SOURCE}\r?\n${RENDERER_GUTTER_SOURCE}`;
-const RENDERER_WRAP_RE = new RegExp(RENDERER_WRAP_SOURCE);
+const RENDERER_WRAP_GLOBAL_RE = new RegExp(RENDERER_WRAP_SOURCE, 'g');
 // A wrapped target starts where any token can (the row's start, whitespace, an
 // opening bracket or quote, a box gutter) and its continuation ends where the
 // token does, so prose may surround the join on both rows. Every reconstructed
@@ -29,12 +29,23 @@ const RENDERER_WRAP_RE = new RegExp(RENDERER_WRAP_SOURCE);
 const RENDERER_TOKEN_START_SOURCE = String.raw`(?<=^|[\s(\[{<"'\x60│┃|▎])`;
 const RENDERER_TOKEN_END_SOURCE = String.raw`(?![a-zA-Z0-9_+$~\/\\\u2026%-]|\.[a-zA-Z0-9_])`;
 const RENDERER_ROW_TAIL_END_SOURCE = String.raw`(?=[.,;:!?\)\]}>]?${RENDERER_ROW_END_SOURCE}(?:\r?\n|$))`;
+// A target broken more than once has whole rows between its head and its tail:
+// each a gutter and then only a fragment, not ending in a complete name
+// (`extension`). Such a row is the only kind the join reads past.
+function rendererMiddleRowsSource(extension) {
+  return String.raw`(?:${RENDERER_WRAP_SOURCE}${PATH_TOKEN_SOURCE}+(?<!\.${extension}))*`;
+}
+const RENDERER_MIDDLE_ROW_RE = new RegExp(String.raw`^${RENDERER_GUTTER_SOURCE}${PATH_TOKEN_SOURCE}+${RENDERER_ROW_END_SOURCE}$`);
+// The most logical lines one wrapped target is read across: a long path in a
+// narrow pane, with room to spare. It bounds the read where indented
+// fragment-shaped rows (a file list) follow one another.
+const RENDERER_WRAP_MAX_LINES = 16;
 const REVIEW_URL_FLAT_SOURCE = String.raw`review:\/\/[ \t]*\/${URL_TOKEN_SOURCE}*${URL_TOKEN_END_SOURCE}`;
 // A continuation that completes the .md suffix may run on into prose. One that
 // ends its row is matched whole and the canonical joined URL is checked for the
 // suffix below, which admits the splits produced at narrow widths:
 // "package.\n  md" and "package.m\n  d", as well as the usual "pack\n  age.md".
-const REVIEW_URL_WRAPPED_SOURCE = String.raw`review:\/\/[ \t]*\/${PATH_TOKEN_SOURCE}+(?<!\.md)${RENDERER_WRAP_SOURCE}(?:${PATH_TOKEN_SOURCE}*\.md${RENDERER_TOKEN_END_SOURCE}|${PATH_TOKEN_SOURCE}+?${RENDERER_ROW_TAIL_END_SOURCE})`;
+const REVIEW_URL_WRAPPED_SOURCE = String.raw`review:\/\/[ \t]*\/${PATH_TOKEN_SOURCE}+(?<!\.md)${rendererMiddleRowsSource('md')}${RENDERER_WRAP_SOURCE}(?:${PATH_TOKEN_SOURCE}*\.md${RENDERER_TOKEN_END_SOURCE}|${PATH_TOKEN_SOURCE}+?${RENDERER_ROW_TAIL_END_SOURCE})`;
 const REVIEW_URL_SOURCE = String.raw`(?:${REVIEW_URL_WRAPPED_SOURCE}|${REVIEW_URL_FLAT_SOURCE})`;
 const VIEWER_URL_SOURCE = String.raw`(?:${REVIEW_URL_SOURCE}|(?:https?|file|review):\/\/[^\s<>"'\x60\x00-\x1f]+[^\s<>"'\x60\x00-\x1f.,;:!?\)\]}>])`;
 const MARKDOWN_PATH_FLAT_SOURCE = String.raw`(?:[a-zA-Z]:)?(?:[.\/\\~\u2026]|[a-zA-Z0-9_])[a-zA-Z0-9_.+$~\/\\\u2026-]*\.(?:markdown|mdown|md)\b`;
@@ -48,7 +59,7 @@ const LINE_SUFFIX_RE = /:~?(\d+)(?:-~?\d+|:\d+)?$/;
 // ending one row never swallows the next row.
 function wrappedPathSource(extensions) {
   const extension = `(?:${extensions.join('|')})`;
-  return String.raw`${RENDERER_TOKEN_START_SOURCE}(?:[a-zA-Z]:[\\/]|\/|~[\\/]|\.\.?[\\/])${PATH_TOKEN_SOURCE}+(?<!\.${extension})${RENDERER_WRAP_SOURCE}${PATH_TOKEN_SOURCE}*\.${extension}(?:${LINE_SUFFIX_SOURCE})?${RENDERER_TOKEN_END_SOURCE}`;
+  return String.raw`${RENDERER_TOKEN_START_SOURCE}(?:[a-zA-Z]:[\\/]|\/|~[\\/]|\.\.?[\\/])${PATH_TOKEN_SOURCE}+(?<!\.${extension})${rendererMiddleRowsSource(extension)}${RENDERER_WRAP_SOURCE}${PATH_TOKEN_SOURCE}*\.${extension}(?:${LINE_SUFFIX_SOURCE})?${RENDERER_TOKEN_END_SOURCE}`;
 }
 const MARKDOWN_PATH_WRAPPED_SOURCE = wrappedPathSource(BAND_VIEWABLE_KINDS.md);
 const MARKDOWN_PATH_SOURCE = String.raw`(?:${MARKDOWN_PATH_WRAPPED_SOURCE}|${MARKDOWN_PATH_FLAT_SOURCE})`;
@@ -126,28 +137,29 @@ function normalizeLocalPath(raw) {
   return path;
 }
 
+// The fragment a wrapped match shows on each line it crosses, head first: the
+// line it sits on (`lineIndex`, counted in `source`) and its columns there.
 function rendererWrappedSegments(source, matchStart, raw) {
-  const wrap = RENDERER_WRAP_RE.exec(raw);
-  if (!wrap) return null;
+  const wraps = [...raw.matchAll(RENDERER_WRAP_GLOBAL_RE)];
+  if (!wraps.length) return null;
   const before = source.slice(0, matchStart);
-  const lineIndex = (before.match(/\n/g) || []).length;
-  const headStart = matchStart - (before.lastIndexOf('\n') + 1);
-  const tailGutter = wrap[0].slice(wrap[0].lastIndexOf('\n') + 1);
-  const tailRawStart = wrap.index + wrap[0].length;
-  return [
-    {
-      lineIndex,
-      start: headStart,
-      end: headStart + wrap.index,
-      text: raw.slice(0, wrap.index),
-    },
-    {
-      lineIndex: lineIndex + 1,
-      start: tailGutter.length,
-      end: tailGutter.length + raw.length - tailRawStart,
-      text: raw.slice(tailRawStart),
-    },
-  ];
+  const firstLine = (before.match(/\n/g) || []).length;
+  const segments = [];
+  let from = 0;
+  let column = matchStart - (before.lastIndexOf('\n') + 1);
+  const close = (to) => segments.push({
+    lineIndex: firstLine + segments.length,
+    start: column,
+    end: column + to - from,
+    text: raw.slice(from, to),
+  });
+  for (const wrap of wraps) {
+    close(wrap.index);
+    from = wrap.index + wrap[0].length;
+    column = wrap[0].length - (wrap[0].lastIndexOf('\n') + 1); // the gutter
+  }
+  close(raw.length);
+  return segments;
 }
 
 // Local paths are md docs by default, the viewer candidates the selector
@@ -277,15 +289,16 @@ function physicalSegmentsForLogicalSpan(logical, segment) {
   return pieces;
 }
 
-// Reconstruct one renderer hard-wrap from two adjacent *logical* xterm lines:
-// a review link, or a path to anything the viewers render (an md doc is kind
-// 'md', any other viewable file kind 'file'), with the `line` it was printed
-// with, null when there is none. Either half may itself span
+// Reconstruct one renderer hard-wrap that begins on the *logical* xterm line
+// at `headRow` and ends on a later one, across any whole-fragment rows between
+// them: a review link, or a path to anything the viewers render (an md doc is
+// kind 'md', any other viewable file kind 'file'), with the `line` it was
+// printed with, null when there is none. Any of its lines may itself span
 // several physical rows after xterm reflows the scrollback on resize. Return
 // physical segments so terminal decoration and hit testing can still address
 // every visible fragment of the joined target, and the span each line gives up
-// to it (`spans`, offsets into that line's text) so the rest of both lines can
-// still be matched on its own.
+// to it (`spans`, offsets into that line's text) so the rest of its first and
+// last lines can still be matched on its own.
 function analyzeRendererWrappedTarget(buffer, headRow) {
   if (!buffer || headRow < 0) return null;
   const headStart = bufferLogicalLineStart(buffer, headRow);
@@ -293,23 +306,31 @@ function analyzeRendererWrappedTarget(buffer, headRow) {
 
   const head = readBufferLogicalLine(buffer, headStart);
   if (!head) return null;
-  const tailStart = head.endRow + 1;
-  const tailFirst = buffer.getLine(tailStart);
-  if (!tailFirst || tailFirst.isWrapped) return null;
-  const tail = readBufferLogicalLine(buffer, tailStart);
-  if (!tail) return null;
+  // The row after the head, and the next one again for as long as the last
+  // read is a whole fragment that the target may run on through.
+  const read = [head];
+  while (read.length < RENDERER_WRAP_MAX_LINES) {
+    const last = read[read.length - 1];
+    if (read.length > 1 && !RENDERER_MIDDLE_ROW_RE.test(last.text)) break;
+    const nextFirst = buffer.getLine(last.endRow + 1);
+    if (!nextFirst || nextFirst.isWrapped) break;
+    const next = readBufferLogicalLine(buffer, last.endRow + 1);
+    if (!next) break;
+    read.push(next);
+  }
+  if (read.length < 2) return null;
 
-  const signature = `${head.text}\n${tail.text}`;
-  const parsed = extractViewerCandidateMatches(signature, VIEWABLE_PATH_WRAPPED_SOURCE).find(
-    (match) => match.rendererWrapped && Array.isArray(match.segments) && match.segments.length === 2
-  );
+  const parsed = extractViewerCandidateMatches(
+    read.map((line) => line.text).join('\n'),
+    VIEWABLE_PATH_WRAPPED_SOURCE
+  ).find((match) => match.rendererWrapped && match.segments[0].lineIndex === 0);
   if (!parsed) return null;
 
-  const logicalLines = [head, tail];
-  const segments = parsed.segments.flatMap((segment) => {
-    const logical = logicalLines[segment.lineIndex];
-    return logical ? physicalSegmentsForLogicalSpan(logical, segment) : [];
-  });
+  const logicalLines = read.slice(0, parsed.segments.length);
+  const tail = logicalLines[logicalLines.length - 1];
+  const segments = parsed.segments.flatMap((segment) => (
+    physicalSegmentsForLogicalSpan(logicalLines[segment.lineIndex], segment)
+  ));
   if (!segments.length) return null;
 
   return {
@@ -318,7 +339,7 @@ function analyzeRendererWrappedTarget(buffer, headRow) {
     headRow: head.startRow,
     tailRow: tail.startRow,
     endRow: tail.endRow,
-    signature,
+    signature: logicalLines.map((line) => line.text).join('\n'),
     lines: logicalLines,
     spans: parsed.segments.map((segment) => ({
       row: logicalLines[segment.lineIndex].startRow,
@@ -327,6 +348,40 @@ function analyzeRendererWrappedTarget(buffer, headRow) {
     })),
     segments,
   };
+}
+
+// Where the run of renderer-wrapped targets holding the logical line at `row`
+// begins: that line's start, backed up to the head of each target it or an
+// earlier head continues. A line above is passed over while it is a whole
+// fragment (the middle of a target whose head is higher still), never further.
+function rendererWrappedRunStart(buffer, row) {
+  let start = bufferLogicalLineStart(buffer, row);
+  let probe = start;
+  for (let hops = 1; probe > 0 && hops < RENDERER_WRAP_MAX_LINES; hops++) {
+    probe = bufferLogicalLineStart(buffer, probe - 1);
+    const analysis = analyzeRendererWrappedTarget(buffer, probe);
+    if (analysis && analysis.tailRow >= start) {
+      start = probe;
+      hops = 0;
+      continue;
+    }
+    const line = readBufferLogicalLine(buffer, probe);
+    if (!line || !RENDERER_MIDDLE_ROW_RE.test(line.text)) break;
+  }
+  return start;
+}
+
+// The renderer-wrapped targets with a fragment on the logical line starting at
+// `logicalStart`, as a decoration pass chains them from the run's head: the
+// one the line continues or sits in the middle of, and the one it begins.
+function rendererWrappedTargetsAt(buffer, logicalStart) {
+  const analyses = [];
+  for (let analysis = analyzeRendererWrappedTarget(buffer, rendererWrappedRunStart(buffer, logicalStart));
+    analysis && analysis.headRow <= logicalStart;
+    analysis = analyzeRendererWrappedTarget(buffer, analysis.tailRow)) {
+    if (analysis.tailRow >= logicalStart) analyses.push(analysis);
+  }
+  return analyses;
 }
 
 function stripTerminalSequences(text) {
@@ -591,6 +646,8 @@ module.exports = {
   extractViewerCandidateMatches,
   extractViewerCandidates,
   readBufferLogicalLine,
+  rendererWrappedRunStart,
+  rendererWrappedTargetsAt,
   sameViewer,
   stripTerminalSequences,
   viewerFileUrlToPath,
