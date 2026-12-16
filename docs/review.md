@@ -18,7 +18,7 @@ After your agent makes a change, send [`@produce-review.md`](https://github.com/
 
 ## Review changes in place
 
-Right-click a symbol to highlight every use in the review. On macOS, the [combined view](viewer.md#combined-view-and-full-view) keeps the terminal beside the review.
+Right-click a symbol to highlight every use in the review. The [combined view](viewer.md#combined-view-and-full-view) keeps the terminal beside the review.
 
 You can send several comments together. The agent replies in each thread, and the review updates as the agent revises the code.
 

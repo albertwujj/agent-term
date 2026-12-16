@@ -16,11 +16,11 @@ AgentTerm is a terminal for Claude Code, Codex and other CLI agents. Each active
 
 <a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/combined-view-question-16559cc118f9.png"><img src="docs/assets/combined-view-question-16559cc118f9.png" width="1480" alt="A design spec with a revised request limit and an inline reply. A second comment asks whether reconnecting resets the count. The answer stays bright in the terminal while the earlier output fades."></a>
 
-*The terminal fades while you read the spec. The agent’s answer lights up beside it.*
+*The terminal fades while you read the spec, but the agent’s new answer lights up.*
 
 ## Quick start
 
-AgentTerm runs from source on **macOS** and **Windows (WSL)**. For now, the [view shown above](#combined-view) is available only on macOS.
+AgentTerm runs from source on **macOS** and **Windows (WSL)**.
 
 On your phone? [Watch the demo](#demo) or [star this repo](https://github.com/albertwujj/agent-term) to try it later at your desk.
 
@@ -92,7 +92,7 @@ Type over a sentence in a README or blog post to show your intent. Your agent re
 
 Ask your agent for a [curated review](docs/review.md) with `@produce-review.md`. The agent selects the changes that need your attention, explains them beside the code and flags decisions for you to confirm. You can ask for the full diff at any time.
 
-Comment on a line of code or the agent’s explanation, then check the fix in place. On macOS, you can keep the terminal beside the review, as in the [spec example](#combined-view).
+Comment on a line of code or the agent’s explanation, then check the fix in place. You can keep the terminal beside the review, as in the [spec example](#combined-view).
 
 ## Demo
 

@@ -2,7 +2,7 @@
 
 A draft spec says “60 requests per minute.” **Per account or per device?** You may have settled that in the conversation, but a reviewer only has the spec.
 
-Ask your agent to save the draft as a Markdown file. [Click the filename in the terminal](clicks.md) to open it. On macOS, the [combined view](viewer.md#combined-view-and-full-view) keeps the latest draft beside the conversation.
+Ask your agent to save the draft as a Markdown file. [Click the filename in the terminal](clicks.md) to open it. The [combined view](viewer.md#combined-view-and-full-view) keeps the latest draft beside the conversation.
 
 ## Ask about a passage
 
