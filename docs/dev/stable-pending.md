@@ -4,8 +4,8 @@ What each `stable/` pointer's next moves wait for, under the rules in [developme
 
 ## stable/windows
 
-- The commit that sets these rules and adds this file. For the user: read the rules in development.md.
+No entries.
 
 ## stable/mac
 
-- The commit that sets these rules and adds this file. For the user: read the rules in development.md.
+No entries.
