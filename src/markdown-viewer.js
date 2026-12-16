@@ -31,6 +31,7 @@ const { threadAwaitsAgent, threadIsAnswered, threadHasBeenAnswered, passageToCom
 const { createReplyShownClock, unseenReplies } = require('./unseen-replies');
 const { sentView, draftsOf } = require('./thread-drafts');
 const { threadRefText, threadRefNumber } = require('./thread-ref');
+const { quotesToShow, quoteRuns } = require('./thread-quote');
 const {
   isPlainCommentKey,
   isCommentEntryKey,
@@ -937,6 +938,29 @@ function ensureStyles() {
       font-weight: 600;
       margin-right: 6px;
     }
+    /* The words a message was about, once the passage changed under its
+       thread: grey, set off as a quote, the words since gone struck. Three
+       lines until clicked open. */
+    .md-thread-quote {
+      margin: 0 0 4px;
+      padding-left: 8px;
+      border-left: 2px solid #cbd5e1;
+      color: #64748b;
+      white-space: normal;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .md-thread-quote.open {
+      display: block;
+      -webkit-line-clamp: unset;
+    }
+    .md-thread-quote del {
+      text-decoration: line-through;
+      text-decoration-color: rgba(100, 116, 139, 0.7);
+      color: #94a3b8;
+    }
     /* The agent took the thread to the terminal: the way to that passage,
        in place of words it would otherwise say twice. */
     .md-thread-via {
@@ -1601,6 +1625,7 @@ function createMarkdownViewer({
     resolvedExpanded: new Map(), // block anchorId → store turn its resolved history was unfolded to lines in (historyUnfolded)
     expandedThreads: new Map(), // thread id → store turn it was opened from its line into a full card in (openedByHand)
     foldedFresh: new Set(), // thread ids whose new answer was folded by hand (answerShowsCard)
+    openQuotes: new Set(), // `thread id:message index` of quotes opened past their three lines (buildThreadQuote)
     cellGaps: new Set(), // table cells (editKey) whose notes were opened under their row by hand
     editing: null, // open block-editor session
     // A user edit is a comment: strike-in-place marks (<del>/<ins>) over the
@@ -6359,6 +6384,7 @@ function createMarkdownViewer({
     state.threadRenderPending = false;
     state.resolvedExpanded = new Map();
     state.foldedFresh = new Set();
+    state.openQuotes = new Set();
     state.cellGaps = new Set();
     state.editing = null;
     state.blockOverlays = new Map();
@@ -9245,7 +9271,52 @@ function createMarkdownViewer({
     return buildWaitingThreadLine(thread);
   }
 
-  function buildThreadCard(thread, lost, { skipEnvelope = false } = {}) {
+  // The text a thread's card weighs its messages' quotes against
+  // (thread-quote.js): the block it sits under, or in a table the row or
+  // cell its anchor names, while that block holds its words or took their
+  // place (rewriteSeatOf). '' when it stands under its heading for want of
+  // either, or has no place on the page.
+  function threadTextNow(target, thread) {
+    const anchor = (thread && thread.anchor) || {};
+    if (!target || anchor.src || !(thread.messages || []).some((m) => m && m.quote)) return '';
+    const snip = snippetMatchText(anchor.snippet);
+    const holds = !!snip && blockHoldsSnippet(target, snip);
+    if (!holds && getAnchorIdForTarget(target) !== rewriteSeatOf(thread)) return '';
+    const el = tableAnchorScope(target, anchor) || target;
+    return el.querySelector('ins.md-pending-ins, ins.md-sent-ins')
+      ? blockSourceReading(el)
+      : normalizeChangeMatchText(getRenderedText(el));
+  }
+
+  // A message's quote above it, the words gone since struck. Past three
+  // lines it ends in an ellipsis, and a click opens it whole or closes it
+  // again; a click on one that fits folds the card, as anywhere on it.
+  function buildThreadQuote(thread, index, quote, now) {
+    const el = document.createElement('div');
+    el.className = 'md-thread-quote';
+    const key = `${thread.id}:${index}`;
+    if (state.openQuotes.has(key)) el.classList.add('open');
+    for (const run of quoteRuns(quote, now)) {
+      const part = document.createElement(run.gone ? 'del' : 'span');
+      part.textContent = run.text;
+      el.append(part);
+    }
+    el.addEventListener('click', (event) => {
+      const open = el.classList.contains('open');
+      if (!open && el.scrollHeight <= el.clientHeight + 1) return;
+      const sel = window.getSelection && window.getSelection();
+      if (sel && sel.rangeCount && !sel.isCollapsed) return;
+      event.preventDefault();
+      event.stopPropagation();
+      applyThreadFold(() => {
+        if (open) state.openQuotes.delete(key);
+        else state.openQuotes.add(key);
+      });
+    });
+    return el;
+  }
+
+  function buildThreadCard(thread, lost, { skipEnvelope = false, now = '' } = {}) {
     const card = document.createElement('div');
     // Grey either way: a thread awaiting the agent needs nothing from the
     // user, and an answered one is history (its class keeps the old name).
@@ -9287,6 +9358,12 @@ function createMarkdownViewer({
     // agent, and mark every one of its messages — per message, not per run, so a
     // reply of yours after the agent needs no "you" to break the run.
     const msgs = thread.messages || [];
+    // What a message of yours was about, where the passage has changed since
+    // (thread-quote.js). An edit's own before and after says it for the edit.
+    const quotes = quotesToShow(msgs, now, {
+      skip: isEditThread(thread) ? new Set([0]) : null,
+      as: snippetMatchText,
+    });
     for (let i = 0; i < msgs.length; i++) {
       // skipEnvelope: this thread's block is sealed above, showing these very
       // marks in place — re-rendering the [Edit] as a diff here would say it twice.
@@ -9295,6 +9372,7 @@ function createMarkdownViewer({
       const row = document.createElement('div');
       row.className = 'md-thread-msg';
       row.setAttribute('data-md-message-index', i);
+      if (quotes.has(i)) row.appendChild(buildThreadQuote(thread, i, quotes.get(i), now));
       if (msg.author === 'agent') {
         const who = document.createElement('span');
         who.className = 'who';
@@ -9590,7 +9668,7 @@ function createMarkdownViewer({
               // the row gives access to Reply.
               sealed.classList.add('md-await-agent');
               insertCommentFlowElementAfterTarget(target, stampThreadCell(
-                stampKeepKey(nameRowCell(buildOpenThreadElement(thread, false, { skipEnvelope: true }), target, sealed), `thread:${thread.id}`),
+                stampKeepKey(nameRowCell(buildOpenThreadElement(thread, false, { skipEnvelope: true, now: threadTextNow(target, thread) }), target, sealed), `thread:${thread.id}`),
                 thread, target, sealed));
               continue;
             }
@@ -9609,7 +9687,7 @@ function createMarkdownViewer({
                 box.classList.add('md-await-agent'); // awaiting — pulse like a waiting comment
               }
               box.insertAdjacentElement('afterend',
-                stampKeepKey(buildOpenThreadElement(thread, false, { skipEnvelope: true }), `thread:${thread.id}`));
+                stampKeepKey(buildOpenThreadElement(thread, false, { skipEnvelope: true, now: threadTextNow(target, thread) }), `thread:${thread.id}`));
               continue;
             }
           }
@@ -9629,7 +9707,7 @@ function createMarkdownViewer({
           // and the thread opens under that cell's row.
           const about = target ? threadCellIn(target, thread) : null;
           if (target && !answered) markSentCell(about, thread, true);
-          const el = stampThreadCell(stampKeepKey(buildOpenThreadElement(thread, !target), `thread:${thread.id}`),
+          const el = stampThreadCell(stampKeepKey(buildOpenThreadElement(thread, !target, { now: threadTextNow(target, thread) }), `thread:${thread.id}`),
             thread, target, about);
           // Card-on-show is buildOpenThreadElement's own condition: the
           // readback highlight exists exactly when a full card does.
@@ -9663,7 +9741,7 @@ function createMarkdownViewer({
               return stampKeepKey(buildResolvedThreadLine(thread), `thread:${thread.id}`);
             }
             if (target) anchorRanges.push(...createThreadAnchorRanges(target, thread));
-            return stampKeepKey(buildThreadCard(thread, !target), `thread:${thread.id}`);
+            return stampKeepKey(buildThreadCard(thread, !target, { now: threadTextNow(target, thread) }), `thread:${thread.id}`);
           });
           for (const row of rows) row.classList.add('md-resolved-item');
           // Every older card open shows them all: that is unfolded too.
@@ -10198,6 +10276,7 @@ function createMarkdownViewer({
     state.threadRenderPending = false;
     state.resolvedExpanded = new Map();
     state.foldedFresh = new Set();
+    state.openQuotes = new Set();
     state.cellGaps = new Set();
     state.editing = null;
     state.blockOverlays = new Map();

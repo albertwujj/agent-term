@@ -9,6 +9,7 @@
 // store as read from disk (no journal folded in). Pure: no IO, no Electron.
 
 const { threadHasAgentEvents } = require('./agent-journal');
+const { quoteOfAnchor } = require('./thread-quote');
 
 let threadSeq = 0;
 function newThreadId() {
@@ -134,22 +135,38 @@ function setDraftReply(store, t, body, unseen) {
 }
 
 // A send: tick the store's turn and stamp every unsent user message on the
-// threads given (all of them when `ids` is null). Returns the turn and the
+// threads given (all of them when `ids` is null) with it, and with the
+// thread's quote as it is sent, the agent's repoints in `events` applied
+// (thread-quote.js): the words the message is about, kept when the agent's
+// rewrite moves the thread's mark to new ones. Returns the turn and the
 // threads it handed over.
-function stampSend(store, ids = null) {
+function stampSend(store, ids = null, events = []) {
   const only = ids ? new Set(ids) : null;
   const turn = (Number.isFinite(store.turn) ? store.turn : 0) + 1;
   store.turn = turn;
   const handed = [];
   for (const t of store.threads) {
     if (only && !only.has(t.id)) continue;
+    let quote = null;
     for (const m of t.messages || []) {
       if (!isDraftMessage(m)) continue;
       m.turn = turn;
+      if (quote === null) quote = quoteOfAnchor(anchorWithRepoints(t, events));
+      if (quote) m.quote = quote;
       if (!handed.includes(t)) handed.push(t);
     }
   }
   return { turn, handed };
+}
+
+// A thread's anchor as its readers see it: the store's, with the agent's
+// repoints over it in journal order (agent-journal.js mergeStoreWithJournal).
+function anchorWithRepoints(t, events) {
+  let anchor = { ...(t.anchor || {}) };
+  for (const e of Array.isArray(events) ? events : []) {
+    if (e.thread === t.id && e.anchor && typeof e.anchor === 'object') anchor = { ...anchor, ...e.anchor };
+  }
+  return anchor;
 }
 
 // A viewer's drafts written as it holds them. Each draft names the thread it

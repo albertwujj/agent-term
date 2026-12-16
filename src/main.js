@@ -6596,7 +6596,8 @@ ipcMain.handle('rv-send-to-agent', async (event, { commentsUrl, toPrompt = false
   await withCommentsLock(p, async () => {
     try {
       const s = await loadCommentStore(p);
-      const stamped = stampSend(s);
+      const events = await readJournalEvents(p);
+      const stamped = stampSend(s, null, events);
       turn = stamped.turn;
       const { handed } = stamped;
       // Each thread this send hands over has a number the agent refers to
@@ -6605,7 +6606,7 @@ ipcMain.handle('rv-send-to-agent', async (event, { commentsUrl, toPrompt = false
       // "Already answered at this send" reads the MERGED state, the replies
       // being the journal's, with this send's words in: a thread it hands
       // a follow-up over is the agent's again.
-      const merged = mergeStoreWithJournal(s, await readJournalEvents(p));
+      const merged = mergeStoreWithJournal(s, events);
       answeredAtSend = merged.threads.filter(threadIsAnswered).map((t) => t.id);
       await saveCommentStore(p, s);
     } catch { /* the ping is out; an unstamped send just offers Send again */ }
@@ -6954,7 +6955,7 @@ ipcMain.handle('md-add-threads', async (event, { docPath, threads, followUps, ba
         // batch's order), so the viewer's next write does not add them again.
         return { success: false, error: 'No active terminal process', ids };
       }
-      const { handed } = stampSend(store, sending);
+      const { handed } = stampSend(store, sending, events);
       // Each thread this send hands over has a number the agent refers to
       // it by in the terminal (thread-ref-index.js).
       numberThreads(mdThreadRefDir(), doc, handed);
@@ -7042,10 +7043,11 @@ ipcMain.handle('md-add-message', async (event, { docPath, threadId, body, unseen
       if (!pasteMdPointer(doc, storePosix, runbook, undefined, { toPrompt, threads: [t] })) {
         return { success: false, error: 'No active terminal process' };
       }
-      stampSend(store, [t.id]);
+      const events = await readJournalEvents(p);
+      stampSend(store, [t.id], events);
       numberThreads(mdThreadRefDir(), doc, [t]);
       await saveCommentStore(p, store);
-      return { success: true, data: mergeStoreWithJournal(store, await readJournalEvents(p)) };
+      return { success: true, data: mergeStoreWithJournal(store, events) };
     } catch (e) { return { success: false, error: e.message }; }
   });
 });

@@ -2,7 +2,9 @@
 // appending a repoint to its journal (agent-threads journal.py `anchor`: the
 // anchor's fields, no status). The open review must then place the thread at
 // the new quote on its own: the journal's repoint is a render's news, the
-// renderer judges the repointed anchor, and the store takes it.
+// renderer judges the repointed anchor, and the store takes it. The store's
+// anchor then holds the new words, and the card still says what the message
+// was about: the quote its send stamped on it (thread-quote.js).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -42,7 +44,7 @@ ${sentence}
 :::diff config.js L1-1
 `;
 fs.writeFileSync(pkg, packageWith(OLD));
-const sent = { author: 'user', body: 'Which wording?', ts: Date.now() - 60_000, turn: 1 };
+const sent = { author: 'user', body: 'Which wording?', ts: Date.now() - 60_000, turn: 1, quote: 'the old wording' };
 fs.writeFileSync(storePath, JSON.stringify({ version: 1, turn: 1, threads: [{
   id: 'quote',
   anchor: { path: '(note 2)', side: '', line: '', snippet: 'the old wording', context: OLD, wholeBlock: false, heading: '' },
@@ -89,23 +91,31 @@ try {
     const c = document.querySelector('[data-rv-tid="quote"]');
     if (!c) return null;
     const region = c.closest('[data-path]');
+    const q = c.querySelector('.rv-mquote');
     return {
       lost: !!c.querySelector('.rv-lost'),
       region: region ? region.getAttribute('data-path') : null,
       text: region ? region.textContent : '',
+      quote: q ? q.textContent : null,
+      struck: q ? Array.from(q.querySelectorAll('del')).map(d => d.textContent).join('|') : null,
+      snippetQuote: !!c.querySelector('.rv-qtext'),
     };
   })()`);
 
   const placed = await waitFor(async () => { const c = await card(); return c && !c.lost && c; }, 'the thread did not show on its quote');
   assert.equal(placed.region, '(note 2)', 'the fixture anchors the paragraph under the heading');
   assert.ok(placed.text.includes(OLD));
+  assert.equal(placed.quote, null, 'words that still read need no quote');
   console.log('PASS the thread opens on its quote');
 
   // The agent rewrites the sentence: the quote is gone from the page.
   fs.writeFileSync(pkg, packageWith(NEW));
-  await waitFor(async () => { const c = await card(); return c && c.lost; }, 'the rewritten quote did not read lost');
+  const lost = await waitFor(async () => { const c = await card(); return c && c.lost && c; }, 'the rewritten quote did not read lost');
   assert.equal(thread().anchor_status, 'lost');
-  console.log('PASS a rewritten quote reads lost');
+  assert.equal(lost.quote, 'the old wording', 'the message says what it was about');
+  assert.equal(lost.struck, '', 'nothing struck while nothing took its place');
+  assert.equal(lost.snippetQuote, false, 'the anchor\'s quote is not said twice');
+  console.log('PASS a rewritten quote reads lost, the message quoting it');
 
   // It repoints, as journal.py writes it: the anchor's fields and no status.
   fs.appendFileSync(journalPath, JSON.stringify({
@@ -121,6 +131,8 @@ try {
   assert.equal(stored.anchor.context, NEW);
   assert.equal(stored.anchor.path, '(note 2)');
   assert.deepEqual(stored.messages, [sent], 'a verdict touches the anchor alone');
+  assert.equal(back.quote, 'the old wording', 'the message still quotes the words it was about');
+  assert.equal(back.struck, 'old', 'the word gone is struck');
   console.log('PASS a repoint in the journal places the thread on its new quote, and the store takes it');
 } finally {
   await app.close().catch(() => {});

@@ -40,6 +40,7 @@ const { threadAwaitsAgent, threadIsAnswered, passageToCome } = require('./agent-
 const { createReplyShownClock, unseenReplies } = require('./unseen-replies');
 const { installWebViewerPreloadCommon } = require('./web-viewer-preload-common');
 const { elementIsShown } = require('./viewer-updates');
+const { quotesToShow, quoteRuns } = require('./thread-quote');
 
 installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
 
@@ -110,6 +111,9 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   // to a waiting one. Guest-local like openedAt, and cleared by a full
   // reload the same way.
   const foldedAt = new Map();
+  // Quotes opened past their three lines (messageQuote): `thread id:message
+  // index`. Guest-local like openedAt.
+  const openQuotes = new Set();
   function userWords(t) {
     return (t.messages || []).filter(function (m) { return (m.author || 'user') === 'user'; }).length;
   }
@@ -1673,7 +1677,9 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
         if (cell) { row = cell.closest('tr'); sec = secs[i]; }
       }
     }
-    const card = threadCard(t);
+    // The line's text now, while the thread has its line: what its messages'
+    // quotes are weighed against (threadCard).
+    const card = threadCard(t, false, row ? normWS(a.snippet) : '');
     if (row && row.parentNode) {
       const tr = document.createElement('tr');
       tr.className = 'rv-row';
@@ -1703,7 +1709,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     if (decoratedBlock && decoratedBlock.parentNode) {
       const dbox = document.createElement('div');
       dbox.className = 'rv-quote-thread';
-      dbox.appendChild(threadCard(t, true));
+      dbox.appendChild(threadCard(t, true, null));
       decoratedBlock.parentNode.insertBefore(dbox, decoratedBlock.nextSibling);
       return;
     }
@@ -1717,7 +1723,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     const box = document.createElement('div');
     box.className = 'rv-quote-thread';
     // Seated under its block, or its words marked: the card needs no quote.
-    const card = threadCard(t, a.wholeBlock ? !!block : !!range);
+    const card = threadCard(t, a.wholeBlock ? !!block : !!range, block ? normWS(block.textContent) : '');
     box.appendChild(card);
     if (block && block.parentNode) {
       // A tick needs no highlight: its heading's own mark already shows it.
@@ -1809,7 +1815,20 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     return raw.length > 160 ? raw.slice(0, 159) + '…' : raw;
   }
 
-  function threadCard(t, hasHighlight) {
+  // A message's quote, above it in its card (threadCard): the words gone
+  // since struck, three lines until clicked open.
+  function messageQuote(t, i, quote, now, code) {
+    const open = openQuotes.has(t.id + ':' + i);
+    return '<div class="rv-mquote' + (code ? ' rv-mquote-code' : '') + (open ? ' open' : '')
+      + '" data-rv-quote="' + i + '">'
+      + quoteRuns(quote, now).map(function (r) { return r.gone ? '<del>' + esc(r.text) + '</del>' : esc(r.text); }).join('')
+      + '</div>';
+  }
+
+  // `now` is the text the thread marks now: its line, or the block that holds
+  // its quote; '' when its quote is not on the page, null when the card does
+  // not say (a pending edit marked in its block, whose marks are the text).
+  function threadCard(t, hasHighlight, now) {
     const a = t.anchor || {};
     const isRegion = !a.side;
     const div = document.createElement('div');
@@ -1828,12 +1847,19 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
           : ('original ' + esc(a.path) + ':' + esc(a.line) + ' — code changed')) + '</div>' : '';
     const moved = t.anchor_status === 'moved'
       ? '<div class="rv-moved">↻ re-anchored to the current line</div>' : '';
+    // What a message of yours was about, where the code or prose has changed
+    // since (thread-quote.js). An edit's own before and after says it for the
+    // edit, and a decision's tick is about no words.
+    const skip = new Set();
+    (t.messages || []).forEach(function (m, i) { if ((i === 0 && editParsed) || isConfirmMessage(m)) skip.add(i); });
+    const quotes = now == null ? new Map() : quotesToShow(t.messages, now, { skip: skip });
     // The in-place highlight + the card sitting right under its block already show
     // what this is about, so the repeated quote is redundant while anchored — keep
     // it only when there's no highlight (anchor lost / unplaceable), where it's the
     // only handle on what was commented on. An edit's diff body carries its own
-    // original text, so it never needs the quote.
-    const quote = (isRegion && a.snippet && !hasHighlight && !editParsed)
+    // original text, so it never needs the quote, and a message's own quote
+    // above says it better.
+    const quote = (isRegion && a.snippet && !hasHighlight && !editParsed && !quotes.size)
       ? '<blockquote class="rv-qtext">' + esc(a.snippet) + '</blockquote>' : '';
     const msgs = (t.messages || []).map(function (m, i) {
       if (i === 0 && editParsed) {
@@ -1853,7 +1879,9 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       if (via && !String(m.body || '').trim()) {
         return '<div class="rv-msg rv-agent rv-via-msg"><span class="rv-who">Agent</span>' + via + '</div>';
       }
-      return '<div class="rv-msg rv-' + (m.author || 'user') + '"><span class="rv-who">'
+      return '<div class="rv-msg rv-' + (m.author || 'user') + '">'
+        + (quotes.has(i) ? messageQuote(t, i, quotes.get(i), now, !isRegion) : '')
+        + '<span class="rv-who">'
         + (m.author === 'agent' ? 'Agent' : 'You') + '</span>' + esc(m.body) + (via ? ' ' + via : '') + '</div>';
     }).join('');
     const last = (t.messages || [])[(t.messages || []).length - 1];
@@ -1961,6 +1989,20 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     }
     const commentBtn = div.querySelector('[data-act=comment]');
     if (commentBtn) commentBtn.onclick = function () { openReply(div, t.id); };
+    // A quote past its three lines opens on a click, and closes again; a
+    // click on one that fits folds the card, as anywhere on it.
+    div.querySelectorAll('[data-rv-quote]').forEach(function (el) {
+      el.addEventListener('click', function (e) {
+        const open = el.classList.contains('open');
+        if (!open && el.scrollHeight <= el.clientHeight + 1) return;
+        const sel = window.getSelection && window.getSelection();
+        if (sel && sel.rangeCount && !sel.isCollapsed) return;
+        e.preventDefault(); e.stopPropagation();
+        const key = t.id + ':' + el.dataset.rvQuote;
+        if (open) openQuotes.delete(key); else openQuotes.add(key);
+        el.classList.toggle('open', !open);
+      });
+    });
     div.querySelectorAll('[data-act=via]').forEach(function (btn) {
       btn._rvSaid = { thread: t, msg: (t.messages || [])[Number(btn.dataset.rvMsg)] };
       paintVia(btn);
@@ -2306,6 +2348,12 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       '.rv-msg{margin:3px 0}.rv-who{font-weight:600;margin-right:6px}.rv-msg.rv-agent .rv-who{color:#0969da}',
       '.rv-lost{font-size:11px;color:#9a6700;margin-bottom:3px}',
       '.rv-moved{font-size:11px;color:#0550ae;margin-bottom:3px}',
+      // The words a message was about, once they changed under its thread.
+      '.rv-mquote{margin:0 0 3px;padding-left:8px;border-left:2px solid #d1d9e0;color:#59636e;',
+      'display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}',
+      '.rv-mquote.open{display:block;-webkit-line-clamp:unset}',
+      '.rv-mquote-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px}',
+      '.rv-mquote del{text-decoration-color:rgba(89,99,110,.7);color:#8c959f}',
       '.rv-thread-actions{margin-top:5px;display:flex;gap:12px}',
       '.rv-link{background:none;border:0;padding:0;color:#0969da;font:inherit;cursor:pointer}',
       '.rv-awaiting{color:#6e7781;font-style:italic}',

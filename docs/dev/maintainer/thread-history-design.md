@@ -22,6 +22,12 @@ at that level. Their current storage differs, as described below.
 | `<stem>-agent.jsonl` | The agent, through `journal.py` | Append-only events for replies, statuses, titles and anchors |
 
 The snapshot contains user messages, initial anchors and send bookkeeping.
+A send stamps each message it hands over with its turn and with its
+thread's quote as sent, the agent's repoints applied (`quote`). These are
+the words the message was about, and a card shows them over it once the
+passage has changed ([thread-quote.js](../../../src/thread-quote.js)). The
+anchor cannot keep them: the agent's repoints move it, and on a review a
+regeneration writes the moved anchor into the snapshot.
 The agent's events remain in the journal; readers apply them at read time,
 and never fold them back into the snapshot. Each file has one writer.
 Snapshot updates are serialized within main and written through a temporary
