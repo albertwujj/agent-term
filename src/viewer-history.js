@@ -1,4 +1,5 @@
 const { BAND_VIEWABLE_KINDS } = require('./band-viewable');
+const { FILE_EXTENSION_NAMES } = require('./file-extensions');
 const { gitDiffSidePath } = require('./git-diff-header');
 
 // review:// is printed by an agent, not typed into a browser: no parser on the
@@ -63,9 +64,12 @@ function wrappedPathSource(extensions) {
 }
 const MARKDOWN_PATH_WRAPPED_SOURCE = wrappedPathSource(BAND_VIEWABLE_KINDS.md);
 const MARKDOWN_PATH_SOURCE = String.raw`(?:${MARKDOWN_PATH_WRAPPED_SOURCE}|${MARKDOWN_PATH_FLAT_SOURCE})`;
-// The terminal joins a wrapped path to anything the viewers render, not only
-// the md docs the selector lists (band-viewable.js).
-const VIEWABLE_PATH_WRAPPED_SOURCE = wrappedPathSource(Object.values(BAND_VIEWABLE_KINDS).flat());
+// The terminal joins a wrapped path to any file it knows by extension and to
+// anything the viewers render (band-viewable.js), not only the md docs the
+// selector lists.
+const FILE_PATH_WRAPPED_SOURCE = wrappedPathSource(
+  [...new Set([...FILE_EXTENSION_NAMES, ...Object.values(BAND_VIEWABLE_KINDS).flat()])]
+);
 const MARKDOWN_DOCUMENT_RE = /\.(?:markdown|mdown|md)$/i;
 // One character that could still extend a candidate of each kind. The match
 // regexes trim trailing punctuation ("https://a.com." matches "https://a.com"),
@@ -164,7 +168,7 @@ function rendererWrappedSegments(source, matchStart, raw) {
 
 // Local paths are md docs by default, the viewer candidates the selector
 // lists; `pathSource` widens that for the terminal's wrapped-target analysis,
-// where a joined path to any other viewable file is kind 'file'.
+// where a joined path to any other file is kind 'file'.
 function extractViewerCandidateMatches(text, pathSource = MARKDOWN_PATH_SOURCE) {
   const source = String(text || '');
   const matches = [];
@@ -291,10 +295,10 @@ function physicalSegmentsForLogicalSpan(logical, segment) {
 
 // Reconstruct one renderer hard-wrap that begins on the *logical* xterm line
 // at `headRow` and ends on a later one, across any whole-fragment rows between
-// them: a review link, or a path to anything the viewers render (an md doc is
-// kind 'md', any other viewable file kind 'file'), with the `line` it was
-// printed with, null when there is none. Any of its lines may itself span
-// several physical rows after xterm reflows the scrollback on resize. Return
+// them: a review link, or a path to a file (an md doc is kind 'md', any other
+// file kind 'file'), with the `line` it was printed with, null when there is
+// none. Any of its lines may itself span several physical rows after xterm
+// reflows the scrollback on resize. Return
 // physical segments so terminal decoration and hit testing can still address
 // every visible fragment of the joined target, and the span each line gives up
 // to it (`spans`, offsets into that line's text) so the rest of its first and
@@ -322,7 +326,7 @@ function analyzeRendererWrappedTarget(buffer, headRow) {
 
   const parsed = extractViewerCandidateMatches(
     read.map((line) => line.text).join('\n'),
-    VIEWABLE_PATH_WRAPPED_SOURCE
+    FILE_PATH_WRAPPED_SOURCE
   ).find((match) => match.rendererWrapped && match.segments[0].lineIndex === 0);
   if (!parsed) return null;
 

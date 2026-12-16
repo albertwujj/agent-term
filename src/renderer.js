@@ -27,6 +27,7 @@ const {
 const { createPicker } = require('./sessions-picker');
 const { createViewerSelector } = require('./viewer-selector');
 const { isBandFilePath } = require('./band-viewable');
+const { FILE_EXTENSION_NAMES } = require('./file-extensions');
 const chromeBar = require('./chrome-bar');
 const resumeHint = require('./resume-hint');
 const { showNotice } = require('./notice-strip');
@@ -886,7 +887,7 @@ async function resolveViewerEntry(entry) {
     } catch {}
     return null;
   }
-  // Any other viewable file resolves the way its click does.
+  // Any other file resolves the way its click does.
   if (entry.kind === 'file') {
     try {
       const r = await window.pty.resolveFileUrl(entry.key);
@@ -4790,7 +4791,7 @@ const SOURCE_EXTENSIONS = /\.(js|ts|jsx|tsx|mjs|cjs|py|pyc|pyi|rb|rs|go|java|c|h
 const RESOURCE_EXTENSIONS = /\.(png|jpe?g|gif|svg|ico|webp|bmp|tiff?|pdf|docx?|xlsx?|pptx?|rtf|epub|mp[34]|wav|avi|mov|mkv|flac|ogg|webm|zip|tgz|gz|bz2|xz|rar|7z|zst|csv|tsv|parquet|avro)$/i;
 
 // All file extensions - used to prevent filenames from being treated as symbols
-const FILE_EXTENSIONS = /\.(js|ts|jsx|tsx|mjs|cjs|py|pyc|pyi|rb|rs|go|java|class|c|h|cpp|hpp|cc|cs|swift|kt|scala|php|pl|sh|bash|zsh|json|xml|yaml|yml|toml|ini|cfg|md|txt|rst|html|htm|css|scss|sass|less|sql|r|d|f|f90|m|mm|lua|tcl|v|sv|vhd|vhdl|zig|nim|cr|ex|exs|erl|hrl|hs|ml|mli|fs|fsi|clj|cljs|elm|dart|jl|groovy|gradle|cmake|coffee|vue|svelte|astro|wasm|proto|csv|tsv|env|conf|graphql|gql|avro|parquet|pdf|doc|docx|xls|xlsx|ppt|pptx|rtf|tex|epub|png|jpg|jpeg|gif|svg|ico|webp|bmp|tiff|tif|mp3|mp4|wav|avi|mov|mkv|flac|ogg|webm|zip|tar|gz|bz2|xz|rar|7z|tgz|zst|so|dll|dylib|a|o|obj|lib|exe|bin|dmg|iso|deb|rpm|msi|whl|egg|gem|jar|war|pdb|map|log|lock|bak|tmp|old|orig)$/i;
+const FILE_EXTENSIONS = new RegExp(`\\.(?:${FILE_EXTENSION_NAMES.join('|')})$`, 'i');
 const MARKDOWN_EXTENSIONS = /\.(?:md|markdown|mdown)$/i;
 const DISPLAY_PATH_PREFIX = /^(?:\.\.\.|…)(?:[\\/]+|[^\\/]+[\\/]+)/;
 const TRAILING_PATH_PUNCTUATION = /[.,;:!?]+$/;
@@ -7021,14 +7022,15 @@ function getWordAtMouseEvent(event) {
 }
 
 // A fragment answers as the pattern that would claim its target printed
-// whole: a review link as a url, a file the band renders as a resource, and an
-// md or html path as a plain file, or as a file line when printed with one,
-// which navigateToFileLine sends to its viewer at that line.
+// whole: a review link as a url, a file the band renders or the OS opens as a
+// resource, and any other path as a plain file, or as a file line when
+// printed with one, which navigateToFileLine sends to its viewer or editor at
+// that line.
 function rendererWrappedTargetSegmentMatch(analysis, segment) {
   const { kind, key } = analysis.entry;
   const { line } = analysis;
   const patternName = kind === 'review' ? 'url'
-    : isBandFilePath(key) ? 'resource_file'
+    : isBandFilePath(key) || RESOURCE_EXTENSIONS.test(key) ? 'resource_file'
     : line != null ? 'file_line' : 'plain_file';
   const pattern = patterns.find((candidate) => candidate.name === patternName);
   if (!pattern) return null;
@@ -7529,7 +7531,7 @@ function processVisibleRowsNow() {
   let processedCount = 0;
 
   // A renderer-wrapped target is structurally complete (the continuation
-  // finishes in a viewable extension) and validated against the filesystem, so
+  // finishes in a file extension) and validated against the filesystem, so
   // it is safe to recognize anywhere in the viewport. TUI redraws can park the
   // cursor in the middle of otherwise stable output; applying the generic
   // row-at/below-cursor rule here would decorate only the first fragment. The

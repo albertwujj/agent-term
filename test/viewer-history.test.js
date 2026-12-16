@@ -520,6 +520,28 @@ test('a middle or tail row finds the target it belongs to, from its head', () =>
   assert.strictEqual(rendererWrappedRunStart(buffer, 4), 4);
 });
 
+test('renderer-wrapped analysis joins a path to any file the terminal knows', () => {
+  // The screenshot's second path: four rows, ending in prose.
+  const buffer = fakeBuffer([
+    { text: '  Read the sent threads in /Users/me/' },
+    { text: '  Documents/GitHub/agentterm-launch/' },
+    { text: '  reddit/.agent-threads/claudecode-' },
+    { text: '  tip-combined-view-comments.json and' },
+    { text: '  attach /Users/me/Documents/quarterly-' },
+    { text: '  report.docx too.' },
+  ]);
+  const analysis = analyzeRendererWrappedTarget(buffer, 0);
+  assert.deepStrictEqual(analysis.entry, {
+    kind: 'file',
+    key: '/Users/me/Documents/GitHub/agentterm-launch/reddit/.agent-threads/claudecode-tip-combined-view-comments.json',
+    rendererWrapped: true,
+  });
+  assert.strictEqual(analysis.tailRow, 3);
+  assert.strictEqual(analyzeRendererWrappedTarget(buffer, 4).entry.key, '/Users/me/Documents/quarterly-report.docx');
+  // The selector still lists md docs and URLs only.
+  assert.deepStrictEqual(collectBufferViewerCandidates(buffer), []);
+});
+
 test('a middle row ending in a complete name ends the path there', () => {
   const buffer = fakeBuffer([
     { text: '  /Users/me/launch/' },
