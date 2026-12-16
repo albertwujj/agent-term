@@ -2020,7 +2020,7 @@ test('adjacent non-overlapping matches both kept', () => {
 
 console.log('\n--- coordinate calculation ---\n');
 
-// Simulates the logic from createDecoration that maps text offset to row/col
+// Simulates the logic from createDecorations that maps text offset to row/col
 function calculatePosition(startRow, matchStart, rowLengths) {
   let remainingOffset = matchStart;
   let currentRow = startRow;

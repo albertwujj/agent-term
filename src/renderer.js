@@ -7131,8 +7131,10 @@ function getClickableMatchAtMouseEvent(event) {
   return null;
 }
 
-// Create decoration for a match
-function createDecoration(bufferLineIndex, match) {
+// The decorations for a match, one per physical row it covers. A match on a
+// line xterm soft-wraps runs on past the row it starts on; each row's piece is
+// marked, and under the match's one key they light up together.
+function createDecorations(bufferLineIndex, match) {
   const buffer = terminal.buffer.active;
 
   // Calculate which screen row and column the match starts at
@@ -7153,8 +7155,26 @@ function createDecoration(bufferLineIndex, match) {
     currentRow++;
   }
 
+  const entries = [];
+  for (let remaining = match.text.length; remaining > 0; currentRow++, col = 0) {
+    const line = buffer.getLine(currentRow);
+    const width = Math.min(remaining, (line ? line.translateToString().length : terminal.cols) - col);
+    if (width > 0) {
+      const entry = createRowDecoration(currentRow, col, width, match);
+      if (entry) entries.push(entry);
+    }
+    remaining -= Math.max(width, 0);
+    if (!buffer.getLine(currentRow + 1)?.isWrapped) break;
+  }
+  return entries;
+}
+
+// The decoration for the piece of `match` that `width` cells from `col` on
+// `currentRow` show.
+function createRowDecoration(currentRow, col, width, match) {
+  const buffer = terminal.buffer.active;
   let adjustedCol = col;
-  let adjustedWidth = Math.min(match.text.length, terminal.cols - col);
+  let adjustedWidth = width;
 
   if (match.trimToContent) {
     const trimLine = buffer.getLine(currentRow);
@@ -7322,8 +7342,7 @@ function decorateImageAttachmentRow(buffer, row) {
   const rowDecorations = [];
   for (const seg of analysis.segments) {
     try {
-      const entry = createDecoration(seg.row, imageAttachmentSegmentMatch(analysis, seg));
-      if (entry) rowDecorations.push(entry);
+      rowDecorations.push(...createDecorations(seg.row, imageAttachmentSegmentMatch(analysis, seg)));
     } catch (e) {
       console.error('[decor] Failed image attachment decoration:', e.message);
     }
@@ -7379,8 +7398,7 @@ function decorateRendererWrappedTargetRow(buffer, row) {
       const match = rendererWrappedTargetSegmentMatch(analysis, segment);
       if (!match) continue;
       try {
-        const entry = createDecoration(segment.row, match);
-        if (entry) rowDecorations.push(entry);
+        rowDecorations.push(...createDecorations(segment.row, match));
       } catch (error) {
         console.error('[decor] Failed renderer-wrapped target decoration:', error.message);
       }
@@ -7418,10 +7436,7 @@ function logicalLineDecorations(row, text, claimed = []) {
     // box; gate here (needs the buffer) so non-diff "│ - bullet" boxes aren't decorated.
     if (match.patternName === 'diff_block' && !findCursorDiffHeader(match.bufferRow)) continue;
     try {
-      const decorationEntry = createDecoration(row, match);
-      if (decorationEntry) {
-        rowDecorations.push(decorationEntry);
-      }
+      rowDecorations.push(...createDecorations(row, match));
     } catch (e) {
       console.error('[decor] Failed to create decoration:', e.message);
     }

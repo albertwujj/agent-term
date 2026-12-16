@@ -13,6 +13,10 @@
 // prints a real doc that way and asserts every fragment is underlined and a
 // click on the middle one opens the doc.
 //
+// A URL longer than the row is left for xterm to wrap, so it is one match on
+// one logical line. The third layout asserts it is underlined on both rows it
+// covers and that hovering either row lights up both.
+//
 // Run: npm run test:e2e   (builds the renderer first, then this)
 
 import { launchElectron } from './electron.mjs';
@@ -60,11 +64,16 @@ const promptRows = [
   `  ${promptDocPath.slice(tailStart)}`,
 ];
 
+const longUrl = `https://example.com/${'a-long-path-segment/'.repeat(12)}end`;
+
 async function visibleDecorations(page) {
   return page.evaluate(() => Array.from(document.querySelectorAll('.xterm-decoration'))
     .map((el) => {
       const r = el.getBoundingClientRect();
-      return { x: r.left, y: r.top, w: r.width, h: r.height, border: el.style.borderBottom };
+      return {
+        x: r.left, y: r.top, w: r.width, h: r.height,
+        border: el.style.borderBottom, background: el.style.backgroundColor,
+      };
     })
     .filter((r) => r.w > 0 && r.h > 0).sort((a, b) => a.y - b.y));
 }
@@ -124,6 +133,20 @@ async function main() {
     await sleep(500);
     const opened = await page.evaluate(() => document.querySelector('.vb-shell.vb-md.open')?.textContent || '');
     check('a click on the middle fragment opens the doc', opened.includes('The sent prompt named this doc.'), `(viewer: ${opened.slice(0, 120)})`);
+
+    await page.evaluate(() => document.querySelector('.vb-shell.vb-md.open .vb-close')?.click());
+    await sleep(400);
+    await page.mouse.move(5, 5);
+    await app.evaluate(({ BrowserWindow }, data) => BrowserWindow.getAllWindows()[0].webContents
+      .send('pty-output', data), `\x1b[2J\x1b[HSee (${longUrl}) for it.\r\n\r\n`);
+    await sleep(1500);
+    const urlRows = await visibleDecorations(page);
+    check('a URL xterm wraps is underlined on both its rows', urlRows.length === 2, JSON.stringify(urlRows));
+    if (urlRows.length !== 2) return;
+    await page.mouse.move(urlRows[1].x + 8, urlRows[1].y + urlRows[1].h / 2);
+    await sleep(300);
+    const lit = (await visibleDecorations(page)).filter((d) => d.background && d.background !== 'transparent');
+    check('hovering its second row lights up both rows', lit.length === 2, JSON.stringify(lit));
   } finally {
     await app.close();
     fs.rmSync(tmp, { recursive: true, force: true });

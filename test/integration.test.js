@@ -1415,7 +1415,7 @@ test('cursor position filtering works', async () => {
 
 console.log('\n--- trimToContent logic ---\n');
 
-// Helper: apply the same trim logic as createDecoration
+// Helper: apply the same trim logic as createRowDecoration
 function trimToContent(buffer, row, col, width, cols) {
   let adjustedCol = col;
   let adjustedWidth = Math.min(width, cols - col);
