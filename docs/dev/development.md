@@ -47,7 +47,7 @@ The agent that made a commit moves its platform's pointer to it without asking, 
 - Each change was tried in the real app, and has a test that fails on the code before the change and passes with it.
 - No commit in the move waits for the user: none is the user's call, such as a look or a wording the agent chose; none needs a check the agent cannot make; none changes what a pull runs before the app opens, these rules or `promote`.
 
-The agent moves the other platform's pointer as well, with `-- --pointer`, when every commit in the move runs the same on both platforms and is contained, not a rework of code both platforms share. Nothing in such a commit branches on the platform, or touches paths, the shell, WSL, starting processes, OS calls, or keys that differ between the platforms. The agent says why the move runs the same there. A commit it is unsure of runs differently, and gets an entry for the other platform.
+The agent moves the other platform's pointer as well, with `-- --pointer`, when every commit in the move runs the same on both platforms and is low in risk, and says why. A commit it is unsure of gets an entry for the other platform.
 
 ### Record what a pointer waits for
 
