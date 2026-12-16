@@ -40,12 +40,14 @@ It points `stable/mac` (on macOS) or `stable/windows` (in WSL) at the commits ch
 
 ### When an agent moves a pointer
 
+After each push to `main`, the agent that pushed settles its commits before its turn ends: it moves the pointers under the rules below, or records what they wait for ([below](#record-what-a-pointer-waits-for)).
+
 The agent that made a commit moves its platform's pointer to it without asking, and says from which commit to which, when all of these hold:
 
 - The move carries only commits it validated, or whose entries in [stable-pending.md](stable-pending.md) it has carried out; `-- --dry-run` names what a move carries.
 - `npm test` and the scripts in `npm run test:e2e` pass on that platform, except a failure the agent has shown is not caused by the change. The agent may skip end-to-end scripts that are clearly unrelated to the change.
 - Each change was tried in the real app, and has a test that fails on the code before the change and passes with it.
-- No commit in the move waits for the user: none is the user's call, such as a look or a wording the agent chose; none needs a check the agent cannot make; none changes what a pull runs before the app opens, these rules or `promote`.
+- No commit in the move waits for the user: none needs a check the agent cannot make, and none holds a call the user has not made. Such a call is a look or a wording the agent chose, or a change to what a pull runs before the app opens, to these rules or to `promote`. Once the user has approved it, it waits no longer.
 
 The agent moves the other platform's pointer as well, with `-- --pointer`, when every commit in the move runs the same on both platforms and is low in risk, and says why. A commit it is unsure of gets an entry for the other platform.
 
