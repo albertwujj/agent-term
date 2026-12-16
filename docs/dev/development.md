@@ -30,13 +30,13 @@ On macOS, run E2E tests in a desktop terminal or an approved unsandboxed agent c
 
 ## Move a stable pointer
 
-Users run `stable/mac` or `stable/windows`, not `main`. A pointer moves to a commit on `main` once that commit is known good on the pointer's platform: the user has used it there, or the agent that made it has validated it there ([below](#when-an-agent-moves-a-pointer)). Move it from the project you work in:
+Users run `stable/mac` or `stable/windows`, not `main`. A pointer moves to a commit on `main` once that commit is known good on the pointer's platform: the user has used it there, or the agent that made it has validated it there, or on the other platform for a change that runs the same on both ([below](#when-an-agent-moves-a-pointer)). Move it from the project you work in:
 
 ```bash
 npm --prefix ~/agent-term run promote
 ```
 
-It points `stable/mac` (on macOS) or `stable/windows` (in WSL) at the commits checked out in agent-term and in the agent-threads clone your sessions use, found the way the terminal finds it. `-- --threads <path>` names another clone, and `-- --dry-run` only checks. Both commits must already be on `origin/main` and contain the pointer's current commit, or neither repo moves. Moving one platform leaves the other where it is. `-- --pointer stable/windows` (or `stable/mac`) moves the other platform's pointer from this machine, to the commits checked out here; use it once those commits were used or validated on that platform. On GitHub, a "stable pointers" ruleset in both repos refuses deleting a pointer or moving it backwards. Nothing is committed to a pointer.
+It points `stable/mac` (on macOS) or `stable/windows` (in WSL) at the commits checked out in agent-term and in the agent-threads clone your sessions use, found the way the terminal finds it. `-- --threads <path>` names another clone, and `-- --dry-run` only checks. Both commits must already be on `origin/main` and contain the pointer's current commit, or neither repo moves. Moving one platform leaves the other where it is. `-- --pointer stable/windows` (or `stable/mac`) moves the other platform's pointer from this machine, to the commits checked out here; use it once those commits were used or validated on that platform, or run the same there as here. On GitHub, a "stable pointers" ruleset in both repos refuses deleting a pointer or moving it backwards. Nothing is committed to a pointer.
 
 ### When an agent moves a pointer
 
@@ -46,6 +46,8 @@ The agent that made a commit moves its platform's pointer to it without asking, 
 - `npm test` and the scripts in `npm run test:e2e` pass on that platform, except a failure the agent has shown is not caused by the change. The agent may skip end-to-end scripts that are clearly unrelated to the change.
 - Each change was tried in the real app, and has a test that fails on the code before the change and passes with it.
 - No commit in the move waits for the user: none is the user's call, such as a look or a wording the agent chose; none needs a check the agent cannot make; none changes what a pull runs before the app opens, these rules or `promote`.
+
+The agent moves the other platform's pointer as well, with `-- --pointer`, when every commit in the move runs the same on both platforms and is contained, not a rework of code both platforms share. Nothing in such a commit branches on the platform, or touches paths, the shell, WSL, starting processes, OS calls, or keys that differ between the platforms. The agent says why the move runs the same there. A commit it is unsure of runs differently, and gets an entry for the other platform.
 
 ### Record what a pointer waits for
 
