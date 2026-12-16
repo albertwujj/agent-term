@@ -2,7 +2,7 @@
 
 AgentTerm [runs from source](https://yunxin.github.io/rethink-terminal/run-from-source/) on macOS, and on Windows through WSL. There is no installer and no release to download: you keep a clone of this repo and run it from there, so the source you have is the terminal you get.
 
-Your clone follows `stable/mac` on macOS or `stable/windows` on Windows. Each is the newest commit from `main` that has been in use on that platform, and a pull brings yours up to it. The agent-threads guides change together with AgentTerm, so their clone follows the same one.
+Your clone follows `stable/mac` on macOS or `stable/windows` on Windows. Each is the newest commit from `main` that has been used or fully tested on that platform, and a pull brings yours up to it. The agent-threads guides change together with AgentTerm, so their clone follows the same one.
 
 ## Recommended setup
 

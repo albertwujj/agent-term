@@ -1,13 +1,14 @@
 #!/usr/bin/env node
-// npm run promote: after using main on this machine and finding it good, move
-// this platform's stable pointer to what you used, in agent-term and in the
-// agent-threads clone your sessions read. Setup clones stable/mac on macOS and
+// npm run promote: once main is known good on this machine, used here or
+// validated here by the agent that made it (docs/dev/development.md), move
+// this platform's stable pointer to what is checked out, in agent-term and in
+// the agent-threads clone your sessions read. Setup clones stable/mac on macOS and
 // stable/windows on Windows, and a pull follows the pointer, so this is the
 // step that decides what users run. The two repos move together because
 // agent-threads changes in step with agent-term.
 //
 // A pointer only moves forward, and only to a commit already on origin/main:
-// what users get is on the one line of development and was used here first.
+// what users get is on the one line of development and was proven here first.
 // Every check runs on both repos before either is pushed, so a refusal leaves
 // both pointers where they were. The repos' "stable pointers" ruleset on
 // GitHub refuses deleting a pointer or moving it backwards.
@@ -15,6 +16,12 @@
 //   npm --prefix ~/agent-term run promote                 from the project you work in
 //   npm --prefix ~/agent-term run promote -- --dry-run    check and say what would move
 //   npm --prefix ~/agent-term run promote -- --threads <agent-threads clone>
+//   npm --prefix ~/agent-term run promote -- --pointer stable/windows
+//
+// --pointer moves the other platform's pointer from this machine, once the
+// commits checked out here were used or validated on that platform. The
+// pointer otherwise follows the machine, so a move from here cannot reach the
+// other platform by mistake.
 //
 // Without --threads, the agent-threads clone is found from the directory npm
 // ran in the way the terminal finds it: in the repo, its ai/, beside it, up
@@ -27,6 +34,7 @@ const path = require('path');
 const { repoRunbookRoots } = require('../src/runbook-resolution');
 
 const THREADS_MARK = path.join('agent-threads', 'md', 'user-intent.md');
+const POINTERS = ['stable/mac', 'stable/windows'];
 
 function git(dir, args) {
   try {
@@ -156,10 +164,11 @@ function promote({ termDir, threadsDir, pointer, dryRun = false, log = console.l
 }
 
 function parseArgs(argv) {
-  const args = { dryRun: false, threads: null };
+  const args = { dryRun: false, threads: null, pointer: null };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--dry-run') args.dryRun = true;
     else if (argv[i] === '--threads' && argv[i + 1]) args.threads = argv[++i];
+    else if (argv[i] === '--pointer' && POINTERS.includes(argv[i + 1])) args.pointer = argv[++i];
     else throw new Error(`unknown argument: ${argv[i]}`);
   }
   return args;
@@ -170,12 +179,12 @@ function main() {
   try {
     args = parseArgs(process.argv.slice(2));
   } catch (err) {
-    console.error(`promote: ${err.message}. Use --dry-run or --threads <path>.`);
+    console.error(`promote: ${err.message}. Use --dry-run, --threads <path> or --pointer ${POINTERS.join('|')}.`);
     return 2;
   }
-  const pointer = platformPointer();
+  const pointer = args.pointer || platformPointer();
   if (!pointer) {
-    console.error('promote: run it on macOS, or in WSL for Windows.');
+    console.error(`promote: run it on macOS or in WSL for Windows, or name the pointer with --pointer ${POINTERS.join('|')}.`);
     return 2;
   }
   const startDir = process.env.INIT_CWD || process.cwd();
@@ -195,4 +204,4 @@ function main() {
 
 if (require.main === module) process.exitCode = main();
 
-module.exports = { platformPointer, findThreadsClone, promote };
+module.exports = { platformPointer, findThreadsClone, promote, parseArgs };

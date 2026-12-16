@@ -1,6 +1,6 @@
 # Install AgentTerm from source
 
-AgentTerm runs from a source checkout; it has no installer or package. A checkout follows `stable/mac` on macOS or `stable/windows` on Windows, the newest commit from `main` that has been in use on that platform, and agent-threads follows the same one because the two change together. Development happens on `main`; [moving a pointer](development.md#move-a-stable-pointer) is its own step. The Electron UI must run on the host operating system. On Windows, the shell and the coding agents still run inside WSL.
+AgentTerm runs from a source checkout; it has no installer or package. A checkout follows `stable/mac` on macOS or `stable/windows` on Windows, the newest commit from `main` that has been used or fully tested on that platform, and agent-threads follows the same one because the two change together. Development happens on `main`; [moving a pointer](development.md#move-a-stable-pointer) is its own step. The Electron UI must run on the host operating system. On Windows, the shell and the coding agents still run inside WSL.
 
 The former Windows installer pipeline is frozen and no longer tested. Its last-known design and build procedure are preserved only as historical reference in [maintainer/windows-installer.md](maintainer/windows-installer.md).
 

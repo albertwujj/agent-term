@@ -8,7 +8,7 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { platformPointer, findThreadsClone, promote } = require('../scripts/promote');
+const { platformPointer, findThreadsClone, promote, parseArgs } = require('../scripts/promote');
 
 // Keep the user's git config (signing, hooks, default branch) out of the repos.
 Object.assign(process.env, {
@@ -157,6 +157,14 @@ test('the pointer is stable/mac on macOS and stable/windows in WSL', () => {
   assert.strictEqual(platformPointer({ platform: 'linux', env: {}, readProcVersion: () => 'Linux version 6.6 (microsoft-standard-WSL2)' }), 'stable/windows');
   assert.strictEqual(platformPointer({ platform: 'linux', env: {}, readProcVersion: () => 'Linux version 6.6 (generic)' }), null);
   assert.strictEqual(platformPointer({ platform: 'win32', env: {}, readProcVersion: noProc }), null);
+});
+
+test('--pointer names either stable pointer, and nothing else', () => {
+  assert.strictEqual(parseArgs([]).pointer, null);
+  assert.strictEqual(parseArgs(['--pointer', 'stable/windows']).pointer, 'stable/windows');
+  assert.strictEqual(parseArgs(['--dry-run', '--pointer', 'stable/mac']).pointer, 'stable/mac');
+  assert.throws(() => parseArgs(['--pointer', 'main']), /unknown argument: --pointer/);
+  assert.throws(() => parseArgs(['--pointer']), /unknown argument: --pointer/);
 });
 
 test("the agent-threads clone is found in the project's ai/, beside it, or under HOME", () => {

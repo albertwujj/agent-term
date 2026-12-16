@@ -30,13 +30,26 @@ On macOS, run E2E tests in a desktop terminal or an approved unsandboxed agent c
 
 ## Move a stable pointer
 
-Users run `stable/mac` or `stable/windows`, not `main`. After using `main` on a platform and finding it good, move that platform's pointer from the project you work in:
+Users run `stable/mac` or `stable/windows`, not `main`. A pointer moves to a commit on `main` once that commit is known good on the pointer's platform: the user has used it there, or the agent that made it has validated it there ([below](#when-an-agent-moves-a-pointer)). Move it from the project you work in:
 
 ```bash
 npm --prefix ~/agent-term run promote
 ```
 
-It points `stable/mac` (on macOS) or `stable/windows` (in WSL) at the commits checked out in agent-term and in the agent-threads clone your sessions use, found the way the terminal finds it. `-- --threads <path>` names another clone, and `-- --dry-run` only checks. Both commits must already be on `origin/main` and contain the pointer's current commit, or neither repo moves. Moving one platform leaves the other where it is. On GitHub, a "stable pointers" ruleset in both repos refuses deleting a pointer or moving it backwards. Nothing is committed to a pointer.
+It points `stable/mac` (on macOS) or `stable/windows` (in WSL) at the commits checked out in agent-term and in the agent-threads clone your sessions use, found the way the terminal finds it. `-- --threads <path>` names another clone, and `-- --dry-run` only checks. Both commits must already be on `origin/main` and contain the pointer's current commit, or neither repo moves. Moving one platform leaves the other where it is. `-- --pointer stable/windows` (or `stable/mac`) moves the other platform's pointer from this machine, to the commits checked out here; use it once those commits were used or validated on that platform. On GitHub, a "stable pointers" ruleset in both repos refuses deleting a pointer or moving it backwards. Nothing is committed to a pointer.
+
+### When an agent moves a pointer
+
+The agent that made a commit moves its platform's pointer to it without asking, and says from which commit to which, when all of these hold:
+
+- The move carries only commits it validated, or whose entries in [stable-pending.md](stable-pending.md) it has carried out; `-- --dry-run` names what a move carries.
+- `npm test` and the scripts in `npm run test:e2e` pass on that platform, except a failure the agent has shown is not caused by the change. The agent may skip end-to-end scripts that are clearly unrelated to the change.
+- Each change was tried in the real app, and has a test that fails on the code before the change and passes with it.
+- No commit in the move waits for the user: none is the user's call, such as a look or a wording the agent chose; none needs a check the agent cannot make; none changes what a pull runs before the app opens, these rules or `promote`.
+
+### Record what a pointer waits for
+
+When an agent leaves a pointer behind its commits, it adds an entry to [stable-pending.md](stable-pending.md) under that pointer, naming the checks still to make: by an agent on the other platform, when the change runs differently there, or by the user, who asks for the move once they have made them. A move takes out the entries it settled. A commit with no entry waits for the user.
 
 ## User docs
 
