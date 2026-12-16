@@ -253,6 +253,51 @@ async function run() {
       s.windows.length === 1 && isShell(s.windows[0]), s.windows);
     check('following a doc link stays out of the browser', (await drainExternal()).length === 0);
 
+    // --- a #fragment goes to the heading GitHub gives that id ---
+    // The far heading, its copy on show: whether it wears the landing mark,
+    // and where its top is in the scroller that shows it.
+    const farHeading = () => page.evaluate(() => {
+      const copies = Array.from(document.querySelectorAll('.md-viewer-body h2'))
+        .filter((h) => /The far section/.test(h.textContent));
+      for (const h of copies) {
+        const viewport = h.closest('.md-page-viewport');
+        const vp = viewport && viewport.getBoundingClientRect();
+        const r = h.getBoundingClientRect();
+        if (vp && r.height && r.top >= vp.top && r.bottom <= vp.bottom) {
+          return { shown: true, landed: h.classList.contains('md-landing-target'), fromTop: Math.round(r.top - vp.top) };
+        }
+      }
+      return { shown: false, landed: copies.some((h) => h.classList.contains('md-landing-target')) };
+    });
+    const inColumn = () => page.evaluate(() => document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus'));
+    check('the linked doc is in the three columns', await inColumn());
+    check('the far heading starts out of sight', !(await farHeading()).shown, await farHeading());
+    await clickDocLink('a[href="#the-far-section"]', true);
+    await sleep(1200); // the column scrolls there smoothly
+    let far = await farHeading();
+    check('in the three columns a #fragment link brings its heading to the top', far.shown && far.landed && far.fromTop >= 0 && far.fromTop <= 40, far);
+    check('a #fragment link stays out of the browser', (await drainExternal()).length === 0);
+    await clickDocLink('a[href="#nowhere"]', true);
+    await sleep(500);
+    const lacked = await page.evaluate(() => Array.from(document.querySelectorAll('body > div, .md-full-view-toast'))
+      .map((el) => el.textContent).find((text) => /#nowhere/.test(text)) || '');
+    check('a #fragment no heading has says so', /No heading here for #nowhere/.test(lacked), lacked);
+
+    await page.locator('.md-full-view-bar button[data-view="pages"]').click();
+    await page.waitForFunction(() => !document.querySelector('.md-viewer-scroll').classList.contains('md-column-focus'));
+    await sleep(1200);
+    await page.evaluate(() => {
+      const pane = document.querySelector('.md-spread-pane.primary .md-page-viewport');
+      pane.scrollTop = 0;
+      pane.dispatchEvent(new Event('scroll'));
+    });
+    await sleep(600);
+    check('on the pages the far heading is out of sight again', !(await farHeading()).shown, await farHeading());
+    await clickDocLink('a[href="#the-far-section"]', true);
+    await sleep(800);
+    far = await farHeading();
+    check('on the pages a #fragment link turns to its heading', far.shown && far.landed, far);
+
     // --- the app shell itself never navigates ---
     await page.evaluate(() => { window.location.href = 'https://example.com/host-nav'; });
     await sleep(1200);

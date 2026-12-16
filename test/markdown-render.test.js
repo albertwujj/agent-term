@@ -1,6 +1,7 @@
 const {
   findAnchorForLine,
   findAnchorsForRange,
+  findHeadingByFragment,
   getSectionHierarchyForLine,
   renderMarkdownDocument,
 } = require('../src/markdown-render');
@@ -127,6 +128,47 @@ test('extracts section hierarchy for a target line', () => {
 
   assertEqual(getSectionHierarchyForLine(doc.headings, 7), ['Top', 'Details']);
   assertEqual(getSectionHierarchyForLine(doc.headings, 3), ['Top']);
+});
+
+test('a heading carries GitHub\'s id for it and its block\'s anchor', () => {
+  const doc = renderMarkdownDocument([
+    '# r/ClaudeCode tip post — the combined view (working doc)',
+    '',
+    '## Where this stands',
+    '',
+    '## The `code` and **bold** & [link](x) ![img](y.png)',
+    '',
+    '## Repeat',
+    '',
+    '## Repeat',
+    '',
+    '## Café 中文 snake_case',
+  ].join('\n'));
+
+  assertEqual(doc.headings.map((h) => h.slug), [
+    'rclaudecode-tip-post--the-combined-view-working-doc',
+    'where-this-stands',
+    'the-code-and-bold--link-',
+    'repeat',
+    'repeat-1',
+    'café-中文-snake_case',
+  ]);
+  for (const heading of doc.headings) {
+    const anchor = doc.anchors.find((a) => a.id === heading.anchorId);
+    assert(anchor && anchor.type === 'heading_open' && anchor.startLine === heading.startLine,
+      `heading ${heading.slug} names its own block`);
+  }
+});
+
+test('a #fragment finds the heading GitHub would scroll to', () => {
+  const doc = renderMarkdownDocument('# Intro\n\n## Where this stands\n\n## Repeat\n\n## Repeat\n\n## Café\n');
+  assertEqual(findHeadingByFragment(doc.headings, 'where-this-stands').startLine, 3);
+  assertEqual(findHeadingByFragment(doc.headings, 'Where-This-Stands').startLine, 3, 'written in other case');
+  assertEqual(findHeadingByFragment(doc.headings, 'repeat-1').startLine, 7, 'the second of two');
+  // markdown-it percent-encodes a link's non-ASCII.
+  assertEqual(findHeadingByFragment(doc.headings, 'caf%C3%A9').startLine, 9);
+  assertEqual(findHeadingByFragment(doc.headings, 'nowhere'), null);
+  assertEqual(findHeadingByFragment(doc.headings, ''), null);
 });
 
 test('renders fenced code as an anchored pre block', () => {

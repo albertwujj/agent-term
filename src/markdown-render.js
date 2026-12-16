@@ -127,7 +127,8 @@ function resolveImageSrc(src, { rootUrl, docDir, version, versionByPath }) {
 //                  an image in a link of its own choosing.
 //   <a name …></a> a marker for GitHub's in-page links (name or id, no
 //                  href) renders as nothing, its content kept; a paragraph of
-//                  markers alone is hidden. The viewer follows no fragment.
+//                  markers alone is hidden. The viewer follows a fragment to
+//                  a heading (headingSlug), never to a marker's name.
 //   <p …>…</p>     a wrapper around the whole run is dropped, and its
 //                  align="center" becomes the md-center class on the paragraph
 //                  (the GitHub idiom for a centered image with a caption). A
@@ -438,14 +439,41 @@ function assignAnchors(tokens) {
   return anchors;
 }
 
+// GitHub's id for a heading (github-slugger), which a link to it names
+// (#where-this-stands): the heading's text in lower case, less everything
+// but letters, marks, digits, connector punctuation, hyphens and spaces,
+// each space a hyphen. A heading whose id is taken has -1, -2, … after it.
+const SLUG_DROP = /[^\p{L}\p{M}\p{Nd}\p{Nl}\p{Pc} -]/gu;
+function headingSlug(text) {
+  return String(text || '').toLowerCase().replace(SLUG_DROP, '').replace(/ /g, '-');
+}
+
+// The text a heading shows, which is what GitHub reads its id from: code
+// and emphasis give their words, an image gives nothing.
+function headingText(inline) {
+  if (!inline || !Array.isArray(inline.children)) return '';
+  return inline.children
+    .map((child) => (child.type === 'text' || child.type === 'code_inline' ? child.content : ''))
+    .join('');
+}
+
+// Runs after assignAnchors, so each heading knows its block's id.
 function collectHeadings(tokens) {
   const headings = [];
+  const taken = new Map(); // GitHub's: a slug to how often it has repeated
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i];
     if (!token || token.type !== 'heading_open' || !Array.isArray(token.map)) continue;
     const levelMatch = /^h([1-6])$/.exec(token.tag || '');
     if (!levelMatch) continue;
     const inline = tokens[i + 1];
+    const base = headingSlug(headingText(inline));
+    let slug = base;
+    while (taken.has(slug)) {
+      taken.set(base, taken.get(base) + 1);
+      slug = `${base}-${taken.get(base)}`;
+    }
+    taken.set(slug, 0);
     const title = inline && inline.type === 'inline'
       ? String(inline.content || '').trim()
       : '';
@@ -454,11 +482,24 @@ function collectHeadings(tokens) {
     headings.push({
       level: Number(levelMatch[1]),
       title,
+      slug,
+      anchorId: token.attrGet('data-md-anchor-id') || '',
       startLine,
       endLine: Math.max(startLine, token.map[1]),
     });
   }
   return headings;
+}
+
+// The heading a link's #fragment names, by GitHub's id for it; a link
+// written in other case still finds it. Null when none has that id.
+function findHeadingByFragment(headings, fragment) {
+  if (!Array.isArray(headings) || typeof fragment !== 'string' || !fragment) return null;
+  let wanted = fragment;
+  try { wanted = decodeURIComponent(fragment); } catch {}
+  return headings.find((heading) => heading.slug === wanted)
+    || headings.find((heading) => heading.slug === wanted.toLowerCase())
+    || null;
 }
 
 function getSectionHierarchyForLine(headings, line) {
@@ -533,14 +574,15 @@ function renderMarkdownDocument(source, imageOptions) {
   // Local image files the doc embeds, as absolute decoded POSIX paths — the
   // viewer's image poll stats these to catch regenerated images.
   const imagePaths = rewriteImageSources(tokens, imageOptions);
-  const headings = collectHeadings(tokens);
   const anchors = assignAnchors(tokens);
+  const headings = collectHeadings(tokens);
   const html = markdown.renderer.render(tokens, markdown.options, env);
   return { html, anchors, headings, imagePaths };
 }
 
 module.exports = {
   findAnchorForLine,
+  findHeadingByFragment,
   findAnchorsForRange,
   getSectionHierarchyForLine,
   renderMarkdownDocument,

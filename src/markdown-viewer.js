@@ -1,6 +1,7 @@
 const {
   findAnchorForLine,
   findAnchorsForRange,
+  findHeadingByFragment,
   getSectionHierarchyForLine,
   renderMarkdownDocument,
 } = require('./markdown-render');
@@ -10212,18 +10213,54 @@ function createMarkdownViewer({
   }
 
   // Where a clicked link goes. A web URL leaves for the browser; a path opens the
-  // file it names, which for another .md is this same viewer showing that doc.
-  // Everything else is swallowed — the app shell must never navigate.
+  // file it names, which for another .md is this same viewer showing that doc;
+  // a #fragment goes to the heading it names in this doc. Everything else is
+  // swallowed — the app shell must never navigate.
   function followLink(link) {
     const target = classifyMarkdownLink(link.getAttribute('href') || '', state.resolvedPath || state.filePath);
     if (target.kind === 'external') {
       if (typeof openURL === 'function') openURL(target.url);
       return;
     }
+    if (target.kind === 'fragment') {
+      followFragment(target.fragment);
+      return;
+    }
     if (target.kind !== 'path' || typeof openDocPath !== 'function') return;
     // What waits here unsent stays in this doc's store (leaveDrafts), so the
     // link is followed whatever waits.
     openDocPath(target.path);
+  }
+
+  // A link to a heading of this doc (#where-this-stands, GitHub's id for
+  // it): the heading is shown and flashes, as a line jumped to does. In the
+  // column it comes to the top of the screen, where its section is read
+  // from; on the pages, onto a page, and the pages stay put when one already
+  // shows it. A table alone first gives the screen back to the view it was
+  // opened from.
+  function followFragment(fragment) {
+    const heading = findHeadingByFragment(state.doc && state.doc.headings, fragment);
+    if (!heading || !heading.anchorId || !getAnchorElement({ id: heading.anchorId })) {
+      if (typeof showToast === 'function') showToast(`No heading here for #${fragment}`, { variant: 'warn' });
+      return;
+    }
+    if (state.tableFocus) {
+      exitTableFocus();
+      if (state.tableFocus) return; // still going full screen; it leaves when there
+    }
+    const target = getAnchorElement({ id: heading.anchorId });
+    if (!target) return;
+    if (state.columnFocus) {
+      state.columnFocus.hold = null;
+      putColumnPlace({ id: heading.anchorId, at: COLUMN_HEAD }, { smooth: true });
+    } else {
+      bringIntoSpread(target);
+    }
+    clearLandingTarget();
+    const landing = { id: heading.anchorId, row: null };
+    const landedEls = landingElements(landing);
+    for (const el of landedEls) el.classList.add('md-landing-target');
+    applyLandingPulse(landedEls, 'anchor', landing);
   }
 
   function handleArticleDoubleClick(event) {
