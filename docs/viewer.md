@@ -1,8 +1,6 @@
 # Open a viewer
 
-The viewer band sits above the prompt and shows what you are working on: the agent's markdown docs and its reviews ([edit](plan.md) and [comment](comment.md)), plus images, video, audio, PDFs, and local pages. It is part of the terminal, so it expands and hides on its own.
-
-You can [copy an open image](copy.md#copy-an-image) to paste into chat, email, or other apps.
+Open Markdown documents and code reviews in the terminal window. The viewer also supports PDFs, images, audio, video, and local web pages.
 
 ## Find and open a file
 
@@ -23,6 +21,10 @@ You can also switch to the full view, which shows more of the document on one sc
 A curated review lets you move between the agent's explanation and the code it wants you to look at. It has both views too.
 
 You can comment on documents, reviews and terminal output in the same way ([commenting](comment.md)). See [planning](plan.md) for writing in a document and [the curated review](review.md) for reviewing the agent's changes.
+
+## Copy from the viewer
+
+You can [copy a whole Markdown document, a single section, or an image](copy.md) into another app.
 
 ## Links and unsent work
 
