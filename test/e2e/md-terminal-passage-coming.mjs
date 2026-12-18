@@ -143,12 +143,16 @@ try {
   await shot('01-coming');
 
   // --- another thread sent, and answered, while the first waits ---
-  // The store's turn moves on; the first thread's row is not touched.
+  // The store's turn moves on. The first thread's card, opened by hand, folds
+  // at that Send, as any card opened to read does; its line still waits.
   addUserWord('t-second', 'And the cost?');
   journal({ thread: 't-second', via: 'terminal', turn: 2 });
   await until('t-second', (x) => /coming in the terminal/i.test(x.text), 'the second thread waits too');
+  await until('t-first', (x) => x.kind === 'line' && /agent\s*coming in the terminal/.test(x.text),
+    'the first, folded at the Send, still waits, whatever was sent meanwhile');
+  await open('t-first');
   t = await thread('t-first');
-  assert.equal(t.via.text, 'Coming in the terminal', 'the first still waits, whatever was sent meanwhile');
+  assert.equal(t.via.text, 'Coming in the terminal', 'and its card says so');
   // The second thread's reference is printed first: its row alone has its way.
   await print(72, 'Yes: it is the only offline path.');
   await open('t-second');

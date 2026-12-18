@@ -117,17 +117,12 @@ try {
   console.log('PASS ordinary input remains in the review; key-up does not launch');
 
   // The existing guest-to-host viewer shortcut must keep working too: from
-  // the three columns a review opens in it is the review's page, and from
-  // that the split.
+  // the three columns a review opens in it is the split.
   await press('guest', ['control', 'shift'], 'I');
   await page.waitForFunction(() => {
     const shell = document.querySelector('.vb-shell.vb-web');
-    return shell.classList.contains('vb-full') && !document.querySelector('.web-column-view');
-  });
-  await press('guest', ['control', 'shift'], 'I');
-  await page.waitForFunction(() => {
-    const shell = document.querySelector('.vb-shell.vb-web');
-    return shell.classList.contains('open') && !shell.classList.contains('vb-full');
+    return shell.classList.contains('open') && !shell.classList.contains('vb-full')
+      && !document.querySelector('.web-column-view');
   });
   await checkLaunch('Ctrl+Shift+N in a split review', 'guest', ['control', 'shift']);
   await press('guest', ['control', 'shift'], 'I');
