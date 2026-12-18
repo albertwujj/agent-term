@@ -9,6 +9,7 @@ const {
 } = require('./search-ui-state');
 const { extractDroppedPaths, hasSupportedPathDropType } = require('./drag-drop-paths');
 const { altArrowInput, handleTerminalKeydown } = require('./terminal-keyboard');
+const { smartCopyText } = require('./smart-copy');
 const { createDecorationPressController, decorationPressOptions, DEFAULT_DRAG_THRESHOLD_PX } = require('./terminal-decoration-press');
 const { attachTerminalMouseShortcuts } = require('./terminal-mouse');
 const { NOTICE_DWELL_MS, shouldNoticeAltScreen, altScreenNotice } = require('./alt-screen-notice');
@@ -2103,11 +2104,9 @@ terminal.attachCustomKeyEventHandler((event) => {
     pasteFromClipboard,
     writeClipboardText: (text) => navigator.clipboard.writeText(text),
     copyArmedSelection: (transform) => {
-      const context = armedTerminalSelectionContext;
-      const text = context ? context.selectedText : '';
-      if (!text) return false;
-      const start = context.visualRange && context.visualRange.start;
-      const startColumn = start && Number.isFinite(start.column) ? start.column : 0;
+      const armed = armedTerminalSelection();
+      if (!armed) return false;
+      const { text, startColumn } = armed;
       navigator.clipboard.writeText(transform ? transform(text, { startColumn }) : text);
       return true;
     },
@@ -2143,6 +2142,15 @@ let terminalCommentSelectionTimer = null;
 // vanishes on the next reported mouse move/click/wheel. The pill (and the
 // comment it opens) works off this snapshot, taken while the selection is real.
 let armedTerminalSelectionContext = null;
+// The snapshot's text and the column its first row began at, which the smart
+// copy measures that row from; null with nothing armed.
+function armedTerminalSelection() {
+  const context = armedTerminalSelectionContext;
+  const text = context ? context.selectedText : '';
+  if (!text) return null;
+  const start = context.visualRange && context.visualRange.start;
+  return { text, startColumn: start && Number.isFinite(start.column) ? start.column : 0 };
+}
 // Decoration standing in for the native selection once xterm clears it — keeps
 // "what am I commenting on" visible while the pill is armed off the snapshot.
 let armedTerminalSelectionHighlight = null;
@@ -3512,25 +3520,46 @@ screenElement.addEventListener('mousedown', (event) => {
   hideTerminalSelectionCommentHint();
 }, true);
 
-// Right-click on a word types that whitespace-delimited token into the prompt —
-// grab a path/branch/identifier for the command you're mid-typing (a separating
-// space is added when the cursor sits against a half-typed argument). It goes
-// through paste(), so the typing rules apply: a frozen view resumes and the
-// viewport snaps back to the prompt. Right-click anywhere else keeps its old
-// meaning: escape a frozen view (and while a comment bubble is open it ONLY
-// escapes — a stray right-click must not type into the shell mid-comment).
+// Right-click types into the prompt. With text selected it types the
+// selection, wherever the click lands: the highlight is what you see as
+// chosen, and a drag's word snap (terminal-word-snap.js) can leave the pointer
+// just past it. It arrives as the copy chord's message text
+// (src/smart-copy.js), as copy and paste would bring it, and the paste clears
+// the selection as a copy does. With nothing selected it types the
+// whitespace-delimited token under the pointer — grab a path/branch/identifier
+// for the command you're mid-typing. Either way a separating space is added
+// when the cursor sits against a half-typed argument. It goes through paste(),
+// so the typing rules apply: a frozen view resumes and the viewport snaps back
+// to the prompt. A right-click with nothing to type keeps its old meaning:
+// escape a frozen view (and while a comment bubble is open it ONLY escapes — a
+// stray right-click must not type into the shell mid-comment).
 function handleTerminalContextMenu(event) {
-  const word = activeTerminalComment ? '' : getWordAtMouseEvent(event);
-  if (!word && !terminalOutputFrozen) return;
+  const text = activeTerminalComment ? '' : (terminalSelectionPasteText() || getWordAtMouseEvent(event));
+  if (!text && !terminalOutputFrozen) return;
   event.preventDefault();
   event.stopPropagation();
-  if (word) {
-    terminal.paste(pastedWordNeedsLeadingSpace() ? ` ${word}` : word);
+  if (text) {
+    terminal.paste(pastedTextNeedsLeadingSpace() ? ` ${text}` : text);
     terminal.focus();
     return;
   }
   cancelTerminalFreeze('right-click');
 }
+
+// The selection as message text, the copy chord's (src/smart-copy.js): the
+// live selection, or the snapshot an armed pill still shows where the CLI's
+// mouse capture cleared it. '' with nothing selected.
+function terminalSelectionPasteText() {
+  let source;
+  if (terminal.hasSelection()) {
+    const start = terminal.getSelectionPosition()?.start;
+    source = { text: terminal.getSelection(), startColumn: start && Number.isFinite(start.x) ? start.x : 0 };
+  } else {
+    source = armedTerminalSelection();
+  }
+  return source ? smartCopyText(source.text, { cols: terminal.cols, startColumn: source.startColumn }) : '';
+}
+
 screenElement.addEventListener('contextmenu', handleTerminalContextMenu, true);
 // The same on a row the dock draws beside a view's document.
 document.addEventListener('contextmenu', (event) => {
@@ -7056,10 +7085,10 @@ function overlapsSpan(match, spans) {
   return spans.some((span) => match.start < span.end && match.end > span.start);
 }
 
-// A word pasted mid-prompt needs a separator: when the character just left of
+// Text pasted mid-prompt needs a separator: when the character just left of
 // the cursor is non-space (a half-typed argument), prepend a space. A fresh
 // prompt ends in space ("$ ", "> "), so nothing is added there.
-function pastedWordNeedsLeadingSpace() {
+function pastedTextNeedsLeadingSpace() {
   const buffer = terminal.buffer.active;
   if (buffer.cursorX <= 0) return false;
   const line = buffer.getLine(buffer.baseY + buffer.cursorY);
