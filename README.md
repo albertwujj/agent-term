@@ -116,7 +116,7 @@ To set this up yourself, clone [agent-term](https://github.com/albertwujj/agent-
 
 ## What's next
 
-- [Open files by name](docs/viewer.md#find-and-open-a-file) with `Ctrl/Cmd+Shift+U`, including files the agent hasn’t mentioned.
+- [Open files](docs/viewer.md#find-and-open-a-file) with `Ctrl/Cmd+Shift+U`, including files the agent hasn’t mentioned.
 - [Copy into other apps](docs/copy.md) with smart formatting.
 - [Jump to a line in your JetBrains IDE](docs/ide.md) from a reference in the terminal.
 - The [full setup](docs/setup.md#recommended-setup) adds guides for [sharing a checkout](docs/lock.md), [long jobs](docs/jobs.md) and interpreting [voice input from your phone](docs/phone.md#reply-from-the-same-terminal).
@@ -141,7 +141,7 @@ AgentTerm runs your CLI in your shell using Electron, xterm.js and node-pty. It 
 
 [Agent-threads](https://github.com/albertwujj/agent-threads) gives agents a shared way to read feedback and record replies in files. The same guides work across CLIs. [How the text interface works](https://yunxin.github.io/rethink-terminal/plain-text-interface/)
 
-[Architecture](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/architecture.svg?v=7dcf7402781f) · [Capabilities](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/agentterm-capabilities.svg?v=b8ddfd59a51c) · [What AgentTerm reads, writes and connects to](SECURITY.md#what-agentterm-touches) · [Design notes](https://yunxin.github.io/rethink-terminal/)
+[Component layers](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/agentterm-capabilities.svg?v=b8ddfd59a51c) · [System architecture](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/architecture.svg?v=7dcf7402781f) · [What AgentTerm reads, writes and connects to](SECURITY.md#what-agentterm-touches) · [Design notes](https://yunxin.github.io/rethink-terminal/)
 
 <a name="make-it-fit"></a>
 
