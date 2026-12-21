@@ -266,6 +266,8 @@ const FRAME_UNDER = 22;
 const SHEET = '#f9fafb';
 const SHEET_PAD_TOP = 36;
 const SHEET_PAD_SIDE = 48;
+// SHEET_PAD_SIDE as a share of the sheet at its measure, 680 pixels.
+const SHEET_PAD_SHARE = 7.06;
 
 function ensureStyles() {
   if (document.getElementById('md-full-view-style')) return;
@@ -313,11 +315,14 @@ function ensureStyles() {
     }
     /* The column: the article at a page's measure (its own max-width, less
        the wider margins here), in the middle of the screen, on a sheet as a
-       page is. The room under its end lets the last paragraph come up to
-       the middle, where one asked for is put. */
+       page is. Narrowed between the terminal's sides (src/terminal-dock.js,
+       PAGE_LEAST), its margins narrow with it, so the sheet keeps its
+       shape: a share of the sheet, the share they are of it at its measure.
+       The room under its end lets the last paragraph come up to the
+       middle, where one asked for is put. */
     .${COLUMN_CLASS} .md-spread-pane.primary .md-viewer-body {
       max-width: calc(66ch + 56px); min-height: 100%;
-      padding: ${SHEET_PAD_TOP}px ${SHEET_PAD_SIDE}px 45vh;
+      padding: ${SHEET_PAD_TOP}px min(${SHEET_PAD_SIDE}px, ${SHEET_PAD_SHARE}%) 45vh;
       background: ${SHEET};
     }
     /* The frame round the column: the ground is the one the terminal's
@@ -352,12 +357,13 @@ function ensureStyles() {
        bar, the document's between the terminal's. Before the terminal comes,
        and on a screen with no room for it, the document has all three. The
        document's keeps its least width while the window is still on its way
-       to the screen the sides were counted for. */
+       to the screen the sides were counted for (the dock says what that
+       is, --at-page-least). */
     .md-viewer-scroll.${VIEW_CLASS}.${COLUMN_CLASS} {
       display: grid;
       grid-template-columns:
         minmax(0, var(--at-terminal-left, 0px))
-        minmax(min(100%, 600px), 1fr)
+        minmax(min(100%, var(--at-page-least, 600px)), 1fr)
         minmax(0, var(--at-terminal-right, 0px));
       grid-template-rows: minmax(0, 1fr) auto;
     }

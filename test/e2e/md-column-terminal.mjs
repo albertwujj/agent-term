@@ -17,9 +17,10 @@
 // over itself (a notice, the viewer selector, the sessions picker, a chooser
 // of paths) is drawn over the column.
 //
-// A screen with too little either side of a column in its middle has the
-// column at its left and the terminal at its right; one with no room for
-// both has the column alone. A table alone has the terminal under it, as
+// A laptop's screen keeps the column in its middle, narrowed, its margins
+// with it, between the two sides at the least a CLI reads at; one with too
+// little for that has the column at its left and the terminal at its
+// right; one with no room for both has the column alone. A table alone has the terminal under it, as
 // wide as the view, each with half of it; the table is left for the column.
 // The terminal's size is asked to change once on the way in and once when
 // the terminal is next in sight, its height never: read here off the pty's
@@ -29,12 +30,14 @@ import { launchElectron } from './electron.mjs';
 import { showPages } from './view-switch.mjs';
 import * as path from 'node:path';
 import * as url from 'node:url';
+import { createRequire } from 'node:module';
 
 const APP_DIR = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..', '..');
 const ELECTRON_BIN = process.platform === 'darwin'
   ? path.join(APP_DIR, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron')
   : path.join(APP_DIR, 'node_modules/electron/dist/electron');
 const DOC = path.join(APP_DIR, 'test/fixtures/md-viewer-test.md');
+const { MIN_COLS, PAGE_LEAST, PAGE_WIDTH } = createRequire(import.meta.url)(path.join(APP_DIR, 'src/terminal-dock.js'));
 const SHOTS = process.env.AT_SHOTS || '';
 
 const para = (i) => `Paragraph ${i} of the plan, with enough words in it to wrap onto a second and a third line of the page at this measure, so that a block has some height to be put in the middle of a screen.`;
@@ -66,9 +69,9 @@ try {
   await page.waitForSelector('.xterm-helper-textarea');
   await page.waitForTimeout(1200);
   if (await page.locator('.at-picker-overlay').count()) await page.keyboard.press('Escape');
-  // A screen with too little either side of a column in its middle: the
-  // column at the left, the terminal at the right.
-  await page.setViewportSize({ width: 1360, height: 900 });
+  // A screen with too little for a column in its middle between the
+  // terminal's two sides: the column at the left, the terminal at the right.
+  await page.setViewportSize({ width: 1180, height: 900 });
   await app.evaluate(({ ipcMain }, [doc, source]) => {
     globalThis.__doc = { source, mtimeMs: 1 };
     globalThis.__store = { version: 1, turn: 0, threads: [] };
@@ -260,7 +263,15 @@ try {
       terminal: rect(terminal),
       screen: rect(document.querySelector('.xterm-screen')),
       pane: rect(document.querySelector('.primary .md-page-viewport')),
+      paneInner: document.querySelector('.primary .md-page-viewport').clientWidth,
       article: rect(document.querySelector('.primary .md-viewer-body')),
+      margin: parseFloat(getComputedStyle(document.querySelector('.primary .md-viewer-body')).paddingLeft),
+      // From the terminal's last letter to its scrollbar.
+      gap: (() => {
+        const bar = document.querySelector('#terminal .xterm-scrollable-element > .scrollbar.vertical');
+        const screen = document.querySelector('#terminal .xterm-screen');
+        return bar && screen ? bar.getBoundingClientRect().left - screen.getBoundingClientRect().right : null;
+      })(),
       edges: ['::before', '::after'].map((part) => getComputedStyle(document.querySelector('.primary .md-viewer-body'), part).content),
       bar: document.querySelector('.md-full-view-bar') ? rect(document.querySelector('.md-full-view-bar')) : null,
       // Where a view begins: where the band does, under the session's bar.
@@ -343,8 +354,10 @@ try {
     for (const side of [v.left, v.right]) if (side) assert.equal(side.over, 'none', `${label}: nothing is laid over the ${side.name} rows`);
     assert.deepEqual(v.edges, ['none', 'none'], `${label}: nor over the document's words at its sheet's edges`);
     assert.ok(v.rows.left >= v.right.box.left && v.rows.right <= v.right.box.right + 0.5, `${label}: within it: ${JSON.stringify(v.rows)}`);
-    assert.ok(Math.abs(v.article.width - 680) <= 1.5 && v.article.left >= v.pane.left && v.article.right <= v.pane.right,
-      `${label}: the column keeps its measure: ${JSON.stringify(v.article)}`);
+    assert.ok(Math.abs(v.article.width - Math.min(680, v.paneInner)) <= 1.5 && v.article.left >= v.pane.left && v.article.right <= v.pane.right,
+      `${label}: the column at its measure, or all the room it is given under it: ${JSON.stringify([v.article, v.paneInner])}`);
+    assert.ok(Math.abs(v.margin - Math.min(48, v.article.width * 0.0706)) <= 0.6, `${label}: its margins its own share of it: ${v.margin}`);
+    assert.ok(v.gap >= 7.5 && v.gap <= 9.5, `${label}: air between the terminal's letters and its scrollbar: ${v.gap}`);
     if (v.left) {
       assert.ok(v.left.box.left === 0 && v.left.box.top === v.top && Math.abs(v.left.box.bottom - v.bar.top) <= 1 && Math.abs(v.left.box.right - v.pane.left) <= 1,
         `${label}: the left side fills the screen's left: ${JSON.stringify(v.left.box)}`);
@@ -361,6 +374,7 @@ try {
       const first = v.right.rows ? v.right.lines[0] : v.shown[0];
       assert.equal(plain(carry.text), plain(first), `${label}: and it is the right's first line`);
       assert.ok(Math.abs((v.article.left + v.article.right) / 2 - v.width / 2) <= 1.5, `${label}: the column is in the middle of the screen`);
+      assert.ok(v.pane.width >= Math.ceil(PAGE_WIDTH * PAGE_LEAST) - 1, `${label}: narrowed no further than its least: ${v.pane.width}`);
     } else {
       assert.ok(v.pane.left === 0, `${label}: the document has the screen's left`);
     }
@@ -960,13 +974,14 @@ try {
   assert.ok(!d.sides && !d.rows && d.home && d.taken === ',', 'out of the column nothing of it is left');
 
   // --- every screen gets what it holds ---
-  // A screen too small for both, a laptop's at a larger text size, a
-  // laptop's own, a display at a larger text size, and a display. The sides
-  // are counted in the terminal's cells against the screen, and each screen
-  // is given the terminal back at the size it had.
+  // A screen too small for both, one too small for the column in the
+  // middle, a laptop's at a larger text size, a laptop's own, a display at a
+  // larger text size, and a display. The sides are counted in the terminal's
+  // cells against the screen, and each screen is given the terminal back at
+  // the size it had.
   await toggleChord();
   await page.waitForFunction(() => !document.querySelector('.vb-shell.vb-md.open'));
-  for (const [width, height, sides] of [[940, 700, 0], [1280, 720, 1], [1440, 900, 1], [1600, 900, 2], [1920, 1080, 2]]) {
+  for (const [width, height, sides] of [[940, 700, 0], [1180, 720, 1], [1280, 720, 2], [1440, 900, 2], [1600, 900, 2], [1920, 1080, 2]]) {
     const label = `${width}x${height}`;
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(1000);
@@ -995,8 +1010,9 @@ try {
       assert.equal(sent.length, 1, `${label}: one resize: ${sent}`);
       const cols = Number(sent[0].split('x')[0]);
       assert.equal(sent[0], `${cols}x${sized.rows}`, `${label}: as tall as it was`);
-      assert.ok(cols >= 36 && cols <= 100 && cols < sized.cols, `${label}: at a width a CLI reads at: ${cols}`);
-      assert.ok(Math.abs(w.rows.width - 10 - cols * (w.screen.width / cols)) <= 2 && w.right.box.width - w.rows.width <= 24,
+      assert.ok(cols >= MIN_COLS && cols <= 100 && cols < sized.cols, `${label}: at a width a CLI reads at: ${cols}`);
+      if (width <= 1440) assert.equal(cols, sides === 2 ? MIN_COLS : cols, `${label}: both sides at their least, the column the rest`);
+      assert.ok(Math.abs(w.rows.width - 18 - cols * (w.screen.width / cols)) <= 2 && w.right.box.width - w.rows.width <= 24,
         `${label}: a side is as wide as its columns need: ${JSON.stringify([w.right.box.width, w.rows.width])}`);
     }
     await page.locator('.md-full-view-pages').click();

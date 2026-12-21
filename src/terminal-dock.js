@@ -5,9 +5,11 @@
 // the terminal fills what is beside it, top to bottom: on the right the live
 // terminal, its prompt at the bottom right, and on the left what has
 // scrolled out of the right, so the two read on from one another as one
-// terminal, left then right. On a screen with too little beside a column in
-// its middle for both, the column stands at the left and the terminal has
-// the right.
+// terminal, left then right. The column in the middle is what makes the
+// view: a page read in the middle of the screen, where the eye rests, and
+// not off to one side. So on a smaller screen the column gives up some of
+// its measure to keep it (PAGE_LEAST), and only on one with too little for
+// that does it stand at the left, the terminal at the right.
 //
 // Under a table shown alone the terminal has the half of the view under
 // the table, from one edge to the other (planUnder): a table is opened for
@@ -68,9 +70,15 @@ const MAX_COLS = 100;
 // (its tables become lists); narrower, a line holds a few words.
 const MIN_COLS = 36;
 const MIN_ROWS = 8;
-// The least the document's column is narrowed to, scrollbar and all, so the
-// terminal has its least width beside it; on a screen without room for both
-// the view has no terminal.
+// The least the document's column is narrowed to between the two sides, as
+// a share of its measure: some 50 characters a line, in the 45 to 75 prose
+// is read at (Dyson and Kipping's readers found 55 the easiest of the
+// lengths they read). The column in the middle is what the view is for, so
+// it gives up its measure down to this before it goes to the left.
+const PAGE_LEAST = 0.62;
+// The least the document's column is narrowed to beside the right side
+// alone, scrollbar and all, so the terminal has its least width beside it;
+// on a screen without room for both the view has no terminal.
 const PAGE_MIN = 600;
 // The document's column with its scrollbar's strips, where it cannot be
 // measured.
@@ -80,6 +88,10 @@ const PAGE_WIDTH = 702;
 // its page, and not a wall of it from edge to edge. What is left over of
 // the height after whole rows goes to the top.
 const PAD_LEFT = 20;
+// Between the rows and the strip xterm keeps for its scrollbar, so a
+// scrollbar that comes is in the margin and not against the text: with the
+// strip and PAD_RIGHT, as much air as PAD_LEFT.
+const GAP = 8;
 const PAD_RIGHT = 2; // past the strip xterm keeps for its scrollbar
 const PAD_TOP = 16;
 const FOOT = 10; // under the last row, to the sheet's foot
@@ -315,23 +327,29 @@ function ensureStyles() {
 
 // The terminal's place in a view `width` pixels wide whose document needs
 // `page` of them for its column, in cells `cellWidth` wide; `chrome` is what
-// a side spends that is not cells (its padding, the scrollbar's strip, its
-// border). With room either side of a column in the middle, both sides, as
-// wide as each other; with less, the right side alone, the column given its
-// own width first and narrowed only for the terminal's least; with less than
-// that, null. side: a side's width, to the pixel its columns need.
+// a side spends that is not cells (its padding, the gap to the scrollbar's
+// strip, the strip, its border). With room for both sides at their least
+// and the column between them at PAGE_LEAST of its measure or more, both,
+// as wide as each other: the column has the room up to its measure, and
+// the sides what is left. With less, the right side alone, the column
+// given its own width first and narrowed only for the terminal's least;
+// with less than that, null. side: a side's width, to the pixel its
+// columns need; page: what that leaves the column.
 function planSides({ width, page, cellWidth, chrome = 0 }) {
   if (!(width > 0) || !(cellWidth > 0)) return null;
   const colsIn = (room) => Math.min(MAX_COLS, Math.floor((room - chrome) / cellWidth));
   const sideOf = (cols) => Math.ceil(cols * cellWidth) + chrome;
-  const both = colsIn(Math.floor((width - page) / 2));
-  if (both >= MIN_COLS) return { sides: 2, cols: both, side: sideOf(both) };
+  const between = Math.min(page, width - 2 * sideOf(MIN_COLS));
+  if (between >= Math.ceil(page * PAGE_LEAST)) {
+    const both = colsIn(Math.floor((width - between) / 2));
+    return { sides: 2, cols: both, side: sideOf(both), page: width - 2 * sideOf(both) };
+  }
   let one = colsIn(width - page);
   if (one < MIN_COLS) {
     if (width - sideOf(MIN_COLS) < PAGE_MIN) return null;
     one = MIN_COLS;
   }
-  return { sides: 1, cols: one, side: sideOf(one) };
+  return { sides: 1, cols: one, side: sideOf(one), page: width - sideOf(one) };
 }
 
 // The terminal's place under a table, in a view `width` pixels wide: one
@@ -405,7 +423,7 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     const ruler = terminal.options && terminal.options.overviewRuler;
     return (ruler && ruler.width) || 14;
   };
-  const chrome = () => PAD_LEFT + gutter() + PAD_RIGHT + BORDER;
+  const chrome = () => PAD_LEFT + GAP + gutter() + PAD_RIGHT + BORDER;
 
   // What the document needs across: its column at its full measure, and the
   // strips its scrollbar keeps either side of it. A view whose page is not
@@ -614,7 +632,7 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
   function lay(next) {
     plan = next;
     const host = slot.parentElement;
-    const names = ['--at-terminal-left', '--at-terminal-right', '--at-terminal-under', '--at-terminal-top'];
+    const names = ['--at-terminal-left', '--at-terminal-right', '--at-terminal-under', '--at-terminal-top', '--at-page-least'];
     if (!plan) {
       unplace();
       if (sides) for (const side of [sides.left, sides.right]) if (side) side.el.remove();
@@ -639,7 +657,13 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
       // Under a table: that the terminal has its half of the view.
       const set = plan.under
         ? { '--at-terminal-under': '1fr' }
-        : { '--at-terminal-left': sides.left ? `${plan.side}px` : '0px', '--at-terminal-right': `${plan.side}px` };
+        : {
+          '--at-terminal-left': sides.left ? `${plan.side}px` : '0px',
+          '--at-terminal-right': `${plan.side}px`,
+          // What the column is held to while the window is on its way to
+          // the width this was planned for: the least it was given.
+          '--at-page-least': `${Math.min(PAGE_MIN, plan.page)}px`,
+        };
       for (const name of names) {
         if (name in set) host.style.setProperty(name, set[name]);
         else if (name !== '--at-terminal-top' || !plan.under) host.style.removeProperty(name);
@@ -1032,7 +1056,7 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     rowsLeft = count - LEFT_SHORT;
     shown = Math.min(held.rows, rowsEach);
     place();
-    const width = `${Math.ceil(plan.cols * cell.width) + gutter()}px`;
+    const width = `${Math.ceil(plan.cols * cell.width) + GAP + gutter()}px`;
     sides.right.rows.style.width = width;
     sides.right.rows.style.height = `${Math.round(shown * cell.height)}px`;
     container.style.width = width;
@@ -1129,5 +1153,5 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
 }
 
 module.exports = {
-  createTerminalDock, planSides, planUnder, emptyRowsBelow, MAX_COLS, MIN_COLS, PAGE_MIN, PAGE_WIDTH,
+  createTerminalDock, planSides, planUnder, emptyRowsBelow, MAX_COLS, MIN_COLS, PAGE_LEAST, PAGE_MIN, PAGE_WIDTH,
 };

@@ -22,7 +22,7 @@ global.requestAnimationFrame = dom.window.requestAnimationFrame = (cb) => setTim
 global.cancelAnimationFrame = dom.window.cancelAnimationFrame = (id) => clearTimeout(id);
 
 const {
-  createTerminalDock, planSides, planUnder, emptyRowsBelow, MAX_COLS, MIN_COLS, PAGE_MIN,
+  createTerminalDock, planSides, planUnder, emptyRowsBelow, MAX_COLS, MIN_COLS, PAGE_LEAST, PAGE_MIN,
 } = require('../src/terminal-dock');
 
 let passed = 0;
@@ -75,9 +75,9 @@ function fakeTerminal({ cols = 154, rows = 42, lines = [], cursorY = 0, scrolled
 const container = document.getElementById('terminal');
 const textarea = container.querySelector('.xterm-helper-textarea');
 const CELL = { width: 10, height: 20 };
-// What a side spends that is not cells: its padding, the terminal's
-// scrollbar strip (10) and its border.
-const CHROME = 33;
+// What a side spends that is not cells: its padding, the gap to the
+// terminal's scrollbar strip, the strip (10) and its border.
+const CHROME = 41;
 // A side's rows are counted from its sheet's height, which the view's
 // layout gives: here, what the view says (data-side-height on its host).
 // The left's sheet stops two rows short of the right's, for the line
@@ -118,16 +118,20 @@ async function run() {
   {
     const plan = (width, cellWidth = 9.63) => planSides({ width, page: 702, cellWidth, chrome: CHROME });
     const of = (p) => (p ? `${p.sides}:${p.cols}:${p.side}` : 'none');
-    check('a display has it either side of the column', of(plan(1920)) === '2:59:602' && of(plan(1600)) === '2:43:448', [of(plan(1920)), of(plan(1600))]);
-    check('each side to the pixel its columns need', plan(1920).side === Math.ceil(59 * 9.63) + CHROME);
+    const at = (p) => p && p.page;
+    check('a display has it either side of the column', of(plan(1920)) === '2:58:600' && of(plan(1600)) === '2:42:446', [of(plan(1920)), of(plan(1600))]);
+    check('each side to the pixel its columns need', plan(1920).side === Math.ceil(58 * 9.63) + CHROME);
+    check('the column at its measure, the sides the rest', at(plan(1920)) === 720 && at(plan(1600)) === 708, [at(plan(1920)), at(plan(1600))]);
     check('a wide one at the reading measure, and no wider', plan(3200).cols === MAX_COLS && plan(3200).sides === 2, of(plan(3200)));
-    check('from the least a CLI reads at', of(plan(1462)) === `2:${MIN_COLS}:380`, of(plan(1462)));
-    check('a laptop has it at the right alone, with all the column leaves', of(plan(1440)) === '1:73:736' && of(plan(1280)) === '1:56:573',
-      [of(plan(1440)), of(plan(1280))]);
-    check('just under room for two, one wide side', of(plan(1461)) === '1:75:756', of(plan(1461)));
-    check('a small screen narrows the column for the terminal\'s least', of(plan(1024)) === `1:${MIN_COLS}:380` && 1024 - 380 >= PAGE_MIN, of(plan(1024)));
-    check('and one with no room for both has none', plan(960) === null && plan(600) === null);
-    check('a larger text size counts the same screen in fewer columns', of(plan(1600, 12)) === '1:72:897', of(plan(1600, 12)));
+    check('from the least a CLI reads at, beside the column at its measure', of(plan(1478)) === `2:${MIN_COLS}:388` && at(plan(1478)) === 702, of(plan(1478)));
+    check('a laptop keeps the column in the middle, narrowed for the sides\' least',
+      of(plan(1440)) === `2:${MIN_COLS}:388` && at(plan(1440)) === 664 && of(plan(1280)) === `2:${MIN_COLS}:388` && at(plan(1280)) === 504,
+      [of(plan(1440)), at(plan(1440)), of(plan(1280)), at(plan(1280))]);
+    check('down to its least share of the measure', of(plan(1212)) === `2:${MIN_COLS}:388` && at(plan(1212)) === Math.ceil(702 * PAGE_LEAST), at(plan(1212)));
+    check('under it, the column at the left at its measure and one side with the rest', of(plan(1211)) === '1:48:504' && at(plan(1211)) === 707, of(plan(1211)));
+    check('a small screen narrows the column for the terminal\'s least', of(plan(1024)) === `1:${MIN_COLS}:388` && 1024 - 388 >= PAGE_MIN, of(plan(1024)));
+    check('and one with no room for both has none', plan(987) === null && plan(960) === null && plan(600) === null && of(plan(988)) === `1:${MIN_COLS}:388`);
+    check('a larger text size counts the same screen in fewer columns', of(plan(1600, 12)) === `2:${MIN_COLS}:473` && at(plan(1600, 12)) === 654, of(plan(1600, 12)));
     check('nothing to measure, nothing planned', plan(0) === null && planSides({ width: 1600, page: 702, cellWidth: 0 }) === null);
   }
 
@@ -175,13 +179,13 @@ async function run() {
       covered: () => covered,
       measure: () => CELL,
     });
-    // 2560 wide: 929 either side of the column, 89 columns of 10.
+    // 2560 wide: 929 either side of the column, 88 columns of 10.
     const view = viewOf(2560);
     check('room is reserved before the terminal comes', dock.reserve(view.slot, { column: view.column }) === true && !dock.isDocked() && dock.isHeld());
     check('a side each side of the column', sidesIn(view).length === 2 && !!sideOf(view, 'left') && !!sideOf(view, 'right') && atHome());
-    check('as wide as their columns need', sideOf(view, 'left').style.width === '923px' && sideOf(view, 'right').style.width === '923px',
+    check('as wide as their columns need', sideOf(view, 'left').style.width === '921px' && sideOf(view, 'right').style.width === '921px',
       sideOf(view, 'left').style.width);
-    check('and the view is told what they take', widths(view) === '923px,923px', widths(view));
+    check('and the view is told what they take', widths(view) === '921px,921px', widths(view));
     check('nothing is on them yet', sidesIn(view).every((el) => !el.classList.contains('ready')) && terminal.resizes.length === 0);
     check('the terminal is not the view\'s yet', !dock.owns(textarea));
     check('each says what it is', sideOf(view, 'left').querySelector('.at-terminal-strip-name').textContent === 'Scrollback'
@@ -199,9 +203,9 @@ async function run() {
     check('the keyboard is given back once its rows are shown', shownAtFocus.join() === 'true', shownAtFocus);
     const rows = windowIn(view);
     check('the terminal itself is in the right side', sideOf(view, 'right').contains(rows) && rows.contains(container) && container.classList.contains('at-docked'));
-    check('one resize: narrower, as tall as it was', terminal.resizes.join() === '89x42', terminal.resizes);
+    check('one resize: narrower, as tall as it was', terminal.resizes.join() === '88x42', terminal.resizes);
     // A sheet 1020 high holds 49 rows: the terminal's 42 at the bottom.
-    check('its window is its own rows, whole', rows.style.height === `${42 * CELL.height}px` && rows.style.width === `${89 * CELL.width + 10}px`,
+    check('its window is its own rows, whole', rows.style.height === `${42 * CELL.height}px` && rows.style.width === `${88 * CELL.width + 18}px`,
       [rows.style.height, rows.style.width]);
     check('laid out at its full height', container.style.height === `${42 * CELL.height}px` && container.style.width === rows.style.width,
       [container.style.height, container.style.width]);
@@ -234,7 +238,7 @@ async function run() {
     check('the sides are gone, and the view has its width back', !view.slot.firstChild && widths(view) === ',' && terminal.listeners() === 0, widths(view));
     check('the keyboard is still in it', document.activeElement === textarea);
     dock.release();
-    check('under the pages it keeps the view\'s width', dock.isHeld() && fits === 0 && terminal.cols === 89, [fits, terminal.cols]);
+    check('under the pages it keeps the view\'s width', dock.isHeld() && fits === 0 && terminal.cols === 88, [fits, terminal.cols]);
     terminal.emit('onRender');
     await sleep(10);
     check('and nothing follows its output any more', container.style.bottom === '');
@@ -256,23 +260,23 @@ async function run() {
     // Its box at home is the size it was, so the grid is the one the view
     // found, asked for as that: a fit from the view's width can land a
     // column off and be corrected, two changes where one was owed.
-    check('and is given back the very grid it had', terminal.resizes.join() === '89x42,154x42', terminal.resizes);
+    check('and is given back the very grid it had', terminal.resizes.join() === '88x42,154x42', terminal.resizes);
     dock.settle();
     check('and only once', fits === 1 && terminal.resizes.length === 2);
 
     // Leaving for the terminal itself.
-    const third = viewOf(1400);
+    const third = viewOf(1200);
     dock.hold();
     dock.dock(third.slot, { column: third.column });
-    check('a narrower view gives it what the column leaves', terminal.resizes[2] === '66x42', terminal.resizes);
+    check('a narrower view gives it what the column leaves', terminal.resizes[2] === '45x42', terminal.resizes);
     dock.undock();
     check('undocked, the view still holds it', dock.isHeld() && fits === 1);
     dock.release();
     check('released in sight, it is fitted at once', !dock.isHeld() && fits === 2, fits);
-    check('and has its grid back', terminal.resizes.join() === '89x42,154x42,66x42,154x42', terminal.resizes);
+    check('and has its grid back', terminal.resizes.join() === '88x42,154x42,45x42,154x42', terminal.resizes);
 
     // The window came back another size: the grid is the fit's to choose.
-    const fourth = viewOf(1400);
+    const fourth = viewOf(1200);
     dock.hold();
     dock.dock(fourth.slot, { column: fourth.column });
     dock.undock();
@@ -302,11 +306,11 @@ async function run() {
   {
     const terminal = fakeTerminal();
     const dock = createTerminalDock({ terminal, container, fit: () => {}, covered: () => false, measure: () => CELL });
-    // The same room as beside a document's column of 702: 923 a side.
+    // The same room as beside a document's column of 702: 921 a side.
     const review = viewOf(2560);
     review.column.remove(); // nothing of the page's to measure
     check('a view says what its page needs across', dock.dock(review.slot, { page: 702 }) === true && dock.isDocked()
-      && widths(review) === '923px,923px', widths(review));
+      && widths(review) === '921px,921px', widths(review));
     // A document opened from the terminal beside the review takes the terminal...
     const doc = viewOf(2560);
     check('another view takes the terminal', dock.dock(doc.slot, { column: doc.column }) === true && sidesIn(doc).length === 2
@@ -318,7 +322,7 @@ async function run() {
     // The number is the view's that gave it: the next view's column is measured.
     const next = viewOf(2560);
     dock.dock(next.slot, { column: next.column });
-    check('the next view is planned from its own column', widths(next) === '923px,923px', widths(next));
+    check('the next view is planned from its own column', widths(next) === '921px,921px', widths(next));
     dock.undock();
     dock.release();
   }
@@ -377,7 +381,7 @@ async function run() {
     const low = viewOf(2560, 580);
     dock.dock(low.slot, { column: low.column });
     check('a side shorter than the terminal shows its last rows', windowIn(low).style.height === `${27 * CELL.height}px`
-      && container.style.height === `${42 * CELL.height}px` && container.style.bottom === '0px' && terminal.resizes.join() === '89x42',
+      && container.style.height === `${42 * CELL.height}px` && container.style.bottom === '0px' && terminal.resizes.join() === '88x42',
       [windowIn(low).style.height, container.style.height, terminal.resizes]);
     check('with nothing drawn over them', sideOf(low, 'right').querySelector('.at-terminal-text').children.length === 0
       && sideOf(low, 'left').querySelector('.at-terminal-text').children.length === 25);
@@ -463,7 +467,7 @@ async function run() {
       marks: (first, last) => { asked.push([first, last]); return found; }, onDock: () => { docks += 1; }, onUndock: () => { undocks += 1; },
       toEnd: () => { terminal.scrollToBottom(); terminal.focus(); },
     });
-    // 2560 wide, sheets 1020 high: 89 columns, 49 rows on the right and 47 on the left.
+    // 2560 wide, sheets 1020 high: 88 columns, 49 rows on the right and 47 on the left.
     const wide = viewOf(2560);
     dock.dock(wide.slot, { column: wide.column });
     check('the terminal going into a view is told', docks === 1, docks);
@@ -472,13 +476,13 @@ async function run() {
     const note = (which) => sideOf(wide, which).querySelector('.at-terminal-strip-note').textContent;
     const latest = () => sideOf(wide, 'right').querySelector('.at-terminal-strip button');
     const text = (pane, index) => Array.from(pane.children).at(index).textContent;
-    check('the grid is as wide as a side holds', terminal.resizes.join() === '89x42', terminal.resizes);
+    check('the grid is as wide as a side holds', terminal.resizes.join() === '88x42', terminal.resizes);
     // The terminal's own rows are 500 to 541, at the bottom of the right.
     check('over the terminal, the rows just above it', right().children.length === 7 && text(right(), 0) === 'row 493' && text(right(), -1) === 'row 499',
       [text(right(), 0), text(right(), -1)]);
     check('down the left, the rows above those', left().children.length === 47 && text(left(), 0) === 'row 446' && text(left(), -1) === 'row 492',
       [text(left(), 0), text(left(), -1)]);
-    check('on the terminal\'s grid, in its letters', left().style.width === '890px' && left().style.fontSize === '15px'
+    check('on the terminal\'s grid, in its letters', left().style.width === '880px' && left().style.fontSize === '15px'
       && left().style.getPropertyValue('--at-cell-h') === '20px', [left().style.width, left().style.fontSize]);
     check('the left says how much is above it', note('left') === '446 lines above' && note('right') === '', [note('left'), note('right')]);
     // Under the left's sheet, the line the right begins with.
@@ -600,7 +604,7 @@ async function run() {
       const cell = (found) => (found ? `${found.row}:${found.col}` : 'none');
       check('a pointer on a drawn row is on a cell of the buffer', cell(at(left().children[4], 25)) === '450:2' && cell(at(right().children[0], 0)) === '493:0',
         [cell(at(left().children[4], 25)), cell(at(right().children[0], 0))]);
-      check('past the grid\'s last column it is on none', cell(at(left().children[4], 89 * 10 + 5)) === 'none');
+      check('past the grid\'s last column it is on none', cell(at(left().children[4], 88 * 10 + 5)) === 'none');
       check('nor is one on the terminal itself, on the air round the rows, or on the line carried over', cell(at(container, 20)) === 'none'
         && cell(at(sideOf(wide, 'left').querySelector('.at-terminal-body'), 20)) === 'none' && cell(at(carry().firstChild, 61)) === 'none');
 
@@ -778,15 +782,16 @@ async function run() {
     check('the terminal going home is told, and no row has a place', undocks === 1 && dock.rowBox(450) === null, undocks);
     dock.release();
 
-    // A view with too little either side of a column in its middle: 1400
-    // wide leaves 349 a side, 31 columns of 10. The right has what the
-    // column leaves: 698, 66 columns.
-    const narrow = viewOf(1400);
+    // A view with too little for a column in its middle: 1200 wide, two
+    // sides at their least (401, 36 columns of 10) would leave the column
+    // 398, under its least share of 702. The column goes to the left at its
+    // measure, and the right has what it leaves: 498, 45 columns.
+    const narrow = viewOf(1200);
     terminal.resizes.length = 0;
     dock.dock(narrow.slot, { column: narrow.column });
-    check('too little either side: the right side alone', sidesIn(narrow).length === 1 && !!sideOf(narrow, 'right')
-      && Math.floor((349 - CHROME) / CELL.width) < MIN_COLS, sidesIn(narrow).length);
-    check('with what the column leaves', terminal.resizes.join() === '66x42' && widths(narrow) === '0px,693px', [terminal.resizes, widths(narrow)]);
+    check('too little for the column between: the right side alone', sidesIn(narrow).length === 1 && !!sideOf(narrow, 'right')
+      && 1200 - 2 * 401 < Math.ceil(702 * PAGE_LEAST), sidesIn(narrow).length);
+    check('with what the column leaves', terminal.resizes.join() === '45x42' && widths(narrow) === '0px,491px', [terminal.resizes, widths(narrow)]);
     {
       const pane = sideOf(narrow, 'right').querySelector('.at-terminal-text');
       check('all that is above the terminal is drawn over it', pane.children.length === 7 && text(pane, 0) === 'row 493');
@@ -795,12 +800,15 @@ async function run() {
     dock.undock();
     dock.release();
 
-    // The least both sides are used at: 1488 wide leaves 393 a side, 36
-    // columns.
-    const least = viewOf(1488);
+    // The least both sides are used at: 1238 wide leaves the column 436,
+    // its least share of 702, between two sides of 401, 36 columns.
+    const least = viewOf(1238);
     terminal.resizes.length = 0;
     dock.dock(least.slot, { column: least.column });
-    check('from the least a CLI reads at, both sides', sidesIn(least).length === 2 && terminal.resizes.join() === `${MIN_COLS}x42`, terminal.resizes);
+    const leastOf = () => least.host.style.getPropertyValue('--at-page-least');
+    check('from the least a CLI reads at, both sides', sidesIn(least).length === 2 && terminal.resizes.join() === `${MIN_COLS}x42`
+      && widths(least) === '401px,401px', [terminal.resizes, widths(least)]);
+    check('and the column held to what it was narrowed to', leastOf() === '436px', leastOf());
 
     // The view's size changes under it (another display, a new resolution):
     // the sides are laid out for the size it has now.
@@ -812,19 +820,24 @@ async function run() {
     };
     terminal.resizes.length = 0;
     await resizeTo(1900);
-    check('a view grown wider has wider sides, and the grid their width', terminal.resizes.join() === '56x42'
-      && sidesIn(least).length === 2 && sideOf(least, 'left').style.width === '593px' && widths(least) === '593px,593px',
+    check('a view grown wider has wider sides, and the grid their width', terminal.resizes.join() === '55x42'
+      && sidesIn(least).length === 2 && sideOf(least, 'left').style.width === '591px' && widths(least) === '591px,591px',
       [terminal.resizes, widths(least)]);
+    check('the column at its measure, held to no less than a column beside one side', leastOf() === '600px', leastOf());
     check('with the rows above the terminal on them', text(sideOf(least, 'right').querySelector('.at-terminal-text'), -1) === 'row 499');
     terminal.resizes.length = 0;
     await resizeTo(1400);
-    check('one grown narrow keeps the right alone, the terminal still in it', terminal.resizes.join() === '66x42'
-      && sidesIn(least).length === 1 && least.slot.contains(container) && widths(least) === '0px,693px', [terminal.resizes, widths(least)]);
+    check('one grown narrower keeps both sides at their least, the column narrowed between them', terminal.resizes.join() === `${MIN_COLS}x42`
+      && sidesIn(least).length === 2 && widths(least) === '401px,401px' && leastOf() === '598px', [terminal.resizes, widths(least), leastOf()]);
+    terminal.resizes.length = 0;
+    await resizeTo(1200);
+    check('one grown narrow keeps the right alone, the terminal still in it', terminal.resizes.join() === '45x42'
+      && sidesIn(least).length === 1 && least.slot.contains(container) && widths(least) === '0px,491px', [terminal.resizes, widths(least)]);
     terminal.resizes.length = 0;
     window.dispatchEvent(new dom.window.Event('resize'));
     await sleep(320);
     check('a size that changes nothing costs nothing', terminal.resizes.length === 0, terminal.resizes);
-    await resizeTo(1400, 900);
+    await resizeTo(1200, 900);
     check('a shorter view has fewer rows a side, and the grid its own still', terminal.resizes.length === 0
       && sideOf(least, 'right').querySelector('.at-terminal-text').children.length === 1, terminal.resizes);
     await resizeTo(900);
@@ -841,7 +854,7 @@ async function run() {
     const small = viewOf(1050);
     terminal.resizes.length = 0;
     dock.dock(small.slot, { column: small.column });
-    check('a small screen gives the terminal its least', terminal.resizes.join() === `${MIN_COLS}x42` && widths(small) === '0px,393px', [terminal.resizes, widths(small)]);
+    check('a small screen gives the terminal its least', terminal.resizes.join() === `${MIN_COLS}x42` && widths(small) === '0px,401px', [terminal.resizes, widths(small)]);
     dock.undock();
     dock.release();
 
@@ -859,13 +872,13 @@ async function run() {
     const view = viewOf(2560);
     const screen = createTerminalDock({ terminal, container, fit: () => {}, covered: () => false, measure: () => CELL });
     screen.reserve(view.slot, { column: view.column });
-    check('room for a view on its way to the screen is planned by what there is to go by', widths(view) === '923px,923px', widths(view));
+    check('room for a view on its way to the screen is planned by what there is to go by', widths(view) === '921px,921px', widths(view));
     screen.undock();
     screen.release();
     const inWindow = createTerminalDock({ terminal, container, fit: () => {}, covered: () => false, measure: () => CELL, fillsWindow: true });
     dom.window.innerWidth = 1500;
     inWindow.reserve(view.slot, { column: view.column });
-    check('room for a view that fills the window is planned for the window\'s width', widths(view) === '393px,393px', widths(view));
+    check('room for a view that fills the window is planned for the window\'s width', widths(view) === '401px,401px', widths(view));
     inWindow.undock();
     inWindow.release();
   }
@@ -873,9 +886,9 @@ async function run() {
   // --- under a table: one side, as wide as the view ---
   {
     check('under a table the terminal has the columns the view\'s width holds',
-      JSON.stringify(planUnder({ width: 1600, cellWidth: 9.63, chrome: CHROME })) === JSON.stringify({ under: true, sides: 1, cols: 162, side: 1600 }),
+      JSON.stringify(planUnder({ width: 1600, cellWidth: 9.63, chrome: CHROME })) === JSON.stringify({ under: true, sides: 1, cols: 161, side: 1600 }),
       planUnder({ width: 1600, cellWidth: 9.63, chrome: CHROME }));
-    check('more than the reading measure a side beside the column stops at', planUnder({ width: 2560, cellWidth: 10, chrome: CHROME }).cols === 252 && MAX_COLS < 252);
+    check('more than the reading measure a side beside the column stops at', planUnder({ width: 2560, cellWidth: 10, chrome: CHROME }).cols === 251 && MAX_COLS < 251);
     check('and none in a view too narrow for a side, or not laid out', planUnder({ width: MIN_COLS * 10 + CHROME - 1, cellWidth: 10, chrome: CHROME }) === null
       && planUnder({ width: 0, cellWidth: 10 }) === null && planUnder({ width: 1600, cellWidth: 0 }) === null);
 
@@ -885,7 +898,7 @@ async function run() {
     const told = (name) => view.host.style.getPropertyValue(name);
     const note = (which) => sideOf(view, which).querySelector('.at-terminal-strip-note').textContent;
     dock.dock(view.slot, { column: view.column });
-    check('beside the column first', dock.isDocked() && sidesIn(view).length === 2 && terminal.resizes.join() === '89x42', terminal.resizes);
+    check('beside the column first', dock.isDocked() && sidesIn(view).length === 2 && terminal.resizes.join() === '88x42', terminal.resizes);
     check('where the left says how much is above', note('left') !== '' && note('right') === '', [note('left'), note('right')]);
     // A table opens over the column: its half of the view holds a sheet 440 high.
     view.host.dataset.sideHeight = '440';
@@ -896,10 +909,10 @@ async function run() {
     check('the view is told the terminal is under it, and no longer beside it', told('--at-terminal-under') === '1fr'
       && told('--at-terminal-left') === '' && told('--at-terminal-right') === '' && told('--at-terminal-top') === '0px',
       [told('--at-terminal-under'), widths(view), told('--at-terminal-top')]);
-    check('one change of width: the view\'s, as tall as it was', terminal.resizes.join() === '89x42,252x42', terminal.resizes);
+    check('one change of width: the view\'s, as tall as it was', terminal.resizes.join() === '88x42,251x42', terminal.resizes);
     // (440 - 16 - 10) / 20: 20 of the terminal's 42 rows through the window.
     check('its window is the last of its rows, the view\'s width across', windowIn(view).style.height === `${20 * CELL.height}px`
-      && windowIn(view).style.width === `${252 * CELL.width + 10}px` && container.style.height === `${42 * CELL.height}px`,
+      && windowIn(view).style.width === `${251 * CELL.width + 18}px` && container.style.height === `${42 * CELL.height}px`,
       [windowIn(view).style.height, windowIn(view).style.width, container.style.height]);
     check('with no rows drawn over it', sideOf(view, 'right').querySelector('.at-terminal-text').children.length === 0);
     check('and the keyboard still in it', document.activeElement === textarea && dock.hasFocus());
@@ -908,10 +921,10 @@ async function run() {
     // The table closes: the column again.
     view.host.dataset.sideHeight = '1020';
     check('laid out for the column again', dock.dock(view.slot, { column: view.column }) === true && sidesIn(view).length === 2
-      && !sideOf(view, 'right').classList.contains('under') && sideOf(view, 'right').style.width === '923px', sidesIn(view).map((el) => el.className));
-    check('the view is told so', widths(view) === '923px,923px' && told('--at-terminal-under') === '' && told('--at-terminal-top') === '',
+      && !sideOf(view, 'right').classList.contains('under') && sideOf(view, 'right').style.width === '921px', sidesIn(view).map((el) => el.className));
+    check('the view is told so', widths(view) === '921px,921px' && told('--at-terminal-under') === '' && told('--at-terminal-top') === '',
       [widths(view), told('--at-terminal-under'), told('--at-terminal-top')]);
-    check('one change of width back', terminal.resizes.join() === '89x42,252x42,89x42', terminal.resizes);
+    check('one change of width back', terminal.resizes.join() === '88x42,251x42,88x42', terminal.resizes);
     check('and the left says how much is above again, the right nothing', note('left') !== '' && note('right') === '', [note('left'), note('right')]);
     // A table opened first, from the pages.
     dock.undock();

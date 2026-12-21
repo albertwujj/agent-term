@@ -55,7 +55,7 @@ function ensureStyles() {
       display: grid;
       grid-template-columns:
         minmax(0, var(--at-terminal-left, 0px))
-        minmax(min(100%, 600px), 1fr)
+        minmax(min(100%, var(--at-page-least, 600px)), 1fr)
         minmax(0, var(--at-terminal-right, 0px));
       grid-template-rows: minmax(0, 1fr) auto;
     }

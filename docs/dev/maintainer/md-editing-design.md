@@ -1914,7 +1914,10 @@ the order of what it does:
 - *Fewer lines and tones.* The words at a side's top had a strip of their
   own tone with a rule under it, which made four bands across the screen's
   top with the page's; they are on the side's surface now. The rule xterm
-  draws down its scrollbar's strip is not shown.
+  draws down its scrollbar's strip is not shown, and the strip is 8 pixels
+  clear of the rows (`GAP`), so a scrollbar that comes is in the margin
+  and not against the letters: with the 2 past it, the right margin is the
+  left's 20. Until 2026-12-21 it was against them.
 
 A lighter bold was not to be had: the terminal's face here is Menlo, which
 has a regular and a bold and nothing between, so a weight of 600 is drawn
@@ -1928,18 +1931,39 @@ terminal's 16-pixel face, a cell 9.63 by 19):
 
 | what | rule | 1024×665 | 1280×720 | 1440×900 | 1600×900 | 1920×1080 | 2560×1440 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| sides | both when each holds 36 columns beside a column in the middle; else the right alone, the column at the left | right | right | right | both | both | both |
-| columns | what a side holds, to 100 (`MAX_COLS`) | 36 | 56 | 73 | 43 | 59 | 92 |
+| sides | both when each holds 36 columns and the column between them 62% of its measure; else the right alone, the column at the left | right | both | both | both | both | both |
+| columns | what a side holds, to 100 (`MAX_COLS`); 36 while the column is under its measure | 36 | 36 | 36 | 42 | 58 | 92 |
+| column | its sheet: its measure, 680, or what the sides leave it | 614 | 482 | 642 | 680 | 680 | 680 |
 | rows, right | what fits on its sheet, with their air | 28 | 31 | 40 | 40 | 50 | 69 |
-| rows, left | two fewer: its sheet stops short for the line carried under it | | | | 38 | 48 | 67 |
+| rows, left | two fewer: its sheet stops short for the line carried under it | | 29 | 38 | 38 | 48 | 67 |
 
-The document's own measure is not touched where the screen allows: the
-column is the width it is on the pages (about 77 characters of its
-17-pixel face), in its own type, and now the whole height. Only a screen
-that could not give the terminal 36 columns beside it narrows the column,
-down to 600 pixels with its scrollbar (`PAGE_MIN`); a screen with no room
-for both (under about 970 points across) shows the column alone and leaves
-the terminal at home. The terminal keeps its own type size. The grid is one
+The column stays in the middle wherever it can. A page read in the middle
+of the screen, where the eye rests, is what the view is for; at the
+screen's left it reads as a pane beside the terminal, and draws the eye
+off it. So the two sides at their least come before the column's measure.
+Where both have 36 columns and the column between them keeps 62% of its
+measure or more (`PAGE_LEAST`: some 50 characters a line, in the 45 to 75
+that prose is read at; Dyson and Kipping's readers found 55 the easiest of
+the lengths they read), the column has the rest, up to its measure, and
+the sides have what is past that, to 100 columns. Its measure is the
+width it is on the pages, about 77 characters of its 17-pixel face; its
+margins are a share of its sheet, 48 pixels at its measure, so a narrower
+sheet keeps its shape. That is from about 1210 points across: 1280 by 720
+reads about 55 characters a line, 1440 by 900 about 70, and the measure is
+whole from about 1480. Under 1210 the column is at the left at its
+measure and the right side has the rest, narrowing the column for the
+terminal's 36 columns only down to 600 pixels with its scrollbar
+(`PAGE_MIN`); a screen with no room for both (under about 990 points
+across) shows the column alone and leaves the terminal at home. Neither
+surface's type changes with the screen: a narrower column holds fewer
+words a line, and its lines break at other words than on the pages,
+which nothing depends on. The terminal's letters are a little larger than
+the page's (its x-height 8.75 pixels to the page's 8.2), as code is set
+larger than the prose around it: a CLI's lines are read a character at a
+time, a page's a phrase at a time. Until 2026-12-21 the column kept its
+measure wherever the right side could have 36 columns beside it, so a
+screen under about 1460 points across, which is most laptops at a larger
+text size and Windows at 125 to 150%, had the column at the left. The grid is one
 width on both sides, since they are one buffer. Thirty-six columns is the
 least a side is used at: Claude Code lays the last screen of its
 transcript out again at the width it is given (a reply written at 164
@@ -1947,7 +1971,14 @@ columns reads as wrapped prose at 42, its table as a list, and both are a
 table again at 164), so what is being read on a narrow side is a narrow
 page and not a broken one; under that a line holds a few words. What has
 scrolled above that screen stays as it was printed ("A thread is talked
-over in the terminal" has the measurement). A side is as wide as its columns need, to the pixel, and the
+over in the terminal" has the measurement). Measured on 2026-12-21 with
+Claude Code 2.1.353 (Haiku) asked to edit a spec, at 1280 by 720 and
+1600 by 900 (36 and 42 columns): its replies read as wrapped prose at both;
+a table was a list or a narrow boxed table at 36 and a boxed table at 42;
+a diff is the narrow thing at either, its code broken inside words, about
+30 characters a line in the permission prompt and 22 in the transcript at
+36, 36 and 27 at 42. Neither Claude Code nor Codex documents a least
+width. A side is as wide as its columns need, to the pixel, and the
 document has the rest. If the view's size changes under the docked terminal
 (another display, a new resolution), the sides are laid out again for the
 size it has (`arrange`), which costs the grid a change of width only if its
@@ -2139,8 +2170,8 @@ left in the band without its terminal.
 in `src/terminal-dock.js`), where a view on its way to the screen is
 planned by the screen's, and the terminal is docked at once, since the
 view already has its size. A window narrower than the screen has the
-sides that fit it by the same rules: both from about 1462 points across,
-the right alone under that, none under about 970.
+sides that fit it by the same rules: both from about 1210 points across,
+the right alone under that, none under about 990.
 
 **A view begins under the session's bar** (`--at-view-top`, `index.html`).
 At first it covered the whole window, the bar at its top included, and in

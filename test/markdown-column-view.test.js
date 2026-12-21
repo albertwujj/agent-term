@@ -709,7 +709,7 @@ async function run() {
     check('the column has the terminal beside it', inColumn() && !!slot() && slot().contains(terminalEl) && terminalDock.isDocked());
     check('a side each side of it', slot().querySelectorAll('.at-terminal-side').length === 2
       && host().style.getPropertyValue('--at-terminal-right') === host().style.getPropertyValue('--at-terminal-left')
-      && host().style.getPropertyValue('--at-terminal-right') === '833px', host().style.getPropertyValue('--at-terminal-right'));
+      && host().style.getPropertyValue('--at-terminal-right') === '841px', host().style.getPropertyValue('--at-terminal-right'));
     check('above the view\'s bar', slot().nextElementSibling === document.querySelector('.md-full-view-bar'));
     let did = asked();
     check('at a reading width, as tall as it was', did[0] === '100x24' && did[1] === 0, did);
@@ -758,10 +758,10 @@ async function run() {
       && host().style.getPropertyValue('--at-terminal-right') === '' && host().style.getPropertyValue('--at-terminal-left') === '',
       [slot().querySelectorAll('.at-terminal-side').length, host().style.getPropertyValue('--at-terminal-under')]);
     did = asked();
-    check('at the view\'s whole width, as tall as it was: one change of width', terminalDock.isHeld() && did[0] === '295x24' && did[1] === 0, did);
+    check('at the view\'s whole width, as tall as it was: one change of width', terminalDock.isHeld() && did[0] === '294x24' && did[1] === 0, did);
     await esc();
     check('and the column has it beside it again', inColumn() && slot().contains(terminalEl) && terminalDock.isDocked()
-      && !slot().querySelector('.at-terminal-side.under') && host().style.getPropertyValue('--at-terminal-right') === '833px'
+      && !slot().querySelector('.at-terminal-side.under') && host().style.getPropertyValue('--at-terminal-right') === '841px'
       && host().style.getPropertyValue('--at-terminal-under') === '');
     did = asked();
     check('at the reading width again: one change back', did[0] === '100x24' && did[1] === 0, did);
@@ -810,7 +810,7 @@ async function run() {
     await sleep(20);
     did = asked();
     check('a table from the pages has the terminal under it, at the view\'s width', inTable() && slot().contains(terminalEl)
-      && !!slot().querySelector('.at-terminal-side.under') && did[0] === '295x24', did);
+      && !!slot().querySelector('.at-terminal-side.under') && did[0] === '294x24', did);
     await esc();
     did = asked();
     check('and Esc leaves it for the column, the terminal beside it', !inTable() && inColumn() && slot().contains(terminalEl)
