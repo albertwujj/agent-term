@@ -45,6 +45,7 @@ const FOLLOWING_VIEW_MS = 1200;
 // while anything owns the screen; the image viewer's panel carries it too.
 const SURFACE_CLASS = 'at-fullscreen-surface';
 const { raiseAll } = require('./top-layer');
+const { PAGE_LEAST, PAGE_WIDTH } = require('./terminal-dock');
 const MOD_CLICK = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || '') ? '\u2318-click' : 'Ctrl-click';
 // What the reader is told each view is, on every button that goes to it:
 // the document's two pages side by side, the document in one column with
@@ -356,14 +357,14 @@ function ensureStyles() {
        sides in the slot and says how wide they are): three columns over the
        bar, the document's between the terminal's. Before the terminal comes,
        and on a screen with no room for it, the document has all three. The
-       document's keeps its least width while the window is still on its way
-       to the screen the sides were counted for (the dock says what that
-       is, --at-page-least). */
+       document's keeps its least width (src/terminal-dock.js, PAGE_LEAST)
+       while the window is still on its way to the screen the sides were
+       counted for. */
     .md-viewer-scroll.${VIEW_CLASS}.${COLUMN_CLASS} {
       display: grid;
       grid-template-columns:
         minmax(0, var(--at-terminal-left, 0px))
-        minmax(min(100%, var(--at-page-least, 600px)), 1fr)
+        minmax(min(100%, ${Math.ceil(PAGE_WIDTH * PAGE_LEAST)}px), 1fr)
         minmax(0, var(--at-terminal-right, 0px));
       grid-template-rows: minmax(0, 1fr) auto;
     }

@@ -26,7 +26,7 @@ const {
   bindViewBar, viewBarHint,
 } = require('./full-view');
 const { raiseAll } = require('./top-layer');
-const { PAGE_WIDTH } = require('./terminal-dock');
+const { PAGE_LEAST, PAGE_WIDTH } = require('./terminal-dock');
 
 const CLASS = 'web-column-view';
 // What the page needs across: what a document's column does with its
@@ -55,7 +55,7 @@ function ensureStyles() {
       display: grid;
       grid-template-columns:
         minmax(0, var(--at-terminal-left, 0px))
-        minmax(min(100%, var(--at-page-least, 600px)), 1fr)
+        minmax(min(100%, ${Math.ceil(PAGE_WIDTH * PAGE_LEAST)}px), 1fr)
         minmax(0, var(--at-terminal-right, 0px));
       grid-template-rows: minmax(0, 1fr) auto;
     }

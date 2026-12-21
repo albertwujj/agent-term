@@ -22,7 +22,7 @@ global.requestAnimationFrame = dom.window.requestAnimationFrame = (cb) => setTim
 global.cancelAnimationFrame = dom.window.cancelAnimationFrame = (id) => clearTimeout(id);
 
 const {
-  createTerminalDock, planSides, planUnder, emptyRowsBelow, MAX_COLS, MIN_COLS, PAGE_LEAST, PAGE_MIN,
+  createTerminalDock, planSides, planUnder, emptyRowsBelow, MAX_COLS, MIN_COLS, PAGE_LEAST,
 } = require('../src/terminal-dock');
 
 let passed = 0;
@@ -124,13 +124,18 @@ async function run() {
     check('the column at its measure, the sides the rest', at(plan(1920)) === 720 && at(plan(1600)) === 708, [at(plan(1920)), at(plan(1600))]);
     check('a wide one at the reading measure, and no wider', plan(3200).cols === MAX_COLS && plan(3200).sides === 2, of(plan(3200)));
     check('from the least a CLI reads at, beside the column at its measure', of(plan(1478)) === `2:${MIN_COLS}:388` && at(plan(1478)) === 702, of(plan(1478)));
+    const empty = (p) => p && p.empty;
     check('a laptop keeps the column in the middle, narrowed for the sides\' least',
-      of(plan(1440)) === `2:${MIN_COLS}:388` && at(plan(1440)) === 664 && of(plan(1280)) === `2:${MIN_COLS}:388` && at(plan(1280)) === 504,
-      [of(plan(1440)), at(plan(1440)), of(plan(1280)), at(plan(1280))]);
-    check('down to its least share of the measure', of(plan(1212)) === `2:${MIN_COLS}:388` && at(plan(1212)) === Math.ceil(702 * PAGE_LEAST), at(plan(1212)));
-    check('under it, the column at the left at its measure and one side with the rest', of(plan(1211)) === '1:48:504' && at(plan(1211)) === 707, of(plan(1211)));
-    check('a small screen narrows the column for the terminal\'s least', of(plan(1024)) === `1:${MIN_COLS}:388` && 1024 - 388 >= PAGE_MIN, of(plan(1024)));
-    check('and one with no room for both has none', plan(987) === null && plan(960) === null && plan(600) === null && of(plan(988)) === `1:${MIN_COLS}:388`);
+      of(plan(1440)) === `2:${MIN_COLS}:388` && at(plan(1440)) === 664 && empty(plan(1440)) === 0, [of(plan(1440)), at(plan(1440))]);
+    check('down to its least share of the measure', of(plan(1387)) === `2:${MIN_COLS}:388` && at(plan(1387)) === Math.ceil(702 * PAGE_LEAST), at(plan(1387)));
+    check('under it, the right alone at its least, the column at its measure, the rest empty at the left',
+      of(plan(1386)) === `1:${MIN_COLS}:388` && at(plan(1386)) === 702 && empty(plan(1386)) === 296
+      && of(plan(1280)) === `1:${MIN_COLS}:388` && at(plan(1280)) === 702 && empty(plan(1280)) === 190,
+      [of(plan(1386)), empty(plan(1386)), of(plan(1280)), empty(plan(1280))]);
+    check('a small screen narrows the column for the terminal\'s least, nothing left empty',
+      of(plan(1024)) === `1:${MIN_COLS}:388` && at(plan(1024)) === 636 && empty(plan(1024)) === 0, of(plan(1024)));
+    check('down to the same least share of its measure', of(plan(999)) === `1:${MIN_COLS}:388` && at(plan(999)) === Math.ceil(702 * PAGE_LEAST), at(plan(999)));
+    check('and one with no room for both has none', plan(998) === null && plan(960) === null && plan(600) === null);
     check('a larger text size counts the same screen in fewer columns', of(plan(1600, 12)) === `2:${MIN_COLS}:473` && at(plan(1600, 12)) === 654, of(plan(1600, 12)));
     check('nothing to measure, nothing planned', plan(0) === null && planSides({ width: 1600, page: 702, cellWidth: 0 }) === null);
   }
@@ -268,12 +273,12 @@ async function run() {
     const third = viewOf(1200);
     dock.hold();
     dock.dock(third.slot, { column: third.column });
-    check('a narrower view gives it what the column leaves', terminal.resizes[2] === '45x42', terminal.resizes);
+    check('a narrower view gives it its least', terminal.resizes[2] === `${MIN_COLS}x42`, terminal.resizes);
     dock.undock();
     check('undocked, the view still holds it', dock.isHeld() && fits === 1);
     dock.release();
     check('released in sight, it is fitted at once', !dock.isHeld() && fits === 2, fits);
-    check('and has its grid back', terminal.resizes.join() === '88x42,154x42,45x42,154x42', terminal.resizes);
+    check('and has its grid back', terminal.resizes.join() === '88x42,154x42,36x42,154x42', terminal.resizes);
 
     // The window came back another size: the grid is the fit's to choose.
     const fourth = viewOf(1200);
@@ -784,14 +789,16 @@ async function run() {
 
     // A view with too little for a column in its middle: 1200 wide, two
     // sides at their least (401, 36 columns of 10) would leave the column
-    // 398, under its least share of 702. The column goes to the left at its
-    // measure, and the right has what it leaves: 498, 45 columns.
+    // 398, under its least share of 702. The right has its least, the
+    // column its measure beside it, and the 97 left over are empty at the
+    // left, so the column is as near the middle as it can be.
     const narrow = viewOf(1200);
     terminal.resizes.length = 0;
     dock.dock(narrow.slot, { column: narrow.column });
     check('too little for the column between: the right side alone', sidesIn(narrow).length === 1 && !!sideOf(narrow, 'right')
       && 1200 - 2 * 401 < Math.ceil(702 * PAGE_LEAST), sidesIn(narrow).length);
-    check('with what the column leaves', terminal.resizes.join() === '45x42' && widths(narrow) === '0px,491px', [terminal.resizes, widths(narrow)]);
+    check('at its least, the rest empty at the left', terminal.resizes.join() === `${MIN_COLS}x42` && widths(narrow) === '97px,401px',
+      [terminal.resizes, widths(narrow)]);
     {
       const pane = sideOf(narrow, 'right').querySelector('.at-terminal-text');
       check('all that is above the terminal is drawn over it', pane.children.length === 7 && text(pane, 0) === 'row 493');
@@ -800,15 +807,13 @@ async function run() {
     dock.undock();
     dock.release();
 
-    // The least both sides are used at: 1238 wide leaves the column 436,
+    // The least both sides are used at: 1413 wide leaves the column 611,
     // its least share of 702, between two sides of 401, 36 columns.
-    const least = viewOf(1238);
+    const least = viewOf(1413);
     terminal.resizes.length = 0;
     dock.dock(least.slot, { column: least.column });
-    const leastOf = () => least.host.style.getPropertyValue('--at-page-least');
     check('from the least a CLI reads at, both sides', sidesIn(least).length === 2 && terminal.resizes.join() === `${MIN_COLS}x42`
       && widths(least) === '401px,401px', [terminal.resizes, widths(least)]);
-    check('and the column held to what it was narrowed to', leastOf() === '436px', leastOf());
 
     // The view's size changes under it (another display, a new resolution):
     // the sides are laid out for the size it has now.
@@ -823,16 +828,15 @@ async function run() {
     check('a view grown wider has wider sides, and the grid their width', terminal.resizes.join() === '55x42'
       && sidesIn(least).length === 2 && sideOf(least, 'left').style.width === '591px' && widths(least) === '591px,591px',
       [terminal.resizes, widths(least)]);
-    check('the column at its measure, held to no less than a column beside one side', leastOf() === '600px', leastOf());
     check('with the rows above the terminal on them', text(sideOf(least, 'right').querySelector('.at-terminal-text'), -1) === 'row 499');
     terminal.resizes.length = 0;
-    await resizeTo(1400);
+    await resizeTo(1440);
     check('one grown narrower keeps both sides at their least, the column narrowed between them', terminal.resizes.join() === `${MIN_COLS}x42`
-      && sidesIn(least).length === 2 && widths(least) === '401px,401px' && leastOf() === '598px', [terminal.resizes, widths(least), leastOf()]);
+      && sidesIn(least).length === 2 && widths(least) === '401px,401px', [terminal.resizes, widths(least)]);
     terminal.resizes.length = 0;
     await resizeTo(1200);
-    check('one grown narrow keeps the right alone, the terminal still in it', terminal.resizes.join() === '45x42'
-      && sidesIn(least).length === 1 && least.slot.contains(container) && widths(least) === '0px,491px', [terminal.resizes, widths(least)]);
+    check('one grown narrow keeps the right alone, the terminal still in it', terminal.resizes.length === 0
+      && sidesIn(least).length === 1 && least.slot.contains(container) && widths(least) === '97px,401px', [terminal.resizes, widths(least)]);
     terminal.resizes.length = 0;
     window.dispatchEvent(new dom.window.Event('resize'));
     await sleep(320);

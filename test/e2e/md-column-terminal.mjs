@@ -19,8 +19,9 @@
 //
 // A laptop's screen keeps the column in its middle, narrowed, its margins
 // with it, between the two sides at the least a CLI reads at; one with too
-// little for that has the column at its left and the terminal at its
-// right; one with no room for both has the column alone. A table alone has the terminal under it, as
+// little for that has the terminal at its right at that least, and the
+// column at its measure as near the middle as that leaves it, the rest
+// empty at its left; one with no room for both has the column alone. A table alone has the terminal under it, as
 // wide as the view, each with half of it; the table is left for the column.
 // The terminal's size is asked to change once on the way in and once when
 // the terminal is next in sight, its height never: read here off the pty's
@@ -70,7 +71,8 @@ try {
   await page.waitForTimeout(1200);
   if (await page.locator('.at-picker-overlay').count()) await page.keyboard.press('Escape');
   // A screen with too little for a column in its middle between the
-  // terminal's two sides: the column at the left, the terminal at the right.
+  // terminal's two sides: the terminal at the right, the column beside it,
+  // the rest empty at the left.
   await page.setViewportSize({ width: 1180, height: 900 });
   await app.evaluate(({ ipcMain }, [doc, source]) => {
     globalThis.__doc = { source, mtimeMs: 1 };
@@ -376,7 +378,8 @@ try {
       assert.ok(Math.abs((v.article.left + v.article.right) / 2 - v.width / 2) <= 1.5, `${label}: the column is in the middle of the screen`);
       assert.ok(v.pane.width >= Math.ceil(PAGE_WIDTH * PAGE_LEAST) - 1, `${label}: narrowed no further than its least: ${v.pane.width}`);
     } else {
-      assert.ok(v.pane.left === 0, `${label}: the document has the screen's left`);
+      const empty = Math.max(0, v.width - v.right.box.width - PAGE_WIDTH);
+      assert.ok(Math.abs(v.pane.left - empty) <= 1, `${label}: the document as near the middle as the terminal leaves it: ${v.pane.left} / ${empty}`);
     }
   };
 
@@ -439,7 +442,7 @@ try {
   laidOut(d, cell, home.rows, 'at the right');
   const sideCols = Number((await resizes())[0].split('x')[0]);
   assert.deepEqual(await resizes(), [`${sideCols}x${home.rows}`], 'one resize: narrower, and as tall');
-  assert.ok(sideCols >= 36 && sideCols <= 100 && sideCols < home.cols, `with what the column leaves: ${sideCols}`);
+  assert.equal(sideCols, MIN_COLS, `at its least: ${sideCols}`);
   assert.ok(Math.abs(d.screen.height - home.rows * cell) < 1 && d.screen.top <= d.rows.top + 1 && d.screen.bottom >= d.rows.bottom - 1,
     `a terminal as tall as it was, through its window: ${JSON.stringify([d.screen, d.rows])}`);
   assert.ok(Math.abs(d.screen.top - d.rows.top) <= 1, 'a screen the shell has barely begun shows from its top, where the prompt is');
@@ -981,7 +984,7 @@ try {
   // the size it had.
   await toggleChord();
   await page.waitForFunction(() => !document.querySelector('.vb-shell.vb-md.open'));
-  for (const [width, height, sides] of [[940, 700, 0], [1180, 720, 1], [1280, 720, 2], [1440, 900, 2], [1600, 900, 2], [1920, 1080, 2]]) {
+  for (const [width, height, sides] of [[940, 700, 0], [1180, 720, 1], [1280, 720, 1], [1366, 768, 1], [1440, 900, 2], [1600, 900, 2], [1920, 1080, 2]]) {
     const label = `${width}x${height}`;
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(1000);
@@ -1011,7 +1014,7 @@ try {
       const cols = Number(sent[0].split('x')[0]);
       assert.equal(sent[0], `${cols}x${sized.rows}`, `${label}: as tall as it was`);
       assert.ok(cols >= MIN_COLS && cols <= 100 && cols < sized.cols, `${label}: at a width a CLI reads at: ${cols}`);
-      if (width <= 1440) assert.equal(cols, sides === 2 ? MIN_COLS : cols, `${label}: both sides at their least, the column the rest`);
+      if (width <= 1440) assert.equal(cols, MIN_COLS, `${label}: the terminal at its least, the column the rest`);
       assert.ok(Math.abs(w.rows.width - 18 - cols * (w.screen.width / cols)) <= 2 && w.right.box.width - w.rows.width <= 24,
         `${label}: a side is as wide as its columns need: ${JSON.stringify([w.right.box.width, w.rows.width])}`);
     }

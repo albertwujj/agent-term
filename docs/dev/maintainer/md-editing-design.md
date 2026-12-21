@@ -1931,31 +1931,57 @@ terminal's 16-pixel face, a cell 9.63 by 19):
 
 | what | rule | 1024×665 | 1280×720 | 1440×900 | 1600×900 | 1920×1080 | 2560×1440 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| sides | both when each holds 36 columns and the column between them 62% of its measure; else the right alone, the column at the left | right | both | both | both | both | both |
+| sides | both when each holds 36 columns and the column between them 66 characters; else the right alone at 36 | right | right | both | both | both | both |
 | columns | what a side holds, to 100 (`MAX_COLS`); 36 while the column is under its measure | 36 | 36 | 36 | 42 | 58 | 92 |
-| column | its sheet: its measure, 680, or what the sides leave it | 614 | 482 | 642 | 680 | 680 | 680 |
+| column | its sheet: its measure, 680, or what the sides leave it | 614 | 680 | 642 | 680 | 680 | 680 |
+| empty, left | what the right alone and the column at its measure leave over | 0 | 190 | | | | |
 | rows, right | what fits on its sheet, with their air | 28 | 31 | 40 | 40 | 50 | 69 |
-| rows, left | two fewer: its sheet stops short for the line carried under it | | 29 | 38 | 38 | 48 | 67 |
+| rows, left | two fewer: its sheet stops short for the line carried under it | | | 38 | 38 | 48 | 67 |
 
-The column stays in the middle wherever it can. A page read in the middle
-of the screen, where the eye rests, is what the view is for; at the
-screen's left it reads as a pane beside the terminal, and draws the eye
-off it. So the two sides at their least come before the column's measure.
-Where both have 36 columns and the column between them keeps 62% of its
-measure or more (`PAGE_LEAST`: some 50 characters a line, in the 45 to 75
-that prose is read at; Dyson and Kipping's readers found 55 the easiest of
-the lengths they read), the column has the rest, up to its measure, and
-the sides have what is past that, to 100 columns. Its measure is the
-width it is on the pages, about 77 characters of its 17-pixel face; its
-margins are a share of its sheet, 48 pixels at its measure, so a narrower
-sheet keeps its shape. That is from about 1210 points across: 1280 by 720
-reads about 55 characters a line, 1440 by 900 about 70, and the measure is
-whole from about 1480. Under 1210 the column is at the left at its
-measure and the right side has the rest, narrowing the column for the
-terminal's 36 columns only down to 600 pixels with its scrollbar
-(`PAGE_MIN`); a screen with no room for both (under about 990 points
-across) shows the column alone and leaves the terminal at home. Neither
-surface's type changes with the screen: a narrower column holds fewer
+The widths come from two limits and an order. The limits: the column's
+line is 66 to 77 characters, from 87% of its measure (`PAGE_LEAST`) to its
+measure, which is the width it is on the pages (702 pixels with its
+scrollbar's strips, about 77 characters of its 17-pixel face); and a side
+is 36 to 100 columns (`MIN_COLS`, `MAX_COLS`). The order, for a view of a
+given width:
+
+1. Both sides, the column in the middle, where both sides have 36 columns
+   and the column 66 characters. The column has what there is up to its
+   measure, and the two sides share the rest evenly, in whole columns, to
+   100.
+2. Else the right side alone at 36 columns, and the column what there is
+   up to its measure, beside it. What is left over is empty, at the left,
+   which brings the column as near the middle as it can be.
+3. Else no terminal: the column alone.
+
+What rounding leaves, and what is past two sides of 100 columns, is the
+frame's, round the column's sheet, which is never wider than its measure.
+The two sides are one width, since they are one terminal's buffer, and
+that keeps the column in the middle; the column is not sized against
+them.
+
+| points across | the view |
+| --- | --- |
+| under about 1000 | the column alone |
+| about 1000 to 1090 | the right at 36 columns; the column 66 to 77 characters |
+| 1090 to 1387 | the right at 36; the column at 77, with 0 to 296 empty at its left |
+| 1387 to 1478 | both at 36; the column 66 to 77, in the middle |
+| 1478 to 2710 | the column at 77; both sides 36 to 100 |
+| over 2710 | both at 100; the rest the frame's |
+
+The column in the middle is what the view is for: a page read in the
+middle of the screen, where the eye rests. At the screen's left it reads
+as a pane beside the terminal, and draws the eye off it. But not at any
+length of line: the floor was set by eye on 2026-12-21, with the two set
+side by side. Held to 50 characters for a day, the middle read short at
+1280 by 720 (55 a line), and so did 64 at 1366 by 768, against the whole
+line a little off the middle, which read better than was expected: 99
+pixels off it at 1280 by 720, 56 at 1366 by 768. A left side of 36
+columns was little to give up for it. The floor is one in every layout;
+its value was the eye's (66 is also Bringhurst's ideal for a printed
+page, a convention and not a measured one). The column's margins are a
+share of its sheet, 48 pixels at its measure, so a narrower sheet keeps
+its shape. Neither surface's type changes with the screen: a narrower column holds fewer
 words a line, and its lines break at other words than on the pages,
 which nothing depends on. The terminal's letters are a little larger than
 the page's (its x-height 8.75 pixels to the page's 8.2), as code is set
@@ -1963,9 +1989,8 @@ larger than the prose around it: a CLI's lines are read a character at a
 time, a page's a phrase at a time. Until 2026-12-21 the column kept its
 measure wherever the right side could have 36 columns beside it, so a
 screen under about 1460 points across, which is most laptops at a larger
-text size and Windows at 125 to 150%, had the column at the left. The grid is one
-width on both sides, since they are one buffer. Thirty-six columns is the
-least a side is used at: Claude Code lays the last screen of its
+text size and Windows at 125 to 150%, had the column at the left.
+Thirty-six columns is the least a side is used at: Claude Code lays the last screen of its
 transcript out again at the width it is given (a reply written at 164
 columns reads as wrapped prose at 42, its table as a list, and both are a
 table again at 164), so what is being read on a narrow side is a narrow
@@ -2170,8 +2195,8 @@ left in the band without its terminal.
 in `src/terminal-dock.js`), where a view on its way to the screen is
 planned by the screen's, and the terminal is docked at once, since the
 view already has its size. A window narrower than the screen has the
-sides that fit it by the same rules: both from about 1210 points across,
-the right alone under that, none under about 990.
+sides that fit it by the same rules: both from about 1390 points across,
+the right alone under that, none under about 1000.
 
 **A view begins under the session's bar** (`--at-view-top`, `index.html`).
 At first it covered the whole window, the bar at its top included, and in
