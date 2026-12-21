@@ -57,7 +57,7 @@ function ensureStyles() {
         minmax(0, var(--at-terminal-left, 0px))
         minmax(min(100%, ${Math.ceil(PAGE_WIDTH * PAGE_LEAST)}px), 1fr)
         minmax(0, var(--at-terminal-right, 0px));
-      grid-template-rows: minmax(0, 1fr) auto;
+      grid-template-rows: minmax(0, 1fr) minmax(0, var(--at-terminal-under, 0px)) auto;
     }
     .${CLASS}::backdrop { background: none; }
     /* The band's shade at its content's edges is the band's. */
@@ -68,8 +68,11 @@ function ensureStyles() {
       grid-column: 2; grid-row: 1; width: auto; height: auto; min-width: 0; min-height: 0;
       margin: ${FRAME_OVER}px 0 ${FRAME_UNDER}px; background: ${FRAME};
     }
-    .${CLASS} > .md-full-view-bar { grid-column: 1 / -1; grid-row: 2; }
+    .${CLASS} > .md-full-view-bar { grid-column: 1 / -1; grid-row: 3; }
     .${CLASS} > .md-full-view-terminal { display: contents; }
+    /* With no room beside the page, the terminal under it, across the view
+       (src/terminal-dock.js, planUnder). */
+    .${CLASS} > .md-full-view-terminal > .at-terminal-side.under { grid-column: 1 / -1; grid-row: 2; }
     /* The page's own find, over the page. */
     .${CLASS} > .web-find {
       top: ${FRAME_OVER + 8}px; right: calc(var(--at-terminal-right, 0px) + 20px);

@@ -3,7 +3,8 @@
 // page's top lines that the previous spread's right page showed (page turn).
 // A line repeats when it is whole on both pages. Its shade ends between the
 // last repeated line and the first fresh one, and a page that repeats nothing
-// has none. Tables are the case at risk: their text is smaller than the body's,
+// has none. A window too narrow for two pages has one, which turns by itself
+// and shades what it repeats from the page before it the same way. Tables are the case at risk: their text is smaller than the body's,
 // so one repeated table line is shorter than a body line.
 import assert from 'node:assert/strict';
 import { launchElectron } from './electron.mjs';
@@ -129,6 +130,46 @@ try {
   }
   assert.ok(tableRepeats > 0, `some seam repeats table lines only (${seams} seams checked)`);
   console.log(`PASS ${seams} seams shade exactly their repeat, ${tableRepeats} of them repeating table lines`);
+
+  // One page: a window whose two pages would each hold a line shorter than
+  // the least the document is read at.
+  let oneSeams = 0;
+  for (const [width, height] of [[1100, 870], [1100, 700]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(500);
+    const shown = await page.evaluate(() => [...document.querySelectorAll('.vb-shell.vb-md .md-spread-pane')]
+      .filter((pane) => pane.getBoundingClientRect().height > 0).map((pane) => pane.className));
+    assert.deepEqual(shown, ['md-spread-pane primary'], `${width}x${height}: one page`);
+    const box = await page.locator('.vb-shell.vb-md .md-spread-layout').boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + 100);
+    for (let i = 0; i < 24; i++) { await page.mouse.wheel(0, -400); await page.waitForTimeout(120); }
+    await page.waitForTimeout(450);
+    const tops = [];
+    let previous = null;
+    for (let p = 1; p <= 24; p++) {
+      const [current] = await readSpread();
+      tops.push(current.lines[0]?.key);
+      if (previous) {
+        checkSeam(`${width}x${height} page ${p}`, previous, current);
+        oneSeams++;
+      }
+      previous = current;
+      await page.mouse.move(box.x + box.width / 2, box.y + 100);
+      await page.mouse.wheel(0, 400);
+      await page.waitForTimeout(450);
+      const [next] = await readSpread();
+      if (next.lines[0]?.key === current.lines[0]?.key) break; // the last page
+    }
+    assert.ok(tops.length > 3, `${width}x${height}: the document runs for pages (${tops.length})`);
+    // A turn back is the page before.
+    for (let p = tops.length - 2; p >= Math.max(0, tops.length - 4); p--) {
+      await page.mouse.wheel(0, -400);
+      await page.waitForTimeout(450);
+      const [current] = await readSpread();
+      assert.equal(current.lines[0]?.key, tops[p], `${width}x${height}: back to page ${p + 1}`);
+    }
+  }
+  console.log(`PASS one page: ${oneSeams} turns shade exactly their repeat, and a turn back is the page before`);
   assert.deepEqual(errors, []);
 } finally {
   await app.close();

@@ -73,6 +73,10 @@ const MAX_COLS = 100;
 // (its tables become lists); narrower, a line holds a few words.
 const MIN_COLS = 36;
 const MIN_ROWS = 8;
+// The terminal's share under the column, where it has no room beside it:
+// the golden split's minor part, as the band's split view has it
+// (viewer-band.js), to the column's major. Its fr against the column's 1.
+const UNDER_COLUMN = 0.618;
 // The least the document's column is ever narrowed to for the terminal, as
 // a share of its measure: some 66 characters a line, wherever it stands.
 // Narrower, the view gives up something else: the left side, then the
@@ -153,11 +157,11 @@ function ensureStyles() {
       --at-turn-quiet: invert(1) hue-rotate(180deg) brightness(1.03) grayscale(1);
     }
     .at-terminal-side.left { --at-under: calc(${FRAME_UNDER}px + ${LEFT_SHORT + 1} * var(--at-cell-h, 19px)); }
-    /* Under a table: the one side, across the view's whole width
-       (full-view.js gives it the row under the table). Its sheet stops the
-       frame's own measure over the bar: the row more that a side beside
-       the column keeps clear is for the document's sheet beside it, and
-       here it is a row of the terminal's half. */
+    /* Under a table or the column: the one side, across the view's whole
+       width (full-view.js and web-column-view.js give it the row under the
+       page). Its sheet stops the frame's own measure over the bar: the row
+       more that a side beside the column keeps clear is for the document's
+       sheet beside it, and here it is a row of the terminal's own. */
     .at-terminal-side.under { grid-column: 1; border: 0; --at-under: ${FRAME_UNDER}px; }
     /* What a side is, and where its rows are in the terminal: words on the
        side's own surface, with no rule under them. A side is a quiet thing
@@ -337,8 +341,9 @@ function ensureStyles() {
 // the column at its measure beside it, and what is left over empty at the
 // left (empty), which brings the column as near the middle as it can be;
 // with nothing left over, the column narrowed for the terminal's least,
-// down to PAGE_LEAST again; with less than that, null. side: a side's
-// width, to the pixel its columns need; page: what that leaves the column.
+// down to PAGE_LEAST again; with less than that, null, and the terminal
+// goes under the column (planUnder). side: a side's width, to the pixel its
+// columns need; page: what that leaves the column.
 function planSides({ width, page, cellWidth, chrome = 0 }) {
   if (!(width > 0) || !(cellWidth > 0)) return null;
   const colsIn = (room) => Math.min(MAX_COLS, Math.floor((room - chrome) / cellWidth));
@@ -355,13 +360,15 @@ function planSides({ width, page, cellWidth, chrome = 0 }) {
   return { sides: 1, cols: MIN_COLS, side: least, page: width - least - empty, empty };
 }
 
-// The terminal's place under a table, in a view `width` pixels wide: one
-// side from edge to edge, at the columns that width holds. Null where it
-// holds fewer than a side is worth.
-function planUnder({ width, cellWidth, chrome = 0 }) {
+// The terminal's place under a table, or under the column where there is
+// no room beside it, in a view `width` pixels wide: one side from edge to
+// edge, at the columns that width holds, its height the view's in `share`
+// to the view's own 1 (fr). Null where it holds fewer than a side is
+// worth.
+function planUnder({ width, cellWidth, chrome = 0, share = 1 }) {
   if (!(width > 0) || !(cellWidth > 0)) return null;
   const cols = Math.floor((width - chrome) / cellWidth);
-  return cols >= MIN_COLS ? { under: true, sides: 1, cols, side: width } : null;
+  return cols >= MIN_COLS ? { under: true, sides: 1, cols, side: width, share } : null;
 }
 
 // How many rows under the last one with anything on it are empty: a screen
@@ -402,6 +409,9 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
   let sides = null; // { left, right }: left only where the column has both
   let plan = null; // what the view's width gives: planSides, or planUnder
   let under = false; // the view is a table's: the terminal is under it
+  // The view is ready for the terminal (dock), whether or not it has room
+  // for it now: a window that grows gives it the room back.
+  let asked = false;
   let docked = false; // the terminal is in the right side
   let home = null; // where it lives otherwise
   let cell = null;
@@ -443,10 +453,16 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
   };
 
   // The terminal's place in a view `width` wide: beside the document's
-  // column, or under a table.
-  const planFor = (width) => (under
-    ? planUnder({ width, cellWidth: cell.width, chrome: chrome() })
-    : planSides({ width, page: pageRoom(), cellWidth: cell.width, chrome: chrome() }));
+  // column, under it where there is no room beside it, or under a table
+  // (table: the plan is a table's).
+  const planFor = (width) => {
+    const room = { width, cellWidth: cell.width, chrome: chrome() };
+    if (under) {
+      const table = planUnder(room);
+      return table && { ...table, table: true };
+    }
+    return planSides({ ...room, page: pageRoom() }) || planUnder({ ...room, share: UNDER_COLUMN });
+  };
 
   // The terminal's box at home, in whole pixels.
   const boxAtHome = () => `${container.clientWidth}x${container.clientHeight}`;
@@ -657,9 +673,9 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
       if (side.el.parentNode !== slot) slot.appendChild(side.el);
     }
     if (host) {
-      // Under a table: that the terminal has its half of the view.
+      // Under a table or the column: the terminal's share of the view.
       const set = plan.under
-        ? { '--at-terminal-under': '1fr' }
+        ? { '--at-terminal-under': `${plan.share}fr` }
         : {
           // The left's room: its side's, or the empty room that brings the
           // column toward the middle.
@@ -1089,8 +1105,9 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
   function dock(slotEl, { column, page, under: below = false } = {}) {
     // Already there, and laid out as this view has it (reserve may have
     // said which before the view was ready for the terminal).
-    if (docked && slot === slotEl && plan && !!plan.under === !!below) return true;
+    if (docked && slot === slotEl && plan && !!plan.table === !!below) return true;
     if (!reserve(slotEl, { column, page, under: below })) return false;
+    asked = true;
     return arrange();
   }
 
@@ -1100,8 +1117,9 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
   const onViewResize = () => {
     clearTimeout(relayout);
     relayout = setTimeout(() => {
-      // A view that has not shown the terminal yet shows it when it is ready.
-      if (!docked || !slot || !slot.isConnected) return;
+      // A view that has not shown the terminal yet shows it when it is
+      // ready; one that had no room for it shows it when it has.
+      if (!asked || !slot || !slot.isConnected) return;
       arrange();
     }, 250);
   };
@@ -1117,6 +1135,7 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     beside = null;
     pageGiven = 0;
     under = false;
+    asked = false;
     slot = null;
     cell = null;
     return true;
@@ -1155,5 +1174,5 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
 }
 
 module.exports = {
-  createTerminalDock, planSides, planUnder, emptyRowsBelow, MAX_COLS, MIN_COLS, PAGE_LEAST, PAGE_WIDTH,
+  createTerminalDock, planSides, planUnder, emptyRowsBelow, MAX_COLS, MIN_COLS, PAGE_LEAST, PAGE_WIDTH, UNDER_COLUMN,
 };

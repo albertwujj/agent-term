@@ -22,7 +22,7 @@ global.requestAnimationFrame = dom.window.requestAnimationFrame = (cb) => setTim
 global.cancelAnimationFrame = dom.window.cancelAnimationFrame = (id) => clearTimeout(id);
 
 const {
-  createTerminalDock, planSides, planUnder, emptyRowsBelow, MAX_COLS, MIN_COLS, PAGE_LEAST,
+  createTerminalDock, planSides, planUnder, emptyRowsBelow, MAX_COLS, MIN_COLS, PAGE_LEAST, UNDER_COLUMN,
 } = require('../src/terminal-dock');
 
 let passed = 0;
@@ -844,9 +844,20 @@ async function run() {
     await resizeTo(1200, 900);
     check('a shorter view has fewer rows a side, and the grid its own still', terminal.resizes.length === 0
       && sideOf(least, 'right').querySelector('.at-terminal-text').children.length === 1, terminal.resizes);
+    terminal.resizes.length = 0;
     await resizeTo(900);
-    check('one with no room for the terminal sends it home', !dock.isDocked() && atHome() && !least.slot.firstChild && widths(least) === ',' && dock.isHeld(),
-      widths(least));
+    const underShare = () => least.host.style.getPropertyValue('--at-terminal-under');
+    check('one with no room beside the column has the terminal under it, at the golden split\'s minor share',
+      dock.isDocked() && sidesIn(least).length === 1 && sideOf(least, 'right').classList.contains('under') && least.slot.contains(container)
+      && underShare() === `${UNDER_COLUMN}fr` && widths(least) === ',' && terminal.resizes.join() === '85x42',
+      [terminal.resizes, underShare(), widths(least)]);
+    await resizeTo(900, 150);
+    check('one too low for its rows there too sends it home', !dock.isDocked() && atHome() && !least.slot.firstChild && widths(least) === ',' && underShare() === '' && dock.isHeld(),
+      [widths(least), underShare()]);
+    terminal.resizes.length = 0;
+    await resizeTo(1200, 1020);
+    check('and one that grows again has it back', dock.isDocked() && least.slot.contains(container) && widths(least) === '97px,401px' && underShare() === ''
+      && terminal.resizes.join() === `${MIN_COLS}x42`, [terminal.resizes, widths(least)]);
     dock.undock();
     terminal.resizes.length = 0;
     window.dispatchEvent(new dom.window.Event('resize'));
@@ -890,8 +901,10 @@ async function run() {
   // --- under a table: one side, as wide as the view ---
   {
     check('under a table the terminal has the columns the view\'s width holds',
-      JSON.stringify(planUnder({ width: 1600, cellWidth: 9.63, chrome: CHROME })) === JSON.stringify({ under: true, sides: 1, cols: 161, side: 1600 }),
+      JSON.stringify(planUnder({ width: 1600, cellWidth: 9.63, chrome: CHROME })) === JSON.stringify({ under: true, sides: 1, cols: 161, side: 1600, share: 1 }),
       planUnder({ width: 1600, cellWidth: 9.63, chrome: CHROME }));
+    check('under the column, the golden split\'s minor share of the height', planUnder({ width: 960, cellWidth: 9.63, chrome: CHROME, share: UNDER_COLUMN }).share === UNDER_COLUMN
+      && planUnder({ width: 960, cellWidth: 9.63, chrome: CHROME, share: UNDER_COLUMN }).cols === 95);
     check('more than the reading measure a side beside the column stops at', planUnder({ width: 2560, cellWidth: 10, chrome: CHROME }).cols === 251 && MAX_COLS < 251);
     check('and none in a view too narrow for a side, or not laid out', planUnder({ width: MIN_COLS * 10 + CHROME - 1, cellWidth: 10, chrome: CHROME }) === null
       && planUnder({ width: 0, cellWidth: 10 }) === null && planUnder({ width: 1600, cellWidth: 0 }) === null);

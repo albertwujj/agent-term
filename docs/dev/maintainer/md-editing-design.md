@@ -19,8 +19,12 @@ Consequences that drive everything below:
 
 ## Layout: flip-paged spread
 
-Two facing pages of one continuous text, always; on narrow windows the pages
-get narrower (the viewer is not used on small screens). Reading order inside a
+Two facing pages of one continuous text, while each holds a line of 66
+characters or more (`PAGE_LEAST`, the column's floor, below), which is from
+about 1183 points across; in a narrower window one page, at its measure in
+the middle, turned by itself (`pagesWanted`; its count is pages, not
+spreads). Until 2026-12-21 the two pages narrowed with the window, to 52
+characters a line at 960. Reading order inside a
 spread is left page then right page, with ~1.5 overlap lines repeated at the
 seam. The only motion is the flip: a wheel/trackpad gesture or
 PageDown/ArrowDown/Space (PageUp/ArrowUp/Shift+Space back, band-focused)
@@ -1952,7 +1956,10 @@ given width:
 2. Else the right side alone at 36 columns, and the column what there is
    up to its measure, beside it. What is left over is empty, at the left,
    which brings the column as near the middle as it can be.
-3. Else no terminal: the column alone.
+3. Else the terminal under the column, across the view, in the golden
+   split's minor share of the height (38%, `UNDER_COLUMN`, the band's own
+   split), and the column at its measure in the middle over it. A share
+   too low for eight rows (`MIN_ROWS`) has no terminal: the column alone.
 
 What rounding leaves, and what is past two sides of 100 columns, is the
 frame's, round the column's sheet, which is never wider than its measure.
@@ -1962,7 +1969,7 @@ them.
 
 | points across | the view |
 | --- | --- |
-| under about 1000 | the column alone |
+| under about 1000 | the terminal under the column, at 38% of the height; the column at 77, in the middle |
 | about 1000 to 1090 | the right at 36 columns; the column 66 to 77 characters |
 | 1090 to 1387 | the right at 36; the column at 77, with 0 to 296 empty at its left |
 | 1387 to 1478 | both at 36; the column 66 to 77, in the middle |
@@ -2196,7 +2203,9 @@ in `src/terminal-dock.js`), where a view on its way to the screen is
 planned by the screen's, and the terminal is docked at once, since the
 view already has its size. A window narrower than the screen has the
 sides that fit it by the same rules: both from about 1390 points across,
-the right alone under that, none under about 1000.
+the right alone under that, and under about 1000 the terminal under the
+column. A window that had no room for the terminal at all, and grows, has
+it back (`asked`).
 
 **A view begins under the session's bar** (`--at-view-top`, `index.html`).
 At first it covered the whole window, the bar at its top included, and in
@@ -2652,8 +2661,9 @@ holds it wherever the reader is.
 Costs. A highlight can outlive its words once the output is let go (open
 questions). Under a table the terminal has only its own rows, so a
 passage that has scrolled out of them is scrolled back to be commented
-on. In a window too narrow for a side there is no terminal beside the
-column and nothing changes. The two pages are as they were. None of this
+on. In a window too narrow for a side the terminal is under the column,
+at the golden split's minor share, and in one too low for that there is
+none. The two pages are as they were, but for one page in a narrow window. None of this
 has been run on Windows or Linux.
 
 Tests: `test/terminal-dock.test.js` (the rows take no selection, the marks

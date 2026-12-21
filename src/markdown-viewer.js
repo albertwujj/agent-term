@@ -23,6 +23,7 @@ const { copyImageToClipboard } = require('./image-clipboard');
 const { createFullscreenViewer } = require('./fullscreen-viewer');
 const { openImageInspector } = require('./image-inspector');
 const { createFullView, signViewButton } = require('./full-view');
+const { PAGE_LEAST } = require('./terminal-dock');
 const { createViewerBand } = require('./viewer-band');
 const { createUnseenTracker, elementIsShown } = require('./viewer-updates');
 const { createComposer, toPromptAction, shiftModEnterLabel, modKeyLabel, isModKey, isMac, isPasteCommentShortcut } = require('./comment-ui');
@@ -549,6 +550,16 @@ function ensureStyles() {
       box-sizing: border-box;
       padding: 0 26px;
     }
+    /* One page where two would hold a line shorter than the least the
+       document is read at (src/terminal-dock.js, PAGE_LEAST): the page alone
+       in the middle, as wide as the column's sheet, turned a page at a time
+       (pagesWanted). The right page's copy is out of sight, over the page,
+       where what a turn repeats is measured (syncSecondaryPane). */
+    .md-spread-layout.md-spread-one {
+      grid-template-columns: minmax(0, 680px); justify-content: center;
+    }
+    .md-spread-one > .md-spread-pane { grid-area: 1 / 1; }
+    .md-spread-one > .md-spread-pane.secondary { z-index: 1; display: none; }
     /* Page insets: the pane's padding is the page margin, and the inner
        viewport clips the text, so mid-scroll lines never touch the band
        chrome. The viewport (not the pane) is the scroller. */
@@ -584,7 +595,7 @@ function ensureStyles() {
     }
     /* Spread reading advances by whole page-flips only (flipSpread): the
        viewport refuses native scrolling so no intermediate motion exists.
-       On narrow windows the pages simply get narrower. */
+       In a narrow window there is one page (md-spread-one). */
     .md-page-viewport {
       height: 100%;
       overflow: hidden;
@@ -2072,6 +2083,39 @@ function createMarkdownViewer({
     return parseFloat(computed && computed.lineHeight) || 24;
   }
 
+  // Two pages while each holds a line of PAGE_LEAST of its measure or more
+  // (src/terminal-dock.js), one under that: the layout's width, less its
+  // padding and the gap between the pages, halved, against the article's
+  // own measure. Null before there is a width to go by.
+  function pagesWanted() {
+    const layout = state.spreadLayout;
+    if (!layout || !state.article || !layout.clientWidth) return null;
+    const box = window.getComputedStyle(layout);
+    const body = window.getComputedStyle(state.article);
+    const measure = parseFloat(body.maxWidth);
+    const pads = (parseFloat(body.paddingLeft) || 0) + (parseFloat(body.paddingRight) || 0);
+    if (!(measure > pads)) return null;
+    const room = (layout.clientWidth - (parseFloat(box.paddingLeft) || 0) - (parseFloat(box.paddingRight) || 0)
+      - (parseFloat(box.columnGap) || 0)) / 2;
+    return Math.min(measure, room) - pads >= (measure - pads) * PAGE_LEAST ? 2 : 1;
+  }
+  function onePage() {
+    return !!(state.spreadLayout && state.spreadLayout.classList.contains('md-spread-one'));
+  }
+  // The pages as many as the width wants (pagesWanted). keep: hold the
+  // reader's line across the reflow, where the caller does not.
+  function fitPages({ keep = true } = {}) {
+    if (fullViewState() || !state.spreadLayout) return false;
+    const wanted = pagesWanted();
+    if (!wanted || (wanted === 1) === onePage()) return false;
+    const set = () => state.spreadLayout.classList.toggle('md-spread-one', wanted === 1);
+    if (keep) preserveSpreadTopAcross(set);
+    else set();
+    return true;
+  }
+  // Pages a turn moves by: a spread's two, or the one.
+  function pagesPerTurn() { return onePage() ? 1 : 2; }
+
   function getSpreadPageAdvance() {
     const paneHeight = state.primaryPane ? state.primaryPane.clientHeight || 0 : 0;
     if (!paneHeight) return 0;
@@ -2108,27 +2152,27 @@ function createMarkdownViewer({
   function updateSpreadCount(advance, pageHeight) {
     const el = state.spreadCount;
     if (!el) return;
-    const step = 2 * advance;
+    const step = pagesPerTurn() * advance;
     if (!(step > 0) || !pageHeight) { el.hidden = true; return; }
     const contentHeight = state.article ? state.article.offsetHeight : 0;
     const from = state.spreadGridTop || 0;
     // Backward flips clamp at 0, so a sub-pixel remainder is not a turn.
     const back = from > 0.5 ? Math.ceil((from - 0.5) / step) : 0;
-    // Forward flips stop once a spread's right page reaches the end (reachesEnd).
-    const ahead = Math.max(0, Math.ceil((contentHeight - 1 - advance - pageHeight - from) / step - 1e-6));
+    // Forward flips stop once a spread's last page reaches the end (reachesEnd).
+    const ahead = Math.max(0, Math.ceil((contentHeight - 1 - (step - advance) - pageHeight - from) / step - 1e-6));
     const current = back + 1;
     const total = current + ahead;
     el.hidden = total <= 1;
     const text = `${current} / ${total}`;
-    if (el.textContent !== text) {
-      el.textContent = text;
-      el.setAttribute('aria-label', `Spread ${current} of ${total}`);
-    }
+    const label = `${onePage() ? 'Page' : 'Spread'} ${current} of ${total}`;
+    if (el.textContent !== text) el.textContent = text;
+    if (el.getAttribute('aria-label') !== label) el.setAttribute('aria-label', label);
   }
 
   // A spread advances only by whole page-flips: 2× the page advance, so the
   // new left page continues from the old right page's bottom, and the same
   // overlap lines that stitch the seam inside a spread repeat across the flip.
+  // One page alone advances by itself.
   function flipSpread(direction) {
     if (!state.primaryPane) return;
     if (fullViewState()) { scrollFullView(0, direction, 'page'); return; }
@@ -2145,8 +2189,9 @@ function createMarkdownViewer({
     // line for display, and reading that back would compound the nudge every flip
     // (forward + back wouldn't return home).
     const from = state.spreadGridTop || 0;
-    // A spread whose right page already reaches the document end is the final one.
-    const reachesEnd = (top) => top + advance + clientH >= contentHeight - 1;
+    const step = pagesPerTurn() * advance;
+    // A spread whose last page already reaches the document end is the final one.
+    const reachesEnd = (top) => top + (step - advance) + clientH >= contentHeight - 1;
 
     if (direction > 0) {
       // Already parked on the final spread: nothing ahead, so re-run alignment
@@ -2158,12 +2203,12 @@ function createMarkdownViewer({
       // fine. Pulling the spread back to fill the page would force the reader to
       // re-read a screenful and hunt for where the new text actually starts, which
       // costs more than the blank space it hides.
-      setSpreadScroll(from + 2 * advance);
+      setSpreadScroll(from + step);
       return;
     }
 
     // Backward: a whole spread back, clamped at the first page.
-    setSpreadScroll(Math.max(0, from - 2 * advance));
+    setSpreadScroll(Math.max(0, from - step));
   }
 
   // Wheel → flips (wheel-turns.js): a trackpad push turns once its travel adds
@@ -2401,25 +2446,31 @@ function createMarkdownViewer({
     const nextLeft = state.primaryPane.scrollLeft || 0;
     state.secondaryPane.scrollTop = 0;
     state.secondaryPane.scrollLeft = 0;
+    const one = onePage();
 
     // The left page's flip seam repeats what the previous spread's right page
     // ended on. That page's own top nudge and bottom trim set where it ended,
     // so lay the previous spread out on the right-page copy and read it there,
     // before the copy takes this spread's right page. The very first page is
     // the document's real start, not a repeat, so it carries no flip shade.
+    // One page alone: the page before it, on the copy shown over it for as
+    // long as this takes, which no frame sees.
     let previousBottom = null;
     if (state.spreadGridTop > 1) {
-      const previousLeftTop = showPageOnSecondary(state.spreadGridTop - 2 * advance, nextLeft);
-      const previousRightTop = showPageOnSecondary(previousLeftTop + advance, nextLeft);
+      const copy = state.secondaryPane.parentElement;
+      if (one) copy.style.display = 'block';
+      const previousLeftTop = showPageOnSecondary(state.spreadGridTop - pagesPerTurn() * advance, nextLeft);
+      const previousRightTop = one ? previousLeftTop : showPageOnSecondary(previousLeftTop + advance, nextLeft);
       trimPageBottom(state.secondaryPane);
       previousBottom = previousRightTop + state.secondaryPane.clientHeight;
       state.secondaryPane.style.height = '';
+      if (one) copy.style.display = '';
     }
 
-    const nextTop = showPageOnSecondary(state.primaryPane.scrollTop + advance, nextLeft);
+    const nextTop = one ? null : showPageOnSecondary(state.primaryPane.scrollTop + advance, nextLeft);
 
     trimPageBottom(state.primaryPane);
-    trimPageBottom(state.secondaryPane);
+    if (!one) trimPageBottom(state.secondaryPane);
 
     // Recap shades: each covers the lines its page repeats from the page before
     // it, down to where fresh text begins. Both repeats are measured, in content
@@ -2427,7 +2478,7 @@ function createMarkdownViewer({
     // begins: the right page's from the left page's visible bottom, the left
     // page's from the previous spread's right page (above).
     const seamTop = state.primaryPane.scrollTop;
-    const gutterOverlap = Math.max(0, (seamTop + state.primaryPane.clientHeight) - nextTop);
+    const gutterOverlap = one ? 0 : Math.max(0, (seamTop + state.primaryPane.clientHeight) - nextTop);
     const flipOverlap = previousBottom == null ? 0 : Math.max(0, previousBottom - seamTop);
     const lineH = getRenderedLineHeight();
     placeRecapShade(state.secondaryVeil, state.secondaryPane, gutterOverlap, lineH);
@@ -2749,6 +2800,7 @@ function createMarkdownViewer({
   // line across the pass: refresh the spacers and the right-page seam, then
   // restore the scroll offset so mid-change snap nudges can't accumulate.
   function realignPagesPreservingTop() {
+    fitPages(); // a width that wants the other number of pages
     const keepTop = state.primaryPane ? state.primaryPane.scrollTop : 0;
     updateBottomSpacer();
     syncSecondaryPane();
@@ -5177,7 +5229,7 @@ function createMarkdownViewer({
   // right away selects only to the top (or, backward, the bottom) of the new
   // page — never more.
   function snapVdragFocusToRevealedPage(drag, direction) {
-    const pane = direction > 0 ? state.primaryPane : state.secondaryPane;
+    const pane = direction > 0 || onePage() ? state.primaryPane : state.secondaryPane;
     const vp = viewportRectOf(pane);
     if (!vp) return;
     const inset = Math.min(getRenderedLineHeight(), 24) / 2;
@@ -5718,6 +5770,7 @@ function createMarkdownViewer({
     // so hold the page top to content across it. Search refresh runs after —
     // when it jumps to a hit, that jump owns the frame and must land last.
     preserveSpreadTopAcross(() => {
+      fitPages({ keep: false });
       const landings = landingsShown();
       const html = state.doc.html || '<div class="md-viewer-loading">Empty markdown file</div>';
       state.article.innerHTML = html;

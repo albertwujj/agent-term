@@ -38,7 +38,7 @@ const ELECTRON_BIN = process.platform === 'darwin'
   ? path.join(APP_DIR, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron')
   : path.join(APP_DIR, 'node_modules/electron/dist/electron');
 const DOC = path.join(APP_DIR, 'test/fixtures/md-viewer-test.md');
-const { MIN_COLS, PAGE_LEAST, PAGE_WIDTH } = createRequire(import.meta.url)(path.join(APP_DIR, 'src/terminal-dock.js'));
+const { MIN_COLS, PAGE_LEAST, PAGE_WIDTH, UNDER_COLUMN } = createRequire(import.meta.url)(path.join(APP_DIR, 'src/terminal-dock.js'));
 const SHOTS = process.env.AT_SHOTS || '';
 
 const para = (i) => `Paragraph ${i} of the plan, with enough words in it to wrap onto a second and a third line of the page at this measure, so that a block has some height to be put in the middle of a screen.`;
@@ -977,14 +977,15 @@ try {
   assert.ok(!d.sides && !d.rows && d.home && d.taken === ',', 'out of the column nothing of it is left');
 
   // --- every screen gets what it holds ---
-  // A screen too small for both, one too small for the column in the
-  // middle, a laptop's at a larger text size, a laptop's own, a display at a
-  // larger text size, and a display. The sides are counted in the terminal's
+  // A screen too small for a side beside the column (the terminal under
+  // it), one too small for the column in the middle, a laptop's at a larger
+  // text size, a laptop's own, a display at a larger text size, and a
+  // display. The sides are counted in the terminal's
   // cells against the screen, and each screen is given the terminal back at
   // the size it had.
   await toggleChord();
   await page.waitForFunction(() => !document.querySelector('.vb-shell.vb-md.open'));
-  for (const [width, height, sides] of [[940, 700, 0], [1180, 720, 1], [1280, 720, 1], [1366, 768, 1], [1440, 900, 2], [1600, 900, 2], [1920, 1080, 2]]) {
+  for (const [width, height, sides] of [[940, 700, 'under'], [1180, 720, 1], [1280, 720, 1], [1366, 768, 1], [1440, 900, 2], [1600, 900, 2], [1920, 1080, 2]]) {
     const label = `${width}x${height}`;
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(1000);
@@ -1003,10 +1004,25 @@ try {
     w = await dock();
     await shot(`screen-${label}`);
     const sent = await resizes();
-    if (!sides) {
-      assert.ok(w.column && !w.sides && w.home && w.taken === ',', `${label}: no room for the terminal beside a column: the column alone`);
-      assert.ok(Math.abs(w.pane.width - width) <= 1, `${label}: with the whole screen`);
-      assert.deepEqual(sent, [], `${label}: and nothing asked of the terminal`);
+    if (sides === 'under') {
+      assert.ok(w.column && w.sides === 1 && w.right && w.right.under && w.docked && w.taken === ',' && w.takenUnder === `${UNDER_COLUMN}fr`,
+        `${label}: no room for the terminal beside the column: under it`);
+      assert.ok(Math.abs(w.right.box.left) <= 1 && Math.abs(w.right.box.right - width) <= 1 && Math.abs(w.right.box.bottom - w.bar.top) <= 1,
+        `${label}: across the screen, down to the bar: ${JSON.stringify(w.right.box)}`);
+      const over = w.right.box.top - w.top;
+      assert.ok(Math.abs(w.right.box.height / (over + w.right.box.height) - UNDER_COLUMN / (1 + UNDER_COLUMN)) <= 0.01,
+        `${label}: the golden split's minor share of the height: ${w.right.box.height} under ${over}`);
+      assert.ok(w.pane.bottom <= w.right.box.top + 0.5 && Math.abs(w.pane.width - width) <= 1, `${label}: the column over it, the screen's width: ${JSON.stringify(w.pane)}`);
+      assert.ok(Math.abs(w.article.width - 680) <= 1.5 && Math.abs(w.article.left + w.article.width / 2 - width / 2) <= 12,
+        `${label}: the document at its measure, in the middle: ${JSON.stringify(w.article)}`);
+      const shown = w.rows.height / cell;
+      assert.ok(Math.abs(shown - Math.round(shown)) < 0.06 && w.right.rows + Math.round(shown) === Math.floor((w.right.body.height - PAD) / cell),
+        `${label}: whole rows, and the side full: ${shown}`);
+      assert.equal(sent.length, 1, `${label}: one resize: ${sent}`);
+      const cols = Number(sent[0].split('x')[0]);
+      assert.equal(sent[0], `${cols}x${sized.rows}`, `${label}: as tall as it was`);
+      assert.ok(cols >= MIN_COLS && Math.abs(w.rows.width - 18 - cols * (w.screen.width / cols)) <= 2 && width - w.rows.width < 60,
+        `${label}: as many columns as the screen's width holds: ${cols}`);
     } else {
       assert.equal(w.sides, sides, `${label}: ${sides === 2 ? 'a side each side of the column' : 'the right side alone'}`);
       laidOut(w, cell, sized.rows, label);

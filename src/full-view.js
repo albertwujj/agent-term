@@ -359,18 +359,21 @@ function ensureStyles() {
        and on a screen with no room for it, the document has all three. The
        document's keeps its least width (src/terminal-dock.js, PAGE_LEAST)
        while the window is still on its way to the screen the sides were
-       counted for. */
+       counted for. With no room beside it the terminal is under the
+       column, across the view, in the share of its height the dock says
+       (--at-terminal-under). */
     .md-viewer-scroll.${VIEW_CLASS}.${COLUMN_CLASS} {
       display: grid;
       grid-template-columns:
         minmax(0, var(--at-terminal-left, 0px))
         minmax(min(100%, ${Math.ceil(PAGE_WIDTH * PAGE_LEAST)}px), 1fr)
         minmax(0, var(--at-terminal-right, 0px));
-      grid-template-rows: minmax(0, 1fr) auto;
+      grid-template-rows: minmax(0, 1fr) minmax(0, var(--at-terminal-under, 0px)) auto;
     }
     .${COLUMN_CLASS} > .md-spread-layout { grid-column: 2; grid-row: 1; min-width: 0; }
-    .${COLUMN_CLASS} > .md-full-view-bar { grid-column: 1 / -1; grid-row: 2; }
+    .${COLUMN_CLASS} > .md-full-view-bar { grid-column: 1 / -1; grid-row: 3; }
     .${COLUMN_CLASS} > .md-full-view-terminal { display: contents; }
+    .${COLUMN_CLASS} > .md-full-view-terminal > .at-terminal-side.under { grid-column: 1 / -1; grid-row: 2; }
     /* A table alone with the terminal under it: the table has the view's
        whole width, which is what it is opened for, and the half of its
        height over the bar, where it scrolls; the terminal has the other
