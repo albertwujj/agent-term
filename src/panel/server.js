@@ -30,7 +30,7 @@ const LINKS_AT_ONCE = 100; // well under what Chrome takes in one message
 const OPEN_MS = 2000; // a panel that has not opened the page by then will not
 
 function createPanelServer({
-  dir, platform = process.platform, pid = process.pid, describe, onTake, onInput, onComment, onReturn, onShow, log = () => {},
+  dir, platform = process.platform, pid = process.pid, describe, onTake, onInput, onComment, onReturn, log = () => {},
 }) {
   const token = crypto.randomBytes(24).toString('hex');
   const windowsDir = path.join(dir, 'windows');
@@ -81,7 +81,6 @@ function createPanelServer({
       send(socket, { type: 'commented', ok, error });
     }
     else if (message.type === 'opened') { if (socket === last && answered) answered(message.ok === true); }
-    else if (message.type === 'show') onShow();
   }
 
   const server = net.createServer((socket) => {

@@ -58,7 +58,7 @@ let refuse = false;
 const server = createPanelServer({
   dir: path.join(tmp, 'panel'),
   describe: () => ({ title: 'stand-in' }),
-  onInput: (data) => typed.push(data), onReturn() {}, onShow() {},
+  onInput: (data) => typed.push(data), onReturn() {},
   onComment: (text, options) => { if (refuse) return { ok: false, error: 'No active terminal process' }; comments.push({ text, ...options }); return { ok: true }; },
   onTake({ id, cols }) {
     const terminal = new Terminal({ cols, rows: ROWS, scrollback: 500, allowProposedApi: true });

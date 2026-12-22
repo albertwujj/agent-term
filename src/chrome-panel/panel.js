@@ -269,7 +269,6 @@ function heard(message) {
 }
 
 byId('yield').addEventListener('click', () => post({ type: 'yield' }));
-byId('show').addEventListener('click', () => post({ type: 'show' }));
 
 // ---- input ----
 

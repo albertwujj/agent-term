@@ -3364,8 +3364,13 @@ function startChromePanel() {
         const { success, error } = submitInlineComment(text, options);
         return { ok: success, error };
       },
-      onReturn: (reason) => { log('[panel] back: ' + reason); sendHint('panel-returned'); },
-      onShow: () => bringForward(),
+      onReturn: (reason) => {
+        log('[panel] back: ' + reason);
+        sendHint('panel-returned');
+        // Given back is to go on with here. A panel closed is not: the reader
+        // is still with the page.
+        if (reason === 'yield') bringForward();
+      },
     });
     chromePanel = panel;
     panel.listen().then(() => log('[panel] ready; extension in ' + extension));

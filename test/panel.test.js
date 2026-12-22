@@ -47,7 +47,6 @@ async function withServer(run) {
     onTake: (take) => events.push(['take', take.id, take.cols]),
     onInput: (data) => events.push(['input', data]),
     onReturn: (reason) => events.push(['return', reason]),
-    onShow: () => {},
   });
   await server.listen();
   const file = path.join(dir, 'windows', `${process.pid}.json`);

@@ -57,6 +57,13 @@ try {
   page.on('pageerror', (error) => errors.push(`window: ${error.message}`));
   await page.waitForSelector('.xterm-helper-textarea', { timeout: 30_000 });
   await until('panel server', () => /\[panel\] ready/.test(log.text));
+  // Given back, the window comes forward; a test takes no focus to do it.
+  await app.evaluate(({ app: electron, BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    win.show = () => {};
+    win.focus = () => {};
+    electron.focus = () => {};
+  });
   await sleep(1200);
   await page.keyboard.press('Escape');
   await page.keyboard.type(`node ${path.join(CHECKOUT_DIR, 'test/fixtures/inline-cli.js')} ${typedFile}\n`);

@@ -85,6 +85,15 @@ try {
     globalThis.handed = [];
     shell.openExternal = (url) => { globalThis.handed.push(url); return Promise.resolve(); };
   });
+  // Counted, not done: a test takes no focus from whoever is at the screen.
+  await app.evaluate(({ app: electron, BrowserWindow }) => {
+    globalThis.forward = 0;
+    const win = BrowserWindow.getAllWindows()[0];
+    win.show = () => { globalThis.forward += 1; };
+    win.focus = () => {};
+    electron.focus = () => {};
+  });
+  const forward = () => app.evaluate(() => globalThis.forward);
   const handed = () => app.evaluate(() => globalThis.handed);
   await sleep(1200);
   await page.keyboard.press('Escape');
@@ -92,7 +101,7 @@ try {
 
   // Another window, used more recently: the one a panel would list first.
   decoy = createPanelServer({
-    dir: path.join(userData, 'chrome-panel'), pid: 1, onTake() {}, onInput() {}, onReturn() {}, onShow() {},
+    dir: path.join(userData, 'chrome-panel'), pid: 1, onTake() {}, onInput() {}, onReturn() {},
     describe: () => ({ title: 'another window', usedAt: Date.now() + 60_000 }),
   });
   await decoy.listen();
@@ -191,8 +200,10 @@ try {
   await until('the composer gone', async () => (await panel.locator('#bubble').count()) === 0);
 
   // From the window, with the panel open beside another page.
+  assert.equal(await forward(), 0);
   await panel.click('#yield');
   await until('given back', async () => !(await inPanel()));
+  await until('its window in front', async () => (await forward()) === 1);
   await until('the cover gone', async () => (await page.locator('.at-panel-cover').count()) === 0);
   await sleep(400);
   await press(page, 'CHANGE-ONE');
@@ -206,6 +217,7 @@ try {
   await panel.close();
   await until('the terminal back', async () => (await page.locator('.at-panel-cover').count()) === 0);
   await sleep(400);
+  assert.equal(await forward(), 1, 'a panel closed leaves the reader with the page');
   await press(page, 'FILE-HEAD');
   await until('handed to the browser', async () => (await handed()).length === 2);
   assert.equal((await handed())[1], file);
