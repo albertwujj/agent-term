@@ -1958,6 +1958,7 @@ function syncChromeState() {
     jobs: jobsState,
     heldReports: heldReportsState,
   };
+  if (chromePanel) chromePanel.tellName();
   try {
     mainWindow.webContents.send('chrome-state', payload);
   } catch {}

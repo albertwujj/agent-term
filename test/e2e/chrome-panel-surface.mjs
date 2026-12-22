@@ -54,10 +54,11 @@ said[10] = `  ${mark('high', 'HIGHTAIL')} there`;
 said[15] = 'plain https://example.com/plain/address/that/wraps/in/a/panel ok';
 said[37] = `see ${mark('low', 'LOWHEAD')} there`;
 const comments = [];
+let title = null; // no session picked yet
 let refuse = false;
 const server = createPanelServer({
   dir: path.join(tmp, 'panel'),
-  describe: () => ({ title: 'stand-in' }),
+  describe: () => ({ title, cwd: '/a/project' }),
   onInput: (data) => typed.push(data), onReturn() {},
   onComment: (text, options) => { if (refuse) return { ok: false, error: 'No active terminal process' }; comments.push({ text, ...options }); return { ok: true }; },
   onTake({ id, cols }) {
@@ -119,6 +120,13 @@ try {
   };
   const live = () => read('!document.body.classList.contains("sheet")');
   await until('the panel has the terminal', live);
+
+  // Named by its folder until it has a prompt.
+  const name = () => read('document.getElementById("title").textContent');
+  assert.equal(await name(), 'project');
+  title = 'the first prompt';
+  server.tellName();
+  await until('the name of the session', async () => (await name()) === title);
 
   // The middle of a text on the panel, and which kind of row it is in.
   const find = (text) => read(`(() => {
@@ -207,6 +215,8 @@ try {
   refuse = false;
   await say('Page.reload');
   await until('the list of windows', () => read('!!document.querySelector("#sheet button")').catch(() => false));
+  title = 'another prompt';
+  await until('the list to follow', () => read('document.querySelector("#sheet button").textContent.startsWith("another prompt")'));
   await read('document.querySelector("#sheet button").click()');
   await until('the terminal again', live);
   await until('the comment again', () => read('!!document.querySelector("#bubble textarea") && document.querySelector("#bubble textarea").value === "why?"'));

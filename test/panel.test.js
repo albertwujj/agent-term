@@ -38,12 +38,13 @@ test('output that stops inside an escape sequence is told', () => {
   for (const text of ['', 'x', '\x1b[31mred', '\x1b]0;t\x07', '\x1b]0;t\x1b\\', '\x1b(B', '\x1b7']) assert.equal(endsMidSequence(text), false, JSON.stringify(text));
 });
 
+const session = { title: 'one' };
 async function withServer(run) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atp-'));
   const events = [];
   const server = createPanelServer({
     dir,
-    describe: () => ({ title: 'one' }),
+    describe: () => ({ ...session, usedAt: Date.now() }),
     onTake: (take) => events.push(['take', take.id, take.cols]),
     onInput: (data) => events.push(['input', data]),
     onReturn: (reason) => events.push(['return', reason]),
@@ -74,8 +75,8 @@ test('a panel gets the copy, then only the output the copy does not hold', () =>
   server.output('two');
   server.copy({ id: 1, cols: 45, rows: 30, data: 'screen with one', after: 1 });
   server.output('three');
-  await until(() => panel.heard.length === 5);
-  assert.deepEqual(panel.heard.map((m) => m.data || m.type), ['copy', 'screen with one', 'copied', 'two', 'three']);
+  await until(() => panel.heard.length === 6);
+  assert.deepEqual(panel.heard.map((m) => m.data || m.type), ['description', 'copy', 'screen with one', 'copied', 'two', 'three']);
   panel.say({ type: 'input', data: 'k' });
   await until(() => events.length === 2);
   panel.socket.destroy();
@@ -94,8 +95,8 @@ test('one panel has the terminal at a time, and one without the token has nothin
   await until(() => events.length === 1);
   const second = join();
   second.say({ type: 'take', cols: 50 });
-  await until(() => events.length === 2 && first.heard.length === 1);
-  assert.deepEqual(first.heard, [{ type: 'returned', reason: 'elsewhere' }]);
+  await until(() => events.length === 2 && first.heard.length === 2);
+  assert.deepEqual(first.heard[1], { type: 'returned', reason: 'elsewhere' });
   first.say({ type: 'input', data: 'x' });
   first.say({ type: 'yield' });
   second.say({ type: 'input', data: 'y' });
@@ -103,8 +104,8 @@ test('one panel has the terminal at a time, and one without the token has nothin
   assert.deepEqual(events[2], ['input', 'y']);
   server.copy({ id: 1, cols: 45, rows: 30, data: 'late', after: 0 }); // the first take's
   server.giveBack('taken-back');
-  await until(() => second.heard.length === 1);
-  assert.deepEqual(second.heard, [{ type: 'returned', reason: 'taken-back' }]);
+  await until(() => second.heard.length === 2);
+  assert.deepEqual(second.heard[1], { type: 'returned', reason: 'taken-back' });
 }));
 
 test('the old copy a change of width leaves is taken out, and nothing else', async () => {
@@ -280,6 +281,21 @@ test('a link is found from any row it is on', async () => {
   assert.equal(linkAt(terminal, 4, 1), null, 'a web page only');
   assert.equal(linkAt(terminal, 4, 6), null);
 });
+
+test('a panel is told when its window has another name', () => withServer(async ({ server, events, join, until }) => {
+  server.tellName(); // to nobody
+  const panel = join();
+  panel.say({ type: 'take', cols: 45 });
+  await until(() => events.length === 1);
+  server.tellName();
+  session.title = 'the first prompt';
+  server.tellName();
+  server.tellName();
+  await until(() => panel.heard.length >= 2);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.deepEqual(panel.heard.map((m) => m.title), ['one', 'the first prompt']);
+  session.title = 'one';
+}));
 
 test('a link clicked in the window goes to the panel that had its terminal last', () => withServer(async ({ server, events, join, until }) => {
   assert.equal(await server.open('https://example.com/a'), false, 'no panel has had it');

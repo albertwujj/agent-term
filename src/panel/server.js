@@ -44,8 +44,19 @@ function createPanelServer({
   let last = null; // the socket of the panel that had the terminal last
   let answered = null; // called with whether `last` opened the page it was sent
   let linkAt = 0; // when a link was last opened from this window
+  let named = ''; // what `last` was told this window is
 
   const send = (socket, message) => { if (!socket.destroyed) socket.write(line(message)); };
+
+  // A session is picked, gets its first prompt or ends while a panel has it.
+  function tellName() {
+    if (!last) return;
+    const { title, cli, cwd } = describe();
+    const name = JSON.stringify([title, cli, cwd]);
+    if (name === named) return;
+    named = name;
+    send(last, { type: 'description', title, cli, cwd });
+  }
 
   function take(socket, { cols }) {
     if (!Number.isInteger(cols) || cols < LEAST_COLS || cols > MOST_COLS) return;
@@ -53,6 +64,8 @@ function createPanelServer({
     takes += 1;
     last = socket;
     owner = { socket, cols, id: takes, held: [] };
+    named = '';
+    tellName();
     onTake({ id: owner.id, cols });
   }
 
@@ -152,6 +165,7 @@ function createPanelServer({
     // The terminal changed by more than its output (cleared): copied again.
     refresh() { if (owner) take(owner.socket, { cols: owner.cols }); },
     giveBack,
+    tellName,
     close() {
       for (const socket of sockets) socket.destroy();
       try { server.close(); } catch {}

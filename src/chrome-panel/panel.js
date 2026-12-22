@@ -48,7 +48,9 @@ window.agentTermPanel = { terminal }; // for tests
 let port = null;
 let shown = null; // the window whose terminal this is, or was last
 let live = false; // the terminal is here
-let looking = 0; // asks again while no window is open
+let taking = false; // or has been asked for
+let looking = 0; // asks again while the list of windows is shown
+let listed = ''; // what that list shows
 
 const post = (message) => { if (port) port.postMessage(message); };
 
@@ -59,6 +61,7 @@ function sheet(build) {
   el.replaceChildren();
   if (build) build(el);
   document.body.classList.toggle('sheet', !!build);
+  listed = '';
 }
 function words(el, text) {
   const p = document.createElement('p');
@@ -75,6 +78,10 @@ function press(el, text, small, onPress) {
   }
   button.addEventListener('click', onPress);
   el.append(button);
+}
+function showName() {
+  byId('title').textContent = shown ? nameOf(shown) : 'AgentTerm';
+  byId('title').title = shown ? nameOf(shown) : '';
 }
 const nameOf = (win) => win.title || win.cli || (win.cwd ? win.cwd.split(/[\\/]/).filter(Boolean).pop() : '') || 'Terminal';
 
@@ -114,7 +121,7 @@ async function isUpdated() {
 
 async function showList(windows) {
   clearTimeout(looking);
-  if (await isUpdated() || live) return;
+  if (live || taking || await isUpdated() || live || taking) return;
   const next = windows.find((win) => win.id === kept.get('next'));
   const first = !kept.get('opened');
   if (windows.length) kept.set('opened', 'yes');
@@ -124,15 +131,16 @@ async function showList(windows) {
     const from = windows.reduce((a, b) => ((b.linkAt || 0) > (a.linkAt || 0) ? b : a));
     if (windows.length === 1 || Date.now() - (from.linkAt || 0) < LINK_MS) { take(from); return; }
   }
+  looking = setTimeout(list, LOOK_MS);
+  const now = JSON.stringify(windows.map((win) => [win.id, nameOf(win), win.cwd]));
+  if (now === listed) return;
   byId('title').textContent = 'AgentTerm';
+  byId('title').title = '';
   sheet((el) => {
-    if (!windows.length) {
-      words(el, 'No AgentTerm window is open.');
-      looking = setTimeout(list, LOOK_MS);
-      return;
-    }
+    if (!windows.length) words(el, 'No AgentTerm window is open.');
     for (const win of windows) press(el, nameOf(win), win.cwd || '', () => take(win));
   });
+  listed = now;
 }
 
 // ---- links ----
@@ -179,6 +187,8 @@ function connect() {
     const why = chrome.runtime.lastError && chrome.runtime.lastError.message;
     port = null;
     live = false;
+    taking = false;
+    clearTimeout(looking);
     sheet((el) => {
       words(el, 'AgentTerm cannot be reached. Open AgentTerm with the Chrome panel turned on, then try again.');
       if (why) words(el, why);
@@ -193,8 +203,10 @@ function columns() {
 }
 function take(win) {
   if (shown && shown.id !== win.id) surface.drop(); // kept, for when that one is back
+  clearTimeout(looking);
+  taking = true;
   shown = win;
-  byId('title').textContent = nameOf(win);
+  showName();
   post({ type: 'connect', id: win.id });
   post({ type: 'take', cols: columns() });
 }
@@ -235,7 +247,13 @@ function heard(message) {
     surface.reset();
     if (message.type !== 'copy' && commented) commented({ ok: false, error: 'The terminal was given back' });
   }
+  if (message.type === 'returned' || message.type === 'gone') taking = false;
   if (message.type === 'windows') showList(message.windows || []);
+  else if (message.type === 'description') {
+    const { title, cli, cwd } = message;
+    shown = { ...shown, title, cli, cwd };
+    showName();
+  }
   else if (message.type === 'commented') { if (commented) commented(message); }
   else if (message.type === 'copy') {
     // In the output's order: what came before the copy is read before it.
@@ -247,6 +265,7 @@ function heard(message) {
   else if (message.type === 'copied') {
     terminal.write('', () => {
       live = true;
+      taking = false;
       sheet(null);
       lay();
       terminal.focus();
