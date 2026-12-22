@@ -13,7 +13,7 @@ It is off by default. This is the first step: the terminal alone, with its scrol
    - Windows: `%APPDATA%\agent-term\chrome-panel\extension`
 4. Press the AgentTerm button in Chrome's toolbar, or `Ctrl/Cmd+Shift+Y`.
 
-After an update that changes the extension, press its reload button in `chrome://extensions`.
+This is once for each Chrome profile. AgentTerm writes that folder again at each start, so a relaunch brings the extension along with the app: a panel takes the new code the next time it opens, or, if it is open, the next time it looks for a window. A change to the manifest or the background script needs the extension loaded again, which closes the panel; the panel says so and has the button for it.
 
 ## How it works
 

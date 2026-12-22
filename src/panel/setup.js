@@ -4,7 +4,10 @@
 // app itself may run from a snapshot made for one launch (Windows).
 //
 // Written at each start, so the copy is the running code's, and only where it
-// differs, since several windows start at once.
+// differs, since several windows start at once. Each copy says which build it
+// is, so a panel that is open can tell that the folder has moved on
+// (panel.js, isUpdated): the page and the helper in the page itself, and what
+// Chrome reads only when it loads the extension in the manifest.
 
 const crypto = require('crypto');
 const fs = require('fs');
@@ -22,6 +25,8 @@ function extensionId(manifestKey) {
   const hex = crypto.createHash('sha256').update(Buffer.from(manifestKey, 'base64')).digest('hex').slice(0, 32);
   return [...hex].map((digit) => String.fromCharCode(97 + parseInt(digit, 16))).join('');
 }
+
+const buildOf = (texts) => crypto.createHash('sha256').update(texts.join('\0')).digest('hex').slice(0, 10);
 
 function put(file, content, mode) {
   const body = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8');
@@ -58,21 +63,28 @@ function setUpPanel({
   const built = path.join(distDir, 'chrome-panel');
   const extension = path.join(dir, 'extension');
   fs.mkdirSync(extension, { recursive: true, mode: 0o700 });
-  for (const name of WRITTEN_FILES) put(path.join(extension, name), fs.readFileSync(path.join(written, name)));
-  for (const name of BUILT_FILES) put(path.join(extension, name), fs.readFileSync(path.join(built, name)));
+  const read = (from, names) => Object.fromEntries(names.map((name) => [name, fs.readFileSync(path.join(from, name), 'utf8')]));
+  const files = { ...read(written, WRITTEN_FILES), ...read(built, BUILT_FILES) };
+  const helper = fs.readFileSync(path.join(built, 'host.js'), 'utf8');
+  const manifest = JSON.parse(files['manifest.json']);
+  const page = buildOf([files['panel.html'], files['panel.js'], files['panel.css'], helper]);
+  manifest.version_name = `${manifest.version} (${buildOf([files['manifest.json'], files['background.js']])})`;
+  files['manifest.json'] = JSON.stringify(manifest, null, 2) + '\n';
+  files['panel.html'] = files['panel.html'].replace('<meta name="build" content="">', `<meta name="build" content="${page}">`);
 
   const script = path.join(dir, 'host.js');
-  put(script, fs.readFileSync(path.join(built, 'host.js')));
+  put(script, helper);
+  // The page last: a panel that finds it changed loads the rest again with it.
+  for (const name of ['background.js', 'manifest.json', 'panel.css', 'panel.js', 'panel.html']) put(path.join(extension, name), files[name]);
   const command = path.join(dir, platform === 'win32' ? 'host.bat' : 'host.sh');
   put(command, launcher({ platform, electron, script }), 0o755);
 
-  const { key } = JSON.parse(fs.readFileSync(path.join(written, 'manifest.json'), 'utf8'));
   const registration = JSON.stringify({
     name: HOST_NAME,
     description: 'Connects the AgentTerm panel to an AgentTerm window.',
     path: command,
     type: 'stdio',
-    allowed_origins: [`chrome-extension://${extensionId(key)}/`],
+    allowed_origins: [`chrome-extension://${extensionId(manifest.key)}/`],
   }, null, 2) + '\n';
 
   if (platform === 'win32') {

@@ -3370,6 +3370,7 @@ function startChromePanel() {
   }
 }
 ipcMain.on('panel-copy', (_event, copy) => { if (chromePanel) chromePanel.copy(copy); });
+ipcMain.on('panel-again', () => { if (chromePanel) chromePanel.refresh(); });
 ipcMain.on('panel-take-back', () => { if (chromePanel) chromePanel.giveBack('taken-back'); });
 
 // A line from AgentTerm itself in the terminal, in the shape the startup

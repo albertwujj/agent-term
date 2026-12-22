@@ -19,12 +19,15 @@ const SCROLLBACK = 5000;
 // Output that stops inside an escape sequence is waited on this long.
 const WHOLE_MS = 400;
 const TAIL_CHARS = 4096;
-// A CLI answers a change of width within some 100 ms, in a few pieces: it is
-// done when it has been quiet for QUIET_MS. One that never starts is given
-// START_MS, and one that is busy printing DONE_MS.
-const QUIET_MS = 90;
+// A CLI answers a change of width within some 100 ms, and later on a machine
+// that is busy. The old copy is looked for every LOOK_MS while output comes. A
+// panel waits for that START_MS where no output comes at all, and DONE_MS at
+// most; the search goes on to LATE_MS, and a panel is given a new copy if it
+// finds something after all.
+const LOOK_MS = 80;
 const START_MS = 350;
 const DONE_MS = 700;
+const LATE_MS = 3000;
 
 // Output cut inside an escape sequence: the terminal here has read the start of
 // it, which no copy of its rows carries, and the panel would print the rest.
@@ -56,8 +59,9 @@ function modesLeftOut(terminal) {
 
 // send(copy): to main. beforeTake: lets go of whatever holds output back.
 // onChange(taken): the page shows whose the terminal is. refit: the grid may
-// be its container's again. box: the container's size, as a string.
-function createPanelHold({ terminal, send, beforeTake, onChange, refit, box }) {
+// be its container's again. box: the container's size, as a string. again():
+// has the terminal taken anew, for a new copy.
+function createPanelHold({ terminal, send, beforeTake, onChange, refit, box, again }) {
   const serializer = new SerializeAddon();
   terminal.loadAddon(serializer);
 
@@ -70,37 +74,60 @@ function createPanelHold({ terminal, send, beforeTake, onChange, refit, box }) {
   terminal.resize = (cols, rows) => { if (!taken) resize(cols, rows); };
 
   // Changes the grid by `change`, and calls `done` once the CLI has printed its
-  // screen again for it and the old copy of that is gone.
-  function regrid(change, done) {
-    if (repaint) repaint.finish();
+  // screen again for it and the old copy of that is gone, or without that when
+  // it takes too long: `late` is then called if it comes to that.
+  function regrid(change, done, late) {
+    if (repaint) repaint.end();
     const { cols } = terminal;
     change();
     if (terminal.cols === cols) { done(); return; }
-    const { baseY, cursorY } = terminal.buffer.active;
-    const mark = terminal.registerMarker(-cursorY); // the screen's first row, where it prints from
     const began = Date.now();
+    let heard = false; // any output since the change
+    let news = false; // and since the last look
+    let waiting = true; // done is still to be called
+    let mark = null; // the row it prints from: the screen's first
+    const markScreen = () => {
+      if (mark) mark.dispose();
+      mark = terminal.registerMarker(-terminal.buffer.active.cursorY);
+    };
+    const look = () => {
+      news = false;
+      if (!mark || mark.isDisposed) return false;
+      try {
+        if (!dropStale(terminal, mark.line)) return false;
+      } catch { return false; }
+      terminal.scrollToBottom();
+      terminal.refresh(0, terminal.rows - 1);
+      return true;
+    };
+    const tick = () => {
+      const found = news && look();
+      const took = Date.now() - began;
+      if (found) mine.end();
+      if (waiting && (found || took >= DONE_MS || (!heard && took >= START_MS))) { waiting = false; done(); }
+      else if (found) late();
+      if (took >= LATE_MS) mine.end();
+    };
     const mine = {
-      timer: 0,
-      wait(ms) { clearTimeout(mine.timer); mine.timer = setTimeout(mine.finish, ms); },
-      heard() { mine.wait(Math.max(0, Math.min(QUIET_MS, began + DONE_MS - Date.now()))); },
-      finish() {
-        if (repaint !== mine) return;
-        repaint = null;
-        clearTimeout(mine.timer);
-        const start = mark && !mark.isDisposed ? mark.line : baseY;
+      heard() { heard = true; news = true; },
+      // It has gone to the screen's first row, to print from there. What it
+      // printed before that, still for the old width, has moved the screen on.
+      home: markScreen,
+      end() {
+        clearInterval(timer);
+        if (repaint === mine) repaint = null;
         if (mark) mark.dispose();
-        try {
-          if (dropStale(terminal, start)) {
-            terminal.scrollToBottom();
-            terminal.refresh(0, terminal.rows - 1);
-          }
-        } catch {}
-        done();
+        mark = null;
       },
     };
+    const timer = setInterval(tick, LOOK_MS);
+    markScreen();
     repaint = mine;
-    mine.wait(START_MS);
   }
+  terminal.parser.registerCsiHandler({ final: 'H' }, (params) => {
+    if (repaint && (params[0] || 1) === 1 && (params[1] || 1) === 1) repaint.home();
+    return false; // the terminal's own to carry out
+  });
 
   function copy(id) {
     if (!taken || taken.id !== id || taken.copied) return;
@@ -131,7 +158,7 @@ function createPanelHold({ terminal, send, beforeTake, onChange, refit, box }) {
         tail = (tail + data).slice(-TAIL_CHARS);
         if (taken && taken.id === id) taken.parsed += 1;
         if (repaint) repaint.heard();
-        else if (taken && taken.id === id && taken.timer) copyWhenWhole(id);
+        if (taken && taken.id === id && taken.timer) copyWhenWhole(id);
       };
     },
     take({ id, cols }) {
@@ -143,7 +170,7 @@ function createPanelHold({ terminal, send, beforeTake, onChange, refit, box }) {
       if (first) onChange(true);
       terminal.write('', () => { // after all that is on its way in
         if (!taken || taken.id !== id) return;
-        regrid(() => resize(cols, home.rows), () => copyWhenWhole(id));
+        regrid(() => resize(cols, home.rows), () => copyWhenWhole(id), () => { if (taken && taken.id === id) again(); });
       });
     },
     returned() {
@@ -155,7 +182,7 @@ function createPanelHold({ terminal, send, beforeTake, onChange, refit, box }) {
         if (taken) return; // and taken again
         // In a box the size it was, the grid is the one it had (settle, in
         // terminal-dock.js, says why a fit alone is not the same).
-        regrid(() => { if (box() === home.box) resize(home.cols, home.rows); else refit(); }, () => refit());
+        regrid(() => { if (box() === home.box) resize(home.cols, home.rows); else refit(); }, () => refit(), () => {});
       });
       onChange(false);
     },

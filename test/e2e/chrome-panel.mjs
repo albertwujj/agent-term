@@ -139,8 +139,8 @@ try {
     const repeated = seen.length - new Set(seen).size;
     const boxes = state.rows.filter((row) => row.startsWith('> ')).length - 1;
     console.log(`  ${name}: ${last} lines, none lost, ${repeated} repeated, ${boxes} stale prompt boxes, ${state.cols}x${state.height}`);
-    assert.ok(repeated <= TIMES, `${name}: ${repeated} lines are there twice`);
-    assert.ok(boxes <= TIMES, `${name}: ${boxes} prompt boxes are left`);
+    assert.equal(repeated, 0, `${name}: lines are there twice`);
+    assert.equal(boxes, 0, `${name}: prompt boxes are left`);
   }
   const answers = fs.readFileSync(typedFile, 'utf8').match(/\x1b\[[?>]?[\d;]*[cR]/g) || [];
   const typed = fs.readFileSync(typedFile, 'utf8').replace(/\x1b\[[?>]?[\d;]*[cRIO]/g, '');

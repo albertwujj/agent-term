@@ -39,6 +39,7 @@ contextBridge.exposeInMainWorld('pty', {
   onPanelReturned: (callback) => ipcRenderer.on('panel-returned', () => callback()),
   panelCopy: (copy) => ipcRenderer.send('panel-copy', copy),
   panelTakeBack: () => ipcRenderer.send('panel-take-back'),
+  panelAgain: () => ipcRenderer.send('panel-again'),
   onExit: (callback) => ipcRenderer.on('pty-exit', (event, code) => callback(code)),
   onResize: (callback) => ipcRenderer.on('resize', (event, size) => callback(size)),
   // Navigate to file:line in the IDE via the navigator plugin

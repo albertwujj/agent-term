@@ -16,6 +16,7 @@ import { TERMINAL_FONT, TERMINAL_THEME } from '../terminal-theme';
 
 const HOST = 'com.agentterm.panel';
 const FONT_SIZE = 13; // some forty columns in the narrowest panel Chrome allows
+const LOOK_MS = 1500;
 const RESIZED_MS = 250; // a drag of the panel's edge is one change of width
 const platform = /Win/.test(navigator.platform) ? 'win32' : /Mac/.test(navigator.platform) ? 'darwin' : 'linux';
 const byId = (id) => document.getElementById(id);
@@ -41,7 +42,7 @@ window.agentTermPanel = { terminal }; // for tests
 let port = null;
 let shown = null; // the window whose terminal this is, or was last
 let live = false; // the terminal is here
-let opened = false; // the first list has been answered
+let looking = 0; // asks again while no window is open
 
 const post = (message) => { if (port) port.postMessage(message); };
 
@@ -71,15 +72,54 @@ function press(el, text, small, onPress) {
 }
 const nameOf = (win) => win.title || win.cli || (win.cwd ? win.cwd.split(/[\\/]/).filter(Boolean).pop() : '') || 'Terminal';
 
-function showList(windows) {
-  const first = !opened;
-  opened = true;
+// A panel just opened goes to the one window there is, or the first to come.
+// Kept for as long as the panel is open, through a page loaded again
+// (isUpdated).
+const kept = {
+  get: (name) => sessionStorage.getItem(name),
+  set: (name, value) => (value ? sessionStorage.setItem(name, value) : sessionStorage.removeItem(name)),
+};
+
+// AgentTerm writes the extension's folder at each start (src/panel/setup.js),
+// so the code there may be newer than what is running here. The page is Chrome's
+// to read again whenever it loads. The manifest and the background script are
+// read when the extension is, and loading that closes the panel, which only a
+// press can open: that one is asked for.
+async function isUpdated() {
+  const fromFolder = async (name) => (await fetch(chrome.runtime.getURL(name), { cache: 'no-store' })).text();
+  const buildIn = (html) => (html.match(/<meta name="build" content="([^"]*)">/) || [])[1];
+  try {
+    const { version_name: version } = JSON.parse(await fromFolder('manifest.json'));
+    if (version !== chrome.runtime.getManifest().version_name) {
+      sheet((el) => {
+        words(el, 'AgentTerm has a newer version of this panel. Loading it closes the panel: open it again from the toolbar.');
+        press(el, 'Load it', '', () => chrome.runtime.reload());
+      });
+      return true;
+    }
+    const build = buildIn(await fromFolder('panel.html'));
+    if (build && build !== document.querySelector('meta[name="build"]').content) {
+      location.reload();
+      return true;
+    }
+  } catch {} // the folder is being written, or is gone: what is here goes on
+  return false;
+}
+
+async function showList(windows) {
+  clearTimeout(looking);
+  if (await isUpdated() || live) return;
+  const next = windows.find((win) => win.id === kept.get('next'));
+  const first = !kept.get('opened');
+  if (windows.length) kept.set('opened', 'yes');
+  kept.set('next', '');
+  if (next) { take(next); return; }
   if (first && windows.length === 1) { take(windows[0]); return; }
   byId('title').textContent = 'AgentTerm';
   sheet((el) => {
     if (!windows.length) {
       words(el, 'No AgentTerm window is open.');
-      press(el, 'Look again', '', list);
+      looking = setTimeout(list, LOOK_MS);
       return;
     }
     for (const win of windows) press(el, nameOf(win), win.cwd || '', () => take(win));
@@ -135,7 +175,10 @@ function heard(message) {
     live = false;
     sheet((el) => {
       words(el, message.reason === 'elsewhere' ? 'This terminal is in another panel.' : 'This terminal is in AgentTerm.');
-      press(el, 'Bring it here', '', () => take(shown));
+      press(el, 'Bring it here', '', () => {
+        kept.set('next', shown.id); // for the page that is loaded in this one's place, if it is
+        list();
+      });
       press(el, 'Another terminal', '', list);
     });
   } else if (message.type === 'gone') {

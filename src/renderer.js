@@ -1534,6 +1534,7 @@ const panelHold = createPanelHold({
   },
   refit: () => fitTerminal(),
   box: () => `${container.clientWidth}x${container.clientHeight}`,
+  again: () => window.pty.panelAgain(),
 });
 window.pty.onPanelTake((take) => panelHold.take(take));
 window.pty.onPanelReturned(() => panelHold.returned());

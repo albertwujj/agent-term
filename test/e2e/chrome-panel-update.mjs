@@ -1,0 +1,92 @@
+// The extension follows AgentTerm's code: a start of newer code writes the
+// extension's folder, and a panel that is open takes it from there. A newer
+// page is loaded by itself. A newer manifest or background script is asked for,
+// since loading it closes the panel.
+//
+// No window of the app is needed: the folder is written as a start writes it.
+// Run after npm run build: node test/e2e/chrome-panel-update.mjs
+
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const { setUpPanel } = createRequire(import.meta.url)('../../src/panel/setup.js');
+const CHROME = process.env.AGENT_TERM_CHROME || {
+  darwin: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  linux: '/usr/bin/google-chrome',
+}[process.platform];
+if (!CHROME || !fs.existsSync(CHROME)) { console.log('SKIP chrome panel update: no Google Chrome here'); process.exit(0); }
+
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'at-panel-up-')));
+const profile = path.join(tmp, 'chrome');
+const code = path.join(tmp, 'code');
+fs.cpSync(path.join(repo, 'src/chrome-panel'), path.join(code, 'src/chrome-panel'), { recursive: true });
+fs.cpSync(path.join(repo, 'dist/chrome-panel'), path.join(code, 'dist/chrome-panel'), { recursive: true });
+const start = () => setUpPanel({
+  dir: path.join(tmp, 'panel'), srcDir: path.join(code, 'src'), distDir: path.join(code, 'dist'),
+  registerIn: path.join(profile, 'NativeMessagingHosts'),
+});
+
+let context;
+try {
+  const { extension } = start();
+  context = await chromium.launchPersistentContext(profile, {
+    executablePath: CHROME, headless: !process.env.AGENT_TERM_E2E_WINDOW, viewport: { width: 380, height: 700 },
+    ignoreDefaultArgs: ['--disable-extensions'], args: ['--enable-unsafe-extension-debugging'],
+  });
+  const cdp = await context.browser().newBrowserCDPSession();
+  // On, as it is where the extension was loaded by hand: without it Chrome turns
+  // an unpacked extension off when it is loaded again.
+  const settings = await context.newPage();
+  await settings.goto('chrome://extensions');
+  await settings.evaluate(() => chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true }));
+  const { id } = await cdp.send('Extensions.loadUnpacked', { path: extension });
+  const open = async () => {
+    const page = await context.newPage();
+    await page.goto(`chrome-extension://${id}/panel.html`);
+    await page.waitForSelector('text=No AgentTerm window is open.');
+    return page;
+  };
+  const build = (page) => page.evaluate(() => document.querySelector('meta[name="build"]').content);
+  const version = (page) => page.evaluate(() => chrome.runtime.getManifest().version_name);
+
+  let panel = await open();
+  const first = { build: await build(panel), version: await version(panel) };
+  assert.match(first.build, /^[0-9a-f]{10}$/);
+
+  // The same code started again changes nothing in a panel that is open.
+  await panel.evaluate(() => { window.same = true; });
+  start();
+  await panel.waitForTimeout(2500);
+  assert.equal(await panel.evaluate(() => window.same), true, 'the same code is not loaded again');
+
+  // Newer code in the page.
+  fs.appendFileSync(path.join(code, 'dist/chrome-panel/panel.js'), '\nwindow.newer = true;\n');
+  start();
+  await panel.waitForFunction(() => window.newer === true, null, { timeout: 8000 });
+  assert.notEqual(await build(panel), first.build);
+  assert.equal(await version(panel), first.version, 'the extension itself is as it was');
+
+  // Newer code in the background script.
+  fs.appendFileSync(path.join(code, 'src/chrome-panel/background.js'), '\n// newer\n');
+  start();
+  const closed = panel.waitForEvent('close', { timeout: 15_000 });
+  await panel.waitForSelector('text=Load it', { timeout: 8000 });
+  if (process.env.AGENT_TERM_SHOTS) await panel.screenshot({ path: path.join(process.env.AGENT_TERM_SHOTS, 'panel-update.png') });
+  await panel.click('text=Load it');
+  await closed;
+  for (let i = 0; ; i += 1) { // Chrome is loading it again
+    try { panel = await open(); break; } catch (error) { if (i > 15) throw error; await new Promise((r) => setTimeout(r, 300)); }
+  }
+  assert.notEqual(await version(panel), first.version, 'Chrome has the newer extension');
+  assert.equal(await panel.locator('text=Load it').count(), 0, 'and has nothing more to load');
+  console.log(`PASS chrome panel update: page ${first.build} -> ${await build(panel)}, extension ${first.version} -> ${await version(panel)}`);
+} finally {
+  if (context) await context.close().catch(() => {});
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
+}

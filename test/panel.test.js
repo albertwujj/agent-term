@@ -10,7 +10,7 @@ const { Terminal } = require('@xterm/xterm');
 const { line, lineReader, nativeFrame, nativeReader, parts } = require('../src/panel/wire');
 const { createPanelServer } = require('../src/panel/server');
 const { dropStale } = require('../src/panel/repaint');
-const { endsMidSequence } = require('../src/panel/page');
+const { createPanelHold, endsMidSequence } = require('../src/panel/page');
 const { extensionId, launcher } = require('../src/panel/setup');
 
 test('messages come whole however the stream is cut', () => {
@@ -157,6 +157,38 @@ test('a banner drawn anew for each width goes with the old copy under it', async
     assert.equal(rows.filter((row) => row.startsWith('▐▛███▛█')).length, 1, `${cols}: one banner`);
     for (let i = 1; i <= 6; i += 1) assert.equal(rows.filter((row) => row.startsWith(`Line ${i} of`)).length, 1, `${cols}: line ${i}`);
   }
+});
+
+test('a CLI slow to answer a change of width leaves no old copy either', async () => {
+  const terminal = new Terminal({ cols: 120, rows: 12, scrollback: 1000, allowProposedApi: true });
+  const copies = [];
+  let id = 1;
+  const hold = createPanelHold({
+    terminal,
+    send: (copy) => copies.push(copy),
+    beforeTake: () => {},
+    onChange: () => {},
+    refit: () => {},
+    box: () => 'same',
+    again: () => { id += 1; hold.take({ id, cols: 45 }); },
+  });
+  const print = (data) => new Promise((resolve) => { const read = hold.wrote(data); terminal.write(data, () => { read(); resolve(); }); });
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const said = Array.from({ length: 30 }, (_, i) => `Line ${i + 1} of the answer has a sentence of its own, long enough that a narrow terminal wraps it.`);
+  await print(said.slice(0, 27).join('\r\n'));
+  hold.take({ id, cols: 45 });
+  await wait(30);
+  await print(`\r\n${said.slice(27).join('\r\n')}`); // before it knows of the width
+  await wait(900);
+  assert.equal(copies.length, 1, 'the panel does not wait for ever');
+  await print(`\x1b[H${'\x1b[2K\x1b[1B'.repeat(12)}\x1b[H${said.slice(-9).join('\r\n')}`);
+  await wait(250);
+  assert.equal(copies.length, 2, 'and has a new copy when the old rows are gone');
+  const flat = copies[1].data.replace(/\x1b\[[0-9;?]*[A-Za-z]|\s/g, '');
+  for (const text of said) assert.equal(flat.split(text.replace(/\s/g, '')).length - 1, 1, text);
+  hold.returned();
+  await wait(20);
+  assert.equal(terminal.cols, 120);
 });
 
 test('the helper is started from any folder name, and for this extension only', () => {
