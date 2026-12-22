@@ -9,13 +9,13 @@
 import '@xterm/xterm/css/xterm.css';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
-import { WebLinksAddon } from '@xterm/addon-web-links';
 import { putLinks } from '../panel/links';
 import { tabFor } from '../panel/page-match';
 import { altArrowInput, handleTerminalKeydown } from '../terminal-keyboard';
 import { emptyRowsBelow } from '../terminal-dock';
 import { paletteOf, rowsHtml } from '../terminal-rows';
 import { TERMINAL_FONT, TERMINAL_THEME } from '../terminal-theme';
+import { createSurface } from './surface';
 
 const HOST = 'com.agentterm.panel';
 const FONT_SIZE = 13; // some forty columns in the narrowest panel Chrome allows
@@ -35,12 +35,12 @@ const terminal = new Terminal({
   fontFamily: TERMINAL_FONT,
   scrollback: 10000,
   allowProposedApi: true,
-  linkHandler: { activate: pressLink },
+  // surface.js opens links. This is for a program that has the mouse.
+  linkHandler: { activate: (event, url) => { if (event.button === 0) pressLink(url); } },
   theme: TERMINAL_THEME,
 });
 const fit = new FitAddon();
 terminal.loadAddon(fit);
-terminal.loadAddon(new WebLinksAddon(pressLink));
 terminal.open(grid);
 
 window.agentTermPanel = { terminal }; // for tests
@@ -149,10 +149,8 @@ async function openLink(url) {
   const front = tabs.find((one) => one.active);
   await chrome.tabs.create({ url, active: true, ...(front ? { index: front.index + 1, openerTabId: front.id } : {}) });
 }
-function pressLink(event, url) {
-  // xterm calls this on the release of any button, the end of a selection too.
-  if (event.button !== 0 || terminal.hasSelection()) return;
-  openLink(url).catch(() => {});
+function pressLink(url) {
+  openLink(url).catch((error) => console.warn('[links]', url, error));
 }
 // A link clicked in AgentTerm: the terminal comes with it.
 async function openFor(url) {
@@ -194,14 +192,51 @@ function columns() {
   return size && Number.isFinite(size.cols) ? size.cols : 40;
 }
 function take(win) {
+  if (shown && shown.id !== win.id) surface.drop(); // kept, for when that one is back
   shown = win;
   byId('title').textContent = nameOf(win);
   post({ type: 'connect', id: win.id });
   post({ type: 'take', cols: columns() });
 }
 
+// Output held back while a passage is being read for a comment (surface.js).
+let held = null;
+const hold = () => { if (!held) held = []; };
+function release() {
+  if (!held) return;
+  const pieces = held;
+  held = null;
+  for (const data of pieces) terminal.write(data);
+}
+
+// What was being written, for as long as Chrome runs: a panel closed on a
+// comment has it when it is open on that terminal again.
+const draftOf = () => `draft-${shown.id}`;
+const keepDraft = (draft) => (draft ? chrome.storage.session.set({ [draftOf()]: draft }) : chrome.storage.session.remove(draftOf()));
+async function resumeDraft() {
+  const name = draftOf();
+  const { [name]: draft } = await chrome.storage.session.get(name);
+  if (live && name === draftOf()) surface.resume(draft);
+}
+
+let commented = null; // called with the answer to the comment sent
+function sendComment(text, { toPrompt }) {
+  if (!live) return Promise.resolve({ ok: false, error: 'The terminal is in AgentTerm' });
+  return new Promise((resolve) => {
+    commented = (answer) => { commented = null; resolve(answer); };
+    post({ type: 'comment', text, toPrompt });
+  });
+}
+
 function heard(message) {
+  if (message.type === 'output' && held) { held.push(message.data); return; }
+  if (message.type === 'copy' || message.type === 'returned' || message.type === 'gone') {
+    release();
+    surface.reset();
+    if (message.type !== 'copy' && commented) commented({ ok: false, error: 'The terminal was given back' });
+  }
   if (message.type === 'windows') showList(message.windows || []);
+  else if (message.type === 'commented') { if (commented) commented(message); }
   else if (message.type === 'copy') {
     // In the output's order: what came before the copy is read before it.
     terminal.write('\x1bc', () => terminal.resize(message.cols, message.rows));
@@ -215,6 +250,7 @@ function heard(message) {
       sheet(null);
       lay();
       terminal.focus();
+      resumeDraft();
     });
   } else if (message.type === 'returned') {
     live = false;
@@ -297,6 +333,7 @@ function lay() {
   const below = emptyRowsBelow(terminal, Math.min(holds, terminal.rows));
   grid.style.height = `${terminal.rows * cell.height}px`;
   grid.style.bottom = `${-below * cell.height}px`;
+  surface.moved();
   const count = Math.max(0, holds - terminal.rows);
   above.hidden = !count;
   if (!count) return;
@@ -306,7 +343,8 @@ function lay() {
   above.style.height = `${count * cell.height}px`;
   above.style.letterSpacing = `${cell.width - glyph}px`;
   above.style.setProperty('--cell-w', `${cell.width}px`);
-  const rows = rowsHtml(terminal, terminal.buffer.active.viewportY - count, count, palette);
+  const from = terminal.buffer.active.viewportY - count;
+  const rows = rowsHtml(terminal, from, count, palette, undefined, surface.marks(from, from + count - 1));
   while (above.children.length > count) above.lastChild.remove();
   while (above.children.length < count) {
     const row = document.createElement('div');
@@ -322,6 +360,7 @@ let laying = 0;
 const layNext = () => { if (!laying) laying = requestAnimationFrame(() => { laying = 0; lay(); }); };
 terminal.onRender(layNext);
 terminal.onScroll(layNext);
+terminal.onSelectionChange(layNext);
 above.addEventListener('wheel', (event) => {
   const { height } = cellSize();
   if (height) terminal.scrollLines(Math.trunc(event.deltaY / height) || Math.sign(event.deltaY));
@@ -336,4 +375,11 @@ new ResizeObserver(() => {
   }, RESIZED_MS);
 }).observe(room);
 
+const surface = createSurface({
+  terminal, room, cellSize, hold, release, keepDraft,
+  isLive: () => live,
+  darwin: platform === 'darwin',
+  openLink: pressLink,
+  send: sendComment,
+});
 list();

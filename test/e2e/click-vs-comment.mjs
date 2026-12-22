@@ -64,7 +64,7 @@ async function main() {
     globalThis.__clickTimingReads = 0;
     ipcMain.removeHandler('get-double-click-interval');
     ipcMain.handle('get-double-click-interval', () => { globalThis.__clickTimingReads++; return 700; });
-    for (const channel of ['navigate-to-file', 'navigate-to-symbol', 'open-resource', 'open-url']) {
+    for (const channel of ['navigate-to-file', 'navigate-to-symbol', 'open-resource', 'open-url', 'open-link']) {
       ipcMain.removeHandler(channel);
       ipcMain.handle(channel, (_event, target) => {
         globalThis.__clickActions.push({ channel, target });
@@ -421,7 +421,7 @@ async function main() {
     await page.mouse.click(nativeLabel.x, nativeLabel.y);
     check('the native caption opens its URL', await navFired());
     check('the URL opens exactly once, without an IDE jump', (await actions()).length === 1
-      && (await actions())[0].channel === 'open-url'
+      && (await actions())[0].channel === 'open-link'
       && (await actions())[0].target === 'https://example.invalid/osc8');
     check('the native caption does not request a click delay', await timingReads() === beforeNativeLink);
     await clearNavFeedback();

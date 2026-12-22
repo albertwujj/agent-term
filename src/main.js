@@ -3360,6 +3360,10 @@ function startChromePanel() {
       }),
       onTake: (take) => { log('[panel] taken cols=' + take.cols); sendHint('panel-take', take); },
       onInput: (data) => sendHint('panel-input', data),
+      onComment: (text, options) => {
+        const { success, error } = submitInlineComment(text, options);
+        return { ok: success, error };
+      },
       onReturn: (reason) => { log('[panel] back: ' + reason); sendHint('panel-returned'); },
       onShow: () => bringForward(),
     });
@@ -3697,14 +3701,15 @@ ipcMain.on('pty-input', (event, data, promptSnapshot) => {
   }
 });
 
-ipcMain.handle('submit-inline-comment', async (event, body, { toPrompt = false } = {}) => {
+function submitInlineComment(body, { toPrompt = false } = {}) {
   const text = normalizeInlineCommentSubmission(body);
   if (!text) return { success: false, error: 'Empty comment' };
 
   const ok = pasteAgentPing(text, { toPrompt, words: terminalCommentWords(text) });
   if (!ok) return { success: false, error: 'No active terminal process' };
   return { success: true };
-});
+}
+ipcMain.handle('submit-inline-comment', async (_event, body, options) => submitInlineComment(body, options));
 
 ipcMain.on('pty-resize', (event, { cols, rows }) => {
   if (ptyProcess) {

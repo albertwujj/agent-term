@@ -18,10 +18,25 @@
     #title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #9aa0a6; }
     #room { position: relative; flex: 1; min-height: 0; overflow: hidden; margin: 4px 0 4px 8px; }
     #grid { position: absolute; left: 0; right: 0; }
-    #above { position: absolute; left: 0; right: 0; white-space: pre; overflow: hidden; user-select: text; }
+    #above { position: absolute; left: 0; right: 0; white-space: pre; overflow: hidden; cursor: text;
+      user-select: none; font-variant-ligatures: none; }
+    #above mark { background: none; color: inherit; }
+    #above mark.sel { background: #26639f; }
     #above .w1, #above .w2 { display: inline-block; letter-spacing: 0; }
     #above .w1 { width: var(--cell-w); }
     #above .w2 { width: calc(var(--cell-w) * 2); }
+    /* A link under the pointer, over either kind of row. */
+    #pick > div { position: absolute; z-index: 5; pointer-events: none; background: rgba(212, 212, 212, 0.08);
+      box-shadow: inset 0 -1px 0 #cccccc; }
+    #room.link, #room.link * { cursor: pointer; }
+    #hint { position: absolute; z-index: 6; pointer-events: none; padding: 4px 8px; border-radius: 5px; font-size: 12px;
+      line-height: 1.2; color: #c9d1d9; background: rgba(32, 33, 36, 0.95); border: 1px solid rgba(138, 180, 248, 0.32);
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28); white-space: nowrap; }
+    #hint[hidden] { display: none; }
+    #bubble { position: absolute; z-index: 7; left: 0; right: 8px; padding: 10px; border-radius: 7px; background: #202124;
+      border: 1px solid rgba(255, 255, 255, 0.14); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.44); }
+    #bubble p { color: #f28b82; font-size: 12px; margin-top: 6px; }
+    #bubble p:empty { display: none; }
     #sheet { position: absolute; inset: 0; z-index: 10; background: #0c0c0c; overflow: auto; padding: 24px 16px;
       display: flex; flex-direction: column; gap: 10px; }
     #sheet p { color: #9aa0a6; line-height: 1.45; }

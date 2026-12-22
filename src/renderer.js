@@ -21,6 +21,10 @@ const { THREAD_REF_SOURCE, threadRefText, findThreadRefs } = require('./thread-r
 const { getBorderedContentSpan, parseDiffLineText, diffLineContinuedAt, diffBodyTop, diffMinusTarget } = require('./diff-rows');
 const { snapTerminalSelection } = require('./terminal-word-snap');
 const {
+  normalizeTerminalSelectionRange, getSelectionEndRow, getSelectionEndColumn, getLogicalLineOffset,
+  selectionCommentContext, selectTerminalRange, wordCellsAt,
+} = require('./terminal-selection');
+const {
   DEFAULT_SELECTION_CONTEXT_LINES,
   buildTerminalCommentBatchMessage,
   buildTerminalCommentMessage,
@@ -2153,10 +2157,6 @@ let armedTerminalSelectionHighlight = null;
 const queuedTerminalComments = [];
 const SELECTION_COMMENT_CONTEXT_ROWS = DEFAULT_SELECTION_CONTEXT_LINES;
 
-function cleanTerminalOutputLine(text) {
-  return String(text == null ? '' : text).replace(/\s+$/g, '');
-}
-
 function ensureTerminalCommentStyles() {
   if (document.getElementById('terminal-comment-style')) return;
   const style = document.createElement('style');
@@ -2422,7 +2422,7 @@ function createTerminalSelectionHighlight(range, { ruler = false } = {}) {
   const parts = [];
   for (let row = range.start.row; row <= endRow; row++) {
     const startCol = row === range.start.row ? range.start.column : 0;
-    const endCol = row === endRow ? getSelectionEndColumn(range) : terminal.cols;
+    const endCol = row === endRow ? getSelectionEndColumn(range, terminal.cols) : terminal.cols;
     const part = paintTerminalMarkRow(row, startCol, endCol, { ruler: ruler && row === range.start.row });
     if (part) parts.push(part);
   }
@@ -2468,7 +2468,7 @@ function syncLiveTerminalMark() {
     for (let row = first; row <= last; row++) {
       wanted.set(row, {
         startCol: row === range.start.row ? range.start.column : 0,
-        endCol: row === endRow ? getSelectionEndColumn(range) : terminal.cols,
+        endCol: row === endRow ? getSelectionEndColumn(range, terminal.cols) : terminal.cols,
       });
     }
   }
@@ -2556,88 +2556,6 @@ function hideTerminalSelectionCommentHint() {
   }
 }
 
-function normalizeTerminalSelectionRange(range) {
-  if (!range || !range.start || !range.end) return null;
-  const start = {
-    row: Number.isFinite(range.start.y) ? range.start.y : 0,
-    column: Number.isFinite(range.start.x) ? range.start.x : 0,
-  };
-  const end = {
-    row: Number.isFinite(range.end.y) ? range.end.y : start.row,
-    column: Number.isFinite(range.end.x) ? range.end.x : start.column,
-  };
-  if (end.row < start.row || (end.row === start.row && end.column < start.column)) {
-    return { start: end, end: start };
-  }
-  return { start, end };
-}
-
-function getSelectionEndRow(range) {
-  if (!range) return null;
-  return range.end.column === 0 && range.end.row > range.start.row
-    ? range.end.row - 1
-    : range.end.row;
-}
-
-function getSelectionEndColumn(range) {
-  if (!range) return 0;
-  if (range.end.column === 0 && range.end.row > range.start.row) {
-    return terminal.cols;
-  }
-  return range.end.column;
-}
-
-function collectLogicalSelectionLines(buffer, startLogicalRow, endLogicalRow) {
-  const contextLines = [];
-  let row = startLogicalRow;
-  while (row <= endLogicalRow && row < buffer.length) {
-    const { text, endIndex } = getRowText(row);
-    contextLines.push({
-      row,
-      endRow: endIndex,
-      text: cleanTerminalOutputLine(text),
-    });
-    row = Math.max(row + 1, endIndex + 1);
-  }
-  return contextLines;
-}
-
-function collectTerminalSelectionCommentContext() {
-  if (!terminal.hasSelection()) return null;
-  const selectedText = terminal.getSelection();
-  const range = normalizeTerminalSelectionRange(terminal.getSelectionPosition());
-  if (!selectedText || !range) return null;
-
-  const buffer = terminal.buffer.active;
-  const selectedEndRow = getSelectionEndRow(range);
-  const startLogicalRow = bufferLogicalLineStart(buffer, range.start.row);
-  const endLogicalRow = bufferLogicalLineStart(buffer, selectedEndRow);
-  const contextStartRow = Math.max(0, startLogicalRow - SELECTION_COMMENT_CONTEXT_ROWS);
-  const contextEndRow = Math.min(buffer.length - 1, endLogicalRow + SELECTION_COMMENT_CONTEXT_ROWS);
-  const contextLines = collectLogicalSelectionLines(buffer, contextStartRow, contextEndRow);
-  const selection = {
-    start: {
-      row: startLogicalRow,
-      column: getLogicalLineOffset(buffer, startLogicalRow, range.start.row, range.start.column),
-    },
-    end: {
-      row: endLogicalRow,
-      column: getLogicalLineOffset(buffer, endLogicalRow, selectedEndRow, getSelectionEndColumn(range)),
-    },
-  };
-
-  return {
-    kind: 'selection',
-    selectedText,
-    selection,
-    contextLines,
-    targetRow: startLogicalRow,
-    // Visual (wrapped-row) buffer coords, unlike `selection` above which is
-    // logical — the cell-exact highlight needs what was on screen.
-    visualRange: range,
-  };
-}
-
 function positionTerminalSelectionCommentHint(hint, range) {
   const endRow = getSelectionEndRow(range);
   const box = terminalRowBox(endRow == null ? range.start.row : endRow);
@@ -2649,7 +2567,7 @@ function positionTerminalSelectionCommentHint(hint, range) {
   }
   const top = box.top;
   const rowHeight = box.cellHeight;
-  const endColumn = Math.max(0, Math.min(terminal.cols, getSelectionEndColumn(range)));
+  const endColumn = Math.max(0, Math.min(terminal.cols, getSelectionEndColumn(range, terminal.cols)));
   const anchorX = box.left + endColumn * box.cellWidth;
   // Measured, not assumed: the pill's text is no longer a fixed two words, and a
   // hardcoded width would hang its right edge off the selection end.
@@ -2669,7 +2587,7 @@ function showTerminalSelectionCommentHint() {
     hideTerminalSelectionCommentHint();
     return;
   }
-  const live = collectTerminalSelectionCommentContext();
+  const live = selectionCommentContext(terminal, SELECTION_COMMENT_CONTEXT_ROWS);
   const context = live || armedTerminalSelectionContext;
   if (!context) {
     hideTerminalSelectionCommentHint();
@@ -2710,7 +2628,7 @@ function scheduleTerminalSelectionCommentHint() {
   // Snapshot NOW, not at debounce time: under app mouse capture the selection
   // can be cleared (report → user input → clearSelection) before the debounced
   // show runs, and the pill would never arm.
-  const live = collectTerminalSelectionCommentContext();
+  const live = selectionCommentContext(terminal, SELECTION_COMMENT_CONTEXT_ROWS);
   if (live) armedTerminalSelectionContext = live;
   // A pill that's already up must track its selection synchronously. Streaming
   // output fires onScroll faster than the debounce interval, so a debounced-only
@@ -2763,7 +2681,7 @@ function handleSelectionCommentHintKeydown(event) {
   const paste = isPasteCommentShortcut(event);
   if (!paste && !isPlainSelectionCommentKey(event)) return;
   if (!isSelectionCommentTypingTarget(event.target)) return;
-  if (!collectTerminalSelectionCommentContext() && !armedTerminalSelectionContext) {
+  if (!selectionCommentContext(terminal, SELECTION_COMMENT_CONTEXT_ROWS) && !armedTerminalSelectionContext) {
     hideTerminalSelectionCommentHint();
     return;
   }
@@ -3326,7 +3244,7 @@ function openQueuedTerminalCommentForEdit(comment) {
 }
 
 function openTerminalSelectionComment({ initialComment = '', seedFrom } = {}) {
-  const context = collectTerminalSelectionCommentContext() || armedTerminalSelectionContext;
+  const context = selectionCommentContext(terminal, SELECTION_COMMENT_CONTEXT_ROWS) || armedTerminalSelectionContext;
   if (!context) return false;
   clearTerminalSelection();
 
@@ -3366,26 +3284,7 @@ function snapTerminalSelectionToWords() {
   if (!terminal.hasSelection()) return;
   const snapped = snapTerminalSelection(terminal.buffer.active, terminal.cols,
     normalizeTerminalSelectionRange(terminal.getSelectionPosition()));
-  if (snapped) selectTerminalRange(snapped.start, snapped.end);
-}
-
-function selectTerminalRange(start, end) {
-  if (!start || !end) return;
-  let rangeStart = start;
-  let rangeEnd = end;
-  if (
-    rangeEnd.bufferRow < rangeStart.bufferRow ||
-    (rangeEnd.bufferRow === rangeStart.bufferRow && rangeEnd.col < rangeStart.col)
-  ) {
-    rangeStart = end;
-    rangeEnd = start;
-  }
-
-  const length = Math.max(
-    1,
-    (rangeEnd.bufferRow - rangeStart.bufferRow) * terminal.cols + (rangeEnd.col - rangeStart.col) + 1,
-  );
-  terminal.select(rangeStart.col, rangeStart.bufferRow, length);
+  if (snapped) selectTerminalRange(terminal, snapped.start, snapped.end);
 }
 
 function handleShiftSelectionMouseDown(event) {
@@ -3398,13 +3297,13 @@ function handleShiftSelectionMouseDown(event) {
   if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
   hideTerminalSelectionCommentHint();
   clearTerminalSelection();
-  selectTerminalRange(start, start);
+  selectTerminalRange(terminal, start, start);
 
   const onMove = (moveEvent) => {
     moveEvent.preventDefault();
     moveEvent.stopPropagation();
     const next = getMouseBufferPosition(moveEvent);
-    if (next) selectTerminalRange(start, next);
+    if (next) selectTerminalRange(terminal, start, next);
   };
   const onUp = (upEvent) => {
     upEvent.preventDefault();
@@ -3585,7 +3484,7 @@ const onTerminalDragMove = (event) => {
     const next = cellUnderPointer(event);
     if (next) {
       terminalPressTaken = true;
-      selectTerminalRange(terminalPressAnchor, next);
+      selectTerminalRange(terminal, terminalPressAnchor, next);
     }
   }
   scheduleLiveTerminalMarkSync();
@@ -3849,18 +3748,6 @@ function cellUnderPointer(event) {
   const at = getMouseBufferPosition(event);
   return at ? { bufferRow: at.bufferRow, col: at.col } : null;
 }
-// The word under a cell, as cells of its row: what is between two blanks.
-function wordCellsAt(bufferRow, col) {
-  const line = terminal.buffer.active.getLine(bufferRow);
-  if (!line) return null;
-  const blank = (x) => { const cell = line.getCell(x); return !cell || !cell.getChars().trim(); };
-  if (blank(col)) return null;
-  let start = col;
-  let end = col;
-  while (start > 0 && !blank(start - 1)) start -= 1;
-  while (end < terminal.cols - 1 && !blank(end + 1)) end += 1;
-  return { start, end };
-}
 // A press on a row the dock draws is a press on the terminal's text, and
 // what it picks out is the terminal's own selection: the one a copy, a
 // search and a comment take, and the one that runs on into the terminal's
@@ -3875,16 +3762,16 @@ function handleDrawnRowsPress(event) {
   event.preventDefault();
   hideTerminalSelectionCommentHint();
   armPressFreeze(event, { drawn: true });
-  const word = event.detail === 2 ? wordCellsAt(anchor.bufferRow, anchor.col) : null;
-  if (word) selectTerminalRange({ bufferRow: anchor.bufferRow, col: word.start }, { bufferRow: anchor.bufferRow, col: word.end });
-  else if (event.detail >= 3) selectTerminalRange({ bufferRow: anchor.bufferRow, col: 0 }, { bufferRow: anchor.bufferRow, col: terminal.cols - 1 });
+  const word = event.detail === 2 ? wordCellsAt(terminal, anchor.bufferRow, anchor.col) : null;
+  if (word) selectTerminalRange(terminal, { bufferRow: anchor.bufferRow, col: word.start }, { bufferRow: anchor.bufferRow, col: word.end });
+  else if (event.detail >= 3) selectTerminalRange(terminal, { bufferRow: anchor.bufferRow, col: 0 }, { bufferRow: anchor.bufferRow, col: terminal.cols - 1 });
   else clearTerminalSelection();
   let moved = false;
   const onMove = (move) => {
     const next = cellUnderPointer(move);
     if (!next || (!moved && next.bufferRow === anchor.bufferRow && next.col === anchor.col)) return;
     moved = true;
-    selectTerminalRange(anchor, next);
+    selectTerminalRange(terminal, anchor, next);
     scheduleLiveTerminalMarkSync();
   };
   const onUp = (up) => {
@@ -4339,7 +4226,7 @@ function dockMarksByRow(first, last) {
     for (let row = Math.max(range.start.row, first); row <= Math.min(endRow, last); row += 1) {
       add(row, {
         start: row === range.start.row ? range.start.column : 0,
-        end: row === endRow ? getSelectionEndColumn(range) : terminal.cols,
+        end: row === endRow ? getSelectionEndColumn(range, terminal.cols) : terminal.cols,
         cls: 'sel',
       });
     }
@@ -6990,16 +6877,6 @@ function getMouseBufferPosition(event) {
     bufferRow: terminal.buffer.active.viewportY + row - 1,
     col: col - 1,
   };
-}
-
-function getLogicalLineOffset(buffer, logicalStart, bufferRow, col) {
-  let offset = 0;
-  for (let row = logicalStart; row < bufferRow; row++) {
-    const line = buffer.getLine(row);
-    if (!line) break;
-    offset += line.translateToString().length;
-  }
-  return offset + Math.max(0, col);
 }
 
 // Prose punctuation hugging a token isn't part of it: "path/to/file.js," should

@@ -2,7 +2,7 @@
 
 An AgentTerm window's terminal can move into a side panel of Chrome, beside a page in your own profile with its logins, and back. The shell and the session stay in the AgentTerm window, which has to stay open; the panel is its screen and keyboard meanwhile.
 
-It is off by default. It is the terminal with its scrollback, copy and paste, and web links. File paths, search and comments are still the window's.
+It is off by default. It is the terminal with its scrollback, copy and paste, web links, and select and comment. File paths, thread references and search are still the window's. Comments go one at a time: there is no batch as in the window.
 
 ## Turn it on
 
@@ -19,7 +19,7 @@ This is once for each Chrome profile. AgentTerm writes that folder again at each
 
 A web link clicked in the terminal opens beside the panel, in the tab of that Chrome window that already has the page, or in a new one. A review or an issue counts as one page (`src/panel/page-match.js`: Gerrit, GitHub, GitLab), so a link to a file of a change goes to the change's tab, and a link to the change itself shows the tab as it was left.
 
-- **In the panel**, the extension opens it.
+- **In the panel**, the extension opens it (`src/chrome-panel/surface.js`).
 - **In the AgentTerm window**, the panel that had this terminal last opens it, if it is still open, and the terminal goes there. Otherwise the system browser gets the link, as without the feature, and a panel opened within two minutes takes the terminal the link was clicked in.
 
 The extension has the `tabs` permission for this: it reads the addresses of the open tabs, and none of what is in them.
@@ -32,6 +32,8 @@ The panel changes the grid's width and never its height. Claude Code answers a c
 
 The helper is registered for this extension's ID alone, and a window's socket takes a token from a file only the user can read, since whoever connects can type into the shell.
 
+A panel taller than the window shows the rows above the terminal's own drawn from its buffer, as beside a document. `surface.js` takes the pointer over both kinds of row and works on cells of the buffer, so links, a selection and a comment do not depend on which kind a row is. Output waits while a comment is written, and an unsent one is kept in Chrome's session storage, so closing the panel does not lose it.
+
 A serialized terminal has no link addresses, so they go with the copy (`links.js`). On macOS the helper brings Chrome in front of AgentTerm, since an app cannot do that for itself.
 
-`test/e2e/chrome-panel.mjs` and `chrome-panel-links.mjs` run the app, the helper and the extension with the installed Chrome, on a profile of its own. They run without windows, so Chrome coming to the front is not covered. Windows is written for and not yet tried.
+`test/e2e/chrome-panel.mjs` and `chrome-panel-links.mjs` run the app, the helper and the extension with the installed Chrome, on a profile of its own. They run without windows, so Chrome coming to the front is not covered, and they open the panel's page as a tab. `chrome-panel-surface.mjs` uses Chrome's real side panel, taller than the terminal. Windows is written for and not yet tried.

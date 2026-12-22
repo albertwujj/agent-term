@@ -11,7 +11,7 @@ const { line, lineReader, nativeFrame, nativeReader, parts } = require('../src/p
 const { createPanelServer } = require('../src/panel/server');
 const { dropStale } = require('../src/panel/repaint');
 const { createPanelHold, endsMidSequence } = require('../src/panel/page');
-const { linksIn, putLinks } = require('../src/panel/links');
+const { linksIn, linkAt, putLinks } = require('../src/panel/links');
 const { pageOf, tabFor } = require('../src/panel/page-match');
 const { extensionId, launcher } = require('../src/panel/setup');
 
@@ -259,6 +259,27 @@ test('the copy has the addresses of its links', async () => {
   };
   assert.deepEqual(linked(to), [[1, 'https://gerrit.example.com/c/platform/build'], [2, '/+/123456/7/src/Foo.java#42'], [12, 'last']]);
   assert.deepEqual(linked(to), linked(from));
+});
+
+test('a link is found from any row it is on', async () => {
+  const terminal = new Terminal({ cols: 30, rows: 8, scrollback: 50, allowProposedApi: true });
+  const uri = 'https://example.com/a/marked/one';
+  const mark = (text, id = 1, to = uri) => `\x1b]8;id=${id};${to}\x07${text}\x1b]8;;\x07`;
+  await new Promise((resolve) => terminal.write([
+    `漢字 ${mark('https://example.com/a')}`, `  ${mark('/marked/one')} there`,
+    'go https://example.com/plain/that/wraps. End', `${mark('file', 2, 'file:///etc/passwd')} ${mark('mail', 3, 'mailto:a@example.com')}`,
+  ].join('\r\n'), resolve));
+  const marked = { uri, cells: [{ row: 0, from: 5, to: 26 }, { row: 1, from: 2, to: 13 }] };
+  assert.deepEqual(linkAt(terminal, 0, 5), marked);
+  assert.deepEqual(linkAt(terminal, 1, 12), marked);
+  assert.equal(linkAt(terminal, 0, 4), null);
+  assert.equal(linkAt(terminal, 1, 13), null);
+  const plain = { uri: 'https://example.com/plain/that/wraps', cells: [{ row: 2, from: 3, to: 30 }, { row: 3, from: 0, to: 9 }] };
+  assert.deepEqual(linkAt(terminal, 2, 3), plain);
+  assert.deepEqual(linkAt(terminal, 3, 8), plain);
+  assert.equal(linkAt(terminal, 3, 9), null, 'the full stop after it');
+  assert.equal(linkAt(terminal, 4, 1), null, 'a web page only');
+  assert.equal(linkAt(terminal, 4, 6), null);
 });
 
 test('a link clicked in the window goes to the panel that had its terminal last', () => withServer(async ({ server, events, join, until }) => {

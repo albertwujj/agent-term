@@ -1,7 +1,8 @@
 // A link clicked in the terminal, with the Chrome side panel: the page opens
 // beside the panel and the terminal goes there. Clicked again, the tab that has
 // the page is shown as it was left. With no panel open the browser is handed the
-// link, and a panel opened next takes the terminal the link was in.
+// link, and a panel opened next takes the terminal the link was in. A comment
+// written in the panel reaches the CLI.
 //
 // Chrome and the panel are run as in chrome-panel.mjs, the panel's page as a tab.
 // Run after npm run build: node test/e2e/chrome-panel-links.mjs
@@ -52,13 +53,16 @@ const plain = `${origin}/a/page/whose/address/is/printed/whole/and/wraps`;
 
 // Prints as Claude Code does: a marked link, broken by the CLI over two rows.
 const cli = path.join(tmp, 'cli.js');
+const heardFile = path.join(tmp, 'heard');
+fs.writeFileSync(heardFile, '');
 fs.writeFileSync(cli, `
 const mark = (uri, text) => '\\x1b]8;id=' + uri.length + ';' + uri + '\\x07' + text + '\\x1b]8;;\\x07';
 const [change, file, plain] = ${JSON.stringify([change, file, plain])};
 console.log('Posted: ' + mark(change, 'CHANGE-ONE') + ' for you.');
 console.log('  ' + mark(file, 'FILE-HEAD') + '\\n  ' + mark(file, 'FILE-TAIL') + ' is the file.');
 console.log(plain);
-setInterval(() => {}, 1000);
+process.stdin.setRawMode(true);
+process.stdin.on('data', (data) => require('fs').appendFileSync(${JSON.stringify(heardFile)}, data));
 `);
 
 let app;
@@ -172,8 +176,21 @@ try {
   await until('the whole address', async () => (await front()) === plain);
   assert.equal((await tabs()).length, before + 2);
 
-  // From the window, with the panel open beside another page.
+  // A comment on a word, by a double click.
   await panel.bringToFront();
+  const word = await panel.evaluate(() => {
+    const row = [...document.querySelectorAll('.xterm-rows > div')].find((one) => one.textContent.startsWith('Posted:'));
+    const box = row.getBoundingClientRect();
+    return { x: box.x + 20, y: box.y + box.height / 2 };
+  });
+  await panel.mouse.dblclick(word.x, word.y);
+  await panel.waitForSelector('#hint');
+  await panel.keyboard.type('by whom?');
+  await panel.keyboard.press('Enter');
+  await until('the comment at the CLI', () => /\[selected\]Posted:\[\/selected\][\s\S]*by whom\?/.test(fs.readFileSync(heardFile, 'utf8')));
+  await until('the composer gone', async () => (await panel.locator('#bubble').count()) === 0);
+
+  // From the window, with the panel open beside another page.
   await panel.click('#yield');
   await until('given back', async () => !(await inPanel()));
   await until('the cover gone', async () => (await page.locator('.at-panel-cover').count()) === 0);
