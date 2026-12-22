@@ -10,7 +10,7 @@
 //      AGENT_TERM_WSL_HOME; launch-env.json carries them to a Jump List
 //      start). One location on both platforms, the one docs/phone.md names.
 //      Schema:
-//        { "hubUrl": "https://..." }
+//        { "hubUrl": "https://...", "chromePanel": true }
 //      A missing key falls through.
 //   3. Hardcoded fallback — last resort. Updated when we cut a release
 //      that knows the current tunnel URL.
@@ -88,6 +88,12 @@ const STREAM_HUB_SECRET = (
   null
 );
 
+// The terminal in a Chrome side panel (src/panel/): off unless asked for,
+// since turning it on registers a helper with Chrome.
+const CHROME_PANEL = process.env.AGENT_TERM_CHROME_PANEL
+  ? process.env.AGENT_TERM_CHROME_PANEL === '1'
+  : userConfig.chromePanel === true;
+
 // All time values in ms.
 // Heartbeats are reactive: HEARTBEAT_IDLE_MS while the agent is working
 // (input not expected), HEARTBEAT_AWAITING_MS while idle (your_turn) so
@@ -108,6 +114,7 @@ const RETRY_BACKOFF_MAX_MS = 30 * 1000;
 const BUFFER_POLL_MS = 500;            // renderer-side buffer-state poll interval
 
 module.exports = {
+  CHROME_PANEL,
   userConfigPath,
   hubUrlProblem,
   STREAM_HUB_URL,

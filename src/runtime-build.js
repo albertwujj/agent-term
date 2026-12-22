@@ -37,6 +37,26 @@ function runtimeBundleSpecs(srcDir, distDir) {
         external: ['electron'],
       },
     },
+    {
+      name: 'Chrome panel',
+      options: {
+        entryPoints: [path.join(srcDir, 'chrome-panel', 'panel.js')],
+        bundle: true,
+        outfile: path.join(distDir, 'chrome-panel', 'panel.js'), // and panel.css, xterm's
+        platform: 'browser',
+        format: 'iife',
+      },
+    },
+    {
+      name: 'Chrome panel helper',
+      options: {
+        entryPoints: [path.join(srcDir, 'panel', 'host.js')],
+        bundle: true,
+        outfile: path.join(distDir, 'chrome-panel', 'host.js'),
+        platform: 'node',
+        format: 'cjs',
+      },
+    },
   ];
 }
 

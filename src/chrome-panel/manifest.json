@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "AgentTerm",
+  "version": "0.1",
+  "description": "An AgentTerm terminal beside the page.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtZw2cFTag/43TfniSMRuOlgCJBOw7VnfXtksBTu+Q9JMDyKG4CsSm4OFqWTGjE7snvtPBGpNwJ2XXNC2P/sW3oe+kiLqHV0xBHf/1axA9LJiQTjFBhtUo59nXIo3Z32cssfyejSsUl3PzgxOvaOXbUP3n1Y4sT8bqmWsS9/4cHv/6NYZpBBcyY21+8LtwZ5WDqgaqCrVnG+TO/c/DxaznHkWKzRAxeEUo6mEss98oLhyfATpU2KbbfsQx7B/GsXHBAsTCV1C2xgwRlPlpnvjGtJkUpBPnRFqminodaF1qkI75r1C5uK+R1/xc+mO+7UzCD/HfM2slZVsmWTt2DHXhQIDAQAB",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "sidePanel",
+    "nativeMessaging",
+    "clipboardWrite",
+    "storage"
+  ],
+  "side_panel": {
+    "default_path": "panel.html"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "AgentTerm"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+Y",
+        "mac": "Command+Shift+Y"
+      }
+    }
+  }
+}

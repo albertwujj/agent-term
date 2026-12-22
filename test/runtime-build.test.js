@@ -43,9 +43,11 @@ test('removes all stale artifacts before rebuilding every runtime bundle', () =>
     path.join(distDir, 'renderer.js'),
     path.join(distDir, 'web-viewer-remote-preload.js'),
     path.join(distDir, 'web-viewer-preload.js'),
+    path.join(distDir, 'chrome-panel', 'panel.js'),
+    path.join(distDir, 'chrome-panel', 'host.js'),
   ]);
   assert.deepStrictEqual(events.map((event) => event[0]), [
-    'mkdir', 'remove', 'remove', 'remove', 'build', 'build', 'build',
+    'mkdir', ...Array(5).fill('remove'), ...Array(5).fill('build'),
   ]);
 
   const builds = events.filter((event) => event[0] === 'build').map((event) => event[1]);

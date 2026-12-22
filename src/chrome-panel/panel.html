@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>AgentTerm</title>
+  <link rel="stylesheet" href="panel.css">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow: hidden; background: #0c0c0c; color: #cccccc; color-scheme: dark;
+      font: 13px system-ui, -apple-system, "Segoe UI", sans-serif; }
+    body { display: flex; flex-direction: column; }
+    button { font: inherit; color: #cccccc; background: none; border: 1px solid transparent; border-radius: 5px;
+      padding: 3px 8px; cursor: pointer; white-space: nowrap; }
+    button:hover { background: #26282c; }
+    #bar { flex: none; display: flex; align-items: center; gap: 4px; height: 32px; padding: 0 6px 0 10px;
+      border-bottom: 1px solid #2a2c30; }
+    #title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #9aa0a6; }
+    #room { position: relative; flex: 1; min-height: 0; overflow: hidden; margin: 4px 0 4px 8px; }
+    #grid { position: absolute; left: 0; right: 0; }
+    #above { position: absolute; left: 0; right: 0; white-space: pre; overflow: hidden; user-select: text; }
+    #above .w1, #above .w2 { display: inline-block; letter-spacing: 0; }
+    #above .w1 { width: var(--cell-w); }
+    #above .w2 { width: calc(var(--cell-w) * 2); }
+    #sheet { position: absolute; inset: 0; z-index: 10; background: #0c0c0c; overflow: auto; padding: 24px 16px;
+      display: flex; flex-direction: column; gap: 10px; }
+    #sheet p { color: #9aa0a6; line-height: 1.45; }
+    #sheet button { border-color: #3c4043; text-align: left; white-space: normal; padding: 9px 12px; }
+    #sheet button small { display: block; color: #8a9097; margin-top: 2px; overflow-wrap: anywhere; }
+    body:not(.sheet) #sheet, body.sheet #bar button { display: none; }
+  </style>
+</head>
+<body class="sheet">
+  <div id="bar">
+    <span id="title">AgentTerm</span>
+    <button id="show" title="Bring the AgentTerm window forward">Show AgentTerm</button>
+    <button id="yield" title="Give the terminal back to its window">Give back</button>
+  </div>
+  <div id="room"><div id="above"></div><div id="grid"></div><div id="sheet"></div></div>
+  <script src="panel.js"></script>
+</body>
+</html>

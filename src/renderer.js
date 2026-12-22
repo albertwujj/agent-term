@@ -75,6 +75,9 @@ const { createTerminalDock } = require('./terminal-dock');
 const { createRefLineLight } = require('./ref-line-light');
 const { createRefLineWatch } = require('./ref-line-watch');
 const { raise } = require('./top-layer');
+const { TERMINAL_FONT, TERMINAL_THEME } = require('./terminal-theme');
+const { createPanelHold } = require('./panel/page');
+const { createPanelCover } = require('./panel/cover');
 
 // Custom title-bar / chrome bar — replaces the old session-banner row and
 // the Electron application menu. Mounts once on load and updates in place
@@ -1349,7 +1352,7 @@ const terminal = new Terminal({
   // on the same press.
   altClickMovesCursor: false,
   fontSize: 16,
-  fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, "SF Mono", Menlo, "Courier New", monospace',
+  fontFamily: TERMINAL_FONT,
   scrollback: 100000,
   // Enables the overview ruler, where an unsent comment leaves a tick so the
   // scrollbar maps where it sits in the scrollback. Has to be set up front: the
@@ -1370,39 +1373,7 @@ const terminal = new Terminal({
       openUrlFromTerminal(text, 'osc8', urlClickWantsExternal(text, _event));
     },
   },
-  theme: {
-    background: '#0c0c0c',
-    foreground: '#cccccc',
-    cursor: '#cccccc',
-    cursorAccent: '#0c0c0c',
-    scrollbarSliderBackground: 'rgba(255, 255, 255, 0.3)',
-    scrollbarSliderHoverBackground: 'rgba(255, 255, 255, 0.4)',
-    scrollbarSliderActiveBackground: 'rgba(255, 255, 255, 0.5)',
-    // Matches TERMINAL_MARK_BG. xterm paints this the instant the selection
-    // changes and our own mark lands on the next frame, so the handover is
-    // invisible; it also fills the empty cells past the end of a row's text,
-    // which the DOM renderer builds no element for and a decoration therefore
-    // cannot reach. Inactive matches too — a selection does not dim just
-    // because focus moved to the composer that is commenting on it.
-    selectionBackground: '#26639f',
-    selectionInactiveBackground: '#26639f',
-    black: '#0c0c0c',
-    red: '#c50f1f',
-    green: '#13a10e',
-    yellow: '#c19c00',
-    blue: '#0037da',
-    magenta: '#881798',
-    cyan: '#3a96dd',
-    white: '#cccccc',
-    brightBlack: '#767676',
-    brightRed: '#e74856',
-    brightGreen: '#16c60c',
-    brightYellow: '#f9f1a5',
-    brightBlue: '#3b78ff',
-    brightMagenta: '#b4009e',
-    brightCyan: '#61d6d6',
-    brightWhite: '#f2f2f2',
-  },
+  theme: TERMINAL_THEME,
 });
 
 // OSC 52 — the TUI-side "copy to clipboard" escape (e.g. copilot's own copy
@@ -1546,9 +1517,28 @@ document.addEventListener('viewer-band-geometry', () => {
 // is the view's then, and the grid is given back the container's size when
 // the view has gone (terminalDock.release).
 function fitTerminal() {
-  if (terminalDock.isHeld()) return;
+  if (terminalDock.isHeld() || panelHold.isTaken()) return;
   try { fitAddon.fit(); } catch {}
 }
+
+// The terminal in the Chrome panel (src/panel/page.js): its grid is the
+// panel's until it comes back.
+const panelCover = createPanelCover({ takeBack: () => window.pty.panelTakeBack() });
+const panelHold = createPanelHold({
+  terminal,
+  send: (copy) => window.pty.panelCopy(copy),
+  beforeTake: () => unfreezeTerminalOutput('panel'),
+  onChange: (taken) => {
+    panelCover.show(taken);
+    if (!taken) { try { terminal.focus(); } catch {} }
+  },
+  refit: () => fitTerminal(),
+  box: () => `${container.clientWidth}x${container.clientHeight}`,
+});
+window.pty.onPanelTake((take) => panelHold.take(take));
+window.pty.onPanelReturned(() => panelHold.returned());
+// As if typed here, so what listens to the terminal's input hears it.
+window.pty.onPanelInput((data) => terminal.input(data, true));
 
 // Start PTY with current dimensions
 window.pty.start(terminal.cols, terminal.rows);
@@ -1738,7 +1728,7 @@ document.addEventListener('visibilitychange', () => {
 function writeTerminalOutput(data) {
   if (!terminalWritePendingAt) terminalWritePendingAt = performance.now();
   terminalWritePendingChars += data.length;
-  terminal.write(data);
+  terminal.write(data, panelHold.wrote(data));
 }
 
 function showTerminalFrozenPill() {
@@ -1824,7 +1814,7 @@ function publishTerminalState() {
   try { if (webViewer && webViewer.terminalChanged) webViewer.terminalChanged(); } catch {}
 }
 function freezeTerminalOutput(reason = 'unspecified') {
-  if (terminalOutputFrozen) return;
+  if (terminalOutputFrozen || panelHold.isTaken()) return;
   terminalOutputFrozen = true;
   terminalFrozenAt = performance.now();
   terminalFreezeReason = reason;

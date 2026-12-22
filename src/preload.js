@@ -32,6 +32,13 @@ contextBridge.exposeInMainWorld('pty', {
   // The user left this window while the terminal moved on, or is back
   // (main.js syncAway): the viewer bands hold to the split meanwhile.
   onViewerAway: (callback) => ipcRenderer.on('viewer-away', (event, away) => callback(away)),
+  // The terminal in the Chrome panel (src/panel/): taken with { id, cols } and
+  // answered with a copy, typed into from there, and given back.
+  onPanelTake: (callback) => ipcRenderer.on('panel-take', (_event, take) => callback(take)),
+  onPanelInput: (callback) => ipcRenderer.on('panel-input', (_event, data) => callback(data)),
+  onPanelReturned: (callback) => ipcRenderer.on('panel-returned', () => callback()),
+  panelCopy: (copy) => ipcRenderer.send('panel-copy', copy),
+  panelTakeBack: () => ipcRenderer.send('panel-take-back'),
   onExit: (callback) => ipcRenderer.on('pty-exit', (event, code) => callback(code)),
   onResize: (callback) => ipcRenderer.on('resize', (event, size) => callback(size)),
   // Navigate to file:line in the IDE via the navigator plugin

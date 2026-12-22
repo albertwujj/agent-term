@@ -1,0 +1,251 @@
+// The Chrome side panel: an AgentTerm window's terminal beside the page.
+//
+// It shows a copy of the window's terminal and the output that comes after
+// (src/panel/server.js), and sends back what is typed. The grid is as wide as
+// the panel and as tall as the window's (src/panel/page.js says why): in a
+// taller panel the rows above it are drawn from the buffer, as they are beside
+// a document (src/terminal-dock.js), and a shorter one shows its last rows.
+
+import '@xterm/xterm/css/xterm.css';
+import { Terminal } from '@xterm/xterm';
+import { FitAddon } from '@xterm/addon-fit';
+import { altArrowInput, handleTerminalKeydown } from '../terminal-keyboard';
+import { emptyRowsBelow } from '../terminal-dock';
+import { paletteOf, rowsHtml } from '../terminal-rows';
+import { TERMINAL_FONT, TERMINAL_THEME } from '../terminal-theme';
+
+const HOST = 'com.agentterm.panel';
+const FONT_SIZE = 13; // some forty columns in the narrowest panel Chrome allows
+const RESIZED_MS = 250; // a drag of the panel's edge is one change of width
+const platform = /Win/.test(navigator.platform) ? 'win32' : /Mac/.test(navigator.platform) ? 'darwin' : 'linux';
+const byId = (id) => document.getElementById(id);
+const room = byId('room');
+const above = byId('above');
+const grid = byId('grid');
+
+const terminal = new Terminal({
+  cursorBlink: true,
+  altClickMovesCursor: false,
+  fontSize: FONT_SIZE,
+  fontFamily: TERMINAL_FONT,
+  scrollback: 10000,
+  allowProposedApi: true,
+  theme: TERMINAL_THEME,
+});
+const fit = new FitAddon();
+terminal.loadAddon(fit);
+terminal.open(grid);
+
+window.agentTermPanel = { terminal }; // for tests
+
+let port = null;
+let shown = null; // the window whose terminal this is, or was last
+let live = false; // the terminal is here
+let opened = false; // the first list has been answered
+
+const post = (message) => { if (port) port.postMessage(message); };
+
+// ---- what is on the panel ----
+
+function sheet(build) {
+  const el = byId('sheet');
+  el.replaceChildren();
+  if (build) build(el);
+  document.body.classList.toggle('sheet', !!build);
+}
+function words(el, text) {
+  const p = document.createElement('p');
+  p.textContent = text;
+  el.append(p);
+}
+function press(el, text, small, onPress) {
+  const button = document.createElement('button');
+  button.textContent = text;
+  if (small) {
+    const more = document.createElement('small');
+    more.textContent = small;
+    button.append(more);
+  }
+  button.addEventListener('click', onPress);
+  el.append(button);
+}
+const nameOf = (win) => win.title || win.cli || (win.cwd ? win.cwd.split(/[\\/]/).filter(Boolean).pop() : '') || 'Terminal';
+
+function showList(windows) {
+  const first = !opened;
+  opened = true;
+  if (first && windows.length === 1) { take(windows[0]); return; }
+  byId('title').textContent = 'AgentTerm';
+  sheet((el) => {
+    if (!windows.length) {
+      words(el, 'No AgentTerm window is open.');
+      press(el, 'Look again', '', list);
+      return;
+    }
+    for (const win of windows) press(el, nameOf(win), win.cwd || '', () => take(win));
+  });
+}
+
+// ---- the helper ----
+
+function list() {
+  if (!port) connect();
+  post({ type: 'list' });
+}
+function connect() {
+  port = chrome.runtime.connectNative(HOST);
+  port.onMessage.addListener(heard);
+  port.onDisconnect.addListener(() => {
+    const why = chrome.runtime.lastError && chrome.runtime.lastError.message;
+    port = null;
+    live = false;
+    sheet((el) => {
+      words(el, 'AgentTerm cannot be reached. Open AgentTerm with the Chrome panel turned on, then try again.');
+      if (why) words(el, why);
+      press(el, 'Try again', '', list);
+    });
+  });
+}
+
+function columns() {
+  const size = fit.proposeDimensions();
+  return size && Number.isFinite(size.cols) ? size.cols : 40;
+}
+function take(win) {
+  shown = win;
+  byId('title').textContent = nameOf(win);
+  post({ type: 'connect', id: win.id });
+  post({ type: 'take', cols: columns() });
+}
+
+function heard(message) {
+  if (message.type === 'windows') showList(message.windows || []);
+  else if (message.type === 'copy') {
+    // In the output's order: what came before the copy is read before it.
+    terminal.write('\x1bc', () => terminal.resize(message.cols, message.rows));
+  } else if (message.type === 'output') terminal.write(message.data);
+  else if (message.type === 'copied') {
+    terminal.write('', () => {
+      live = true;
+      sheet(null);
+      lay();
+      terminal.focus();
+    });
+  } else if (message.type === 'returned') {
+    live = false;
+    sheet((el) => {
+      words(el, message.reason === 'elsewhere' ? 'This terminal is in another panel.' : 'This terminal is in AgentTerm.');
+      press(el, 'Bring it here', '', () => take(shown));
+      press(el, 'Another terminal', '', list);
+    });
+  } else if (message.type === 'gone') {
+    live = false;
+    list();
+  }
+}
+
+byId('yield').addEventListener('click', () => post({ type: 'yield' }));
+byId('show').addEventListener('click', () => post({ type: 'show' }));
+
+// ---- input ----
+
+// The window's own terminal reads the same output and answers a CLI's questions
+// about the terminal. An answer from here as well would be typed into the CLI.
+for (const id of [
+  { final: 'c' }, { prefix: '>', final: 'c' }, { prefix: '=', final: 'c' },
+  { final: 'n' }, { prefix: '?', final: 'n' }, { prefix: '>', final: 'q' },
+  { intermediates: '$', final: 'p' }, { prefix: '?', intermediates: '$', final: 'p' },
+]) terminal.parser.registerCsiHandler(id, () => true);
+for (const id of [4, 10, 11, 12]) terminal.parser.registerOscHandler(id, (data) => data.includes('?'));
+terminal.parser.registerDcsHandler({ intermediates: '$', final: 'q' }, () => true);
+// A CLI's own copy: the window cannot write the clipboard from behind Chrome.
+terminal.parser.registerOscHandler(52, (data) => {
+  const payload = data.slice(data.indexOf(';') + 1);
+  if (payload === '?' || !live) return true;
+  try {
+    const text = new TextDecoder().decode(Uint8Array.from(atob(payload), (c) => c.charCodeAt(0)));
+    if (text) navigator.clipboard.writeText(text).catch(() => {});
+  } catch {}
+  return true;
+});
+
+terminal.onData((data) => { if (live) post({ type: 'input', data }); });
+terminal.attachCustomKeyEventHandler((event) => {
+  // Left to the browser, whose paste xterm takes from its own field.
+  const chord = platform === 'darwin' ? event.metaKey : event.ctrlKey;
+  if (chord && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'v') return false;
+  const proceed = handleTerminalKeydown({
+    event, terminal, platform,
+    searchState: null,
+    openSearchBar: () => {},
+    closeSearchBar: () => {},
+    writeClipboardText: (text) => navigator.clipboard.writeText(text),
+  });
+  const altArrow = proceed && altArrowInput(event, platform);
+  if (!altArrow) return proceed;
+  event.preventDefault();
+  terminal.input(altArrow, true);
+  return false;
+});
+
+// ---- the grid in the panel ----
+
+const palette = paletteOf(TERMINAL_THEME);
+const cellSize = () => {
+  const dims = terminal._core && terminal._core._renderService && terminal._core._renderService.dimensions;
+  return dims ? dims.css.cell : { width: 0, height: 0 };
+};
+// The width a character has in the font, to space the drawn rows on the grid.
+const glyph = (() => {
+  const context = document.createElement('canvas').getContext('2d');
+  context.font = `${FONT_SIZE}px ${TERMINAL_FONT}`;
+  return context.measureText('W').width;
+})();
+
+function lay() {
+  const cell = cellSize();
+  if (!cell.height) return;
+  const holds = Math.floor(room.clientHeight / cell.height);
+  const below = emptyRowsBelow(terminal, Math.min(holds, terminal.rows));
+  grid.style.height = `${terminal.rows * cell.height}px`;
+  grid.style.bottom = `${-below * cell.height}px`;
+  const count = Math.max(0, holds - terminal.rows);
+  above.hidden = !count;
+  if (!count) return;
+  above.style.bottom = `${terminal.rows * cell.height}px`;
+  above.style.font = `${FONT_SIZE}px ${TERMINAL_FONT}`;
+  above.style.lineHeight = `${cell.height}px`;
+  above.style.height = `${count * cell.height}px`;
+  above.style.letterSpacing = `${cell.width - glyph}px`;
+  above.style.setProperty('--cell-w', `${cell.width}px`);
+  const rows = rowsHtml(terminal, terminal.buffer.active.viewportY - count, count, palette);
+  while (above.children.length > count) above.lastChild.remove();
+  while (above.children.length < count) {
+    const row = document.createElement('div');
+    row.style.height = `${cell.height}px`;
+    above.append(row);
+  }
+  rows.forEach((html, index) => {
+    const row = above.children[index];
+    if (row.drawn !== html) { row.innerHTML = html; row.drawn = html; }
+  });
+}
+let laying = 0;
+const layNext = () => { if (!laying) laying = requestAnimationFrame(() => { laying = 0; lay(); }); };
+terminal.onRender(layNext);
+terminal.onScroll(layNext);
+above.addEventListener('wheel', (event) => {
+  const { height } = cellSize();
+  if (height) terminal.scrollLines(Math.trunc(event.deltaY / height) || Math.sign(event.deltaY));
+}, { passive: true });
+
+let resized = 0;
+new ResizeObserver(() => {
+  layNext();
+  clearTimeout(resized);
+  resized = setTimeout(() => {
+    if (live && columns() !== terminal.cols) post({ type: 'take', cols: columns() });
+  }, RESIZED_MS);
+}).observe(room);
+
+list();

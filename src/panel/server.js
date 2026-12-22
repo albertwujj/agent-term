@@ -1,0 +1,129 @@
+// An AgentTerm window's end of the Chrome panel: a local socket the helper
+// (host.js) connects to, and who has the terminal.
+//
+// The shell and the window's own terminal stay here and go on reading every
+// byte. What moves is the screen and the keyboard: a panel takes the terminal,
+// gets a copy of it as it stands, and from there the same output the window
+// gets, in the same order, on a grid of the same size. So the two never differ,
+// and giving the terminal back moves nothing.
+//
+// The copy is made by the window's page (page.js), which is behind this process
+// by whatever is still on its way there. Output since the take is kept here
+// until the copy arrives with how much of it the copy already holds (`after`).
+//
+// Whoever connects can type into the shell, so the socket's folder is the
+// user's alone, and a connection says the token in the endpoint file before
+// anything else is heard.
+
+const crypto = require('crypto');
+const fs = require('fs');
+const net = require('net');
+const path = require('path');
+const { line, lineReader, parts } = require('./wire');
+
+const LEAST_COLS = 20;
+const MOST_COLS = 400;
+
+function createPanelServer({
+  dir, platform = process.platform, pid = process.pid, describe, onTake, onInput, onReturn, onShow, log = () => {},
+}) {
+  const token = crypto.randomBytes(24).toString('hex');
+  const windowsDir = path.join(dir, 'windows');
+  const endpoint = path.join(windowsDir, `${pid}.json`);
+  const address = platform === 'win32'
+    ? `\\\\.\\pipe\\agent-term-panel-${pid}-${crypto.randomBytes(8).toString('hex')}`
+    : path.join(dir, `${pid}.sock`);
+  const sockets = new Set();
+  let owner = null; // { socket, cols, id, held }: held is the output since the take, until the copy
+  let takes = 0;
+
+  const send = (socket, message) => { if (!socket.destroyed) socket.write(line(message)); };
+
+  function take(socket, { cols }) {
+    if (!Number.isInteger(cols) || cols < LEAST_COLS || cols > MOST_COLS) return;
+    if (owner && owner.socket !== socket) send(owner.socket, { type: 'returned', reason: 'elsewhere' });
+    takes += 1;
+    owner = { socket, cols, id: takes, held: [] };
+    onTake({ id: owner.id, cols });
+  }
+
+  function giveBack(reason) {
+    if (!owner) return;
+    const { socket } = owner;
+    owner = null;
+    send(socket, { type: 'returned', reason });
+    onReturn(reason);
+  }
+
+  function heard(socket, message) {
+    if (!socket.known) {
+      if (message.type === 'hello' && message.token === token) socket.known = true;
+      else socket.destroy();
+      return;
+    }
+    const mine = owner && owner.socket === socket;
+    if (message.type === 'describe') send(socket, { type: 'description', ...describe() });
+    else if (message.type === 'take') take(socket, message);
+    else if (message.type === 'yield') { if (mine) giveBack('yield'); }
+    else if (message.type === 'input') { if (mine && typeof message.data === 'string') onInput(message.data); }
+    else if (message.type === 'show') onShow();
+  }
+
+  const server = net.createServer((socket) => {
+    sockets.add(socket);
+    socket.setEncoding('utf8');
+    socket.on('data', lineReader((message) => heard(socket, message)));
+    socket.on('error', () => {});
+    socket.on('close', () => {
+      sockets.delete(socket);
+      if (!owner || owner.socket !== socket) return;
+      owner = null;
+      onReturn('closed');
+    });
+  });
+  server.on('error', (err) => log(`[panel] socket failed: ${err && err.message}`));
+
+  function listen() {
+    fs.mkdirSync(windowsDir, { recursive: true, mode: 0o700 });
+    if (platform !== 'win32') {
+      fs.chmodSync(dir, 0o700);
+      fs.rmSync(address, { force: true }); // left by a process that had this pid and crashed
+    }
+    return new Promise((resolve) => {
+      server.listen(address, () => {
+        fs.writeFileSync(endpoint, JSON.stringify({ pid, address, token }), { mode: 0o600 });
+        resolve();
+      });
+    });
+  }
+
+  return {
+    listen,
+    taken: () => !!owner,
+    output(data) {
+      if (!owner) return;
+      if (owner.held) owner.held.push(data);
+      else for (const part of parts(data)) send(owner.socket, { type: 'output', data: part });
+    },
+    copy({ id, cols, rows, data, after }) {
+      if (!owner || owner.id !== id || !owner.held) return; // taken again, or given back, meanwhile
+      const later = owner.held.slice(after);
+      owner.held = null;
+      send(owner.socket, { type: 'copy', cols, rows });
+      for (const part of parts(data)) send(owner.socket, { type: 'output', data: part });
+      send(owner.socket, { type: 'copied' });
+      for (const chunk of later) this.output(chunk);
+    },
+    // The terminal changed by more than its output (cleared): copied again.
+    refresh() { if (owner) take(owner.socket, { cols: owner.cols }); },
+    giveBack,
+    close() {
+      for (const socket of sockets) socket.destroy();
+      try { server.close(); } catch {}
+      fs.rmSync(endpoint, { force: true });
+      if (platform !== 'win32') fs.rmSync(address, { force: true });
+    },
+  };
+}
+
+module.exports = { createPanelServer };
