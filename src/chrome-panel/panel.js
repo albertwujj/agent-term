@@ -61,6 +61,7 @@ function sheet(build) {
   el.replaceChildren();
   if (build) build(el);
   document.body.classList.toggle('sheet', !!build);
+  byId('yield').disabled = !!build; // nothing here to give back
   listed = '';
 }
 function words(el, text) {

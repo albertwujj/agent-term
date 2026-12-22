@@ -13,11 +13,16 @@
     button { font: inherit; color: #cccccc; background: none; border: 1px solid transparent; border-radius: 5px;
       padding: 3px 8px; cursor: pointer; white-space: nowrap; }
     button:hover { background: #26282c; }
-    #yield { display: flex; align-items: center; height: 24px; }
-    #yield:hover { color: #ffffff; }
-    #bar { flex: none; display: flex; align-items: center; gap: 4px; height: 32px; padding: 0 6px 0 10px;
-      border-bottom: 1px solid #2a2c30; }
-    #title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #9aa0a6; }
+    /* The session's name, and all of it the way back: nothing but the name at
+       rest, lit under the pointer, as a viewer's rolled-up bar in the window
+       is (viewer-band.js), and of its height. */
+    #yield { flex: none; display: flex; align-items: center; gap: 10px; height: 26px; padding: 0 10px; text-align: left;
+      border: 0; border-bottom: 1px solid #2a2c30; border-radius: 0; color: #9aa0a6; transition: background-color 160ms ease; }
+    #yield:disabled { background: none; cursor: default; }
+    #yield:focus-visible { outline: 1px solid #8ab4f8; outline-offset: -1px; }
+    #back { display: none; color: #e8eaed; }
+    #yield:enabled:hover #back, #yield:focus-visible #back { display: inline; }
+    #title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #room { position: relative; flex: 1; min-height: 0; overflow: hidden; margin: 4px 0 4px 8px; }
     #grid { position: absolute; left: 0; right: 0; }
     #above { position: absolute; left: 0; right: 0; white-space: pre; overflow: hidden; cursor: text;
@@ -44,20 +49,11 @@
     #sheet p { color: #9aa0a6; line-height: 1.45; }
     #sheet button { border-color: #3c4043; text-align: left; white-space: normal; padding: 9px 12px; }
     #sheet button small { display: block; color: #8a9097; margin-top: 2px; overflow-wrap: anywhere; }
-    body:not(.sheet) #sheet, body.sheet #bar button { display: none; }
+    body:not(.sheet) #sheet { display: none; }
   </style>
 </head>
 <body class="sheet">
-  <div id="bar">
-    <span id="title">AgentTerm</span>
-    <button id="yield" title="Give back to AgentTerm" aria-label="Give back to AgentTerm">
-      <svg viewBox="0 0 38 18" width="38" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M1.5 9h9M7 5.5 10.5 9 7 12.5" />
-        <rect x="15.5" y="1.75" width="21" height="14.5" rx="2.5" />
-        <path d="M19.5 6.25 22.5 9l-3 2.75M25 12h5" />
-      </svg>
-    </button>
-  </div>
+  <button id="yield" disabled><span id="title">AgentTerm</span><span id="back">Give back</span></button>
   <div id="room"><div id="above"></div><div id="grid"></div><div id="sheet"></div></div>
   <script src="panel.js"></script>
 </body>
