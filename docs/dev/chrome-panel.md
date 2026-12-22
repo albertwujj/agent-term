@@ -58,9 +58,17 @@ Add `"chromePanel": true` to `~/.agent-term/config.json` in WSL, keeping what is
 3. The default value of `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.agentterm.panel` is the path of a JSON file, whose `path` is that `host.bat`.
 4. The helper answers. Start `host.bat` through `cmd.exe` with pipes for stdin and stdout, as Chrome does, and send `{"type":"list"}` framed as in `src/panel/wire.js`: a `windows` message comes back with this window in it. This is Electron run as Node from a batch file, the part most likely to fail.
 
-**The user loads the extension** ([Turn it on](#turn-it-on), steps 3 and 4), and the two check together, with Claude Code running:
+**The user's part, one step at a time.** Only the user can load the extension and open the panel in their Chrome. The agent gives one step, says what should happen, and waits to hear what did before the next; when something is off, it reads the log and fixes that first.
 
-1. `Ctrl+Shift+Y` opens the panel with the terminal in it. Typing, copy and paste work, at the display scaling the user has.
+Loading the extension, once:
+
+1. Open `chrome://extensions` and turn on **Developer mode**, at the top right.
+2. Click **Load unpacked** and pick the extension's folder. The agent gives its full path, with `%APPDATA%` written out, to paste into the picker. "AgentTerm" appears in the list.
+3. Open a Gerrit change and press `Ctrl+Shift+Y`, or the AgentTerm button behind the puzzle piece in Chrome's toolbar.
+
+Then these, with Claude Code running in the terminal:
+
+1. The panel opens with the terminal in it. Typing, copy and paste work, at the display scaling the user has.
 2. Ten times to the panel and back, some while the agent is answering: no line is lost or repeated.
 3. **Give back** brings the AgentTerm window forward. Closing the panel returns the terminal without that, and so does quitting Chrome.
 4. A link clicked in the panel opens beside it, and a second click goes to the same tab. With Gerrit, so does a link to a file of that change.
