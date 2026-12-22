@@ -11,6 +11,8 @@ const { line, lineReader, nativeFrame, nativeReader, parts } = require('../src/p
 const { createPanelServer } = require('../src/panel/server');
 const { dropStale } = require('../src/panel/repaint');
 const { createPanelHold, endsMidSequence } = require('../src/panel/page');
+const { linksIn, putLinks } = require('../src/panel/links');
+const { pageOf, tabFor } = require('../src/panel/page-match');
 const { extensionId, launcher } = require('../src/panel/setup');
 
 test('messages come whole however the stream is cut', () => {
@@ -196,3 +198,89 @@ test('the helper is started from any folder name, and for this extension only', 
   const { key } = require('../src/chrome-panel/manifest.json');
   assert.equal(extensionId(key), 'jhghhhdhdffnfmbadcmfjdkcbglmjnko');
 });
+
+test('a link goes to the page it is in, however deep it leads', () => {
+  const same = [
+    ['https://gerrit.example.com/c/platform/build/+/123456', 'https://gerrit.example.com/c/platform/build/+/123456/7/src/Foo.java#42', 'https://gerrit.example.com/123456', 'https://gerrit.example.com/c/123456/', 'https://gerrit.example.com/#/c/123456/'],
+    ['https://example.com/gerrit/c/tools/+/9', 'https://example.com/gerrit/9'],
+    ['https://github.com/o/r/pull/12', 'https://github.com/o/r/pull/12/files', 'https://github.com/o/r/pull/12#issuecomment-5'],
+    ['https://gitlab.com/g/p/-/merge_requests/3', 'https://gitlab.com/g/p/-/merge_requests/3/diffs?x=1'],
+    ['https://example.com/a', 'https://example.com/a/', 'https://example.com/a#part'],
+  ];
+  const keys = same.map((links) => links.map((link) => pageOf(link).key));
+  for (const group of keys) assert.equal(new Set(group).size, 1, group.join(' '));
+  assert.equal(new Set(keys.map(([key]) => key)).size, same.length);
+  assert.notEqual(pageOf('https://github.com/o/r/pull/12').key, pageOf('https://github.com/o/r/pull/123').key);
+  assert.notEqual(pageOf('https://example.com/a?id=1').key, pageOf('https://example.com/a?id=2').key);
+  for (const other of ['chrome://newtab/', 'javascript:alert(1)', 'file:///tmp/a', '', undefined]) assert.equal(pageOf(other), null);
+});
+
+test('a page open in a tab is shown where the reader left it', () => {
+  const tabs = [
+    { id: 1, url: 'https://github.com/o/r/pull/12/files', lastAccessed: 5 },
+    { id: 2, url: 'https://github.com/o/r/pull/12', lastAccessed: 9 },
+    { id: 3, url: 'https://github.com/o/r/pull/7' },
+    { id: 4, active: true },
+  ];
+  assert.deepEqual(tabFor('https://github.com/o/r/pull/12', tabs), { id: 2, url: null });
+  assert.deepEqual(tabFor('https://github.com/o/r/pull/7/files', tabs), { id: 3, url: 'https://github.com/o/r/pull/7/files' });
+  assert.equal(tabFor('https://github.com/o/r/pull/8', tabs), null);
+  tabs[0].active = true;
+  assert.deepEqual(tabFor('https://github.com/o/r/pull/12/files', tabs), { id: 1, url: null });
+});
+
+test('the copy has the addresses of its links', async () => {
+  const { SerializeAddon } = require('@xterm/addon-serialize');
+  const make = () => new Terminal({ cols: 45, rows: 6, scrollback: 100, allowProposedApi: true });
+  const write = (terminal, data) => new Promise((resolve) => terminal.write(data, resolve));
+  const from = make();
+  const uri = 'https://gerrit.example.com/c/platform/build/+/123456/7/src/Foo.java#42';
+  const mark = (text) => `\x1b]8;id=a;${uri}\x07${text}\x1b]8;;\x07`;
+  await write(from, `Posted 漢字:\r\n  ${mark('https://gerrit.example.com/c/platform/build')}\r\n  ${mark('/+/123456/7/src/Foo.java#42')} for you.\r\n`);
+  await write(from, `${mark('gone')}\rover\r\n${'more\r\n'.repeat(8)}\x1b[4munderlined\x1b[0m ${mark('last')}`);
+  const serializer = new SerializeAddon();
+  from.loadAddon(serializer);
+  const to = make();
+  await write(to, serializer.serialize({ scrollback: 100 }));
+  putLinks(to, linksIn(from, 100));
+  const linked = (terminal) => {
+    const rows = [];
+    for (let y = 0; y < terminal.buffer.active.length; y += 1) {
+      const line = terminal.buffer.active.getLine(y);
+      let text = '';
+      for (let x = 0; x < 45; x += 1) {
+        const cell = line.getCell(x);
+        const data = cell.hasExtendedAttrs() && terminal._core._oscLinkService.getLinkData(cell.extended.urlId);
+        if (data) { assert.equal(data.uri, uri); text += cell.getChars(); }
+      }
+      if (text) rows.push([y, text]);
+    }
+    return rows;
+  };
+  assert.deepEqual(linked(to), [[1, 'https://gerrit.example.com/c/platform/build'], [2, '/+/123456/7/src/Foo.java#42'], [12, 'last']]);
+  assert.deepEqual(linked(to), linked(from));
+});
+
+test('a link clicked in the window goes to the panel that had its terminal last', () => withServer(async ({ server, events, join, until }) => {
+  assert.equal(await server.open('https://example.com/a'), false, 'no panel has had it');
+  const other = join();
+  other.say({ type: 'describe' });
+  await until(() => other.heard.length === 1);
+  assert.ok(Date.now() - other.heard[0].linkAt < 5000, 'a panel opened now can tell what it was opened for');
+  assert.equal(await server.open('https://example.com/a'), false, 'one that only looked is not asked');
+  const panel = join();
+  panel.say({ type: 'take', cols: 45 });
+  await until(() => events.length === 1);
+  panel.say({ type: 'yield' });
+  await until(() => events.length === 2);
+  for (const ok of [true, false]) {
+    const opened = server.open('https://example.com/b');
+    await until(() => panel.heard.some((m) => m.type === 'open' && m.url === 'https://example.com/b'));
+    panel.heard.length = 0;
+    panel.say({ type: 'opened', ok });
+    assert.equal(await opened, ok);
+  }
+  const waiting = server.open('https://example.com/c');
+  panel.socket.destroy();
+  assert.equal(await waiting, false, 'closed before it answered');
+}));

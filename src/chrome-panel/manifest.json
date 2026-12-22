@@ -9,7 +9,8 @@
     "sidePanel",
     "nativeMessaging",
     "clipboardWrite",
-    "storage"
+    "storage",
+    "tabs"
   ],
   "side_panel": {
     "default_path": "panel.html"

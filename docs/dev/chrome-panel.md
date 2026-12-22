@@ -2,7 +2,7 @@
 
 An AgentTerm window's terminal can move into a side panel of Chrome, beside a page in your own profile with its logins, and back. The shell and the session stay in the AgentTerm window, which has to stay open; the panel is its screen and keyboard meanwhile.
 
-It is off by default. This is the first step: the terminal alone, with its scrollback, copy and paste. Links, search and comments are still the window's, and opening a page from the terminal is not built yet.
+It is off by default. It is the terminal with its scrollback, copy and paste, and web links. File paths, search and comments are still the window's.
 
 ## Turn it on
 
@@ -15,6 +15,15 @@ It is off by default. This is the first step: the terminal alone, with its scrol
 
 This is once for each Chrome profile. AgentTerm writes that folder again at each start, so a relaunch brings the extension along with the app: a panel takes the new code the next time it opens, or, if it is open, the next time it looks for a window. A change to the manifest or the background script needs the extension loaded again, which closes the panel; the panel says so and has the button for it.
 
+## Links
+
+A web link clicked in the terminal opens beside the panel, in the tab of that Chrome window that already has the page, or in a new one. A review or an issue counts as one page (`src/panel/page-match.js`: Gerrit, GitHub, GitLab), so a link to a file of a change goes to the change's tab, and a link to the change itself shows the tab as it was left.
+
+- **In the panel**, the extension opens it.
+- **In the AgentTerm window**, the panel that had this terminal last opens it, if it is still open, and the terminal goes there. Otherwise the system browser gets the link, as without the feature, and a panel opened within two minutes takes the terminal the link was clicked in.
+
+The extension has the `tabs` permission for this: it reads the addresses of the open tabs, and none of what is in them.
+
 ## How it works
 
 `src/panel/` is AgentTerm's side and `src/chrome-panel/` the extension. Chrome starts a helper (`host.js`, native messaging) for each open panel, which connects to a window's local socket (`server.js`). The window's own terminal goes on reading all the output, on the panel's grid, and the panel is a copy of it fed the same output (`page.js`). When the panel closes or Chrome quits, the helper ends, and the window has its terminal back.
@@ -23,4 +32,6 @@ The panel changes the grid's width and never its height. Claude Code answers a c
 
 The helper is registered for this extension's ID alone, and a window's socket takes a token from a file only the user can read, since whoever connects can type into the shell.
 
-`test/e2e/chrome-panel.mjs` runs the app, the helper and the extension with the installed Chrome, on a profile of its own. Windows is written for and not yet tried.
+A serialized terminal has no link addresses, so they go with the copy (`links.js`). On macOS the helper brings Chrome in front of AgentTerm, since an app cannot do that for itself.
+
+`test/e2e/chrome-panel.mjs` and `chrome-panel-links.mjs` run the app, the helper and the extension with the installed Chrome, on a profile of its own. They run without windows, so Chrome coming to the front is not covered. Windows is written for and not yet tried.

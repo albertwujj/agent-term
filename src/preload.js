@@ -84,6 +84,7 @@ contextBridge.exposeInMainWorld('pty', {
   onOlderCodeNotice: (callback) => ipcRenderer.on('older-code-notice', () => callback()),
   // Open a URL in the default browser
   openURL: (url) => ipcRenderer.invoke('open-url', url),
+  openLink: (url) => ipcRenderer.invoke('open-link', url),
   // Open a resource file with the OS default handler. `context.folders` on
   // this and the resolvers below: folders the terminal printed around the
   // click, tried for a relative name before the tree searches.

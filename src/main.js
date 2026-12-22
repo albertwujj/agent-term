@@ -4457,7 +4457,7 @@ function announceHandoff(label) {
   try { if (mainWindow) mainWindow.webContents.send('os-handoff', label); } catch {}
 }
 
-ipcMain.handle('open-url', async (event, url) => {
+async function openUrl(url) {
   if (opensExternally(url)) {
     announceHandoff(handoffLabel(url));
     try {
@@ -4467,6 +4467,17 @@ ipcMain.handle('open-url', async (event, url) => {
       throw e;
     }
   }
+}
+ipcMain.handle('open-url', (_event, url) => openUrl(url));
+
+// A web link clicked in the terminal. With a Chrome panel open that had the
+// terminal last, the page opens there and the terminal goes beside it.
+ipcMain.handle('open-link', async (_event, url) => {
+  if (chromePanel && /^https?:\/\//i.test(url)) {
+    announceHandoff(handoffLabel(url));
+    if (await chromePanel.open(url)) { announceHandoff(null); return; }
+  }
+  await openUrl(url);
 });
 
 // Hand a link to the real browser. The one exit the app offers a link it won't

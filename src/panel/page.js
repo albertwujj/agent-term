@@ -12,6 +12,7 @@
 // screen again (repaint.js), each way, and before the panel gets its copy.
 
 const { SerializeAddon } = require('@xterm/addon-serialize');
+const { linksIn } = require('./links');
 const { dropStale } = require('./repaint');
 
 // What a panel gets of the scrollback. The rest is here when it comes back.
@@ -139,6 +140,7 @@ function createPanelHold({ terminal, send, beforeTake, onChange, refit, box, aga
       rows: terminal.rows,
       after: taken.parsed,
       data: serializer.serialize({ scrollback: SCROLLBACK }) + modesLeftOut(terminal),
+      links: linksIn(terminal, SCROLLBACK),
     });
   }
 

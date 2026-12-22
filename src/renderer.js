@@ -284,6 +284,11 @@ const openHttpUrl = createHttpUrlOpener({
   openURL: (url) => window.pty.openURL(url),
   log: (message) => console.info(message),
 });
+// A link of the terminal's, which the terminal can go beside (src/panel/).
+const openTerminalLink = createHttpUrlOpener({
+  openURL: (url) => window.pty.openLink(url),
+  log: (message) => console.info(message),
+});
 
 // Embedded web page viewer (band hosting a <webview>). Ctrl/Cmd-clicked web URLs
 // and plain-clicked local pages open here; a plain-clicked web URL goes to
@@ -475,10 +480,10 @@ function openUrlFromTerminal(rawUrl, source, external, { recordHistory = true } 
       console.warn('[web-viewer] open failed, falling back to external', err);
     }
   }
-  // External (or the viewer declined): system browser / handler. openHttpUrl
+  // External (or the viewer declined): system browser / handler. openTerminalLink
   // only passes http(s); file: URLs go straight to the OS opener.
   if (/^file:/i.test(url)) return window.pty.openURL(url);
-  return openHttpUrl(url, source);
+  return openTerminalLink(url, source);
 }
 
 // The review:// URL the web band currently shows (null when it hosts a plain

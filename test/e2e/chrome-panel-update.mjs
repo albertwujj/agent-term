@@ -72,8 +72,12 @@ try {
   assert.notEqual(await build(panel), first.build);
   assert.equal(await version(panel), first.version, 'the extension itself is as it was');
 
-  // Newer code in the background script.
+  // Newer code in the background script, and a permission more in the manifest.
   fs.appendFileSync(path.join(code, 'src/chrome-panel/background.js'), '\n// newer\n');
+  const manifestFile = path.join(code, 'src/chrome-panel/manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+  manifest.permissions.push('alarms', 'bookmarks');
+  fs.writeFileSync(manifestFile, JSON.stringify(manifest));
   start();
   const closed = panel.waitForEvent('close', { timeout: 15_000 });
   await panel.waitForSelector('text=Load it', { timeout: 8000 });
@@ -85,6 +89,7 @@ try {
   }
   assert.notEqual(await version(panel), first.version, 'Chrome has the newer extension');
   assert.equal(await panel.locator('text=Load it').count(), 0, 'and has nothing more to load');
+  assert.ok(await panel.evaluate(() => chrome.permissions.contains({ permissions: ['bookmarks'] })), 'with the permission it asks for');
   console.log(`PASS chrome panel update: page ${first.build} -> ${await build(panel)}, extension ${first.version} -> ${await version(panel)}`);
 } finally {
   if (context) await context.close().catch(() => {});

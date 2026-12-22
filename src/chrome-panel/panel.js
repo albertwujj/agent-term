@@ -9,6 +9,9 @@
 import '@xterm/xterm/css/xterm.css';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
+import { WebLinksAddon } from '@xterm/addon-web-links';
+import { putLinks } from '../panel/links';
+import { tabFor } from '../panel/page-match';
 import { altArrowInput, handleTerminalKeydown } from '../terminal-keyboard';
 import { emptyRowsBelow } from '../terminal-dock';
 import { paletteOf, rowsHtml } from '../terminal-rows';
@@ -17,6 +20,7 @@ import { TERMINAL_FONT, TERMINAL_THEME } from '../terminal-theme';
 const HOST = 'com.agentterm.panel';
 const FONT_SIZE = 13; // some forty columns in the narrowest panel Chrome allows
 const LOOK_MS = 1500;
+const LINK_MS = 120000; // a panel opened this soon after a link was is for that link
 const RESIZED_MS = 250; // a drag of the panel's edge is one change of width
 const platform = /Win/.test(navigator.platform) ? 'win32' : /Mac/.test(navigator.platform) ? 'darwin' : 'linux';
 const byId = (id) => document.getElementById(id);
@@ -31,10 +35,12 @@ const terminal = new Terminal({
   fontFamily: TERMINAL_FONT,
   scrollback: 10000,
   allowProposedApi: true,
+  linkHandler: { activate: pressLink },
   theme: TERMINAL_THEME,
 });
 const fit = new FitAddon();
 terminal.loadAddon(fit);
+terminal.loadAddon(new WebLinksAddon(pressLink));
 terminal.open(grid);
 
 window.agentTermPanel = { terminal }; // for tests
@@ -72,9 +78,9 @@ function press(el, text, small, onPress) {
 }
 const nameOf = (win) => win.title || win.cli || (win.cwd ? win.cwd.split(/[\\/]/).filter(Boolean).pop() : '') || 'Terminal';
 
-// A panel just opened goes to the one window there is, or the first to come.
-// Kept for as long as the panel is open, through a page loaded again
-// (isUpdated).
+// A panel just opened goes to the window a link was just opened from, or the one
+// window there is, or the first to come. Kept for as long as the panel is open,
+// through a page loaded again (isUpdated).
 const kept = {
   get: (name) => sessionStorage.getItem(name),
   set: (name, value) => (value ? sessionStorage.setItem(name, value) : sessionStorage.removeItem(name)),
@@ -114,7 +120,10 @@ async function showList(windows) {
   if (windows.length) kept.set('opened', 'yes');
   kept.set('next', '');
   if (next) { take(next); return; }
-  if (first && windows.length === 1) { take(windows[0]); return; }
+  if (first && windows.length) {
+    const from = windows.reduce((a, b) => ((b.linkAt || 0) > (a.linkAt || 0) ? b : a));
+    if (windows.length === 1 || Date.now() - (from.linkAt || 0) < LINK_MS) { take(from); return; }
+  }
   byId('title').textContent = 'AgentTerm';
   sheet((el) => {
     if (!windows.length) {
@@ -124,6 +133,39 @@ async function showList(windows) {
     }
     for (const win of windows) press(el, nameOf(win), win.cwd || '', () => take(win));
   });
+}
+
+// ---- links ----
+
+// The page beside the panel: the tab of this window that has it, or a new one
+// next to the one in front.
+async function openLink(url) {
+  const tabs = await chrome.tabs.query({ currentWindow: true });
+  const tab = tabFor(url, tabs);
+  if (tab) {
+    await chrome.tabs.update(tab.id, { active: true, ...(tab.url ? { url: tab.url } : {}) });
+    return;
+  }
+  const front = tabs.find((one) => one.active);
+  await chrome.tabs.create({ url, active: true, ...(front ? { index: front.index + 1, openerTabId: front.id } : {}) });
+}
+function pressLink(event, url) {
+  // xterm calls this on the release of any button, the end of a selection too.
+  if (event.button !== 0 || terminal.hasSelection()) return;
+  openLink(url).catch(() => {});
+}
+// A link clicked in AgentTerm: the terminal comes with it.
+async function openFor(url) {
+  try {
+    await openLink(url);
+    const { id, state } = await chrome.windows.getCurrent();
+    await chrome.windows.update(id, { focused: true, ...(state === 'minimized' ? { state: 'normal' } : {}) });
+  } catch {
+    post({ type: 'opened', ok: false });
+    return;
+  }
+  post({ type: 'opened', ok: true });
+  if (!live) post({ type: 'take', cols: columns() });
 }
 
 // ---- the helper ----
@@ -164,6 +206,9 @@ function heard(message) {
     // In the output's order: what came before the copy is read before it.
     terminal.write('\x1bc', () => terminal.resize(message.cols, message.rows));
   } else if (message.type === 'output') terminal.write(message.data);
+  else if (message.type === 'links') {
+    terminal.write('', () => { try { putLinks(terminal, message.links); } catch {} });
+  } else if (message.type === 'open') openFor(message.url);
   else if (message.type === 'copied') {
     terminal.write('', () => {
       live = true;

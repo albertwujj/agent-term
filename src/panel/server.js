@@ -11,6 +11,9 @@
 // by whatever is still on its way there. Output since the take is kept here
 // until the copy arrives with how much of it the copy already holds (`after`).
 //
+// A link clicked in the window goes to the panel that had its terminal last, if
+// that is still open: it opens the page beside itself and takes the terminal.
+//
 // Whoever connects can type into the shell, so the socket's folder is the
 // user's alone, and a connection says the token in the endpoint file before
 // anything else is heard.
@@ -23,6 +26,8 @@ const { line, lineReader, parts } = require('./wire');
 
 const LEAST_COLS = 20;
 const MOST_COLS = 400;
+const LINKS_AT_ONCE = 100; // well under what Chrome takes in one message
+const OPEN_MS = 2000; // a panel that has not opened the page by then will not
 
 function createPanelServer({
   dir, platform = process.platform, pid = process.pid, describe, onTake, onInput, onReturn, onShow, log = () => {},
@@ -36,6 +41,9 @@ function createPanelServer({
   const sockets = new Set();
   let owner = null; // { socket, cols, id, held }: held is the output since the take, until the copy
   let takes = 0;
+  let last = null; // the socket of the panel that had the terminal last
+  let answered = null; // called with whether `last` opened the page it was sent
+  let linkAt = 0; // when a link was last opened from this window
 
   const send = (socket, message) => { if (!socket.destroyed) socket.write(line(message)); };
 
@@ -43,6 +51,7 @@ function createPanelServer({
     if (!Number.isInteger(cols) || cols < LEAST_COLS || cols > MOST_COLS) return;
     if (owner && owner.socket !== socket) send(owner.socket, { type: 'returned', reason: 'elsewhere' });
     takes += 1;
+    last = socket;
     owner = { socket, cols, id: takes, held: [] };
     onTake({ id: owner.id, cols });
   }
@@ -62,10 +71,11 @@ function createPanelServer({
       return;
     }
     const mine = owner && owner.socket === socket;
-    if (message.type === 'describe') send(socket, { type: 'description', ...describe() });
+    if (message.type === 'describe') send(socket, { type: 'description', ...describe(), linkAt });
     else if (message.type === 'take') take(socket, message);
     else if (message.type === 'yield') { if (mine) giveBack('yield'); }
     else if (message.type === 'input') { if (mine && typeof message.data === 'string') onInput(message.data); }
+    else if (message.type === 'opened') { if (socket === last && answered) answered(message.ok === true); }
     else if (message.type === 'show') onShow();
   }
 
@@ -76,6 +86,10 @@ function createPanelServer({
     socket.on('error', () => {});
     socket.on('close', () => {
       sockets.delete(socket);
+      if (last === socket) {
+        last = null;
+        if (answered) answered(false);
+      }
       if (!owner || owner.socket !== socket) return;
       owner = null;
       onReturn('closed');
@@ -105,12 +119,29 @@ function createPanelServer({
       if (owner.held) owner.held.push(data);
       else for (const part of parts(data)) send(owner.socket, { type: 'output', data: part });
     },
-    copy({ id, cols, rows, data, after }) {
+    // Whether a panel has it. If not, the page is the caller's to open, and
+    // linkAt tells the panel opened beside it whose terminal to take.
+    open(url) {
+      linkAt = Date.now();
+      if (answered) answered(false);
+      if (!last) return Promise.resolve(false);
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => answered(false), OPEN_MS);
+        answered = (ok) => {
+          clearTimeout(timer);
+          answered = null;
+          resolve(ok);
+        };
+        send(last, { type: 'open', url });
+      });
+    },
+    copy({ id, cols, rows, data, after, links = [] }) {
       if (!owner || owner.id !== id || !owner.held) return; // taken again, or given back, meanwhile
       const later = owner.held.slice(after);
       owner.held = null;
       send(owner.socket, { type: 'copy', cols, rows });
       for (const part of parts(data)) send(owner.socket, { type: 'output', data: part });
+      for (let i = 0; i < links.length; i += LINKS_AT_ONCE) send(owner.socket, { type: 'links', links: links.slice(i, i + LINKS_AT_ONCE) });
       send(owner.socket, { type: 'copied' });
       for (const chunk of later) this.output(chunk);
     },

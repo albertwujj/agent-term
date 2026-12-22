@@ -5,6 +5,7 @@
 //
 // It runs from the folder setup.js put it in, beside the windows' endpoints.
 
+const { execFile } = require('child_process');
 const fs = require('fs');
 const net = require('net');
 const path = require('path');
@@ -66,7 +67,19 @@ function connect(id) {
   link = socket;
 }
 
+// A page opened for a click in AgentTerm is in front in its Chrome, and Chrome
+// is still behind AgentTerm: macOS lets no app put itself in front. The Chrome
+// meant is the one that started this helper.
+function bringChromeForward() {
+  if (process.platform !== 'darwin') return;
+  execFile('/bin/ps', ['-o', 'args=', '-p', String(process.ppid)], (error, args) => {
+    const app = !error && args.match(/^(\/.*?\.app)\/Contents\/MacOS\//);
+    if (app && !/ --headless\b/.test(args)) execFile('/usr/bin/open', ['-a', app[1]], () => {});
+  });
+}
+
 process.stdin.on('data', nativeReader((message) => {
+  if (message.type === 'opened' && message.ok) bringChromeForward();
   if (message.type === 'list') list();
   else if (message.type === 'connect') connect(message.id);
   else if (link) link.write(line(message));
