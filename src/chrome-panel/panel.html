@@ -13,6 +13,8 @@
     button { font: inherit; color: #cccccc; background: none; border: 1px solid transparent; border-radius: 5px;
       padding: 3px 8px; cursor: pointer; white-space: nowrap; }
     button:hover { background: #26282c; }
+    #yield { display: flex; align-items: center; height: 24px; }
+    #yield:hover { color: #ffffff; }
     #bar { flex: none; display: flex; align-items: center; gap: 4px; height: 32px; padding: 0 6px 0 10px;
       border-bottom: 1px solid #2a2c30; }
     #title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #9aa0a6; }
@@ -48,7 +50,13 @@
 <body class="sheet">
   <div id="bar">
     <span id="title">AgentTerm</span>
-    <button id="yield" title="Go on with the terminal in AgentTerm">Give back</button>
+    <button id="yield" title="Give back to AgentTerm" aria-label="Give back to AgentTerm">
+      <svg viewBox="0 0 38 18" width="38" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M1.5 9h9M7 5.5 10.5 9 7 12.5" />
+        <rect x="15.5" y="1.75" width="21" height="14.5" rx="2.5" />
+        <path d="M19.5 6.25 22.5 9l-3 2.75M25 12h5" />
+      </svg>
+    </button>
   </div>
   <div id="room"><div id="above"></div><div id="grid"></div><div id="sheet"></div></div>
   <script src="panel.js"></script>
