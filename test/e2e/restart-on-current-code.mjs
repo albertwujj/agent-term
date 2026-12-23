@@ -88,7 +88,6 @@ async function session(w, id, command) {
   await w.page.waitForSelector('.at-picker-input', { timeout: 30_000 });
   await w.app.evaluate(({ ipcMain }, id) => { ipcMain.emit('picker-pick', {}, id); }, id);
   await sleep(2000);
-  await w.page.keyboard.press('Escape');   // the armed /resume intercept
   await w.page.evaluate(() => { const ta = document.querySelector('.xterm-helper-textarea'); if (ta) ta.focus(); });
   await w.page.keyboard.type(command);
   await w.page.keyboard.press('Enter');

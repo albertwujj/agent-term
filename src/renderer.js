@@ -118,8 +118,9 @@ window.pty.onChromeState((payload) => {
     if (atWork) atWorkSince = Date.now();
     terminalPassagesChanged();
   }
-  // A CLI is starting here: the launcher strip has done its job.
-  if (currentCli) launcherBand.destroy();
+  // A CLI is starting here: the launcher strip has done its job, and so has the
+  // picker, which is still up when it was started from the Chrome panel.
+  if (currentCli) { launcherBand.destroy(); closeActivePicker({ launched: true }); }
   // Re-fit the terminal in case the chrome height was applied (mac fallback path).
   setTimeout(() => { fitTerminal(); }, 0);
 });

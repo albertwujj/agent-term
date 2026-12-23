@@ -8,7 +8,7 @@
 //   2. Ctrl+C: the session is recorded as closed, its record is released, the
 //      window reads as a new one, and the picker opens with that session in it,
 //      over a fresh shell in the same directory
-//   3. a session started from that picker is a new one, under a token of its
+//   3. a session started with that picker up, from the Chrome panel, is a new one, under a token of its
 //      own, on a cleared screen, and `/exit` ends it the same way
 //   4. a CLI suspended with Ctrl+Z is still the window's: nothing ends
 //   5. the ended session picked from the picker resumes in the same window
@@ -170,9 +170,10 @@ try {
   await page.evaluate(() => window.pty.reopenPicker());
   await page.waitForSelector('.at-picker-input', { timeout: 5000 });
 
-  console.log('3 — a session started from that picker is a new one');
-  await page.evaluate(() => window.pty.pickerStartNew('claude'));
-  await page.keyboard.press('Escape');
+  console.log('3 — a session started with that picker up is a new one');
+  // Typed in the Chrome panel, where this window's picker is not in the way.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('panel-input', 'claude\r'));
+  check('the picker goes when a CLI starts from elsewhere', !!(await waitFor(async () => !(await pickerOpen(page)), 5000)));
   await sleep(1200);
   check('it starts on a cleared screen', !(await screenText(page) || 'first task').includes('first task'), JSON.stringify((await screenText(page) || '').slice(0, 300)));
   await typeLine(page, 'second task entirely');
@@ -187,7 +188,6 @@ try {
 
   console.log('4 — a suspended CLI is still the window\'s');
   await page.evaluate(() => window.pty.pickerStartNew('claude'));
-  await page.keyboard.press('Escape');
   await sleep(1200);
   await typeLine(page, 'third task, to be suspended');
   const third = await waitFor(() => events('started').find(e => e.id !== first.id && e.id !== (second && second.id)), 5000);

@@ -38,6 +38,10 @@ function runsOn(last, next, length) {
   // More than a word: what an address has in it and prose seldom does.
   if (/[/\d.#?=&%_+~]/.test(next.text.replace(SENTENCE_END_RE, ''))) return true;
   if (SENTENCE_END_RE.test(last.text)) return false;
+  // A word by itself is taken for the rest of the address. One that ends just
+  // where its row does, with a single word of prose below, looks the same and
+  // gets that word too: it is the rarer of the two, since its length has to fit
+  // the row to the cell.
   if (next.alone || /-$/.test(last.text)) return true;
   // A word, with prose after it: the address's own only if that is too long for
   // a row, or it would have been moved to one and not cut.

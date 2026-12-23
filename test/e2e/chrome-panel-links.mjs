@@ -94,8 +94,7 @@ try {
   page.on('pageerror', (error) => errors.push(`window: ${error.message}`));
   await page.waitForSelector('.xterm-helper-textarea', { timeout: 30_000 });
   await until('panel server', () => /\[panel\] ready/.test(log.text));
-  await app.evaluate(({ shell, app: electron }) => {
-    electron.getApplicationNameForProtocol = () => 'Google Chrome';
+  await app.evaluate(({ shell }) => {
     globalThis.handed = [];
     shell.openExternal = (url) => { globalThis.handed.push(url); return Promise.resolve(); };
   });

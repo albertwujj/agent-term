@@ -117,7 +117,17 @@ export const launchElectron = createElectronLauncher();
 // that file. `text` rereads it on every access: a check made right after an
 // action, or after the app exits, sees every line written by then.
 export async function followMainLog(app) {
-  const { userData, pid } = await app.evaluate(({ app }) => ({ userData: app.getPath('userData'), pid: process.pid }));
+  const ask = () => app.evaluate(({ app }) => ({ userData: app.getPath('userData'), pid: process.pid }));
+  // While the app is starting, its answer can be lost ("Resulting promise was
+  // garbage collected"): then it is asked again.
+  let answer = null;
+  for (let tries = 0; !answer; tries += 1) {
+    try { answer = await ask(); } catch (error) {
+      if (tries >= 20 || !/garbage collected|context was destroyed/i.test(error.message)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+  const { userData, pid } = answer;
   const file = path.join(userData, 'logs', `main-${pid}.log`);
   return {
     get text() {

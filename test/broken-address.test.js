@@ -41,6 +41,9 @@ const BROKEN = {
     '  https://gerrit.example.com/c/some/long/pla', '  tform is it']],
   'a last piece that is a word, by itself': [44, 'https://gerrit.example.com/c/platform/build', [
     '  https://gerrit.example.com/c/platform/', '  build']],
+  // The same rows as 'https://example.com/?tab=comments' and 'please' under it.
+  'a word by itself under an address that fills its row is taken for its end': [35, 'https://example.com/?tab=commentsplease', [
+    '  https://example.com/?tab=comments', '  please']],
   'the full stop after it is not its own': [44, 'https://gerrit.example.com/c/platform/build/+/123456', [
     '  https://gerrit.example.com/c/platform/buil', '  d/+/123456. Then']],
 };

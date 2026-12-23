@@ -165,7 +165,6 @@ try {
   // This window becomes session 6.
   await app.evaluate(({ ipcMain }) => { ipcMain.emit('picker-pick', {}, 6); });
   await sleep(2000);
-  await page.keyboard.press('Escape');   // the picker, and the armed /resume intercept
   let rec6 = sessionsLog.readActiveFile(UD, 6);
   check('the session record carries its timer', rec6 && typeof rec6.touchedClock === 'number', JSON.stringify(rec6));
 

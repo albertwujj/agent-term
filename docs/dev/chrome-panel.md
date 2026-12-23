@@ -11,7 +11,7 @@ AgentTerm writes the extension's folder and registers its helper at each start, 
 Every web page that leaves the app goes one way (`openWebPage` in `src/main.js`), whether its link was in the terminal, a document or a page in the viewer. It opens beside the panel, in the tab of that Chrome window that already has the page, or in a new one. A review or an issue counts as one page (`src/panel/page-match.js`: Gerrit, GitHub, GitLab), so a link to a file of a change goes to the change's tab, and a link to the change itself shows the tab as it was left.
 
 - **In the panel**, the extension opens it (`src/chrome-panel/surface.js`).
-- **In the AgentTerm window**, the panel that had this terminal last opens it, if it is still open, and the terminal goes there. Otherwise the default browser gets the link, and a panel opened within two minutes takes the terminal the link was clicked in. If that browser is Chrome and the extension was never seen, the window offers it (`src/panel/offer.js`).
+- **In the AgentTerm window**, the panel that had this terminal last opens it, if it is still open, and the terminal goes there. Otherwise the default browser gets the link, and a panel opened within two minutes takes the terminal the link was clicked in. If the extension was never seen, the window offers it (`src/panel/offer.js`).
 
 The extension has the `tabs` permission for this: it reads the addresses of the open tabs, and none of what is in them.
 

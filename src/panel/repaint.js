@@ -12,7 +12,7 @@
 // became a list) does not match, and stays.
 
 const LOOK_BACK = 1200; // rows of scrollback the old copy is looked for in
-const LEAST_TEXT = 24; // less than this in common is chance
+const LEAST_TEXT = 24; // less than this in common is chance, but for shortCopy
 const FRAME_ROWS = 9;
 const HEAD_ROWS = 10; // of a banner
 const HEAD_SIGN = 6;
@@ -71,14 +71,43 @@ function matchFrom(old, fresh, skip, start) {
   return -1;
 }
 
+// A copy with less text than that: of a list of numbers, a few rows. What makes
+// it one is that its rows were on the screen when the width changed, which is
+// what a CLI prints again: `was` is the first row that was. Rows are compared
+// whole, and where more than one number of them fits (a row said twice), the
+// least is taken, since a row too many is better than one lost.
+function shortCopy(buffer, was, start) {
+  const rowsOf = (from, to) => {
+    const rows = [];
+    for (let y = from; y < to; y += 1) {
+      const line = buffer.getLine(y);
+      const text = line ? line.translateToString(true).trimEnd() : '';
+      if (text) rows.push({ y, text });
+    }
+    return rows;
+  };
+  const old = rowsOf(was, start);
+  const fresh = rowsOf(start, buffer.length);
+  for (let count = 1; count <= Math.min(old.length, fresh.length); count += 1) {
+    const from = old.length - count;
+    if (old.slice(from).every(({ text }, i) => text === fresh[i].text)) return { from: old[from].y, to: start };
+  }
+  return null;
+}
+
 // The rows of the old copy, [from, to), where what was printed again begins at
-// row `start`; null where there is none to be sure of.
+// row `start`; null where there is none to be sure of. `was` is for shortCopy,
+// and -1 where the CLI is not known to have printed its screen again.
 //
 // It may begin with rows drawn differently for each width (Claude Code's
 // banner, while the session is short): then what follows them is matched, and
 // the rows right above that are the old ones of the same thing where they begin
 // with the same characters.
-function staleRows(buffer, start) {
+function staleRows(buffer, start, was = -1) {
+  return longCopy(buffer, start) || (was === -1 ? null : shortCopy(buffer, was, start));
+}
+
+function longCopy(buffer, start) {
   const old = textOf(buffer, Math.max(0, start - LOOK_BACK), start);
   const fresh = textOf(buffer, start, buffer.length);
   if (old.text.length < LEAST_TEXT || fresh.text.length < LEAST_TEXT) return null;
@@ -110,9 +139,9 @@ function dropRows(terminal, { from, to }) {
   return count;
 }
 
-function dropStale(terminal, start) {
+function dropStale(terminal, start, was) {
   if (terminal.buffer.active.type !== 'normal') return 0;
-  const rows = staleRows(terminal.buffer.active, start);
+  const rows = staleRows(terminal.buffer.active, start, was);
   return rows ? dropRows(terminal, rows) : 0;
 }
 

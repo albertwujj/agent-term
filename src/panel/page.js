@@ -80,22 +80,25 @@ function createPanelHold({ terminal, send, beforeTake, onChange, refit, box, aga
   function regrid(change, done, late) {
     if (repaint) repaint.end();
     const { cols } = terminal;
+    const screenRow = () => terminal.registerMarker(-terminal.buffer.active.cursorY);
+    const was = screenRow(); // the screen's first row at the old width
     change();
-    if (terminal.cols === cols) { done(); return; }
+    if (terminal.cols === cols) { if (was) was.dispose(); done(); return; }
     const began = Date.now();
     let heard = false; // any output since the change
     let news = false; // and since the last look
     let waiting = true; // done is still to be called
+    let homed = false; // it has gone to the screen's first row, to print it again
     let mark = null; // the row it prints from: the screen's first
     const markScreen = () => {
       if (mark) mark.dispose();
-      mark = terminal.registerMarker(-terminal.buffer.active.cursorY);
+      mark = screenRow();
     };
     const look = () => {
       news = false;
       if (!mark || mark.isDisposed) return false;
       try {
-        if (!dropStale(terminal, mark.line)) return false;
+        if (!dropStale(terminal, mark.line, homed && was && !was.isDisposed ? was.line : -1)) return false;
       } catch { return false; }
       terminal.scrollToBottom();
       terminal.refresh(0, terminal.rows - 1);
@@ -113,12 +116,13 @@ function createPanelHold({ terminal, send, beforeTake, onChange, refit, box, aga
       heard() { heard = true; news = true; },
       // It has gone to the screen's first row, to print from there. What it
       // printed before that, still for the old width, has moved the screen on.
-      home: markScreen,
+      home() { homed = true; markScreen(); },
       end() {
         clearInterval(timer);
         if (repaint === mine) repaint = null;
         if (mark) mark.dispose();
         mark = null;
+        if (was) was.dispose();
       },
     };
     const timer = setInterval(tick, LOOK_MS);

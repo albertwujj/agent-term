@@ -145,6 +145,40 @@ test('the old copy a change of width leaves is taken out, and nothing else', asy
   assert.equal(terminal.buffer.active.length, rows);
 });
 
+// A CLI in a window that a panel takes and gives back: it prints the last rows
+// that fit its screen again at each change of width, from the first row down.
+async function roundTrips(said, { times = 4, home = '\x1b[H' } = {}) {
+  const terminal = new Terminal({ cols: 120, rows: 14, scrollback: 1000, allowProposedApi: true });
+  const hold = createPanelHold({ terminal, send: () => {}, beforeTake: () => {}, onChange: () => {}, refit: () => {}, box: () => 'same', again: () => {} });
+  const print = (data) => new Promise((resolve) => { const read = hold.wrote(data); terminal.write(data, () => { read(); resolve(); }); });
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const box = (cols) => `${'─'.repeat(cols)}\r\n> \r\n${'─'.repeat(cols)}\r\n  ${cols} columns wide`;
+  await print(`${said.join('\r\n')}\r\n${box(120)}`);
+  for (let i = 0; i < times; i += 1) {
+    for (const cols of [45, 120]) {
+      if (cols === 45) hold.take({ id: i + 1, cols }); else hold.returned();
+      await wait(20);
+      if (home) await print(`${home}${'\x1b[2K\x1b[1B'.repeat(14)}${home}${said.slice(-10).join('\r\n')}\r\n${box(cols)}`);
+      else await print('\x1b[14;3H');
+      await wait(200);
+    }
+  }
+  const rows = [];
+  for (let y = 0; y < terminal.buffer.active.length; y += 1) rows.push(terminal.buffer.active.getLine(y).translateToString(true).trimEnd());
+  return rows;
+}
+
+test('short rows are not left twice either, and one said twice is not lost', async () => {
+  const numbers = Array.from({ length: 40 }, (_, i) => String(1001 + i));
+  const same = Array.from({ length: 40 }, () => 'OK');
+  const [once, ok, shell] = await Promise.all([
+    roundTrips(numbers), roundTrips(same, { times: 1 }), roundTrips(same, { times: 1, home: '' }),
+  ]);
+  for (const number of numbers) assert.equal(once.filter((row) => row === number).length, 1, number);
+  assert.ok(ok.filter((row) => row === 'OK').length >= 40);
+  assert.equal(shell.filter((row) => row === 'OK').length, 40, 'a shell prints nothing again');
+});
+
 test('a banner drawn anew for each width goes with the old copy under it', async () => {
   const terminal = new Terminal({ cols: 120, rows: 14, scrollback: 1000, allowProposedApi: true });
   const write = (data) => new Promise((resolve) => terminal.write(data, resolve));
@@ -315,13 +349,10 @@ test('on Windows an app takes the front with an empty input, and lets another ha
   createForeground({ platform: 'darwin', loadKoffi: () => assert.fail('for Windows alone') }).claim();
 });
 
-test('the panel is offered after a link to Chrome, until the extension is seen or the offer closed', () => {
+test('the panel is offered after a web link, until the extension is seen or the offer closed', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-term-offer-'));
   try {
-    let browser = 'Safari';
-    const inWindow = () => createPanelOffer({ dir, browser: () => browser });
-    assert.equal(inWindow().afterLink(), null, 'their browser is another one');
-    browser = 'Google Chrome';
+    const inWindow = () => createPanelOffer({ dir });
     const first = inWindow();
     assert.match(first.afterLink().url, /docs\/chrome-panel\.md$/);
     assert.equal(first.afterLink(), null, 'once in a window');

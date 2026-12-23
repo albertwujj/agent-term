@@ -1830,6 +1830,7 @@ function onShellCommandTyped(cmd) {
   setViewerAutoOpenArmed(!cli);
   if (!cli) return;
   detectedCli = cli;
+  pickerOpen = false; // the page closes it at the state below
   clearTerminalForNextSession();
   watchCliStart();
   titleActivity.reset();
@@ -3379,7 +3380,7 @@ function startChromePanel() {
       },
     });
     chromePanel = panel;
-    panelOffer = createPanelOffer({ dir, browser: () => app.getApplicationNameForProtocol('https://') });
+    panelOffer = createPanelOffer({ dir });
     panel.listen().then(() => log('[panel] ready; extension in ' + extension));
   } catch (err) {
     log('[panel] unavailable: ' + (err && err.message));
