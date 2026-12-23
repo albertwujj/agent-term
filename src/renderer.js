@@ -22,13 +22,9 @@ const { getBorderedContentSpan, parseDiffLineText, diffLineContinuedAt, diffBody
 const { snapTerminalSelection } = require('./terminal-word-snap');
 const {
   normalizeTerminalSelectionRange, getSelectionEndRow, getSelectionEndColumn, getLogicalLineOffset,
-  selectionCommentContext, selectTerminalRange, wordCellsAt,
+  selectTerminalRange, wordCellsAt,
 } = require('./terminal-selection');
-const {
-  DEFAULT_SELECTION_CONTEXT_LINES,
-  buildTerminalCommentBatchMessage,
-  buildTerminalCommentMessage,
-} = require('./terminal-annotations');
+const { createPausePill, createTerminalComments } = require('./terminal-comments');
 const { createPicker } = require('./sessions-picker');
 const { createViewerSelector } = require('./viewer-selector');
 const { isBandFilePath } = require('./band-viewable');
@@ -49,7 +45,6 @@ const { ideUnreachableNotice } = require('./ide-notice');
 const { createHandoffPillTiming } = require('./handoff-pill');
 const { createWebViewer } = require('./web-viewer');
 const { createMarkdownViewer } = require('./markdown-viewer');
-const { createComposer, toPromptAction, isPasteCommentShortcut } = require('./comment-ui');
 const {
   VIEWER_URL_SOURCE,
   ViewerHistory,
@@ -132,8 +127,8 @@ function closeActivePicker({ launched = false } = {}) {
   if (activePicker) {
     try { activePicker.destroy(); } catch {}
     activePicker = null;
-    try { clearTerminalSelection(); } catch {}
-    try { hideTerminalSelectionCommentHint(); } catch {}
+    try { comments.clearSelection(); } catch {}
+    try { comments.disarm(); } catch {}
     // Hand keyboard focus back to the terminal so the user can interact with
     // whatever the CLI launches (prompts, "do you trust this dir?", etc.)
     // without having to click first. Under a view with no terminal beside
@@ -169,8 +164,8 @@ function showLauncher() {
 }
 window.pty.onShowPicker((payload) => {
   closeActivePicker();
-  try { clearTerminalSelection(); } catch {}
-  try { hideTerminalSelectionCommentHint(); } catch {}
+  try { comments.clearSelection(); } catch {}
+  try { comments.disarm(); } catch {}
   const { sessions = [], activeIds = [], cwd = null } = payload || {};
   lastPickerSessions = sessions;
   showLauncher();
@@ -344,20 +339,20 @@ function getWebViewer() {
       },
       terminalComments: {
         state: () => terminalStateForView(),
-        next: () => revealNextQueuedTerminalComment(),
-        send: (options) => submitTerminalCommentBatch(options),
+        next: () => comments.next(),
+        send: (options) => comments.submit(options),
         resume: () => cancelTerminalFreeze('view-bar'),
         // The comments waiting on the terminal beside the review, for a Send
         // from its bar that takes them along in the review's message (as
         // submitMarkdownThreadsWithTerminal does for a document): their
         // words, and what to do once the message has gone.
         take: () => {
-          const comments = terminalDock.isDocked() ? getPendingTerminalCommentRecords() : [];
-          if (!comments.length) return null;
+          const waiting = terminalDock.isDocked() ? comments.pending() : [];
+          if (!waiting.length) return null;
           return {
-            lead: buildTerminalCommentBatchMessage(comments),
-            count: comments.length,
-            done: () => finishTerminalCommentBatch(comments),
+            lead: comments.messageOf(waiting),
+            count: waiting.length,
+            done: () => comments.finish(waiting),
           };
         },
       },
@@ -1464,8 +1459,8 @@ const terminalDock = createTerminalDock({
   // somewhere else now. What counts the waiting comments and says the output
   // is held changes hands: the footer and the pill at home, the view's bar
   // beside its document.
-  onDock: () => { try { hideTerminalSelectionCommentHint(); syncTerminalPauseNotice(); updateTerminalCommentFooter(); syncSidesForSearch(); } catch {} },
-  onUndock: () => { try { hideTerminalSelectionCommentHint(); syncTerminalPauseNotice(); updateTerminalCommentFooter(); } catch {} },
+  onDock: () => { try { comments.disarm(); syncTerminalPauseNotice(); comments.syncBar(); syncSidesForSearch(); } catch {} },
+  onUndock: () => { try { comments.disarm(); syncTerminalPauseNotice(); comments.syncBar(); } catch {} },
 });
 
 // What the agent says under a thread's reference alone on a row is for the
@@ -1584,7 +1579,6 @@ let terminalFreezeMouseMoves = 0;
 let terminalFreezeLastHover = '';
 let terminalWritePendingAt = 0;
 let terminalWritePendingChars = 0;
-let terminalFrozenPill = null;
 const TERMINAL_LIVE_OUTPUT_MS = 1500;
 // An accidental freeze — a stray press that paused the view but led to no
 // commenting — resolves itself after a quiet stretch. Engagement (moving over the
@@ -1739,23 +1733,7 @@ function writeTerminalOutput(data) {
   terminal.write(data, panelHold.wrote(data));
 }
 
-function showTerminalFrozenPill() {
-  if (terminalFrozenPill) return;
-  ensureTerminalCommentStyles();
-  const pill = document.createElement('div');
-  pill.className = 'terminal-output-frozen-pill';
-  pill.textContent = '❄ Output paused — right-click or Esc to resume';
-  pill.title = 'Resume live output';
-  pill.addEventListener('mousedown', (e) => e.stopPropagation());
-  pill.addEventListener('click', (e) => { e.stopPropagation(); cancelTerminalFreeze('pill-click'); });
-  document.body.appendChild(pill);
-  terminalFrozenPill = pill;
-}
-function hideTerminalFrozenPill() {
-  if (!terminalFrozenPill) return;
-  try { terminalFrozenPill.remove(); } catch {}
-  terminalFrozenPill = null;
-}
+const terminalFrozenPill = createPausePill(() => cancelTerminalFreeze('pill-click'));
 function clearTerminalFreezeIdleTimer() {
   if (!terminalFreezeIdleTimer) return;
   clearTimeout(terminalFreezeIdleTimer);
@@ -1770,12 +1748,12 @@ function armTerminalFreezeIdleTimer({ elsewhere = false } = {}) {
   terminalAttentionElsewhere = elsewhere;
   clearTerminalFreezeIdleTimer();
   if (!terminalOutputFrozen) return;
-  if (activeTerminalComment) return;
-  if (queuedTerminalComments.length && !elsewhere) return;
+  if (comments.isWriting()) return;
+  if (comments.waiting() && !elsewhere) return;
   terminalFreezeIdleTimer = setTimeout(() => {
     terminalFreezeIdleTimer = null;
-    if (!terminalOutputFrozen || activeTerminalComment) return;
-    if (queuedTerminalComments.length && !terminalAttentionElsewhere) return;
+    if (!terminalOutputFrozen || comments.isWriting()) return;
+    if (comments.waiting() && !terminalAttentionElsewhere) return;
     unfreezeTerminalOutput('idle-timeout');
   }, TERMINAL_FREEZE_IDLE_MS);
 }
@@ -1795,8 +1773,8 @@ function noteAttentionOnDocument() {
 // view's own bar, at its end under the terminal's last rows, where the
 // output it holds would have come (publishTerminalState).
 function syncTerminalPauseNotice() {
-  if (terminalOutputFrozen && !terminalDock.isDocked()) showTerminalFrozenPill();
-  else hideTerminalFrozenPill();
+  if (terminalOutputFrozen && !terminalDock.isDocked()) terminalFrozenPill.show();
+  else terminalFrozenPill.hide();
   publishTerminalState();
 }
 // What a view's bar says of the terminal beside its document: whether its
@@ -1808,8 +1786,8 @@ function terminalStateForView() {
   return {
     paused: docked && terminalOutputFrozen,
     waiting: docked && terminalOutputFrozen && frozenTerminalChars > 0,
-    comments: docked ? getPendingTerminalCommentCount() : 0,
-    reachable: docked ? queuedTerminalComments.filter((c) => Number.isFinite(c.targetRow)).length : 0,
+    comments: docked ? comments.pendingCount() : 0,
+    reachable: docked ? comments.reachable() : 0,
   };
 }
 let publishedTerminalState = '';
@@ -1840,7 +1818,7 @@ function unfreezeTerminalOutput(reason = 'unspecified') {
   terminalOutputFrozen = false;
   terminalAttentionElsewhere = false;
   clearTerminalFreezeIdleTimer();
-  hideTerminalFrozenPill();
+  terminalFrozenPill.hide();
   const chunkCount = frozenTerminalChunks.length;
   reportRendererDiagnostic('output-freeze end reason=' + reason +
     ' beganBy=' + terminalFreezeReason +
@@ -1867,7 +1845,7 @@ function unfreezeTerminalOutput(reason = 'unspecified') {
 // that opens a comment) leaves focus on the composer textarea — or, with a viewer
 // open, in its <webview> guest — so without this the shell stays keyboard-dead
 // after dismissing (arrows/Enter reach nothing, e.g. a codex selection prompt).
-// closeTerminalComment is called with focusTerminal:false so we focus once, here,
+// comments.close is called with focus:false so we focus once, here,
 // after the whole teardown.
 function cancelTerminalFreeze(reason = 'cancel') {
   clearPendingFreezePress(); // a hold-freeze in flight must not refreeze after the cancel
@@ -1882,9 +1860,9 @@ function cancelTerminalFreeze(reason = 'cancel') {
   // The composer is a different matter: Esc on an open one cancels the draft
   // being written, which is what Esc means in a composer everywhere else. Only
   // work you already set aside is protected here.
-  if (activeTerminalComment) closeTerminalComment({ focusTerminal: false });
+  comments.close({ focus: false });
   try { terminal.clearSelection(); } catch {}
-  hideTerminalSelectionCommentHint();
+  comments.disarm();
   unfreezeTerminalOutput(reason);
   try { terminal.focus(); } catch {}
 }
@@ -1959,7 +1937,7 @@ terminal.onData((data) => {
     // back on the CLI — disarm the type-to-comment pill. Plain chars never get
     // here while armed (the pill's keydown handler opens the composer instead),
     // and mouse reports are ESC-prefixed, so the armed snapshot survives them.
-    hideTerminalSelectionCommentHint();
+    comments.disarm();
     // Any input rolls an open viewer up — a prompt being typed, and a one-key
     // answer or an Enter to the CLI's question alike. The terminal under an
     // open viewer is dimmed: secondary, there to read. Acting on it makes it
@@ -2102,13 +2080,13 @@ terminal.attachCustomKeyEventHandler((event) => {
     pasteFromClipboard,
     writeClipboardText: (text) => navigator.clipboard.writeText(text),
     copyArmedSelection: (transform) => {
-      const armed = armedTerminalSelection();
+      const armed = comments.armedSelection();
       if (!armed) return false;
       const { text, startColumn } = armed;
       navigator.clipboard.writeText(transform ? transform(text, { startColumn }) : text);
       return true;
     },
-    onSelectionCopied: hideTerminalSelectionCommentHint,
+    onSelectionCopied: comments.disarm,
   });
   // A nav-key keydown headed for the shell means the user is driving a running
   // program (navigating a prompt/menu), not commenting — thaw the frozen view so
@@ -2127,313 +2105,55 @@ terminal.attachCustomKeyEventHandler((event) => {
   return proceed;
 });
 
-let activeTerminalComment = null;
-let terminalCommentOpenToken = 0;
-let terminalCommentIdSeq = 0;
-let terminalCommentFooter = null;
-let terminalCommentSelectionHint = null;
-let terminalCommentSelectionTimer = null;
-// Snapshot of the selection context backing the "Type to comment" pill. Mouse-
-// captured TUIs (alt-screen CLIs like copilot) make this necessary: every mouse
-// event xterm reports to the app counts as user input, and xterm clears the
-// local selection on ANY user input — so the selection behind an armed pill
-// vanishes on the next reported mouse move/click/wheel. The pill (and the
-// comment it opens) works off this snapshot, taken while the selection is real.
-let armedTerminalSelectionContext = null;
-// The snapshot's text and the column its first row began at, which the smart
-// copy measures that row from; null with nothing armed.
-function armedTerminalSelection() {
-  const context = armedTerminalSelectionContext;
-  const text = context ? context.selectedText : '';
-  if (!text) return null;
-  const start = context.visualRange && context.visualRange.start;
-  return { text, startColumn: start && Number.isFinite(start.column) ? start.column : 0 };
-}
-// Decoration standing in for the native selection once xterm clears it — keeps
-// "what am I commenting on" visible while the pill is armed off the snapshot.
-let armedTerminalSelectionHighlight = null;
-const queuedTerminalComments = [];
-const SELECTION_COMMENT_CONTEXT_ROWS = DEFAULT_SELECTION_CONTEXT_LINES;
+// Comments on the output (terminal-comments.js), here at home and beside a
+// view's document or a review, whose own bar then counts and sends them.
+const comments = createTerminalComments({
+  terminal,
+  rowBox: (row) => terminalRowBox(row),
+  textBox: () => screenElement.getBoundingClientRect(),
+  top: () => (terminalDock.isDocked() ? 0 : getVisibleTerminalTop()),
+  beside: () => terminalDock.isDocked(),
+  blocked: () => !!(activePicker || document.querySelector('.at-picker-overlay')),
+  raise, // over a view that has the terminal beside its document (top-layer.js)
+  // Same live-output gate as the press path: idle output needs no hold. The
+  // selection a comment is on has usually frozen the view already; this covers
+  // one written on idle output that then went live.
+  holdForWriting: () => { if (Date.now() - lastTerminalOutputAt <= TERMINAL_LIVE_OUTPUT_MS) freezeTerminalOutput('comment-editor-open'); },
+  release: (why) => unfreezeTerminalOutput(why),
+  engaged: () => armTerminalFreezeIdleTimer(),
+  changed: () => {
+    publishTerminalState();
+    terminalDock.repaint(); // a mark may have come or gone in the rows the dock draws
+  },
+  marksChanged: () => terminalDock.repaint(),
+  send: (text, options) => window.pty.submitInlineComment(text, options),
+  sendWithOthers: sendWithView,
+  othersWaiting: () => {
+    if (!terminalDock.isDocked()) return 0;
+    return [markdownViewer, webViewer].reduce((sum, view) => sum + (view && view.waitingCount ? view.waitingCount() : 0), 0);
+  },
+  toast: showToast,
+});
 
-function ensureTerminalCommentStyles() {
-  if (document.getElementById('terminal-comment-style')) return;
-  const style = document.createElement('style');
-  style.id = 'terminal-comment-style';
-  style.textContent = `
-    .terminal-comment-bubble {
-      position: fixed;
-      z-index: 10000;
-      width: min(420px, calc(100vw - 28px));
-      background: #202124;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: 7px;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.44);
-      padding: 10px;
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      color: #e8eaed;
-      -webkit-app-region: no-drag;
-    }
-    /* Slim grip at the top of the bubble — drag it to move the bubble off
-       whatever it covers. CSS-drawn pill (no glyph) so it can't render as tofu. */
-    .terminal-comment-drag {
-      height: 12px;
-      margin: -4px -4px 6px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: move;
-      user-select: none;
-    }
-    .terminal-comment-drag::before {
-      content: '';
-      width: 26px;
-      height: 3px;
-      border-radius: 2px;
-      background: rgba(255, 255, 255, 0.22);
-    }
-    .terminal-comment-drag:hover::before { background: rgba(255, 255, 255, 0.42); }
-    /* The composer (textarea + Cancel/Send) is the shared comment-ui widget
-       (.cu-composer.cu-dark); the bubble above is the only terminal-local chrome. */
-    .terminal-comment-footer {
-      position: fixed;
-      left: 50%;
-      bottom: 18px;
-      transform: translateX(-50%);
-      z-index: 10001;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      padding: 8px 10px;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: 7px;
-      background: #202124;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.44);
-      color: #e8eaed;
-      font: 12px/1.2 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      -webkit-app-region: no-drag;
-    }
-    /* The count is the way back to unsent work, so it reads as a control rather
-       than as a label — but a quieter one than Discard beside it, since it is
-       the safe action of the two. */
-    .terminal-comment-footer button.terminal-comment-footer-count {
-      min-width: 92px;
-      color: #c9d1d9;
-      background: transparent;
-      border: 1px solid transparent;
-      border-radius: 5px;
-      padding: 4px 8px;
-      font: inherit;
-      text-align: left;
-      cursor: pointer;
-    }
-    .terminal-comment-footer button.terminal-comment-footer-count:hover:not(:disabled) {
-      border-color: rgba(255, 255, 255, 0.14);
-      background: rgba(255, 255, 255, 0.06);
-    }
-    .terminal-comment-footer button.terminal-comment-footer-count:disabled {
-      cursor: default;
-    }
-    /* Send is the one that finishes the work, so it carries the accent while
-       Discard stays neutral — the destructive control should never be the
-       most inviting thing in the row. */
-    .terminal-comment-footer button.terminal-comment-footer-send {
-      border-color: rgba(138, 180, 248, 0.55);
-      color: #d7e3fc;
-    }
-    .terminal-comment-footer button.terminal-comment-footer-send:hover:not(:disabled) {
-      background: rgba(138, 180, 248, 0.16);
-    }
-    .terminal-comment-footer button {
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: 5px;
-      padding: 5px 10px;
-      font: inherit;
-      color: #e8eaed;
-      background: transparent;
-      cursor: pointer;
-    }
-    .terminal-comment-footer button:hover {
-      background: rgba(255, 255, 255, 0.08);
-    }
-    .terminal-output-frozen-pill {
-      position: fixed;
-      top: calc(var(--at-chrome-height, 0px) + var(--at-launcher-height, 0px) + 10px);
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 10002;
-      padding: 6px 12px;
-      border-radius: 999px;
-      background: rgba(32, 33, 36, 0.96);
-      color: #e8eaed;
-      border: 1px solid rgba(138, 180, 248, 0.55);
-      font: 12px/1.2 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      cursor: pointer;
-      user-select: none;
-      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
-      -webkit-app-region: no-drag;
-    }
-    .terminal-output-frozen-pill:hover {
-      background: rgba(48, 49, 52, 0.98);
-    }
-    .terminal-comment-selection-hint {
-      position: fixed;
-      z-index: 9999;
-      border: 1px solid rgba(138, 180, 248, 0.32);
-      border-radius: 5px;
-      padding: 4px 8px;
-      background: rgba(32, 33, 36, 0.9);
-      color: #c9d1d9;
-      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
-      font: 12px/1.2 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      pointer-events: none;
-      -webkit-app-region: no-drag;
-    }
-  `;
-  document.head.appendChild(style);
+// Beside a view's document a Send is a Send all for both: what waits in the
+// document goes with it, in the one message (submitMarkdownThreadsWithTerminal).
+// Beside a review the same: the page sends what waits in it with the terminal's
+// comments before its pointer (web-viewer.js, sendWaiting), unless it has
+// nothing to send.
+async function sendWithView({ toPrompt }) {
+  if (!terminalDock.isDocked()) return false;
+  if (markdownViewer && markdownViewer.hasWaiting && markdownViewer.hasWaiting()) {
+    await markdownViewer.sendWaiting({ toPrompt });
+    return true;
+  }
+  if (webViewer && webViewer.isColumnView && webViewer.isColumnView()) {
+    return (await webViewer.sendWaiting({ toPrompt })) !== 'nothing';
+  }
+  return false;
 }
 
-function positionTerminalCommentBubble(bubble, anchorX, anchorY) {
-  const margin = 14;
-  // The composer belongs to the terminal, so it opens below an open viewer band
-  // rather than under it — the band is an overlay, and a bubble tucked behind it
-  // is a bubble you can't type into. Capped so a full-screen band can't push it
-  // off the bottom; dragging is left alone, that's the user's own placement.
-  // Beside a view's document no band is over the terminal.
-  const minTop = Math.min(
-    Math.max(margin, (terminalDock.isDocked() ? 0 : getVisibleTerminalTop()) + 6),
-    Math.max(margin, window.innerHeight - margin - 120),
-  );
-  bubble.style.left = `${Math.max(margin, Math.min(anchorX, window.innerWidth - margin - 420))}px`;
-  bubble.style.top = `${Math.max(minTop, anchorY + 18)}px`;
-
-  requestAnimationFrame(() => {
-    if (!bubble.isConnected) return;
-    const rect = bubble.getBoundingClientRect();
-    let left = rect.left;
-    let top = rect.top;
-    if (rect.right > window.innerWidth - margin) {
-      left = Math.max(margin, window.innerWidth - margin - rect.width);
-    }
-    if (rect.bottom > window.innerHeight - margin) {
-      top = Math.max(minTop, anchorY - rect.height - 12);
-    }
-    bubble.style.left = `${left}px`;
-    bubble.style.top = `${top}px`;
-  });
-}
-
-// Drag the comment bubble by its grip — it floats over the terminal and may
-// cover the line you're commenting on. Overrides positionTerminalCommentBubble's
-// left/top and clamps to the viewport. The grip's mousedown stays inside the
-// bubble, so the outside-click-queues handler doesn't fire.
-function makeBubbleDraggable(bubble, handle) {
-  handle.addEventListener('mousedown', (e) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const r = bubble.getBoundingClientRect();
-    const dx = e.clientX - r.left;
-    const dy = e.clientY - r.top;
-    const margin = 6;
-    const onMove = (m) => {
-      m.preventDefault();
-      const left = Math.max(margin, Math.min(m.clientX - dx, window.innerWidth - margin - bubble.offsetWidth));
-      const top = Math.max(margin, Math.min(m.clientY - dy, window.innerHeight - margin - bubble.offsetHeight));
-      bubble.style.left = `${left}px`;
-      bubble.style.top = `${top}px`;
-      bubble.style.right = 'auto';
-    };
-    const onUp = () => {
-      document.removeEventListener('mousemove', onMove, true);
-      document.removeEventListener('mouseup', onUp, true);
-    };
-    document.addEventListener('mousemove', onMove, true);
-    document.addEventListener('mouseup', onUp, true);
-  });
-}
-
-// The comment mark: the band that says "this is what the comment is about".
-//
-// It is painted by us rather than left to xterm's own selection colour, because
-// that colour cannot carry the mark over the one kind of output that has a
-// background of its own — a diff's added/removed rows. The WebGL renderer
-// (Windows) blends the selection into a cell that already has a background at
-// half strength, so a selection over a green diff row moves the pixels about a
-// quarter as far as over a plain row: the selection is real, the pill is armed,
-// and nothing looks selected. A decoration's backgroundColor replaces the
-// cell's own instead of blending with it, identically in both renderers and in
-// both buffers, so a diff row marks exactly as strongly as a plain one.
-//
-// Glyph colours are deliberately left alone: inside the band you can still read
-// which lines were added and which were removed.
-const TERMINAL_MARK_BG = '#26639f';
-
-// One decoration per visual row, covering just the marked cells (same mechanism
-// as search highlights).
-// Every mark painted, for the rows the dock draws beside a view's document
-// (dockMarksByRow): a decoration is drawn only in the rows the terminal
-// shows itself. A part goes with its marker.
-const terminalMarkParts = new Set(); // { marker, startCol, endCol }
 // A thread's reference being shown from its document (revealThreadRefInTerminal).
 let shownThreadRef = null; // { marker, decoration, startCol, endCol }
-function paintTerminalMarkRow(row, startCol, endCol, { ruler = false } = {}) {
-  const buffer = terminal.buffer.active;
-  const marker = terminal.registerMarker(row - buffer.baseY - buffer.cursorY);
-  if (!marker) return null;
-  const drawn = { marker, startCol, endCol };
-  terminalMarkParts.add(drawn);
-  marker.onDispose(() => { terminalMarkParts.delete(drawn); terminalDock.repaint(); });
-  terminalDock.repaint();
-  const decoration = terminal.registerDecoration({
-    marker,
-    x: startCol,
-    width: Math.max(1, endCol - startCol),
-    layer: 'top',
-    backgroundColor: TERMINAL_MARK_BG,
-    // A tick in the overview ruler, so the scrollbar maps where unsent work
-    // sits in the scrollback even while its passage is off screen. First row
-    // only — a selection spanning several rows is one comment, not several.
-    ...(ruler
-      ? { overviewRulerOptions: { color: 'rgba(138, 180, 248, 0.9)', position: 'right' } }
-      : {}),
-  });
-  if (!decoration) {
-    marker.dispose();
-    return null;
-  }
-  // The decoration element carries no paint of its own now that the renderer
-  // colours the cells — it stays only as something to hang the class on, and
-  // must not sit between the mouse and the row it marks.
-  decoration.onRender((element) => {
-    element.classList.add('terminal-comment-mark');
-    element.style.pointerEvents = 'none';
-  });
-  return { marker, decoration };
-}
-
-// The mark for a settled selection: the native selection is cleared when the
-// bubble opens, so this is what keeps "what am I commenting on" visible while
-// composing and on queued drafts.
-function createTerminalSelectionHighlight(range, { ruler = false } = {}) {
-  if (!range) return null;
-  const endRow = getSelectionEndRow(range);
-  const parts = [];
-  for (let row = range.start.row; row <= endRow; row++) {
-    const startCol = row === range.start.row ? range.start.column : 0;
-    const endCol = row === endRow ? getSelectionEndColumn(range, terminal.cols) : terminal.cols;
-    const part = paintTerminalMarkRow(row, startCol, endCol, { ruler: ruler && row === range.start.row });
-    if (part) parts.push(part);
-  }
-  if (!parts.length) return null;
-  return {
-    dispose() {
-      for (const part of parts) {
-        part.decoration.dispose();
-        part.marker.dispose();
-      }
-    },
-  };
-}
 
 // The same mark, tracking the live selection as it is dragged — so the band you
 // judge the selection by while dragging is the same band that survives into the
@@ -2482,7 +2202,7 @@ function syncLiveTerminalMark() {
     disposeLiveTerminalMarkRow(row);
   }
   for (const [row, want] of wanted) {
-    const part = paintTerminalMarkRow(row, want.startCol, want.endCol);
+    const part = comments.marks.paintRow(row, want.startCol, want.endCol);
     if (part) liveTerminalMarkRows.set(row, { ...part, ...want });
   }
   terminalDock.repaint(); // the rows the dock draws show the selection too
@@ -2529,753 +2249,19 @@ function terminalRowBox(bufferRow) {
   return { left: rect.left, top, cellWidth: rect.width / Math.max(1, terminal.cols), cellHeight };
 }
 
-function getTerminalRowTop(bufferRow) {
-  const box = terminalRowBox(bufferRow);
-  return box ? box.top : null;
-}
-
-function clearTerminalSelection() {
-  try { terminal.clearSelection(); } catch {}
-}
-
-function hideTerminalSelectionCommentHint() {
-  if (terminalCommentSelectionTimer) {
-    clearTimeout(terminalCommentSelectionTimer);
-    terminalCommentSelectionTimer = null;
-  }
-  if (terminalCommentSelectionHint) {
-    terminalCommentSelectionHint.remove();
-    terminalCommentSelectionHint = null;
-  }
-  armedTerminalSelectionContext = null;
-  if (armedTerminalSelectionHighlight) {
-    try { armedTerminalSelectionHighlight.dispose(); } catch {}
-    armedTerminalSelectionHighlight = null;
-  }
-}
-
-function positionTerminalSelectionCommentHint(hint, range) {
-  const endRow = getSelectionEndRow(range);
-  const box = terminalRowBox(endRow == null ? range.start.row : endRow);
-  if (!box) {
-    // Selection scrolled off-screen (e.g. streaming output pushed it past the
-    // viewport): hide rather than strand the pill at the terminal's edge.
-    hideTerminalSelectionCommentHint();
-    return;
-  }
-  const top = box.top;
-  const rowHeight = box.cellHeight;
-  const endColumn = Math.max(0, Math.min(terminal.cols, getSelectionEndColumn(range, terminal.cols)));
-  const anchorX = box.left + endColumn * box.cellWidth;
-  // Measured, not assumed: the pill's text is no longer a fixed two words, and a
-  // hardcoded width would hang its right edge off the selection end.
-  const width = hint.offsetWidth || 118;
-  const left = Math.min(window.innerWidth - width - 18, Math.max(14, anchorX - width));
-  const baseTop = top + rowHeight + 4;
-  hint.style.left = `${left}px`;
-  hint.style.top = `${Math.max(14, Math.min(baseTop, window.innerHeight - 42))}px`;
-}
-
-function showTerminalSelectionCommentHint() {
-  if (activePicker || document.querySelector('.at-picker-overlay')) {
-    hideTerminalSelectionCommentHint();
-    return;
-  }
-  if (activeTerminalComment) {
-    hideTerminalSelectionCommentHint();
-    return;
-  }
-  const live = selectionCommentContext(terminal, SELECTION_COMMENT_CONTEXT_ROWS);
-  const context = live || armedTerminalSelectionContext;
-  if (!context) {
-    hideTerminalSelectionCommentHint();
-    return;
-  }
-  armedTerminalSelectionContext = context;
-  if (live) {
-    // Native selection is visible again — the stand-in highlight would double it.
-    if (armedTerminalSelectionHighlight) {
-      try { armedTerminalSelectionHighlight.dispose(); } catch {}
-      armedTerminalSelectionHighlight = null;
-    }
-  } else if (!armedTerminalSelectionHighlight) {
-    armedTerminalSelectionHighlight = createTerminalSelectionHighlight(context.visualRange);
-  }
-
-  ensureTerminalCommentStyles();
-  if (!terminalCommentSelectionHint) {
-    const hint = document.createElement('div');
-    hint.className = 'terminal-comment-selection-hint';
-    // Names its own exit. The pill owns the next printable key, and it outlives
-    // the freeze that put it up (the idle thaw leaves the selection alone), so a
-    // pill can be sitting armed over settled output while you turn back to the
-    // shell to type a command. "Type to comment" announces the capture; without
-    // the second clause nothing announces the release. Copy goes unsaid: the
-    // copy chord is the copy chord, and it copies agent output as message text
-    // (src/smart-copy.js); Shift keeps the terminal layout.
-    hint.textContent = 'Type to comment · esc dismisses';
-    document.body.appendChild(hint);
-    raise(hint); // over a view that has the terminal beside its document (top-layer.js)
-    terminalCommentSelectionHint = hint;
-  }
-  positionTerminalSelectionCommentHint(terminalCommentSelectionHint, context.selection);
-}
-
-function scheduleTerminalSelectionCommentHint() {
-  armTerminalFreezeIdleTimer(); // selecting text is engagement — push back the idle thaw
-  // Snapshot NOW, not at debounce time: under app mouse capture the selection
-  // can be cleared (report → user input → clearSelection) before the debounced
-  // show runs, and the pill would never arm.
-  const live = selectionCommentContext(terminal, SELECTION_COMMENT_CONTEXT_ROWS);
-  if (live) armedTerminalSelectionContext = live;
-  // A pill that's already up must track its selection synchronously. Streaming
-  // output fires onScroll faster than the debounce interval, so a debounced-only
-  // refresh keeps getting reset and never runs — stranding the pill at a stale
-  // pixel while its text scrolls out from under it (and never hiding it once the
-  // selection scrolls off-screen). The debounce only guards first appearance, so
-  // the pill doesn't flicker up mid-drag before the selection settles.
-  if (terminalCommentSelectionHint) {
-    if (terminalCommentSelectionTimer) {
-      clearTimeout(terminalCommentSelectionTimer);
-      terminalCommentSelectionTimer = null;
-    }
-    showTerminalSelectionCommentHint();
-    return;
-  }
-  if (terminalCommentSelectionTimer) clearTimeout(terminalCommentSelectionTimer);
-  terminalCommentSelectionTimer = setTimeout(() => {
-    terminalCommentSelectionTimer = null;
-    showTerminalSelectionCommentHint();
-  }, 120);
-}
-
-function isPlainSelectionCommentKey(event) {
-  return event
-    && typeof event.key === 'string'
-    && event.key.length === 1
-    && !event.ctrlKey
-    && !event.metaKey
-    && !event.altKey
-    && !event.isComposing;
-}
-
-// Focus-based on purpose — never gated on what happens to be visible. An open
-// search bar must not block typing aimed at the terminal: selecting a search
-// hit and typing IS the comment flow. Keys typed into the search field target
-// the INPUT itself, which the tag check below routes away.
-function isSelectionCommentTypingTarget(target) {
-  if (!target || !target.closest) return true;
-  if (activePicker || document.querySelector('.at-picker-overlay')) return false;
-  if (target.closest('.terminal-comment-bubble, .terminal-comment-footer, .terminal-comment-selection-hint')) return false;
-  const tagName = target.tagName ? target.tagName.toUpperCase() : '';
-  if (target.isContentEditable) return false;
-  if (tagName === 'INPUT' || tagName === 'SELECT') return false;
-  if (tagName === 'TEXTAREA' && !target.classList.contains('xterm-helper-textarea')) return false;
-  return true;
-}
-
-function handleSelectionCommentHintKeydown(event) {
-  if (!terminalCommentSelectionHint || activeTerminalComment) return;
-  const paste = isPasteCommentShortcut(event);
-  if (!paste && !isPlainSelectionCommentKey(event)) return;
-  if (!isSelectionCommentTypingTarget(event.target)) return;
-  if (!selectionCommentContext(terminal, SELECTION_COMMENT_CONTEXT_ROWS) && !armedTerminalSelectionContext) {
-    hideTerminalSelectionCommentHint();
-    return;
-  }
-
-  event.preventDefault();
-  event.stopPropagation();
-  if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
-  if (paste) {
-    // Seed the bubble with the clipboard. The selection survives the async read:
-    // output is frozen while a selection exists, and the paste never reaches the
-    // terminal (prevented above).
-    navigator.clipboard.readText().catch(() => '').then((text) => {
-      openTerminalSelectionComment({ initialComment: text || '', seedFrom: 'paste' });
-    });
-    return;
-  }
-  openTerminalSelectionComment({ initialComment: event.key, seedFrom: 'key' });
-}
-
-function getActiveTerminalCommentText() {
-  return activeTerminalComment && activeTerminalComment.textarea
-    ? activeTerminalComment.textarea.value.trim()
-    : '';
-}
-
-function buildQueuedTerminalComment(context, comment, highlight, existing = null) {
-  return {
-    id: existing && Number.isFinite(existing.id) ? existing.id : ++terminalCommentIdSeq,
-    // Authoring order, which is what terminal-annotations sorts on — the id
-    // sequence IS that order, so it needs no clock (it used to be a wall-clock
-    // stamp with the sequence as a fractional tiebreaker, which ordered the
-    // same right up until the clock stepped backwards).
-    createdAt: existing && Number.isFinite(existing.createdAt) ? existing.createdAt : terminalCommentIdSeq,
-    ...context,
-    comment,
-    highlight,
-  };
-}
-
-function getPendingTerminalCommentCount() {
-  return queuedTerminalComments.length + (getActiveTerminalCommentText() ? 1 : 0);
-}
-
-function isTerminalCommentQueueMode() {
-  return queuedTerminalComments.length > 0
-    || !!(activeTerminalComment && activeTerminalComment.queueMode);
-}
-
-function disposeQueuedTerminalComment(comment) {
-  try {
-    if (comment && comment.highlight) comment.highlight.dispose();
-  } catch {}
-}
-
-function insertQueuedTerminalComment(comment, index) {
-  const targetIndex = Number.isInteger(index)
-    ? Math.max(0, Math.min(index, queuedTerminalComments.length))
-    : queuedTerminalComments.length;
-  queuedTerminalComments.splice(targetIndex, 0, comment);
-  updateTerminalCommentFooter();
-}
-
-function getQueuedTerminalCommentContext(comment) {
-  if (!comment || typeof comment !== 'object') return {};
-  if (comment.kind === 'selection') {
-    return {
-      kind: 'selection',
-      selectedText: comment.selectedText,
-      selection: comment.selection,
-      contextLines: comment.contextLines,
-      targetRow: comment.targetRow,
-    };
-  }
-  return {
-    kind: 'line',
-    targetLine: comment.targetLine,
-    targetRow: comment.targetRow,
-  };
-}
-
-// Queued comments rest as their passage highlights and ruler ticks, leaving the
-// output readable. The footer count opens one editor at a time, walking the
-// buffer top-down. Track the last comment by id: opening it takes it out of the
-// queue until the editor is left, so an array index would skip or repeat notes.
-let lastRevealedTerminalCommentId = null;
-
-function revealNextQueuedTerminalComment() {
-  // Repeated clicks save the editor being left before choosing the next note.
-  if (getActiveTerminalCommentText()) {
-    queueActiveTerminalCommentDraft();
-  } else if (activeTerminalComment) {
-    closeTerminalComment({
-      focusTerminal: false,
-      restoreQueuedDraft: !!activeTerminalComment.queueMode,
-    });
-  }
-
-  const ordered = queuedTerminalComments
-    .filter((c) => Number.isFinite(c.targetRow))
-    .sort((a, b) => a.targetRow - b.targetRow || a.id - b.id);
-  if (!ordered.length) return;
-  const previousIndex = ordered.findIndex((c) => c.id === lastRevealedTerminalCommentId);
-  const target = ordered[(previousIndex + 1) % ordered.length];
-  lastRevealedTerminalCommentId = target.id;
-  // Centred, like a search hit: the comment is usually about the lines around
-  // its anchor, so landing it at the viewport edge would hide the context.
-  // Beside a view's document two sides of the buffer are on the screen, and
-  // a passage that is already shown stays where the reader has it.
-  if (!(terminalDock.isDocked() && terminalRowBox(target.targetRow))) {
-    terminal.scrollToLine(Math.max(0, target.targetRow - Math.floor(terminal.rows / 2)));
-  }
-  openQueuedTerminalCommentForEdit(target);
-}
-
-function ensureTerminalCommentFooter() {
-  ensureTerminalCommentStyles();
-  if (terminalCommentFooter) return terminalCommentFooter;
-
-  const footer = document.createElement('div');
-  footer.className = 'terminal-comment-footer';
-
-  const count = document.createElement('button');
-  count.type = 'button';
-  count.className = 'terminal-comment-footer-count';
-  count.addEventListener('click', () => revealNextQueuedTerminalComment());
-
-  // Send belongs here because a queued batch can outlive every composer. The
-  // composer's Enter still flushes, but that only reaches a batch you are
-  // actively adding to; queue a few comments and walk away and Enter is nowhere,
-  // which left Discard as the only control that still worked on the batch.
-  const sendButton = document.createElement('button');
-  sendButton.type = 'button';
-  sendButton.className = 'terminal-comment-footer-send';
-  sendButton.textContent = 'Send';
-
-  // Send's sibling: the same batch into the CLI input, unsubmitted, for the
-  // user to finish (comment-ui's toPromptAction; the composer carries the chord).
-  const toPromptButton = document.createElement('button');
-  toPromptButton.type = 'button';
-  toPromptButton.textContent = 'To prompt';
-  toPromptButton.title = toPromptAction(() => {}).title;
-
-  const discardButton = document.createElement('button');
-  discardButton.type = 'button';
-  discardButton.textContent = 'Discard';
-
-  footer.append(count, sendButton, toPromptButton, discardButton);
-  footer._count = count;
-  footer._sendButton = sendButton;
-  footer._toPromptButton = toPromptButton;
-  footer._discardButton = discardButton;
-
-  const stopTerminalEvent = (e) => e.stopPropagation();
-  footer.addEventListener('mousedown', stopTerminalEvent);
-  footer.addEventListener('click', stopTerminalEvent);
-  footer.addEventListener('dblclick', stopTerminalEvent);
-  const flush = (opts) => {
-    sendButton.disabled = true; // guards a double click through the async send
-    toPromptButton.disabled = true;
-    Promise.resolve(submitTerminalCommentBatch(opts)).finally(() => {
-      if (terminalCommentFooter === footer) { sendButton.disabled = false; toPromptButton.disabled = false; }
-    });
-  };
-  sendButton.addEventListener('click', () => flush());
-  toPromptButton.addEventListener('click', () => flush({ toPrompt: true }));
-  discardButton.addEventListener('click', () => discardTerminalCommentBatch());
-
-  document.body.appendChild(footer);
-  terminalCommentFooter = footer;
-  return footer;
-}
-
-function updateTerminalCommentFooter() {
-  publishTerminalState();
-  terminalDock.repaint(); // a mark may have come or gone in the rows the dock draws
-  // Beside a view's document the view's own bar counts them and sends them
-  // (markdown-viewer.js, terminalComments).
-  if (!isTerminalCommentQueueMode() || terminalDock.isDocked()) {
-    if (terminalCommentFooter) {
-      terminalCommentFooter.remove();
-      terminalCommentFooter = null;
-    }
-    return;
-  }
-
-  const footer = ensureTerminalCommentFooter();
-  const count = getPendingTerminalCommentCount();
-  // Only queued drafts have a row to go to; the one being written is already in
-  // front of you, so with nothing else pending the count stays a plain readout.
-  const reachable = queuedTerminalComments.filter((c) => Number.isFinite(c.targetRow)).length;
-  footer._count.textContent = `${count} comment${count === 1 ? '' : 's'}`;
-  footer._count.disabled = reachable === 0;
-  footer._count.title = reachable ? 'Open the next unsent comment' : '';
-}
-
-function queueActiveTerminalCommentDraft() {
-  const comment = getActiveTerminalCommentText();
-  if (!activeTerminalComment || !comment) return false;
-  const source = activeTerminalComment;
-
-  const queued = buildQueuedTerminalComment(
-    source.context,
-    comment,
-    source.highlight,
-    source.originalQueuedComment || source,
-  );
-  source.highlight = null;
-  insertQueuedTerminalComment(queued, source.queueIndex);
-  closeTerminalComment({ focusTerminal: false });
-  updateTerminalCommentFooter();
-  return true;
-}
-
-function getActiveTerminalCommentRecord() {
-  const comment = getActiveTerminalCommentText();
-  if (!activeTerminalComment || !comment) return null;
-  return buildQueuedTerminalComment(
-    activeTerminalComment.context,
-    comment,
-    null,
-    activeTerminalComment.originalQueuedComment || activeTerminalComment,
-  );
-}
-
-function getPendingTerminalCommentRecords() {
-  const activeRecord = getActiveTerminalCommentRecord();
-  if (!activeRecord) return [...queuedTerminalComments];
-
-  const comments = [...queuedTerminalComments];
-  if (activeTerminalComment && activeTerminalComment.queueMode) {
-    const index = Number.isInteger(activeTerminalComment.queueIndex)
-      ? Math.max(0, Math.min(activeTerminalComment.queueIndex, comments.length))
-      : comments.length;
-    comments.splice(index, 0, activeRecord);
-    return comments;
-  }
-
-  comments.push(activeRecord);
-  return comments;
-}
-
-function restoreQueuedTerminalCommentDraft(comment) {
-  if (!comment || !comment.originalQueuedComment) return false;
-  const restored = comment.originalQueuedComment;
-  restored.highlight = comment.highlight;
-  comment.highlight = null;
-  insertQueuedTerminalComment(restored, comment.queueIndex);
-  return true;
-}
-
-function clearQueuedTerminalComments() {
-  for (const comment of queuedTerminalComments) {
-    disposeQueuedTerminalComment(comment);
-  }
-  queuedTerminalComments.length = 0;
-  updateTerminalCommentFooter();
-}
-
-function discardTerminalCommentBatch() {
-  closeTerminalComment();
-  clearQueuedTerminalComments();
-}
-
-async function submitTerminalCommentBatch({ toPrompt = false } = {}) {
-  const comments = getPendingTerminalCommentRecords();
-  if (comments.length === 0) return;
-
-  // Called from the composer's Enter (which already disabled its own button) and
-  // not from a footer button anymore, so there's nothing here to toggle.
-  const message = buildTerminalCommentBatchMessage(comments);
-  try {
-    const result = await window.pty.submitInlineComment(message, { toPrompt });
-    if (!result || !result.success) {
-      showToast((result && result.error) || 'Could not send comments');
-      return;
-    }
-
-    finishTerminalCommentBatch(comments);
-    showToast(toPrompt
-      ? 'In the prompt — finish and press Enter'
-      : (comments.length === 1 ? 'Comment sent' : `${comments.length} comments sent`));
-    try { terminal.focus(); } catch {}
-  } catch (error) {
-    showToast(error && error.message ? error.message : 'Could not send comments');
-  }
-}
-
-// The batch has reached the CLI: its composer, its marks and the hold on the
-// output go.
-function finishTerminalCommentBatch(comments) {
-  closeTerminalComment({ focusTerminal: false });
-  for (const comment of comments) {
-    disposeQueuedTerminalComment(comment);
-  }
-  queuedTerminalComments.length = 0;
-  updateTerminalCommentFooter();
-  clearTerminalSelection();
-  unfreezeTerminalOutput('comment-batch-sent');
-}
-
 // A Send from a view's document takes the comments waiting on the terminal
 // beside it along, in the one message: every Send is a Send all, and the
 // view's bar counts both kinds as what a Send takes (markdown-viewer.js).
 // Main puts the terminal's part before the document's pointer (`lead`).
 async function submitMarkdownThreadsWithTerminal(payload) {
-  const comments = terminalDock.isDocked() ? getPendingTerminalCommentRecords() : [];
-  if (!comments.length) return window.pty.mdAddThreads(payload);
-  const result = await window.pty.mdAddThreads({ ...payload, lead: buildTerminalCommentBatchMessage(comments) });
+  const waiting = terminalDock.isDocked() ? comments.pending() : [];
+  if (!waiting.length) return window.pty.mdAddThreads(payload);
+  const result = await window.pty.mdAddThreads({ ...payload, lead: comments.messageOf(waiting) });
   if (result && result.success) {
-    finishTerminalCommentBatch(comments);
-    result.terminalComments = comments.length;
+    comments.finish(waiting);
+    result.terminalComments = waiting.length;
   }
   return result;
-}
-
-function closeTerminalComment({ focusTerminal = true, restoreQueuedDraft = false } = {}) {
-  if (!activeTerminalComment) return;
-  const comment = activeTerminalComment;
-  activeTerminalComment = null;
-  terminalCommentOpenToken++;
-  const restoredQueuedDraft = restoreQueuedDraft
-    ? restoreQueuedTerminalCommentDraft(comment)
-    : false;
-
-  try {
-    if (comment.bubble) comment.bubble.remove();
-  } catch {}
-  try {
-    if (comment.highlight && !restoredQueuedDraft) comment.highlight.dispose();
-  } catch {}
-  if (comment.onPageFocus) {
-    document.removeEventListener('focusout', comment.onPageFocus, true);
-  }
-  if (comment.onOutsidePointerDown) {
-    document.removeEventListener('pointerdown', comment.onOutsidePointerDown, true);
-  }
-  if (comment.onDocumentKeyDown) {
-    document.removeEventListener('keydown', comment.onDocumentKeyDown, true);
-  }
-
-  clearTerminalSelection();
-  if (focusTerminal) {
-    try { terminal.focus(); } catch {}
-  }
-  updateTerminalCommentFooter();
-  armTerminalFreezeIdleTimer(); // comment closed — re-arm the idle thaw if still bare-frozen
-}
-
-
-function openTerminalCommentEditor({
-  context,
-  highlight,
-  anchorX,
-  anchorY,
-  initialComment = '',
-  seedFrom,
-  queueMode = false,
-  queueIndex = null,
-  originalQueuedComment = null,
-} = {}) {
-  // The composer anchors to on-screen rows — hold the view still while it's up.
-  // Same live-output gate as the press path: idle output needs no hold. The
-  // selection that fed this composer has usually frozen the view already; this
-  // covers a composer opened from an idle-output selection that then went live.
-  if (Date.now() - lastTerminalOutputAt <= TERMINAL_LIVE_OUTPUT_MS) {
-    freezeTerminalOutput('comment-editor-open');
-  }
-  hideTerminalSelectionCommentHint();
-  ensureTerminalCommentStyles();
-  const bubble = document.createElement('div');
-  bubble.className = 'terminal-comment-bubble';
-
-  // Two exits: Escape backs out of the session (a revisited queued comment
-  // survives as its mark); Discard destroys the comment — the typed draft,
-  // and on a revisit the queued original too. Same grammar as the md bubble.
-  const cancel = () => closeTerminalComment({ restoreQueuedDraft: queueMode });
-  const discard = () => closeTerminalComment();
-  // Enter always sends; queueing happens by moving away from the composer. So the
-  // primary flushes everything — this comment plus anything already queued.
-  // Beside a view's document, or a review's page, that takes what waits
-  // there too.
-  const queuedCount = queuedTerminalComments.length
-    + (terminalDock.isDocked() && markdownViewer && markdownViewer.waitingCount ? markdownViewer.waitingCount() : 0)
-    + (terminalDock.isDocked() && webViewer && webViewer.waitingCount ? webViewer.waitingCount() : 0);
-  const primaryLabel = queuedCount > 0 ? `Send all (${queuedCount + 1})` : 'Send';
-  // Shared composer (comment-ui), dark variant so it sits on the terminal bubble.
-  // The bubble, positioning, outside-click and queue/draft stay terminal-local;
-  // only the textarea + buttons come from the shared piece. submit() is forward-
-  // referenced — the action only fires after it's assigned.
-  const composer = createComposer({
-    theme: 'dark',
-    placeholder: 'Comment...',
-    seed: initialComment,
-    seedFrom,
-    rows: 3,
-    onCancel: cancel,
-    onInput: () => updateTerminalCommentFooter(),
-    actions: [
-      { label: 'Discard', onClick: discard },
-      { label: primaryLabel, primary: true, title: 'Enter', onClick: () => submit() },
-      toPromptAction(() => submit({ toPrompt: true })),
-    ],
-  });
-  composer.textarea.spellcheck = true;
-  const dragHandle = document.createElement('div');
-  dragHandle.className = 'terminal-comment-drag';
-  dragHandle.title = 'Drag to move';
-  makeBubbleDraggable(bubble, dragHandle);
-  bubble.appendChild(dragHandle);
-  bubble.appendChild(composer.root);
-
-  const stopTerminalEvent = (e) => e.stopPropagation();
-  bubble.addEventListener('mousedown', stopTerminalEvent);
-  bubble.addEventListener('click', stopTerminalEvent);
-  bubble.addEventListener('dblclick', stopTerminalEvent);
-  bubble.addEventListener('keydown', stopTerminalEvent);
-
-  const openToken = ++terminalCommentOpenToken;
-  const onOutsidePointerDown = (e) => {
-    if (terminalCommentOpenToken !== openToken) return;
-    if (bubble.contains(e.target)) return;
-    if (terminalCommentFooter && terminalCommentFooter.contains(e.target)) return;
-    if (terminalCommentSelectionHint && terminalCommentSelectionHint.contains(e.target)) return;
-    if (getActiveTerminalCommentText()) {
-      queueActiveTerminalCommentDraft();
-      return;
-    }
-    closeTerminalComment({ focusTerminal: false, restoreQueuedDraft: queueMode });
-  };
-  // A press in a page of the web viewer (a review beside the terminal in
-  // the three columns) is the page's process's, and reaches this document
-  // only as the composer losing the keyboard to the page's element: that is
-  // the press outside.
-  const onPageFocus = (e) => {
-    if (!bubble.contains(e.target)) return;
-    setTimeout(() => {
-      const active = document.activeElement;
-      if (active && active.tagName === 'WEBVIEW') onOutsidePointerDown({ target: active });
-    }, 0);
-  };
-  const onDocumentKeyDown = (e) => {
-    if (terminalCommentOpenToken !== openToken) return;
-    if (e.key !== 'Escape') return;
-    e.preventDefault();
-    closeTerminalComment({ restoreQueuedDraft: queueMode });
-  };
-
-  activeTerminalComment = {
-    bubble,
-    highlight,
-    context,
-    textarea: composer.textarea,
-    sendButton: composer.primaryButton,
-    onOutsidePointerDown,
-    onPageFocus,
-    onDocumentKeyDown,
-    queueMode,
-    queueIndex,
-    originalQueuedComment,
-  };
-  armTerminalFreezeIdleTimer(); // a comment is now open — disarm the idle auto-thaw
-  document.body.appendChild(bubble);
-  raise(bubble); // over a view that has the terminal beside its document (top-layer.js)
-  positionTerminalCommentBubble(bubble, anchorX, anchorY);
-  // Listening starts now, not a tick later: a deferred start left a gap (a
-  // tick behind a busy main thread can be tens of ms) in which a click away
-  // went unseen and the bubble stayed up. The gesture that opened the bubble
-  // cannot close it: a listener added during an event's dispatch does not
-  // see that event.
-  document.addEventListener('pointerdown', onOutsidePointerDown, true);
-  document.addEventListener('focusout', onPageFocus, true);
-  document.addEventListener('keydown', onDocumentKeyDown, true);
-
-  const submit = async ({ toPrompt = false } = {}) => {
-    const comment = composer.textarea.value.trim();
-    if (composer.primaryButton.disabled) return;
-    // An empty box is no comment, but "Send all" still means the queued ones:
-    // flush them and let the empty draft close with the batch (the md
-    // viewer's rule). Empty with nothing queued has nothing to send.
-    if (!comment && queuedTerminalComments.length === 0) return;
-    composer.primaryButton.disabled = true; // also guards against a double Enter
-
-    // Beside a view's document a Send is a Send all for both: what waits in
-    // the document goes with this, in the one message
-    // (submitMarkdownThreadsWithTerminal).
-    if (terminalDock.isDocked() && markdownViewer && markdownViewer.hasWaiting && markdownViewer.hasWaiting()) {
-      await markdownViewer.sendWaiting({ toPrompt });
-      if (activeTerminalComment) composer.primaryButton.disabled = false; // not sent; still open
-      return;
-    }
-    // Beside a review, the same: what waits in its page goes with this, the
-    // page sending with the terminal's comments before its pointer
-    // (web-viewer.js, sendWaiting). The page has nothing to send: this one
-    // goes by itself.
-    if (terminalDock.isDocked() && webViewer && webViewer.isColumnView && webViewer.isColumnView()) {
-      const outcome = await webViewer.sendWaiting({ toPrompt });
-      if (outcome !== 'nothing') {
-        if (activeTerminalComment) composer.primaryButton.disabled = false; // not sent; still open
-        return;
-      }
-    }
-
-    // Enter always sends. If earlier comments were queued (by moving away from
-    // them), flush the whole batch with this one; otherwise send this one alone.
-    if (queuedTerminalComments.length > 0) {
-      await submitTerminalCommentBatch({ toPrompt });
-      if (activeTerminalComment) composer.primaryButton.disabled = false; // batch failed; still open
-      return;
-    }
-
-    const message = buildTerminalCommentMessage({ ...context, comment });
-    try {
-      const result = await window.pty.submitInlineComment(message, { toPrompt });
-      if (!result || !result.success) {
-        showToast((result && result.error) || 'Could not send comment');
-        composer.primaryButton.disabled = false;
-        return;
-      }
-      closeTerminalComment();
-      unfreezeTerminalOutput('comment-sent');
-      showToast(toPrompt ? 'In the prompt — finish and press Enter' : 'Comment sent');
-    } catch (error) {
-      showToast(error && error.message ? error.message : 'Could not send comment');
-      composer.primaryButton.disabled = false;
-    }
-  };
-
-  updateTerminalCommentFooter();
-  composer.focus();
-  return true;
-}
-
-function openQueuedTerminalCommentForEdit(comment) {
-  if (!comment) return false;
-
-  const queueIndex = queuedTerminalComments.indexOf(comment);
-  if (queueIndex === -1) return false;
-
-  queuedTerminalComments.splice(queueIndex, 1);
-
-  const highlight = comment.highlight;
-  comment.highlight = null;
-
-  const box = terminalRowBox(comment.targetRow);
-  const anchorY = box ? box.top : window.innerHeight / 2;
-  // At home the editor keeps to the window's right, clear of the passage;
-  // beside a view's document it opens under its passage, on the passage's
-  // own side.
-  const anchorX = terminalDock.isDocked() && box ? Math.max(14, box.left + 16) : Math.max(14, window.innerWidth - 360);
-  return openTerminalCommentEditor({
-    context: getQueuedTerminalCommentContext(comment),
-    highlight,
-    anchorX,
-    anchorY,
-    initialComment: comment.comment,
-    queueMode: true,
-    queueIndex,
-    originalQueuedComment: comment,
-  });
-}
-
-function openTerminalSelectionComment({ initialComment = '', seedFrom } = {}) {
-  const context = selectionCommentContext(terminal, SELECTION_COMMENT_CONTEXT_ROWS) || armedTerminalSelectionContext;
-  if (!context) return false;
-  clearTerminalSelection();
-
-  if (getActiveTerminalCommentText()) {
-    queueActiveTerminalCommentDraft();
-  } else {
-    closeTerminalComment({
-      focusTerminal: false,
-      restoreQueuedDraft: !!(activeTerminalComment && activeTerminalComment.queueMode),
-    });
-  }
-
-  hideTerminalSelectionCommentHint();
-  // Under the passage's last row, in from the left edge of the rows it is in
-  // (the terminal's at home, a side's beside a view's document).
-  const endRow = getSelectionEndRow(context.visualRange || context.selection);
-  const box = terminalRowBox(endRow == null ? context.targetRow : endRow);
-  const top = box ? box.top : null;
-  const rect = box || screenElement.getBoundingClientRect();
-  // Ruler tick from the moment a comment is being written: this highlight is
-  // handed to the queued draft if the composer is left, so the mark and the
-  // unsent work have the same lifetime.
-  const highlight = createTerminalSelectionHighlight(context.visualRange, { ruler: true });
-
-  return openTerminalCommentEditor({
-    context,
-    highlight,
-    anchorX: Math.max(14, rect.left + 16),
-    anchorY: top == null ? rect.top + 20 : top,
-    initialComment,
-    seedFrom,
-    queueMode: queuedTerminalComments.length > 0,
-  });
 }
 
 function snapTerminalSelectionToWords() {
@@ -3293,8 +2279,8 @@ function handleShiftSelectionMouseDown(event) {
   event.preventDefault();
   event.stopPropagation();
   if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
-  hideTerminalSelectionCommentHint();
-  clearTerminalSelection();
+  comments.disarm();
+  comments.clearSelection();
   selectTerminalRange(terminal, start, start);
 
   const onMove = (moveEvent) => {
@@ -3308,7 +2294,7 @@ function handleShiftSelectionMouseDown(event) {
     upEvent.stopPropagation();
     document.removeEventListener('mousemove', onMove, true);
     document.removeEventListener('mouseup', onUp, true);
-    scheduleTerminalSelectionCommentHint();
+    comments.scheduleHint();
   };
 
   document.addEventListener('mousemove', onMove, true);
@@ -3410,7 +2396,7 @@ screenElement.addEventListener('mousedown', (event) => armPressFreeze(event), tr
 // surviving that, dismissal needs its own gesture.
 screenElement.addEventListener('mousedown', (event) => {
   if (event.button !== 0 || event.shiftKey) return;
-  hideTerminalSelectionCommentHint();
+  comments.disarm();
 }, true);
 
 // Right-click types into the prompt. With text selected it types the
@@ -3427,7 +2413,7 @@ screenElement.addEventListener('mousedown', (event) => {
 // escape a frozen view (and while a comment bubble is open it ONLY escapes — a
 // stray right-click must not type into the shell mid-comment).
 function handleTerminalContextMenu(event) {
-  const text = activeTerminalComment ? '' : (terminalSelectionPasteText() || getWordAtMouseEvent(event));
+  const text = comments.isWriting() ? '' : (terminalSelectionPasteText() || getWordAtMouseEvent(event));
   if (!text && !terminalOutputFrozen) return;
   event.preventDefault();
   event.stopPropagation();
@@ -3448,7 +2434,7 @@ function terminalSelectionPasteText() {
     const start = terminal.getSelectionPosition()?.start;
     source = { text: terminal.getSelection(), startColumn: start && Number.isFinite(start.x) ? start.x : 0 };
   } else {
-    source = armedTerminalSelection();
+    source = comments.armedSelection();
   }
   return source ? smartCopyText(source.text, { cols: terminal.cols, startColumn: source.startColumn }) : '';
 }
@@ -3508,7 +2494,7 @@ const onTerminalDragEnd = (event) => {
   // why a double-click is unaffected: its first press is that click.) The
   // release itself is the moment the event stood for; the model is final by
   // the time it bubbles here, and a duplicate schedule only resets the debounce.
-  if (event && event.button === 0 && terminal.hasSelection()) scheduleTerminalSelectionCommentHint();
+  if (event && event.button === 0 && terminal.hasSelection()) comments.scheduleHint();
 };
 
 screenElement.addEventListener('mousedown', (event) => {
@@ -3571,7 +2557,7 @@ screenElement.addEventListener('mouseleave', () => {
 
 terminal.onSelectionChange(() => {
   scheduleLiveTerminalMarkSync();
-  scheduleTerminalSelectionCommentHint();
+  comments.scheduleHint();
 });
 // Esc resumes a frozen view (and abandons any in-progress comment) — the easy
 // cancel. Registered before any composer's own Esc so it wins while frozen.
@@ -3593,18 +2579,18 @@ document.addEventListener('keydown', (event) => {
   // swallows the key and yanks focus out of the search bar.
   if (event.target && event.target.closest && event.target.closest('#search-bar')) return;
   const disarmOnly = !terminalOutputFrozen;
-  if (disarmOnly && !(terminalCommentSelectionHint && isSelectionCommentTypingTarget(event.target))) return;
+  if (disarmOnly && !(comments.isArmed() && comments.takesKeysFrom(event.target))) return;
   event.preventDefault();
   event.stopPropagation();
   if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
   if (disarmOnly) {
-    clearTerminalSelection();
-    hideTerminalSelectionCommentHint();
+    comments.clearSelection();
+    comments.disarm();
     return;
   }
   cancelTerminalFreeze('escape');
 }, true);
-document.addEventListener('keydown', handleSelectionCommentHintKeydown, true);
+document.addEventListener('keydown', comments.onKeydown, true);
 
 // Viewer links and modified clicks keep immediate mouseup activation. Plain
 // clicks on IDE/OS targets wait for another press to declare selection intent.
@@ -3635,8 +2621,8 @@ const decorationPress = createDecorationPressController({
   onPending: (match, ms) => setPendingMatch(match, ms),
   getDoubleClickMs: () => window.pty.getDoubleClickInterval(),
   holdMs: TERMINAL_FREEZE_HOLD_MS,
-  canNavigate: (match) => !terminal.hasSelection() && !activeTerminalComment
-    && !terminalCommentSelectionHint
+  canNavigate: (match) => !terminal.hasSelection() && !comments.isWriting()
+    && !comments.isArmed()
     && match.pressBuffer === terminal.buffer.active
     && match.pressRowText === getRowText(match.bufferRow).text
     && match.pressContextPath === decorationNavigationContext(match),
@@ -3644,7 +2630,7 @@ const decorationPress = createDecorationPressController({
     // xterm still needs the mouseup to end its drag state. Clear only once a
     // navigation has actually won, never while a delayed click is pending.
     try { terminal.clearSelection(); } catch {}
-    if (terminalOutputFrozen && !activeTerminalComment && !queuedTerminalComments.length) {
+    if (terminalOutputFrozen && !comments.isWriting() && !comments.waiting()) {
       unfreezeTerminalOutput('decoration-navigation');
     }
     if (typeof match.action === 'function') match.action(match, withClickFolders(match, options));
@@ -3758,12 +2744,12 @@ function handleDrawnRowsPress(event) {
   const anchor = cellUnderPointer(event);
   if (!anchor) return;
   event.preventDefault();
-  hideTerminalSelectionCommentHint();
+  comments.disarm();
   armPressFreeze(event, { drawn: true });
   const word = event.detail === 2 ? wordCellsAt(terminal, anchor.bufferRow, anchor.col) : null;
   if (word) selectTerminalRange(terminal, { bufferRow: anchor.bufferRow, col: word.start }, { bufferRow: anchor.bufferRow, col: word.end });
   else if (event.detail >= 3) selectTerminalRange(terminal, { bufferRow: anchor.bufferRow, col: 0 }, { bufferRow: anchor.bufferRow, col: terminal.cols - 1 });
-  else clearTerminalSelection();
+  else comments.clearSelection();
   let moved = false;
   const onMove = (move) => {
     const next = cellUnderPointer(move);
@@ -3779,7 +2765,7 @@ function handleDrawnRowsPress(event) {
     // A drag covers whole words, as one in the terminal's own rows does.
     if (moved) snapTerminalSelectionToWords();
     scheduleLiveTerminalMarkSync();
-    if (terminal.hasSelection()) scheduleTerminalSelectionCommentHint();
+    if (terminal.hasSelection()) comments.scheduleHint();
   };
   document.addEventListener('mousemove', onMove, true);
   document.addEventListener('mouseup', onUp, true);
@@ -3824,9 +2810,9 @@ document.addEventListener('pointerdown', (event) => {
     return;
   }
   if (!inDocumentBesideTerminal(event)) return;
-  if (terminalCommentSelectionHint && !event.target.closest('.md-full-view-bar')) {
-    clearTerminalSelection();
-    hideTerminalSelectionCommentHint();
+  if (comments.isArmed() && !event.target.closest('.md-full-view-bar')) {
+    comments.clearSelection();
+    comments.disarm();
   }
   noteAttentionOnDocument();
 }, true);
@@ -4229,9 +3215,9 @@ function dockMarksByRow(first, last) {
       });
     }
   }
-  for (const part of terminalMarkParts) {
+  for (const part of comments.marks.parts) {
     const row = part.marker.isDisposed ? -1 : part.marker.line;
-    if (!(row >= 0)) { terminalMarkParts.delete(part); continue; }
+    if (!(row >= 0)) { comments.marks.parts.delete(part); continue; }
     add(row, { start: part.startCol, end: part.endCol, cls: 'sel' });
   }
   // A thread's reference its document has just asked for, in the colour of
@@ -5325,8 +4311,8 @@ function getMarkdownViewer() {
       // says of it, and what its count, its Send and its Resume do there.
       terminalComments: {
         state: () => terminalStateForView(),
-        next: () => revealNextQueuedTerminalComment(),
-        send: (options) => submitTerminalCommentBatch(options),
+        next: () => comments.next(),
+        send: (options) => comments.submit(options),
         resume: () => cancelTerminalFreeze('view-bar'),
       },
       // A thread the agent took to the terminal: the way to its passage,
@@ -7648,7 +6634,7 @@ terminal.onScroll(() => {
   // The live mark only paints the rows on screen, so scrolling is what brings
   // the rest of a long selection into view.
   scheduleLiveTerminalMarkSync();
-  scheduleTerminalSelectionCommentHint();
+  comments.scheduleHint();
   if (!isAlternateBufferActive()) return;
   altBufferDirty = true;
   scheduleDecorationProcessing();
@@ -7658,7 +6644,7 @@ terminal.onScroll(() => {
 // Handle resize: clear and reprocess
 let searchResizeTimer = null;
 window.addEventListener('resize', () => {
-  scheduleTerminalSelectionCommentHint();
+  comments.scheduleHint();
   clearAllDecorations();
   altBufferDirty = isAlternateBufferActive();
   scheduleDecorationProcessing();
@@ -7674,7 +6660,7 @@ window.addEventListener('resize', () => {
 
 // A viewer band opening, rolling up, or resizing sweeps its bottom edge across
 // terminal rows, so every overlay anchored to a row has to re-decide whether its
-// row is still on screen (getTerminalRowTop treats a covered row as off-screen).
+// row is still on screen (terminalRowBox treats a covered row as off-screen).
 // Ride the band's height transition frame by frame instead of sampling once at
 // the class change: the edge is still animating then, so a single read would
 // strand the pill over the opening band and flash it back over the closing one.
@@ -7690,7 +6676,7 @@ document.addEventListener('viewer-band-geometry', () => {
     // the pill until after the transition. Uncovering a live selection re-arms
     // the pill here — covering it disarmed the snapshot, since a pill that can't
     // be seen must not still own the next printable key.
-    showTerminalSelectionCommentHint();
+    comments.showHint();
     viewerBandFollowFrame = Date.now() < viewerBandFollowUntil ? requestAnimationFrame(step) : null;
   };
   viewerBandFollowFrame = requestAnimationFrame(step);
