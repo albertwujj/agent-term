@@ -4,7 +4,7 @@ What each `stable/` pointer's next moves wait for, under the rules in [developme
 
 ## stable/windows
 
-The agents there cannot push, so what they find comes as GitHub issues here: one for each failure, with its cause and any fix tried, and one that lists what passed and the commit it passed at.
+The agents there cannot push: they report in GitHub issues, as [development.md](development.md#record-what-a-pointer-waits-for) sets out.
 
 - `dbd100c`, the Chrome panel ([chrome-panel.md](chrome-panel.md)), off by default, with the changes it made to every window: a new dependency, the terminal's selection code in a module of its own, web links through the panel's server first, and a plain web address joined where a CLI broke it over rows.
 
