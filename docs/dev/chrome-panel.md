@@ -34,44 +34,6 @@ The helper is registered for this extension's ID alone, and a window's socket ta
 
 A panel taller than the window shows the rows above the terminal's own drawn from its buffer, as beside a document. `surface.js` takes the pointer over both kinds of row and works on cells of the buffer, so links, a selection and a comment do not depend on which kind a row is. Output waits while a comment is written, and an unsent one is kept in Chrome's session storage, so closing the panel does not lose it.
 
-A serialized terminal has no link addresses, so they go with the copy (`links.js`). On macOS the helper brings Chrome in front of AgentTerm, since an app cannot do that for itself.
+A serialized terminal has no link addresses, so they go with the copy (`links.js`). Neither system lets an app put itself in front of the one in use. On macOS the helper brings Chrome forward; on Windows AgentTerm, in front at the click, lets Chrome come forward, and takes the front back at **Give back** (`win-foreground.js`).
 
-`test/e2e/chrome-panel.mjs` and `chrome-panel-links.mjs` run the app, the helper and the extension with the installed Chrome, on a profile of its own. They run without windows, so Chrome coming to the front is not covered, and they open the panel's page as a tab. `chrome-panel-surface.mjs` uses Chrome's real side panel, taller than the terminal. Windows is written for and not yet tried ([below](#what-windows-still-has-to-show)).
-
-## What Windows still has to show
-
-An agent on Windows works through this on the `chrome-panel` branch, commits its fixes there, and takes out each item as it passes. `main` and the `stable/` pointers are not part of it. The end-to-end tests run Linux Electron there, so they say nothing about these.
-
-**Set up**, in a clone of its own, so the everyday one stays as it is:
-
-```bash
-git clone -b chrome-panel https://github.com/albertwujj/agent-term ~/agent-term-chrome-panel
-npm --prefix ~/agent-term-chrome-panel ci
-```
-
-Add `"chromePanel": true` to `~/.agent-term/config.json` in WSL, keeping what is there, then start from a project with `npm --prefix ~/agent-term-chrome-panel run start`.
-
-**The agent checks, before Chrome is involved.** Each needs the one before:
-
-1. The window's `%APPDATA%\agent-term\logs\main-<pid>.log` has `[panel] ready` and no other `[panel]` line that reports a failure.
-2. `%APPDATA%\agent-term\chrome-panel` has `extension\`, `host.js`, `host.bat` and `windows\<pid>.json`.
-3. The default value of `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.agentterm.panel` is the path of a JSON file, whose `path` is that `host.bat`.
-4. The helper answers. Start `host.bat` through `cmd.exe` with pipes for stdin and stdout, as Chrome does, and send `{"type":"list"}` framed as in `src/panel/wire.js`: a `windows` message comes back with this window in it. This is Electron run as Node from a batch file, the part most likely to fail.
-
-**The user's part, one step at a time.** Only the user can load the extension and open the panel in their Chrome. The agent gives one step, says what should happen, and waits to hear what did before the next; when something is off, it reads the log and fixes that first.
-
-Loading the extension, once:
-
-1. Open `chrome://extensions` and turn on **Developer mode**, at the top right.
-2. Click **Load unpacked** and pick the extension's folder. The agent gives its full path, with `%APPDATA%` written out, to paste into the picker. "AgentTerm" appears in the list.
-3. Open a Gerrit change and press `Ctrl+Shift+Y`, or the AgentTerm button behind the puzzle piece in Chrome's toolbar.
-
-Then these, with Claude Code running in the terminal:
-
-1. The panel opens with the terminal in it. Typing, copy and paste work, at the display scaling the user has.
-2. Ten times to the panel and back, some while the agent is answering: no line is lost or repeated.
-3. **Give back** brings the AgentTerm window forward. Closing the panel returns the terminal without that, and so does quitting Chrome.
-4. A link clicked in the panel opens beside it, and a second click goes to the same tab. With Gerrit, so does a link to a file of that change.
-5. A link clicked in the AgentTerm window, with the panel open, moves the terminal over. Chrome coming to the front is not built for Windows (`bringChromeForward` in `src/panel/host.js`): AgentTerm is in front at the click, so it is the one that can hand that right on.
-6. A selection commented on in the panel reaches the agent.
-7. After an edit under `src/chrome-panel/`, `Ctrl+Shift+N` with the panel open: the new window replaces the extension's files, though Chrome and the helper are using them.
+`test/e2e/chrome-panel.mjs` and `chrome-panel-links.mjs` run the app, the helper and the extension with the installed Chrome, on a profile of its own. They run without windows, so Chrome coming to the front is not covered, and they open the panel's page as a tab. `chrome-panel-surface.mjs` uses Chrome's real side panel, taller than the terminal. None of them covers Windows; what it still has to show is in [stable-pending.md](stable-pending.md).

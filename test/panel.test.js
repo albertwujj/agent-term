@@ -12,6 +12,7 @@ const { createPanelServer } = require('../src/panel/server');
 const { dropStale } = require('../src/panel/repaint');
 const { createPanelHold, endsMidSequence } = require('../src/panel/page');
 const { linksIn, linkAt, putLinks } = require('../src/panel/links');
+const { createForeground } = require('../src/win-foreground');
 const { pageOf, tabFor } = require('../src/panel/page-match');
 const { extensionId, launcher } = require('../src/panel/setup');
 
@@ -280,6 +281,25 @@ test('a link is found from any row it is on', async () => {
   assert.equal(linkAt(terminal, 3, 9), null, 'the full stop after it');
   assert.equal(linkAt(terminal, 4, 1), null, 'a web page only');
   assert.equal(linkAt(terminal, 4, 6), null);
+});
+
+test('on Windows an app takes the front with an empty input, and lets another have it', () => {
+  const calls = [];
+  const loadKoffi = () => ({ load: (dll) => ({ func: (signature) => (...args) => {
+    calls.push([dll, /(\w+)\(/.exec(signature)[1], ...args]);
+    return 1;
+  } }) });
+  const windows = createForeground({ platform: 'win32', pointerSize: 8, loadKoffi });
+  windows.allowOthers();
+  windows.claim();
+  assert.deepEqual(calls, [
+    ['user32.dll', 'AllowSetForegroundWindow', 0xFFFFFFFF],
+    ['user32.dll', 'SendInput', 1, Buffer.alloc(40), 40],
+  ]);
+  const said = [];
+  createForeground({ platform: 'win32', loadKoffi: () => { throw new Error('no koffi'); }, log: (line) => said.push(line) }).claim();
+  assert.match(said[0], /no koffi/, 'a window without it goes on');
+  createForeground({ platform: 'darwin', loadKoffi: () => assert.fail('for Windows alone') }).claim();
 });
 
 test('a panel is told when its window has another name', () => withServer(async ({ server, events, join, until }) => {

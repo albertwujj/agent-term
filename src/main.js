@@ -118,6 +118,7 @@ const { StreamClient } = require('./stream/client');
 const { CHROME_PANEL } = require('./stream/config');
 const { createPanelServer } = require('./panel/server');
 const { setUpPanel } = require('./panel/setup');
+const { createForeground } = require('./win-foreground');
 const { StreamState } = require('./stream/stream-state');
 const { cleanAiTitle, aiTitleDedupeKey, isConversationTitle, aiCliLaunchCommand, codexThreadName } = require('./ai-title');
 const { detectCli, commandRunsCli } = require('./cli-detect');
@@ -414,6 +415,7 @@ function startMainLoopDelayDiagnostics() {
 let mainWindow;
 let ptyProcess;
 let chromePanel = null; // the terminal in a Chrome side panel (src/panel/server.js)
+const foreground = createForeground({ log: (line) => log(line) });
 let userClosed = false;
 // Set once the app is on its way out (a typed exit, the live cap, a logout or
 // shutdown): from then on a window's close is a real one, never a hide.
@@ -3356,7 +3358,7 @@ function startChromePanel() {
       dir,
       log,
       describe: () => ({
-        title: firstPrompt || null, cli: detectedCli || null, cwd: sessionCwd || ptyStartingCwd() || null,
+        title: firstPrompt || null, cli: detectedCli || null, cwd: sessionCwd || shellStartCwd() || null,
         hue: lockedHue, usedAt: lastInputTime,
       }),
       onTake: (take) => { log('[panel] taken cols=' + take.cols); sendHint('panel-take', take); },
@@ -3370,7 +3372,7 @@ function startChromePanel() {
         sendHint('panel-returned');
         // Given back is to go on with here. A panel closed is not: the reader
         // is still with the page.
-        if (reason === 'yield') bringForward();
+        if (reason === 'yield') { foreground.claim(); bringForward(); }
       },
     });
     chromePanel = panel;
@@ -4486,6 +4488,7 @@ ipcMain.handle('open-url', (_event, url) => openUrl(url));
 ipcMain.handle('open-link', async (_event, url) => {
   if (chromePanel && /^https?:\/\//i.test(url)) {
     announceHandoff(handoffLabel(url));
+    foreground.allowOthers(); // Chrome, which the panel brings forward with the page
     if (await chromePanel.open(url)) { announceHandoff(null); return; }
   }
   await openUrl(url);
