@@ -40,6 +40,8 @@ contextBridge.exposeInMainWorld('pty', {
   panelCopy: (copy) => ipcRenderer.send('panel-copy', copy),
   panelTakeBack: () => ipcRenderer.send('panel-take-back'),
   panelAgain: () => ipcRenderer.send('panel-again'),
+  onPanelOffer: (callback) => ipcRenderer.on('panel-offer', (_event, notice) => callback(notice)),
+  panelOfferClosed: () => ipcRenderer.send('panel-offer-closed'),
   onExit: (callback) => ipcRenderer.on('pty-exit', (event, code) => callback(code)),
   onResize: (callback) => ipcRenderer.on('resize', (event, size) => callback(size)),
   // Navigate to file:line in the IDE via the navigator plugin
@@ -82,9 +84,9 @@ contextBridge.exposeInMainWorld('pty', {
   onOsHandoff: (callback) => ipcRenderer.on('os-handoff', (_event, label) => callback(label)),
   onNotice: (callback) => ipcRenderer.on('notice', (_event, message) => callback(message)),
   onOlderCodeNotice: (callback) => ipcRenderer.on('older-code-notice', () => callback()),
-  // Open a URL in the default browser
+  // Open a URL outside the app: a web page beside the Chrome panel or in the
+  // default browser, anything else with the OS's handler
   openURL: (url) => ipcRenderer.invoke('open-url', url),
-  openLink: (url) => ipcRenderer.invoke('open-link', url),
   // Open a resource file with the OS default handler. `context.folders` on
   // this and the resolvers below: folders the terminal printed around the
   // click, tried for a relative name before the tree searches.

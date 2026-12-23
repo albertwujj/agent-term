@@ -288,11 +288,6 @@ const openHttpUrl = createHttpUrlOpener({
   openURL: (url) => window.pty.openURL(url),
   log: (message) => console.info(message),
 });
-// A link of the terminal's, which the terminal can go beside (src/panel/).
-const openTerminalLink = createHttpUrlOpener({
-  openURL: (url) => window.pty.openLink(url),
-  log: (message) => console.info(message),
-});
 
 // Embedded web page viewer (band hosting a <webview>). Ctrl/Cmd-clicked web URLs
 // and plain-clicked local pages open here; a plain-clicked web URL goes to
@@ -484,10 +479,10 @@ function openUrlFromTerminal(rawUrl, source, external, { recordHistory = true } 
       console.warn('[web-viewer] open failed, falling back to external', err);
     }
   }
-  // External (or the viewer declined): system browser / handler. openTerminalLink
+  // External (or the viewer declined): system browser / handler. openHttpUrl
   // only passes http(s); file: URLs go straight to the OS opener.
   if (/^file:/i.test(url)) return window.pty.openURL(url);
-  return openTerminalLink(url, source);
+  return openHttpUrl(url, source);
 }
 
 // The review:// URL the web band currently shows (null when it hosts a plain
@@ -1539,6 +1534,7 @@ const panelHold = createPanelHold({
   beforeTake: () => unfreezeTerminalOutput('panel'),
   onChange: (taken) => {
     panelCover.show(taken);
+    if (taken) dropSetupNotice('panel');
     if (!taken) { try { terminal.focus(); } catch {} }
   },
   refit: () => fitTerminal(),
@@ -1547,6 +1543,7 @@ const panelHold = createPanelHold({
 });
 window.pty.onPanelTake((take) => panelHold.take(take));
 window.pty.onPanelReturned(() => panelHold.returned());
+window.pty.onPanelOffer((notice) => showSetupNotice(notice, 'panel', () => window.pty.panelOfferClosed()));
 // As if typed here, so what listens to the terminal's input hears it.
 window.pty.onPanelInput((data) => terminal.input(data, true));
 
@@ -5398,10 +5395,17 @@ async function openMarkdownDocLink(filePath) {
 // the link can be followed, and it is not red: for someone without an IDE it
 // is not an error, it is the one place the feature introduces itself.
 const ideNoticeState = { shown: false };
-function showIdeSetupNotice(notice) {
-  document.querySelectorAll('.nav-feedback-ide').forEach((n) => n.remove());
+
+// A notice with the page that sets something up. It stays until dismissed.
+function dropSetupNotice(kind) {
+  document.querySelectorAll(`.nav-feedback-setup[data-kind="${kind}"]`).forEach((n) => n.remove());
+}
+function showSetupNotice(notice, kind, onClose = () => {}) {
+  document.querySelectorAll('.nav-feedback-setup').forEach((n) => n.remove());
   const el = document.createElement('div');
-  el.className = 'nav-feedback nav-feedback-ide';
+  el.className = 'nav-feedback nav-feedback-setup';
+  el.dataset.kind = kind;
+  el.addEventListener('mousedown', (event) => event.preventDefault()); // typing stays where it was
   el.style.cssText = `
     position: fixed; top: calc(var(--at-overlay-bottom, 0px) + 10px); right: 10px; z-index: 9999;
     display: flex; align-items: center; gap: 8px;
@@ -5424,7 +5428,7 @@ function showIdeSetupNotice(notice) {
   close.title = 'Dismiss';
   close.style.cssText = 'font: 600 12px sans-serif; cursor: pointer; color: inherit;'
     + 'background: rgba(255,255,255,.22); border: 0; border-radius: 4px; padding: 2px 7px;';
-  close.onclick = () => el.remove();
+  close.onclick = () => { el.remove(); onClose(); };
   el.append(text, close);
   document.body.appendChild(el);
   raise(el);
@@ -5434,7 +5438,7 @@ function showIdeSetupNotice(notice) {
 function maybeIdeSetupNotice(result, explicit) {
   if (!(result && !result.status && result.unreachable)) return false;
   const notice = ideUnreachableNotice(result, { explicit, state: ideNoticeState });
-  if (notice) showIdeSetupNotice(notice);
+  if (notice) showSetupNotice(notice, 'ide');
   return true;
 }
 
@@ -5483,7 +5487,7 @@ function showNavigationFeedback(target, line, result, { explicit = false } = {})
     message = result.message || 'Unknown error';
   }
 
-  document.querySelectorAll('.nav-feedback:not(.nav-feedback-ide)').forEach((n) => n.remove());
+  document.querySelectorAll('.nav-feedback:not(.nav-feedback-setup)').forEach((n) => n.remove());
   // Named so a test can see that an IDE navigation was attempted at all — the
   // gesture rule is about whether the call fires, which is otherwise invisible
   // on a machine with no IDE listening.

@@ -63,4 +63,6 @@ function parts(text, size = PART_CHARS) {
   return out;
 }
 
-module.exports = { line, lineReader, nativeFrame, nativeReader, parts, PART_CHARS };
+const SEEN_FILE = 'extension-seen'; // left by the helper: Chrome has the extension
+
+module.exports = { SEEN_FILE, line, lineReader, nativeFrame, nativeReader, parts, PART_CHARS };

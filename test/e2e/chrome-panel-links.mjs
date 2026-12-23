@@ -94,7 +94,8 @@ try {
   page.on('pageerror', (error) => errors.push(`window: ${error.message}`));
   await page.waitForSelector('.xterm-helper-textarea', { timeout: 30_000 });
   await until('panel server', () => /\[panel\] ready/.test(log.text));
-  await app.evaluate(({ shell }) => {
+  await app.evaluate(({ shell, app: electron }) => {
+    electron.getApplicationNameForProtocol = () => 'Google Chrome';
     globalThis.handed = [];
     shell.openExternal = (url) => { globalThis.handed.push(url); return Promise.resolve(); };
   });
@@ -156,6 +157,18 @@ try {
   await until('handed to the browser', async () => (await handed()).length === 1);
   assert.deepEqual(await handed(), [change]);
 
+  // Which tells of the panel, until told not to.
+  const offer = page.locator('.nav-feedback-setup[data-kind="panel"]');
+  await offer.waitFor({ timeout: 5000 });
+  assert.match(await offer.locator('a').getAttribute('href'), /docs\/chrome-panel\.md$/);
+  if (shots) await page.screenshot({ path: path.join(shots, 'panel-offer.png') });
+  const panelDir = path.join(userData, 'chrome-panel');
+  assert.equal(fs.existsSync(path.join(panelDir, 'offer-closed')), false);
+  await offer.locator('button').click();
+  await until('the answer kept', () => fs.existsSync(path.join(panelDir, 'offer-closed')));
+  assert.equal(await offer.count(), 0);
+  assert.equal(fs.existsSync(path.join(panelDir, 'extension-seen')), false);
+
   // An address in the CLI's prompt, by each end of it.
   const typedRows = async (target, key) => {
     fs.rmSync(typedFile, { force: true });
@@ -177,6 +190,7 @@ try {
   });
   const cdp = await context.browser().newBrowserCDPSession();
   const { id } = await cdp.send('Extensions.loadUnpacked', { path: path.join(userData, 'chrome-panel', 'extension') });
+  await until('the extension to say it is there', () => fs.existsSync(path.join(panelDir, 'extension-seen')));
   const panel = await context.newPage();
   panel.on('pageerror', (error) => errors.push(`panel: ${error.message}`));
   await panel.goto(`chrome-extension://${id}/panel.html`);
@@ -252,6 +266,12 @@ try {
   assert.equal((await tabs()).length, before + 3);
   assert.equal(asked.length, 4);
   assert.deepEqual(await handed(), [change, typed, typed], 'the browser is not handed it as well');
+
+  // Not from the terminal: a link of a page's own that opens a window.
+  await page.evaluate((url) => { window.open(url); }, plain);
+  await until('that page beside the panel too', async () => (await front()) === plain);
+  assert.equal((await tabs()).length, before + 3);
+  assert.equal((await handed()).length, 3);
 
   // The panel closed.
   await panel.close();

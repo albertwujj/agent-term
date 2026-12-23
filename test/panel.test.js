@@ -2,19 +2,21 @@
 // terminal, and the old copy a change of width leaves.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { execFileSync } = require('child_process');
 const fs = require('fs');
 const net = require('net');
 const os = require('os');
 const path = require('path');
 const { Terminal } = require('@xterm/xterm');
-const { line, lineReader, nativeFrame, nativeReader, parts } = require('../src/panel/wire');
+const { SEEN_FILE, line, lineReader, nativeFrame, nativeReader, parts } = require('../src/panel/wire');
 const { createPanelServer } = require('../src/panel/server');
 const { dropStale } = require('../src/panel/repaint');
 const { createPanelHold, endsMidSequence } = require('../src/panel/page');
 const { linksIn, linkAt, putLinks } = require('../src/panel/links');
 const { createForeground } = require('../src/win-foreground');
+const { createPanelOffer } = require('../src/panel/offer');
 const { pageOf, tabFor } = require('../src/panel/page-match');
-const { extensionId, launcher } = require('../src/panel/setup');
+const { extensionId, hasChrome, launcher } = require('../src/panel/setup');
 
 test('messages come whole however the stream is cut', () => {
   const sent = [{ type: 'a', data: '漢字\n\x1b[0m' }, { type: 'b' }];
@@ -311,6 +313,46 @@ test('on Windows an app takes the front with an empty input, and lets another ha
   createForeground({ platform: 'win32', loadKoffi: () => { throw new Error('no koffi'); }, log: (line) => said.push(line) }).claim();
   assert.match(said[0], /no koffi/, 'a window without it goes on');
   createForeground({ platform: 'darwin', loadKoffi: () => assert.fail('for Windows alone') }).claim();
+});
+
+test('the panel is offered after a link to Chrome, until the extension is seen or the offer closed', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-term-offer-'));
+  try {
+    let browser = 'Safari';
+    const inWindow = () => createPanelOffer({ dir, browser: () => browser });
+    assert.equal(inWindow().afterLink(), null, 'their browser is another one');
+    browser = 'Google Chrome';
+    const first = inWindow();
+    assert.match(first.afterLink().url, /docs\/chrome-panel\.md$/);
+    assert.equal(first.afterLink(), null, 'once in a window');
+    const second = inWindow();
+    assert.ok(second.afterLink(), 'left alone, once more in the next');
+    second.decline();
+    assert.equal(inWindow().afterLink(), null, 'closed, in none');
+    fs.rmSync(path.join(dir, 'offer-closed'));
+    fs.writeFileSync(path.join(dir, SEEN_FILE), '');
+    assert.equal(inWindow().afterLink(), null, 'and none for who has it');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the panel is for whoever has Chrome, unless the config says no', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-term-home-'));
+  try {
+    assert.equal(hasChrome({ platform: 'darwin', home }), false);
+    fs.mkdirSync(path.join(home, 'Library/Application Support/Google/Chrome'), { recursive: true });
+    assert.equal(hasChrome({ platform: 'darwin', home }), true);
+    assert.equal(hasChrome({ platform: 'win32', home, env: { LOCALAPPDATA: home } }), false);
+    fs.mkdirSync(path.join(home, 'Google', 'Chrome', 'User Data'), { recursive: true });
+    assert.equal(hasChrome({ platform: 'win32', home, env: { LOCALAPPDATA: home } }), true);
+    assert.equal(hasChrome({ platform: 'win32', home, env: {} }), false);
+    fs.mkdirSync(path.join(home, '.agent-term'));
+    const on = (config) => {
+      fs.writeFileSync(path.join(home, '.agent-term/config.json'), JSON.stringify(config));
+      const env = { ...process.env, HOME: home, AGENT_TERM_CHROME_PANEL: '' };
+      return execFileSync(process.execPath, ['-p', `require(${JSON.stringify(path.join(__dirname, '../src/stream/config'))}).CHROME_PANEL`], { env, encoding: 'utf8' }).trim();
+    };
+    if (process.platform !== 'win32') assert.deepEqual([on({}), on({ chromePanel: false })], ['true', 'false']);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
 test('a panel is told when its window has another name', () => withServer(async ({ server, events, join, until }) => {

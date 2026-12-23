@@ -191,7 +191,7 @@ function connect() {
     taking = false;
     clearTimeout(looking);
     sheet((el) => {
-      words(el, 'AgentTerm cannot be reached. Open AgentTerm with the Chrome panel turned on, then try again.');
+      words(el, 'AgentTerm cannot be reached. Open it, then try again.');
       if (why) words(el, why);
       press(el, 'Try again', '', list);
     });

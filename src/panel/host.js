@@ -9,7 +9,7 @@ const { execFile } = require('child_process');
 const fs = require('fs');
 const net = require('net');
 const path = require('path');
-const { line, lineReader, nativeFrame, nativeReader } = require('./wire');
+const { SEEN_FILE, line, lineReader, nativeFrame, nativeReader } = require('./wire');
 
 const WINDOWS_DIR = path.join(__dirname, 'windows');
 const DESCRIBE_MS = 1500;
@@ -78,7 +78,15 @@ function bringChromeForward() {
   });
 }
 
+// What offer.js goes by. Asked for the list alone is not enough: that is how
+// the helper is tried without Chrome.
+function noteExtension() {
+  try { fs.writeFileSync(path.join(__dirname, SEEN_FILE), ''); } catch {}
+}
+
 process.stdin.on('data', nativeReader((message) => {
+  if (message.type === 'installed') { noteExtension(); out({ type: 'noted' }); return; }
+  if (message.type === 'connect') noteExtension();
   if (message.type === 'opened' && message.ok) bringChromeForward();
   if (message.type === 'list') list();
   else if (message.type === 'connect') connect(message.id);

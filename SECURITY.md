@@ -6,6 +6,7 @@ AgentTerm needs no account, sends no telemetry, and runs no server. These featur
 
 - A web link you open goes to your browser or opens in the window. Pages opened in the window can load their own resources.
 - An IDE jump connects to the optional navigator plugin on `127.0.0.1`.
+- The optional [Chrome panel](docs/chrome-panel.md) connects to a window through a local socket, not over the network, with a key kept in AgentTerm's app data.
 - Once you set `hubUrl` in `~/.agent-term/config.json` for the optional phone view, AgentTerm sends your first prompt, machine name, and live terminal screen to your hub, and accepts input back. The address must be `https`, so that traffic is encrypted; AgentTerm refuses plain `http` except to `localhost`.
 
 Your shell and coding agents can make their own network requests, as they do in any terminal.
@@ -13,6 +14,8 @@ Your shell and coding agents can make their own network requests, as they do in 
 **Project files.** AgentTerm sees what you type and what programs print. It reads files you open and saves edits you make in its viewers. Pasting an image writes a copy to your system's temporary folder.
 
 **App data.** It saves prompts, agent titles, and working directories for the session picker, plus diagnostic logs, in `~/Library/Application Support/agent-term` on macOS or `%APPDATA%\agent-term` on Windows. Logs older than a week are removed at startup. Pages opened in the window can also leave cookies and cache there.
+
+**Chrome.** If you have Chrome, AgentTerm registers a small helper with it at startup, which Chrome starts only for AgentTerm's own extension. You add that extension yourself; it can see the addresses of your open tabs, not what is in them, and what you type in its panel goes to your shell. `"chromePanel": false` in `~/.agent-term/config.json` stops all of this.
 
 **Install.** Setup clones this repository and runs `npm ci`, which installs dependencies from the committed lockfile and downloads Electron's binary. On Windows, the launcher installs Windows dependencies in a separate cache when needed and runs each window from a source snapshot in `%LOCALAPPDATA%\AgentTermWslDev`.
 

@@ -117,7 +117,8 @@ const { rebuildRuntimeBundles } = require('./runtime-build');
 const { StreamClient } = require('./stream/client');
 const { CHROME_PANEL } = require('./stream/config');
 const { createPanelServer } = require('./panel/server');
-const { setUpPanel } = require('./panel/setup');
+const { setUpPanel, hasChrome } = require('./panel/setup');
+const { createPanelOffer } = require('./panel/offer');
 const { createForeground } = require('./win-foreground');
 const { StreamState } = require('./stream/stream-state');
 const { cleanAiTitle, aiTitleDedupeKey, isConversationTitle, aiCliLaunchCommand, codexThreadName } = require('./ai-title');
@@ -415,6 +416,7 @@ function startMainLoopDelayDiagnostics() {
 let mainWindow;
 let ptyProcess;
 let chromePanel = null; // the terminal in a Chrome side panel (src/panel/server.js)
+let panelOffer = null; // to who has not got it (src/panel/offer.js)
 const foreground = createForeground({ log: (line) => log(line) });
 let userClosed = false;
 // Set once the app is on its way out (a typed exit, the live cap, a logout or
@@ -2967,12 +2969,12 @@ function createWindow() {
   // (same destination as the md viewer's own link clicks); anything else is dropped
   // with a log. Neither hook fires for the app's own loadFile, which is programmatic.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    openInSystemBrowser(url, 'app window popup');
+    openInRealBrowser(url, 'app window popup');
     return { action: 'deny' };
   });
   mainWindow.webContents.on('will-navigate', (navEvent, targetUrl) => {
     navEvent.preventDefault();
-    openInSystemBrowser(targetUrl, 'app window navigation');
+    openInRealBrowser(targetUrl, 'app window navigation');
   });
 
   // Intercept caret shortcuts here and send IPC to the renderer to trigger the action directly.
@@ -3347,12 +3349,13 @@ function createPty(cols, rows) {
 
 // The terminal in a Chrome side panel, where the config asks for it.
 function startChromePanel() {
-  if (!CHROME_PANEL) return;
+  const registerIn = process.env.AGENT_TERM_CHROME_HOSTS_DIR || null; // a test's own Chrome
+  if (!CHROME_PANEL || !(registerIn || hasChrome())) return;
   try {
     const dir = path.join(app.getPath('userData'), 'chrome-panel');
     const { extension } = setUpPanel({
       dir, srcDir: __dirname, distDir: path.join(__dirname, '..', 'dist'),
-      registerIn: process.env.AGENT_TERM_CHROME_HOSTS_DIR || null, log,
+      registerIn, log,
     });
     const panel = createPanelServer({
       dir,
@@ -3376,6 +3379,7 @@ function startChromePanel() {
       },
     });
     chromePanel = panel;
+    panelOffer = createPanelOffer({ dir, browser: () => app.getApplicationNameForProtocol('https://') });
     panel.listen().then(() => log('[panel] ready; extension in ' + extension));
   } catch (err) {
     log('[panel] unavailable: ' + (err && err.message));
@@ -3383,6 +3387,10 @@ function startChromePanel() {
 }
 ipcMain.on('panel-copy', (_event, copy) => { if (chromePanel) chromePanel.copy(copy); });
 ipcMain.on('panel-again', () => { if (chromePanel) chromePanel.refresh(); });
+ipcMain.on('panel-offer-closed', () => {
+  try { if (panelOffer) panelOffer.decline(); }
+  catch (err) { log('[panel] the closed offer is not remembered: ' + (err && err.message)); }
+});
 ipcMain.on('panel-take-back', () => { if (chromePanel) chromePanel.giveBack('taken-back'); });
 
 // A line from AgentTerm itself in the terminal, in the shape the startup
@@ -4470,8 +4478,29 @@ function announceHandoff(label) {
   try { if (mainWindow) mainWindow.webContents.send('os-handoff', label); } catch {}
 }
 
+// A web page that leaves the app, wherever its link was clicked. With a Chrome
+// panel open that had the terminal last, the page opens there and the terminal
+// goes beside it. Otherwise it is the default browser's.
+async function openWebPage(url) {
+  announceHandoff(handoffLabel(url));
+  try {
+    if (chromePanel) {
+      foreground.allowOthers(); // Chrome, which the panel brings forward with the page
+      if (await chromePanel.open(url)) { announceHandoff(null); return; }
+    }
+    await shell.openExternal(url);
+  } catch (e) {
+    announceHandoff(null);
+    throw e;
+  }
+  const offer = panelOffer && panelOffer.afterLink();
+  if (offer) sendHint('panel-offer', offer);
+}
+
 async function openUrl(url) {
-  if (opensExternally(url)) {
+  if (/^https?:\/\//i.test(url)) {
+    await openWebPage(url);
+  } else if (opensExternally(url)) {
     announceHandoff(handoffLabel(url));
     try {
       await shell.openExternal(url);
@@ -4483,32 +4512,17 @@ async function openUrl(url) {
 }
 ipcMain.handle('open-url', (_event, url) => openUrl(url));
 
-// A web link clicked in the terminal. With a Chrome panel open that had the
-// terminal last, the page opens there and the terminal goes beside it.
-ipcMain.handle('open-link', async (_event, url) => {
-  if (chromePanel && /^https?:\/\//i.test(url)) {
-    announceHandoff(handoffLabel(url));
-    foreground.allowOthers(); // Chrome, which the panel brings forward with the page
-    if (await chromePanel.open(url)) { announceHandoff(null); return; }
-  }
-  await openUrl(url);
-});
-
 // Hand a link to the real browser. The one exit the app offers a link it won't
 // render itself — so it stays http(s) only: any other scheme would be asking the
 // OS to launch a handler on a URL that came from a remote page, and is dropped
 // with a log instead.
-function openInSystemBrowser(rawUrl, source) {
+function openInRealBrowser(rawUrl, source) {
   if (!/^https?:\/\//i.test(rawUrl || '')) {
     log(`[links] ${source}: dropped non-http url ${rawUrl}`);
     return;
   }
-  log(`[links] ${source} → system browser: ${rawUrl}`);
-  announceHandoff(handoffLabel(rawUrl));
-  shell.openExternal(rawUrl).catch((e) => {
-    announceHandoff(null);
-    log(`[links] openExternal failed: ${e && e.message}`);
-  });
+  log(`[links] ${source} → browser: ${rawUrl}`);
+  openWebPage(rawUrl).catch((e) => log(`[links] opening it failed: ${e && e.message}`));
 }
 
 // --- Resource file helpers (WSL path resolution) ---
@@ -7283,7 +7297,7 @@ app.on('web-contents-created', (event, contents) => {
   // the viewer shows one page at a time by design, and the popup's opener is usually
   // an auth flow that wants a real browser anyway.
   contents.setWindowOpenHandler(({ url }) => {
-    openInSystemBrowser(url, 'viewer popup');
+    openInRealBrowser(url, 'viewer popup');
     return { action: 'deny' };
   });
   // Forcing nativeTheme dark (for the terminal UI) also makes embedded pages

@@ -103,7 +103,7 @@ async function main() {
   // Record IDE and OS requests instead of leaving the app.
   await app.evaluate(({ ipcMain }) => {
     globalThis.__diffActions = [];
-    for (const channel of ['navigate-to-file', 'navigate-to-symbol', 'open-resource', 'open-url', 'open-link']) {
+    for (const channel of ['navigate-to-file', 'navigate-to-symbol', 'open-resource', 'open-url']) {
       ipcMain.removeHandler(channel);
       ipcMain.handle(channel, (_event, target) => {
         globalThis.__diffActions.push({ channel, target });

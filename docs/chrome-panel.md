@@ -1,0 +1,23 @@
+# Keep the terminal beside a web page
+
+Your terminal can sit in Chrome's side panel, next to the page you are discussing with your agent: a code review, an issue, or the site you are building. It is your own Chrome, so you are already signed in. The page keeps most of the width, and the terminal is a narrow column for the conversation.
+
+With the panel open, a web link you click in AgentTerm opens in that Chrome window and the terminal moves beside it. A pull request or a Gerrit change you already have open there is shown again, in the tab where you left it. You can select terminal output in the panel and [comment on it](comment.md), as you do in the window.
+
+The session itself stays in AgentTerm, so keep its window open. The terminal goes back there when you close the panel or click the session's name at its top.
+
+## Add the extension to Chrome
+
+AgentTerm comes with the extension, and Chrome loads it from a folder on your computer. You do this once for each Chrome profile:
+
+1. Open `chrome://extensions` and turn on **Developer mode**. It has to stay on.
+2. Click **Load unpacked** and choose this folder:
+   - macOS: `~/Library/Application Support/agent-term/chrome-panel/extension`. Press `Cmd+Shift+G` in the file dialog to paste it.
+   - Windows: `%APPDATA%\agent-term\chrome-panel\extension`. Paste it as the folder's name in the file dialog.
+3. Open any page and press `Cmd+Shift+Y` on macOS or `Ctrl+Shift+Y` on Windows.
+
+Chrome lets only you open a side panel, so you press that key once in each Chrome window. Leave the panel open after that, and links find it.
+
+The extension updates along with AgentTerm. It can see the addresses of your open tabs, which is how it finds a page you already have open. It cannot read the pages.
+
+To leave Chrome alone altogether, add `"chromePanel": false` to `~/.agent-term/config.json`. On Windows that file is in your WSL home.

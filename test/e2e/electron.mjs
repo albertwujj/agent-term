@@ -29,6 +29,10 @@ if (!process.env.AGENT_TERM_THREAD_REFS_DIR) {
   process.env.AGENT_TERM_THREAD_REFS_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-term-thread-refs-'));
 }
 
+// The app registers its Chrome panel's helper with the Chrome of whoever runs the
+// test: off, but for the tests that bring a Chrome of their own.
+process.env.AGENT_TERM_CHROME_PANEL = '0';
+
 // On Linux a run has no window at all. Playwright's input reaches the page over
 // the debugging protocol, so a test needs no screen, and a real window can take
 // focus from whatever someone is typing in, whose keystrokes then land in the

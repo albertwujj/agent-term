@@ -55,6 +55,14 @@ function hostsDir({ platform, home }) {
   return path.join(home, '.config', 'google-chrome', 'NativeMessagingHosts');
 }
 
+// Whether this person has Chrome: the folder it makes when it first runs.
+function hasChrome({ platform = process.platform, home = os.homedir(), env = process.env } = {}) {
+  if (platform === 'win32') {
+    return !!env.LOCALAPPDATA && fs.existsSync(path.join(env.LOCALAPPDATA, 'Google', 'Chrome', 'User Data'));
+  }
+  return fs.existsSync(path.dirname(hostsDir({ platform, home })));
+}
+
 function setUpPanel({
   dir, srcDir, distDir, electron = process.execPath, platform = process.platform, home = os.homedir(),
   registerIn = null, log = () => {},
@@ -101,4 +109,4 @@ function setUpPanel({
   return { extension };
 }
 
-module.exports = { setUpPanel, extensionId, launcher, HOST_NAME };
+module.exports = { setUpPanel, hasChrome, extensionId, launcher, HOST_NAME };
