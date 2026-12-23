@@ -10,7 +10,7 @@ const path = require('path');
 const { Terminal } = require('@xterm/xterm');
 const { SEEN_FILE, line, lineReader, nativeFrame, nativeReader, parts } = require('../src/panel/wire');
 const { createPanelServer } = require('../src/panel/server');
-const { dropStale } = require('../src/panel/repaint');
+const { dropStale, remember } = require('../src/panel/repaint');
 const { createPanelHold, endsMidSequence } = require('../src/panel/page');
 const { linksIn, linkAt, putLinks } = require('../src/panel/links');
 const { createForeground } = require('../src/win-foreground');
@@ -126,10 +126,11 @@ test('the old copy a change of width leaves is taken out, and nothing else', asy
   const textAt = (mark) => terminal.buffer.active.getLine(mark.line).translateToString(true).slice(0, 7);
   const kept = textAt(early);
   for (const cols of [45, 120, 45, 120]) {
+    const before = remember(terminal);
     terminal.resize(cols, 12);
     const start = terminal.buffer.active.baseY;
     await write(`\x1b[H${'\x1b[2K\x1b[1B'.repeat(12)}\x1b[H${said.slice(-8).join('\r\n')}\r\n${box(cols)}`);
-    const dropped = dropStale(terminal, start);
+    const dropped = (dropStale(terminal, start, before) || []).length;
     // Widened, the last screen fits the screen whole and the CLI clears it all.
     assert.equal(dropped > 0, cols === 45, `${cols}: ${dropped} rows dropped`);
     assert.equal(textAt(early), kept, 'a mark stays with its row');
@@ -140,8 +141,9 @@ test('the old copy a change of width leaves is taken out, and nothing else', asy
   }
   const rows = terminal.buffer.active.length;
   const start = terminal.buffer.active.baseY;
+  const before = remember(terminal);
   await write('\x1b[H\x1b[JSomething else entirely is printed here, and has no copy above it.');
-  assert.equal(dropStale(terminal, start), 0);
+  assert.equal(dropStale(terminal, start, before), null);
   assert.equal(terminal.buffer.active.length, rows);
 });
 
@@ -175,8 +177,81 @@ test('short rows are not left twice either, and one said twice is not lost', asy
     roundTrips(numbers), roundTrips(same, { times: 1 }), roundTrips(same, { times: 1, home: '' }),
   ]);
   for (const number of numbers) assert.equal(once.filter((row) => row === number).length, 1, number);
-  assert.ok(ok.filter((row) => row === 'OK').length >= 40);
+  assert.equal(ok.filter((row) => row === 'OK').length, 40);
   assert.equal(shell.filter((row) => row === 'OK').length, 40, 'a shell prints nothing again');
+});
+
+// A shell, and a CLI under ConPTY, which prints the screen it holds before the
+// CLI prints its own: with the old frame wrapped, and from a row further up.
+async function shellTrips(lines, { conpty }) {
+  const rows = 14;
+  const wrap = (text, cols) => text.match(new RegExp(`.{1,${cols}}`, 'g')) || [''];
+  return trips(rows, `${lines.join('\r\n')}\r\n$ `, async (cols, { print, clear }) => {
+    if (!conpty) await print('\r\x1b[K$ ');
+    else await print(clear + [...lines, '$ '].flatMap((line) => wrap(line, cols)).slice(-rows).join('\r\n'));
+  });
+}
+async function conptyTrips(said, gap) {
+  const rows = 20;
+  const wrap = (text, cols) => text.match(new RegExp(`.{1,${cols}}`, 'g')) || [''];
+  const frame = (cols) => ['─'.repeat(cols), '> ', '─'.repeat(cols), '  a status line'];
+  let last = 120;
+  return trips(rows, [...said, ...frame(120)].join('\r\n'), async (cols, { print, clear, wait }) => {
+    const body = said.flatMap((line) => wrap(line, cols));
+    await print(clear + [...body, ...frame(last).flatMap((line) => wrap(line, cols))].slice(-rows - 1).slice(0, rows).join('\r\n'));
+    await wait(gap);
+    await print(clear + [...body, ...frame(cols)].slice(-rows).join('\r\n'));
+    last = cols;
+  });
+}
+async function trips(rows, first, answer) {
+  const terminal = new Terminal({ cols: 120, rows, scrollback: 1000, allowProposedApi: true });
+  let id = 1;
+  const hold = createPanelHold({ terminal, send: () => {}, beforeTake: () => {}, onChange: () => {}, refit: () => {}, box: () => 'same', again: () => { id += 1; hold.take({ id, cols: 45 }); } });
+  const print = (data) => new Promise((resolve) => { const read = hold.wrote(data); terminal.write(data, () => { read(); resolve(); }); });
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const clear = `\x1b[H${'\x1b[2K\x1b[1B'.repeat(rows)}\x1b[H`;
+  await print(first);
+  for (let i = 0; i < 3; i += 1) {
+    for (const cols of [45, 120]) {
+      id += 1;
+      if (cols === 45) hold.take({ id, cols }); else hold.returned();
+      await wait(20);
+      await answer(cols, { print, clear, wait });
+      await wait(400);
+    }
+  }
+  const out = [];
+  for (let y = 0; y < terminal.buffer.active.length; y += 1) {
+    const line = terminal.buffer.active.getLine(y);
+    if (line.isWrapped) out[out.length - 1] += line.translateToString(true); else out.push(line.translateToString(true));
+  }
+  return out.map((row) => row.trimEnd());
+}
+const LOG_LINE = '2026-01-01 12:00:00 the worker waits for a job from the queue, and there is none so far';
+
+test('output that repeats itself is not taken for a copy', async () => {
+  const cases = [['OK', false], ['OK', true], [LOG_LINE, false], [LOG_LINE, true]];
+  const left = await Promise.all(cases.map(([line, conpty]) => shellTrips(Array.from({ length: 40 }, () => line), { conpty })));
+  cases.forEach(([line, conpty], i) => {
+    const text = left[i].join('').replace(/\s/g, '');
+    assert.equal(text.split(line.replace(/\s/g, '')).length - 1, 40, `${line}, ${conpty ? 'printed again' : 'left as it is'}`);
+  });
+});
+
+test('a screen printed twice, from other rows, leaves no copy and loses nothing', async () => {
+  const numbers = Array.from({ length: 50 }, (_, i) => String(1001 + i));
+  const lines = Array.from({ length: 50 }, (_, i) => `Line ${i + 1} of the answer has a sentence of its own, long enough that a narrow terminal wraps it.`);
+  const few = numbers.slice(0, 18); // the scrollback begins with what is on the screen
+  const cases = [[numbers, 70], [numbers, 250], [lines, 70], [lines, 250], [few, 70], [few, 250]];
+  const left = await Promise.all(cases.map(([said, gap]) => conptyTrips(said, gap)));
+  cases.forEach(([said, gap], i) => {
+    const text = left[i].join('').replace(/\s/g, '');
+    for (const line of said) {
+      const times = said === lines ? text.split(line.replace(/\s/g, '')).length - 1 : left[i].filter((row) => row === line).length;
+      assert.equal(times, 1, `${line}, ${gap} ms apart`);
+    }
+  });
 });
 
 test('a banner drawn anew for each width goes with the old copy under it', async () => {
@@ -187,10 +262,11 @@ test('a banner drawn anew for each width goes with the old copy under it', async
   const screen = (cols) => `${banner(cols)}\r\n${said.join('\r\n')}\r\n> `;
   await write(`$ cli\r\n${screen(120)}`);
   for (const cols of [45, 120, 45, 120]) {
+    const before = remember(terminal);
     terminal.resize(cols, 14);
     const start = terminal.buffer.active.baseY;
     await write(`\x1b[H${'\x1b[2K\x1b[1B'.repeat(14)}\x1b[H${screen(cols)}`);
-    dropStale(terminal, start);
+    dropStale(terminal, start, before);
     const rows = [];
     for (let y = 0; y < terminal.buffer.active.length; y += 1) rows.push(terminal.buffer.active.getLine(y).translateToString(true));
     assert.equal(rows.filter((row) => row.startsWith('▐▛███▛█')).length, 1, `${cols}: one banner`);

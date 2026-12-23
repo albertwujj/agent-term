@@ -13,7 +13,7 @@
 
 const { SerializeAddon } = require('@xterm/addon-serialize');
 const { linksIn } = require('./links');
-const { dropStale } = require('./repaint');
+const { dropStale, putBack, remember } = require('./repaint');
 
 // What a panel gets of the scrollback. The rest is here when it comes back.
 const SCROLLBACK = 5000;
@@ -23,10 +23,13 @@ const TAIL_CHARS = 4096;
 // A CLI answers a change of width within some 100 ms, and later on a machine
 // that is busy. The old copy is looked for every LOOK_MS while output comes. A
 // panel waits for that START_MS where no output comes at all, and DONE_MS at
-// most; the search goes on to LATE_MS, and a panel is given a new copy if it
-// finds something after all.
+// most. The search goes on to LATE_MS, also after a find, and a panel is given a
+// new copy if that changes what it has: on Windows ConPTY prints the screen
+// again too, before the CLI does and from another row. SETTLE_MS is for the
+// second one.
 const LOOK_MS = 80;
 const START_MS = 350;
+const SETTLE_MS = 160;
 const DONE_MS = 700;
 const LATE_MS = 3000;
 
@@ -78,51 +81,88 @@ function createPanelHold({ terminal, send, beforeTake, onChange, refit, box, aga
   // screen again for it and the old copy of that is gone, or without that when
   // it takes too long: `late` is then called if it comes to that.
   function regrid(change, done, late) {
-    if (repaint) repaint.end();
     const { cols } = terminal;
-    const screenRow = () => terminal.registerMarker(-terminal.buffer.active.cursorY);
-    const was = screenRow(); // the screen's first row at the old width
+    // While an old copy is still looked for, what was there before that one
+    // came is what counts.
+    const kept = repaint && repaint.before && !repaint.before.base.isDisposed ? repaint.before : null;
+    const before = kept || remember(terminal);
     change();
-    if (terminal.cols === cols) { if (was) was.dispose(); done(); return; }
+    if (terminal.cols === cols) {
+      if (before && before !== kept) before.base.dispose();
+      if (repaint) repaint.serve(done, late); else done();
+      return;
+    }
+    if (repaint) repaint.end(kept);
     const began = Date.now();
     let heard = false; // any output since the change
     let news = false; // and since the last look
+    let found = 0; // when the last find was
+    let out = []; // the rows taken out since the screen was last printed from its first row
+    let gone = 0; // how many are, of all prints
+    let given = 0; // and how many the panel's copy is without
     let waiting = true; // done is still to be called
     let homed = false; // it has gone to the screen's first row, to print it again
     let mark = null; // the row it prints from: the screen's first
     const markScreen = () => {
       if (mark) mark.dispose();
-      mark = screenRow();
+      mark = terminal.registerMarker(-terminal.buffer.active.cursorY);
     };
     const look = () => {
       news = false;
       if (!mark || mark.isDisposed) return false;
       try {
-        if (!dropStale(terminal, mark.line, homed && was && !was.isDisposed ? was.line : -1)) return false;
+        const lines = dropStale(terminal, mark.line, before, homed);
+        if (!lines) return false;
+        out = [...lines, ...out];
+        gone += lines.length;
       } catch { return false; }
       terminal.scrollToBottom();
       terminal.refresh(0, terminal.rows - 1);
       return true;
     };
     const tick = () => {
-      const found = news && look();
-      const took = Date.now() - began;
-      if (found) mine.end();
-      if (waiting && (found || took >= DONE_MS || (!heard && took >= START_MS))) { waiting = false; done(); }
-      else if (found) late();
+      const now = Date.now();
+      const took = now - began;
+      if (news && look()) found = now;
+      const settled = found && now - found >= SETTLE_MS;
+      if (waiting && (settled || took >= DONE_MS || (!heard && took >= START_MS))) {
+        waiting = false;
+        given = gone;
+        done();
+      } else if (!waiting && gone !== given) {
+        given = gone;
+        late();
+      }
       if (took >= LATE_MS) mine.end();
     };
     const mine = {
+      before,
+      // Another asks for the width it has already: the search is for that one.
+      serve(nextDone, nextLate) {
+        done = nextDone;
+        late = nextLate;
+        if (!waiting) done();
+      },
       heard() { heard = true; news = true; },
       // It has gone to the screen's first row, to print from there. What it
       // printed before that, still for the old width, has moved the screen on.
-      home() { homed = true; markScreen(); },
-      end() {
+      // It may print from a later row than the time before, over the only copy
+      // of what was taken out for that one: those rows are put back first.
+      home() {
+        const { baseY } = terminal.buffer.active;
+        if (out.length && mark && !mark.isDisposed && mark.line + out.length > baseY) {
+          try { putBack(terminal, mark.line, out, before); gone -= out.length; } catch { /* xterm's own shape has changed */ }
+        }
+        out = []; // or their copy has left the screen, and is safe
+        homed = true;
+        markScreen();
+      },
+      end(keep) {
         clearInterval(timer);
         if (repaint === mine) repaint = null;
         if (mark) mark.dispose();
         mark = null;
-        if (was) was.dispose();
+        if (before && before !== keep) before.base.dispose();
       },
     };
     const timer = setInterval(tick, LOOK_MS);
