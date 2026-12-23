@@ -6,16 +6,14 @@ What each `stable/` pointer's next moves wait for, under the rules in [developme
 
 The agents there cannot push: they report in GitHub issues, as [development.md](development.md#record-what-a-pointer-waits-for) sets out.
 
-- `c52a8af`, fixes for #8 to #11, found while checking the Chrome panel ([chrome-panel.md](chrome-panel.md)). The code is the same on both platforms, but ConPTY prints the screen again at a change of width by itself, which macOS does not.
+- `8d01b58`, how a trip to the Chrome panel takes out the old copy of the screen ([chrome-panel.md](chrome-panel.md)): it left rows of it (#10) and took out real lines of output that repeats itself (#13). It depends on what ConPTY prints at a change of width, which was only simulated on macOS. The rest of `c52a8af` was checked in #14.
 
-  By the agent:
-  1. `npm test` and `cli-exit-picker`.
-  2. With the extension never seen and another browser than Chrome the default, a web link opens in that browser at once, and the window then has a notice with the page that sets the panel up. Closed, it is not there after a link in a new window either; without that, it is. Move `extension-seen` out of `%APPDATA%\agent-term\chrome-panel` to try this, and put it back after.
+  By the agent: `npm test`.
 
-  With the user, one step at a time, the panel open:
-  1. Claude Code counts from 1001 to 1060, a number on each line. After ten trips to the panel and back, each number is in the scrollback once (#10).
-  2. In a shell with no CLI, `yes OK | head -40`. After ten trips there are still 40 lines of it: none is taken for a copy.
-  3. In a new window, its session picker up, the terminal is taken in the panel and `claude` started there. **Give back** shows the session, without the picker (#11).
+  With the user, one step at a time, the panel open, ten trips to the panel and back for each:
+  1. Claude Code counts from 1001 to 1060, a number on each line. Each number is in the scrollback once.
+  2. Claude Code writes 60 numbered sentences of some 25 words, and the first trips are made while it writes. Each is there once.
+  3. In a shell with no CLI, `yes OK | head -40`, then `yes "the worker waits for a job from the queue, and there is none so far" | head -40`. There are still 40 lines of each.
 
 ## stable/mac
 
