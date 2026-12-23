@@ -1,6 +1,7 @@
 const { BAND_VIEWABLE_KINDS } = require('./band-viewable');
 const { FILE_EXTENSION_NAMES } = require('./file-extensions');
 const { gitDiffSidePath } = require('./git-diff-header');
+const { brokenAddress, MIDDLE_ROW_RE: ADDRESS_MIDDLE_ROW_RE } = require('./broken-address');
 
 // review:// is printed by an agent, not typed into a browser: no parser on the
 // emitting side ever checks it, so the host is the only place a malformed link
@@ -295,9 +296,9 @@ function physicalSegmentsForLogicalSpan(logical, segment) {
 
 // Reconstruct one renderer hard-wrap that begins on the *logical* xterm line
 // at `headRow` and ends on a later one, across any whole-fragment rows between
-// them: a review link, or a path to a file (an md doc is kind 'md', any other
-// file kind 'file'), with the `line` it was printed with, null when there is
-// none. Any of its lines may itself span several physical rows after xterm
+// them: a review link, a web address (kind 'url', broken-address.js), or a path
+// to a file (an md doc is kind 'md', any other file kind 'file'), with the
+// `line` it was printed with, null when there is none. Any of its lines may itself span several physical rows after xterm
 // reflows the scrollback on resize. Return
 // physical segments so terminal decoration and hit testing can still address
 // every visible fragment of the joined target, and the span each line gives up
@@ -328,7 +329,7 @@ function analyzeRendererWrappedTarget(buffer, headRow) {
     read.map((line) => line.text).join('\n'),
     FILE_PATH_WRAPPED_SOURCE
   ).find((match) => match.rendererWrapped && match.segments[0].lineIndex === 0);
-  if (!parsed) return null;
+  if (!parsed) return analyzeBrokenAddress(buffer, head);
 
   const logicalLines = read.slice(0, parsed.segments.length);
   const tail = logicalLines[logicalLines.length - 1];
@@ -354,6 +355,27 @@ function analyzeRendererWrappedTarget(buffer, headRow) {
   };
 }
 
+function analyzeBrokenAddress(buffer, head) {
+  const found = brokenAddress(head, (line) => {
+    const next = buffer.getLine(line.endRow + 1);
+    return next && !next.isWrapped ? readBufferLogicalLine(buffer, line.endRow + 1) : null;
+  });
+  if (!found) return null;
+  const lines = found.parts.map(({ line }) => line);
+  const tail = lines[lines.length - 1];
+  return {
+    entry: { kind: 'url', key: found.uri, rendererWrapped: true },
+    line: null,
+    headRow: head.startRow,
+    tailRow: tail.startRow,
+    endRow: tail.endRow,
+    signature: lines.map((line) => line.text).join('\n'),
+    lines,
+    spans: found.parts.map(({ line, start, end }) => ({ row: line.startRow, start, end })),
+    segments: found.parts.flatMap(({ line, start, end }) => physicalSegmentsForLogicalSpan(line, { start, end })),
+  };
+}
+
 // Where the run of renderer-wrapped targets holding the logical line at `row`
 // begins: that line's start, backed up to the head of each target it or an
 // earlier head continues. A line above is passed over while it is a whole
@@ -370,7 +392,7 @@ function rendererWrappedRunStart(buffer, row) {
       continue;
     }
     const line = readBufferLogicalLine(buffer, probe);
-    if (!line || !RENDERER_MIDDLE_ROW_RE.test(line.text)) break;
+    if (!line || !(RENDERER_MIDDLE_ROW_RE.test(line.text) || ADDRESS_MIDDLE_ROW_RE.test(line.text))) break;
   }
   return start;
 }

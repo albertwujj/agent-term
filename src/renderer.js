@@ -6931,7 +6931,7 @@ function getWordAtMouseEvent(event) {
 function rendererWrappedTargetSegmentMatch(analysis, segment) {
   const { kind, key } = analysis.entry;
   const { line } = analysis;
-  const patternName = kind === 'review' ? 'url'
+  const patternName = kind === 'review' || kind === 'url' ? 'url'
     : isBandFilePath(key) || RESOURCE_EXTENSIONS.test(key) ? 'resource_file'
     : line != null ? 'file_line' : 'plain_file';
   const pattern = patterns.find((candidate) => candidate.name === patternName);

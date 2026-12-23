@@ -51,9 +51,14 @@ const change = `${origin}/c/platform/build/+/123456`;
 const file = `${change}/7/src/main/java/com/example/Foo.java`;
 const plain = `${origin}/a/page/whose/address/is/printed/whole/and/wraps`;
 
-// Prints as Claude Code does: a marked link, broken by the CLI over two rows.
+// Prints as Claude Code does: a marked link, broken by the CLI over two rows,
+// and at an `a` or a `b` an address as its prompt shows one, plain and cut two cells short
+// of the row's end.
 const cli = path.join(tmp, 'cli.js');
+// One for the window and one for the panel, no two rows of them alike.
+const [typed, typedToo] = [0, 1].map((n) => `${origin}/typed/${Array.from({ length: 30 }, (_, i) => `part-${n}${i + 10}`).join('/')}`);
 const heardFile = path.join(tmp, 'heard');
+const typedFile = path.join(tmp, 'typed');
 fs.writeFileSync(heardFile, '');
 fs.writeFileSync(cli, `
 const mark = (uri, text) => '\\x1b]8;id=' + uri.length + ';' + uri + '\\x07' + text + '\\x1b]8;;\\x07';
@@ -62,7 +67,15 @@ console.log('Posted: ' + mark(change, 'CHANGE-ONE') + ' for you.');
 console.log('  ' + mark(file, 'FILE-HEAD') + '\\n  ' + mark(file, 'FILE-TAIL') + ' is the file.');
 console.log(plain);
 process.stdin.setRawMode(true);
-process.stdin.on('data', (data) => require('fs').appendFileSync(${JSON.stringify(heardFile)}, data));
+const fs = require('fs');
+process.stdin.on('data', (data) => {
+  fs.appendFileSync(${JSON.stringify(heardFile)}, data);
+  const typed = ${JSON.stringify({ a: typed, b: typedToo })}[data];
+  if (!typed) return;
+  const rows = typed.match(new RegExp('.{1,' + (process.stdout.columns - 4) + '}', 'g'));
+  console.log(rows.map((row, i) => (i ? '  ' : '> ') + row).join('\\n'));
+  fs.writeFileSync(${JSON.stringify(typedFile)}, JSON.stringify(rows));
+});
 `);
 
 let app;
@@ -143,6 +156,21 @@ try {
   await until('handed to the browser', async () => (await handed()).length === 1);
   assert.deepEqual(await handed(), [change]);
 
+  // An address in the CLI's prompt, by each end of it.
+  const typedRows = async (target, key) => {
+    fs.rmSync(typedFile, { force: true });
+    await target.keyboard.press(key);
+    await until('an address in the prompt', () => fs.existsSync(typedFile) && fs.readFileSync(typedFile, 'utf8'));
+    return JSON.parse(fs.readFileSync(typedFile, 'utf8'));
+  };
+  const wide = await typedRows(page, 'a');
+  assert.ok(wide.length > 1, 'broken in the window');
+  await press(page, wide[wide.length - 1]);
+  await until('the whole of it handed over', async () => (await handed()).length === 2);
+  await press(page, wide[0]);
+  await until('and again', async () => (await handed()).length === 3);
+  assert.deepEqual(await handed(), [change, typed, typed]);
+
   context = await chromium.launchPersistentContext(profile, {
     executablePath: CHROME, headless: !process.env.AGENT_TERM_E2E_WINDOW, viewport: { width: 380, height: 700 },
     ignoreDefaultArgs: ['--disable-extensions'], args: ['--enable-unsafe-extension-debugging'],
@@ -185,6 +213,18 @@ try {
   await until('the whole address', async () => (await front()) === plain);
   assert.equal((await tabs()).length, before + 2);
 
+  // One in the CLI's prompt.
+  await panel.bringToFront();
+  await panel.evaluate(() => window.agentTermPanel.terminal.focus());
+  const narrow = await typedRows(panel, 'b');
+  assert.ok(narrow.length > 3, 'broken more than once in the panel');
+  for (const row of [narrow[0], narrow[2], narrow[narrow.length - 1]]) {
+    await panel.bringToFront();
+    await press(panel, row);
+    await until('the whole of it in front', async () => (await front()) === typedToo);
+    assert.equal((await tabs()).length, before + 3);
+  }
+
   // A comment on a word, by a double click.
   await panel.bringToFront();
   const word = await panel.evaluate(() => {
@@ -209,9 +249,9 @@ try {
   await press(page, 'CHANGE-ONE');
   await until('the terminal in the panel', inPanel);
   assert.equal(await front(), file, 'the tab of the change, where it was left');
-  assert.equal((await tabs()).length, before + 2);
-  assert.equal(asked.length, 3);
-  assert.deepEqual(await handed(), [change], 'the browser is not handed it as well');
+  assert.equal((await tabs()).length, before + 3);
+  assert.equal(asked.length, 4);
+  assert.deepEqual(await handed(), [change, typed, typed], 'the browser is not handed it as well');
 
   // The panel closed.
   await panel.close();
@@ -219,8 +259,8 @@ try {
   await sleep(400);
   assert.equal(await forward(), 1, 'a panel closed leaves the reader with the page');
   await press(page, 'FILE-HEAD');
-  await until('handed to the browser', async () => (await handed()).length === 2);
-  assert.equal((await handed())[1], file);
+  await until('handed to the browser', async () => (await handed()).length === 4);
+  assert.equal((await handed())[3], file);
   assert.deepEqual(errors, [], 'no exceptions');
   console.log('PASS chrome panel links: from the window and the panel, one tab for each page');
 } finally {

@@ -283,6 +283,17 @@ test('a link is found from any row it is on', async () => {
   assert.equal(linkAt(terminal, 4, 6), null);
 });
 
+test('a link the CLI broke with a row of its own is whole on each of its rows', async () => {
+  const terminal = new Terminal({ cols: 44, rows: 8, scrollback: 50, allowProposedApi: true });
+  await new Promise((resolve) => terminal.write([
+    '漢https://gerrit.example.com/c/platform/buil', '  d/+/123456 is the change',
+  ].join('\r\n'), resolve));
+  const whole = { uri: 'https://gerrit.example.com/c/platform/build/+/123456', cells: [{ row: 0, from: 2, to: 44 }, { row: 1, from: 2, to: 12 }] };
+  assert.deepEqual(linkAt(terminal, 0, 2), whole);
+  assert.deepEqual(linkAt(terminal, 1, 11), whole);
+  assert.equal(linkAt(terminal, 1, 13), null);
+});
+
 test('on Windows an app takes the front with an empty input, and lets another have it', () => {
   const calls = [];
   const loadKoffi = () => ({ load: (dll) => ({ func: (signature) => (...args) => {

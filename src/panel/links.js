@@ -7,6 +7,7 @@
 // Rows are counted from the top of the screen, back into the scrollback.
 
 const { logicalCells } = require('../terminal-word-snap');
+const { bufferLogicalLineStart, rendererWrappedTargetsAt } = require('../viewer-history');
 
 const LONGEST = 4000; // characters in an address; a page has no longer one
 const HAS_EXTENDED = 0x10000000; // xterm's flag on a cell whose link is still its own
@@ -58,7 +59,7 @@ function putLinks(terminal, links) {
 
 // The web link at a cell of the buffer, { uri, cells: [{ row, from, to }] }, or
 // null: one the CLI marked, on every row it runs over, or an address in the
-// text, wrapped by the terminal or not.
+// text, whole or broken over rows by the terminal or the CLI.
 const ADDRESS = /https?:\/\/[^\s<>"'`]+[^\s<>"'`.,;:!?)\]}]/gi;
 function linkAt(terminal, row, col) {
   const buffer = terminal.buffer.active;
@@ -90,6 +91,14 @@ function linkAt(terminal, row, col) {
     cells.length = 0;
     for (let y = first; y < buffer.length && collect(y); y += 1);
     return { uri: marked.uri, cells };
+  }
+  for (const { entry, segments } of rendererWrappedTargetsAt(buffer, bufferLogicalLineStart(buffer, row))) {
+    if (entry.kind !== 'url' || !/^https?:/i.test(entry.key)) continue;
+    const cells = segments.map(({ row: y, start, end }) => {
+      const units = logicalCells(buffer, y).cells.filter((unit) => unit.row === y);
+      return { row: y, from: units[start].col, to: units[end - 1].col + units[end - 1].width };
+    });
+    if (cells.some((run) => run.row === row && run.from <= col && col < run.to)) return { uri: entry.key, cells };
   }
   const { text, cells: units } = logicalCells(buffer, row);
   for (const match of text.matchAll(ADDRESS)) {
