@@ -32,6 +32,14 @@ contextBridge.exposeInMainWorld('pty', {
   // The user left this window while the terminal moved on, or is back
   // (main.js syncAway): the viewer bands hold to the split meanwhile.
   onViewerAway: (callback) => ipcRenderer.on('viewer-away', (event, away) => callback(away)),
+  // The terminal in the Chrome panel (src/panel/): taken with { id, cols } and
+  // answered with a copy, typed into from there, and given back.
+  onPanelTake: (callback) => ipcRenderer.on('panel-take', (_event, take) => callback(take)),
+  onPanelInput: (callback) => ipcRenderer.on('panel-input', (_event, data) => callback(data)),
+  onPanelReturned: (callback) => ipcRenderer.on('panel-returned', () => callback()),
+  panelCopy: (copy) => ipcRenderer.send('panel-copy', copy),
+  panelTakeBack: () => ipcRenderer.send('panel-take-back'),
+  panelAgain: () => ipcRenderer.send('panel-again'),
   onExit: (callback) => ipcRenderer.on('pty-exit', (event, code) => callback(code)),
   onResize: (callback) => ipcRenderer.on('resize', (event, size) => callback(size)),
   // Navigate to file:line in the IDE via the navigator plugin
@@ -76,6 +84,7 @@ contextBridge.exposeInMainWorld('pty', {
   onOlderCodeNotice: (callback) => ipcRenderer.on('older-code-notice', () => callback()),
   // Open a URL in the default browser
   openURL: (url) => ipcRenderer.invoke('open-url', url),
+  openLink: (url) => ipcRenderer.invoke('open-link', url),
   // Open a resource file with the OS default handler. `context.folders` on
   // this and the resolvers below: folders the terminal printed around the
   // click, tried for a relative name before the tree searches.

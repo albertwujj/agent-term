@@ -115,6 +115,10 @@ const successorExecPath = namedLaunchPath(process.execPath, { fs });
 const PROCESS_STARTED_AT = Date.now() - Math.round(process.uptime() * 1000);
 const { rebuildRuntimeBundles } = require('./runtime-build');
 const { StreamClient } = require('./stream/client');
+const { CHROME_PANEL } = require('./stream/config');
+const { createPanelServer } = require('./panel/server');
+const { setUpPanel } = require('./panel/setup');
+const { createForeground } = require('./win-foreground');
 const { StreamState } = require('./stream/stream-state');
 const { cleanAiTitle, aiTitleDedupeKey, isConversationTitle, aiCliLaunchCommand, codexThreadName } = require('./ai-title');
 const { detectCli, commandRunsCli } = require('./cli-detect');
@@ -265,7 +269,7 @@ function watchOwnConsoleLog() {
     try {
       const mb = Math.round(MAX_LOG_BYTES / (1024 * 1024));
       if (mainWindow && mainWindow.webContents) {
-        mainWindow.webContents.send('pty-output',
+        sendTerminalOutput(
           `\r\n[agent-term] Node output passed ${mb} MB in ${file}; older lines were dropped to cap it.\r\n`);
       }
     } catch {}
@@ -410,6 +414,8 @@ function startMainLoopDelayDiagnostics() {
 
 let mainWindow;
 let ptyProcess;
+let chromePanel = null; // the terminal in a Chrome side panel (src/panel/server.js)
+const foreground = createForeground({ log: (line) => log(line) });
 let userClosed = false;
 // Set once the app is on its way out (a typed exit, the live cap, a logout or
 // shutdown): from then on a window's close is a real one, never a hide.
@@ -449,6 +455,12 @@ function sendHint(channel, payload) {
       mainWindow.webContents.send(channel, payload);
     }
   } catch {}
+}
+// All that the terminal prints goes through here: to the window's terminal, and
+// to the Chrome panel showing the same one.
+function sendTerminalOutput(data) {
+  sendHint('pty-output', data);
+  if (chromePanel) chromePanel.output(data);
 }
 function notifyResumeHintSubmit() { sendHint('resume-hint-submit'); }
 // The intercept was cancelled by non-Enter input; the hint drops its
@@ -1948,6 +1960,7 @@ function syncChromeState() {
     jobs: jobsState,
     heldReports: heldReportsState,
   };
+  if (chromePanel) chromePanel.tellName();
   try {
     mainWindow.webContents.send('chrome-state', payload);
   } catch {}
@@ -2931,7 +2944,7 @@ function createWindow() {
     // written to had the window been started from one.
     for (const warning of startupWarnings) {
       try {
-        mainWindow.webContents.send('pty-output',
+        sendTerminalOutput(
           `\r\n[agent-term warn ${warning.code}] ${warning.text}\r\n`);
       } catch {}
     }
@@ -3288,7 +3301,7 @@ function createPty(cols, rows) {
     // A shell back at its prompt turns bracketed paste on again.
     if (cliSeenRunning && typeof data === 'string' && data.includes('\x1b[?2004h')) scheduleCliProbe(300);
     if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
-      mainWindow.webContents.send('pty-output', data);
+      sendTerminalOutput(data);
     }
    } catch (err) {
     try { log('[main] pty data handler failed: ' + (err && err.message)); } catch {}
@@ -3332,12 +3345,52 @@ function createPty(cols, rows) {
   });
 }
 
+// The terminal in a Chrome side panel, where the config asks for it.
+function startChromePanel() {
+  if (!CHROME_PANEL) return;
+  try {
+    const dir = path.join(app.getPath('userData'), 'chrome-panel');
+    const { extension } = setUpPanel({
+      dir, srcDir: __dirname, distDir: path.join(__dirname, '..', 'dist'),
+      registerIn: process.env.AGENT_TERM_CHROME_HOSTS_DIR || null, log,
+    });
+    const panel = createPanelServer({
+      dir,
+      log,
+      describe: () => ({
+        title: firstPrompt || null, cli: detectedCli || null, cwd: sessionCwd || shellStartCwd() || null,
+        hue: lockedHue, usedAt: lastInputTime,
+      }),
+      onTake: (take) => { log('[panel] taken cols=' + take.cols); sendHint('panel-take', take); },
+      onInput: (data) => sendHint('panel-input', data),
+      onComment: (text, options) => {
+        const { success, error } = submitInlineComment(text, options);
+        return { ok: success, error };
+      },
+      onReturn: (reason) => {
+        log('[panel] back: ' + reason);
+        sendHint('panel-returned');
+        // Given back is to go on with here. A panel closed is not: the reader
+        // is still with the page.
+        if (reason === 'yield') { foreground.claim(); bringForward(); }
+      },
+    });
+    chromePanel = panel;
+    panel.listen().then(() => log('[panel] ready; extension in ' + extension));
+  } catch (err) {
+    log('[panel] unavailable: ' + (err && err.message));
+  }
+}
+ipcMain.on('panel-copy', (_event, copy) => { if (chromePanel) chromePanel.copy(copy); });
+ipcMain.on('panel-again', () => { if (chromePanel) chromePanel.refresh(); });
+ipcMain.on('panel-take-back', () => { if (chromePanel) chromePanel.giveBack('taken-back'); });
+
 // A line from AgentTerm itself in the terminal, in the shape the startup
 // warnings use.
 function writeTerminalNotice(code, text) {
   try {
     if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
-      mainWindow.webContents.send('pty-output', `\r\n[agent-term warn ${code}] ${text}\r\n`);
+      sendTerminalOutput(`\r\n[agent-term warn ${code}] ${text}\r\n`);
     }
   } catch {}
 }
@@ -3656,14 +3709,15 @@ ipcMain.on('pty-input', (event, data, promptSnapshot) => {
   }
 });
 
-ipcMain.handle('submit-inline-comment', async (event, body, { toPrompt = false } = {}) => {
+function submitInlineComment(body, { toPrompt = false } = {}) {
   const text = normalizeInlineCommentSubmission(body);
   if (!text) return { success: false, error: 'Empty comment' };
 
   const ok = pasteAgentPing(text, { toPrompt, words: terminalCommentWords(text) });
   if (!ok) return { success: false, error: 'No active terminal process' };
   return { success: true };
-});
+}
+ipcMain.handle('submit-inline-comment', async (_event, body, options) => submitInlineComment(body, options));
 
 ipcMain.on('pty-resize', (event, { cols, rows }) => {
   if (ptyProcess) {
@@ -4416,7 +4470,7 @@ function announceHandoff(label) {
   try { if (mainWindow) mainWindow.webContents.send('os-handoff', label); } catch {}
 }
 
-ipcMain.handle('open-url', async (event, url) => {
+async function openUrl(url) {
   if (opensExternally(url)) {
     announceHandoff(handoffLabel(url));
     try {
@@ -4426,6 +4480,18 @@ ipcMain.handle('open-url', async (event, url) => {
       throw e;
     }
   }
+}
+ipcMain.handle('open-url', (_event, url) => openUrl(url));
+
+// A web link clicked in the terminal. With a Chrome panel open that had the
+// terminal last, the page opens there and the terminal goes beside it.
+ipcMain.handle('open-link', async (_event, url) => {
+  if (chromePanel && /^https?:\/\//i.test(url)) {
+    announceHandoff(handoffLabel(url));
+    foreground.allowOthers(); // Chrome, which the panel brings forward with the page
+    if (await chromePanel.open(url)) { announceHandoff(null); return; }
+  }
+  await openUrl(url);
 });
 
 // Hand a link to the real browser. The one exit the app offers a link it won't
@@ -5825,7 +5891,7 @@ function swapShell(cwd) {
     // The new shell's prompt starts on a line of its own; a new ConPTY clears
     // the screen at its first paint, so what is on it moves up into the
     // scrollback first.
-    sendHint('pty-output', process.platform === 'win32' ? '\r\n'.repeat(shellPty.rows || 24) : '\r\n');
+    sendTerminalOutput(process.platform === 'win32' ? '\r\n'.repeat(shellPty.rows || 24) : '\r\n');
     try { shellPty.kill(); } catch (err) {
       log('[cli] could not end the old shell: ' + (err && err.message));
     }
@@ -5847,6 +5913,7 @@ function clearTerminalForNextSession() {
   if (!nextSessionClearsTerminal) return;
   nextSessionClearsTerminal = false;
   sendHint('terminal-clear');
+  if (chromePanel) chromePanel.refresh();
 }
 
 // Last non-empty stdout line: the probes run in a login shell, so profile /
@@ -7331,6 +7398,7 @@ app.whenReady().then(async () => {
   }
 
   createWindow();
+  startChromePanel();
   startMainLoopDelayDiagnostics();
 
   // Dynamic per-window icons occasionally fall back to electron.exe after
@@ -7430,6 +7498,7 @@ app.on('before-quit', (event) => {
 });
 
 app.on('will-quit', () => {
+  if (chromePanel) chromePanel.close();
   try { globalShortcut.unregisterAll(); } catch {}
   if (process.platform === 'win32') {
     powerMonitor.removeListener('resume', onPowerResume);

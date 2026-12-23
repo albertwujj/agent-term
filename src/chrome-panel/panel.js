@@ -1,0 +1,404 @@
+// The Chrome side panel: an AgentTerm window's terminal beside the page.
+//
+// It shows a copy of the window's terminal and the output that comes after
+// (src/panel/server.js), and sends back what is typed. The grid is as wide as
+// the panel and as tall as the window's (src/panel/page.js says why): in a
+// taller panel the rows above it are drawn from the buffer, as they are beside
+// a document (src/terminal-dock.js), and a shorter one shows its last rows.
+
+import '@xterm/xterm/css/xterm.css';
+import { Terminal } from '@xterm/xterm';
+import { FitAddon } from '@xterm/addon-fit';
+import { putLinks } from '../panel/links';
+import { tabFor } from '../panel/page-match';
+import { altArrowInput, handleTerminalKeydown } from '../terminal-keyboard';
+import { emptyRowsBelow } from '../terminal-dock';
+import { paletteOf, rowsHtml } from '../terminal-rows';
+import { TERMINAL_FONT, TERMINAL_THEME } from '../terminal-theme';
+import { createSurface } from './surface';
+
+const HOST = 'com.agentterm.panel';
+const FONT_SIZE = 13; // some forty columns in the narrowest panel Chrome allows
+const LOOK_MS = 1500;
+const LINK_MS = 120000; // a panel opened this soon after a link was is for that link
+const RESIZED_MS = 250; // a drag of the panel's edge is one change of width
+const platform = /Win/.test(navigator.platform) ? 'win32' : /Mac/.test(navigator.platform) ? 'darwin' : 'linux';
+const byId = (id) => document.getElementById(id);
+const room = byId('room');
+const above = byId('above');
+const grid = byId('grid');
+
+const terminal = new Terminal({
+  cursorBlink: true,
+  altClickMovesCursor: false,
+  fontSize: FONT_SIZE,
+  fontFamily: TERMINAL_FONT,
+  scrollback: 10000,
+  allowProposedApi: true,
+  // surface.js opens links. This is for a program that has the mouse.
+  linkHandler: { activate: (event, url) => { if (event.button === 0) pressLink(url); } },
+  theme: TERMINAL_THEME,
+});
+const fit = new FitAddon();
+terminal.loadAddon(fit);
+terminal.open(grid);
+
+window.agentTermPanel = { terminal }; // for tests
+
+let port = null;
+let shown = null; // the window whose terminal this is, or was last
+let live = false; // the terminal is here
+let taking = false; // or has been asked for
+let looking = 0; // asks again while the list of windows is shown
+let listed = ''; // what that list shows
+
+const post = (message) => { if (port) port.postMessage(message); };
+
+// ---- what is on the panel ----
+
+function sheet(build) {
+  const el = byId('sheet');
+  el.replaceChildren();
+  if (build) build(el);
+  document.body.classList.toggle('sheet', !!build);
+  byId('yield').disabled = !!build; // nothing here to give back
+  listed = '';
+}
+function words(el, text) {
+  const p = document.createElement('p');
+  p.textContent = text;
+  el.append(p);
+}
+function press(el, text, small, onPress) {
+  const button = document.createElement('button');
+  button.textContent = text;
+  if (small) {
+    const more = document.createElement('small');
+    more.textContent = small;
+    button.append(more);
+  }
+  button.addEventListener('click', onPress);
+  el.append(button);
+}
+function showName() {
+  byId('title').textContent = shown ? nameOf(shown) : 'AgentTerm';
+  byId('title').title = shown ? nameOf(shown) : '';
+}
+const nameOf = (win) => win.title || win.cli || (win.cwd ? win.cwd.split(/[\\/]/).filter(Boolean).pop() : '') || 'Terminal';
+
+// A panel just opened goes to the window a link was just opened from, or the one
+// window there is, or the first to come. Kept for as long as the panel is open,
+// through a page loaded again (isUpdated).
+const kept = {
+  get: (name) => sessionStorage.getItem(name),
+  set: (name, value) => (value ? sessionStorage.setItem(name, value) : sessionStorage.removeItem(name)),
+};
+
+// AgentTerm writes the extension's folder at each start (src/panel/setup.js),
+// so the code there may be newer than what is running here. The page is Chrome's
+// to read again whenever it loads. The manifest and the background script are
+// read when the extension is, and loading that closes the panel, which only a
+// press can open: that one is asked for.
+async function isUpdated() {
+  const fromFolder = async (name) => (await fetch(chrome.runtime.getURL(name), { cache: 'no-store' })).text();
+  const buildIn = (html) => (html.match(/<meta name="build" content="([^"]*)">/) || [])[1];
+  try {
+    const { version_name: version } = JSON.parse(await fromFolder('manifest.json'));
+    if (version !== chrome.runtime.getManifest().version_name) {
+      sheet((el) => {
+        words(el, 'AgentTerm has a newer version of this panel. Loading it closes the panel: open it again from the toolbar.');
+        press(el, 'Load it', '', () => chrome.runtime.reload());
+      });
+      return true;
+    }
+    const build = buildIn(await fromFolder('panel.html'));
+    if (build && build !== document.querySelector('meta[name="build"]').content) {
+      location.reload();
+      return true;
+    }
+  } catch {} // the folder is being written, or is gone: what is here goes on
+  return false;
+}
+
+async function showList(windows) {
+  clearTimeout(looking);
+  if (live || taking || await isUpdated() || live || taking) return;
+  const next = windows.find((win) => win.id === kept.get('next'));
+  const first = !kept.get('opened');
+  if (windows.length) kept.set('opened', 'yes');
+  kept.set('next', '');
+  if (next) { take(next); return; }
+  if (first && windows.length) {
+    const from = windows.reduce((a, b) => ((b.linkAt || 0) > (a.linkAt || 0) ? b : a));
+    if (windows.length === 1 || Date.now() - (from.linkAt || 0) < LINK_MS) { take(from); return; }
+  }
+  looking = setTimeout(list, LOOK_MS);
+  const now = JSON.stringify(windows.map((win) => [win.id, nameOf(win), win.cwd]));
+  if (now === listed) return;
+  byId('title').textContent = 'AgentTerm';
+  byId('title').title = '';
+  sheet((el) => {
+    if (!windows.length) words(el, 'No AgentTerm window is open.');
+    for (const win of windows) press(el, nameOf(win), win.cwd || '', () => take(win));
+  });
+  listed = now;
+}
+
+// ---- links ----
+
+// The page beside the panel: the tab of this window that has it, or a new one
+// next to the one in front.
+async function openLink(url) {
+  const tabs = await chrome.tabs.query({ currentWindow: true });
+  const tab = tabFor(url, tabs);
+  if (tab) {
+    await chrome.tabs.update(tab.id, { active: true, ...(tab.url ? { url: tab.url } : {}) });
+    return;
+  }
+  const front = tabs.find((one) => one.active);
+  await chrome.tabs.create({ url, active: true, ...(front ? { index: front.index + 1, openerTabId: front.id } : {}) });
+}
+function pressLink(url) {
+  openLink(url).catch((error) => console.warn('[links]', url, error));
+}
+// A link clicked in AgentTerm: the terminal comes with it.
+async function openFor(url) {
+  try {
+    await openLink(url);
+    const { id, state } = await chrome.windows.getCurrent();
+    await chrome.windows.update(id, { focused: true, ...(state === 'minimized' ? { state: 'normal' } : {}) });
+  } catch {
+    post({ type: 'opened', ok: false });
+    return;
+  }
+  post({ type: 'opened', ok: true });
+  if (!live) post({ type: 'take', cols: columns() });
+}
+
+// ---- the helper ----
+
+function list() {
+  if (!port) connect();
+  post({ type: 'list' });
+}
+function connect() {
+  port = chrome.runtime.connectNative(HOST);
+  port.onMessage.addListener(heard);
+  port.onDisconnect.addListener(() => {
+    const why = chrome.runtime.lastError && chrome.runtime.lastError.message;
+    port = null;
+    live = false;
+    taking = false;
+    clearTimeout(looking);
+    sheet((el) => {
+      words(el, 'AgentTerm cannot be reached. Open AgentTerm with the Chrome panel turned on, then try again.');
+      if (why) words(el, why);
+      press(el, 'Try again', '', list);
+    });
+  });
+}
+
+function columns() {
+  const size = fit.proposeDimensions();
+  return size && Number.isFinite(size.cols) ? size.cols : 40;
+}
+function take(win) {
+  if (shown && shown.id !== win.id) surface.drop(); // kept, for when that one is back
+  clearTimeout(looking);
+  taking = true;
+  shown = win;
+  showName();
+  post({ type: 'connect', id: win.id });
+  post({ type: 'take', cols: columns() });
+}
+
+// Output held back while a passage is being read for a comment (surface.js).
+let held = null;
+const hold = () => { if (!held) held = []; };
+function release() {
+  if (!held) return;
+  const pieces = held;
+  held = null;
+  for (const data of pieces) terminal.write(data);
+}
+
+// What was being written, for as long as Chrome runs: a panel closed on a
+// comment has it when it is open on that terminal again.
+const draftOf = () => `draft-${shown.id}`;
+const keepDraft = (draft) => (draft ? chrome.storage.session.set({ [draftOf()]: draft }) : chrome.storage.session.remove(draftOf()));
+async function resumeDraft() {
+  const name = draftOf();
+  const { [name]: draft } = await chrome.storage.session.get(name);
+  if (live && name === draftOf()) surface.resume(draft);
+}
+
+let commented = null; // called with the answer to the comment sent
+function sendComment(text, { toPrompt }) {
+  if (!live) return Promise.resolve({ ok: false, error: 'The terminal is in AgentTerm' });
+  return new Promise((resolve) => {
+    commented = (answer) => { commented = null; resolve(answer); };
+    post({ type: 'comment', text, toPrompt });
+  });
+}
+
+function heard(message) {
+  if (message.type === 'output' && held) { held.push(message.data); return; }
+  if (message.type === 'copy' || message.type === 'returned' || message.type === 'gone') {
+    release();
+    surface.reset();
+    if (message.type !== 'copy' && commented) commented({ ok: false, error: 'The terminal was given back' });
+  }
+  if (message.type === 'returned' || message.type === 'gone') taking = false;
+  if (message.type === 'windows') showList(message.windows || []);
+  else if (message.type === 'description') {
+    const { title, cli, cwd } = message;
+    shown = { ...shown, title, cli, cwd };
+    showName();
+  }
+  else if (message.type === 'commented') { if (commented) commented(message); }
+  else if (message.type === 'copy') {
+    // In the output's order: what came before the copy is read before it.
+    terminal.write('\x1bc', () => terminal.resize(message.cols, message.rows));
+  } else if (message.type === 'output') terminal.write(message.data);
+  else if (message.type === 'links') {
+    terminal.write('', () => { try { putLinks(terminal, message.links); } catch {} });
+  } else if (message.type === 'open') openFor(message.url);
+  else if (message.type === 'copied') {
+    terminal.write('', () => {
+      live = true;
+      taking = false;
+      sheet(null);
+      lay();
+      terminal.focus();
+      resumeDraft();
+    });
+  } else if (message.type === 'returned') {
+    live = false;
+    sheet((el) => {
+      words(el, message.reason === 'elsewhere' ? 'This terminal is in another panel.' : 'This terminal is in AgentTerm.');
+      press(el, 'Bring it here', '', () => {
+        kept.set('next', shown.id); // for the page that is loaded in this one's place, if it is
+        list();
+      });
+      press(el, 'Another terminal', '', list);
+    });
+  } else if (message.type === 'gone') {
+    live = false;
+    list();
+  }
+}
+
+byId('yield').addEventListener('click', () => post({ type: 'yield' }));
+
+// ---- input ----
+
+// The window's own terminal reads the same output and answers a CLI's questions
+// about the terminal. An answer from here as well would be typed into the CLI.
+for (const id of [
+  { final: 'c' }, { prefix: '>', final: 'c' }, { prefix: '=', final: 'c' },
+  { final: 'n' }, { prefix: '?', final: 'n' }, { prefix: '>', final: 'q' },
+  { intermediates: '$', final: 'p' }, { prefix: '?', intermediates: '$', final: 'p' },
+]) terminal.parser.registerCsiHandler(id, () => true);
+for (const id of [4, 10, 11, 12]) terminal.parser.registerOscHandler(id, (data) => data.includes('?'));
+terminal.parser.registerDcsHandler({ intermediates: '$', final: 'q' }, () => true);
+// A CLI's own copy: the window cannot write the clipboard from behind Chrome.
+terminal.parser.registerOscHandler(52, (data) => {
+  const payload = data.slice(data.indexOf(';') + 1);
+  if (payload === '?' || !live) return true;
+  try {
+    const text = new TextDecoder().decode(Uint8Array.from(atob(payload), (c) => c.charCodeAt(0)));
+    if (text) navigator.clipboard.writeText(text).catch(() => {});
+  } catch {}
+  return true;
+});
+
+terminal.onData((data) => { if (live) post({ type: 'input', data }); });
+terminal.attachCustomKeyEventHandler((event) => {
+  // Left to the browser, whose paste xterm takes from its own field.
+  const chord = platform === 'darwin' ? event.metaKey : event.ctrlKey;
+  if (chord && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'v') return false;
+  const proceed = handleTerminalKeydown({
+    event, terminal, platform,
+    searchState: null,
+    openSearchBar: () => {},
+    closeSearchBar: () => {},
+    writeClipboardText: (text) => navigator.clipboard.writeText(text),
+  });
+  const altArrow = proceed && altArrowInput(event, platform);
+  if (!altArrow) return proceed;
+  event.preventDefault();
+  terminal.input(altArrow, true);
+  return false;
+});
+
+// ---- the grid in the panel ----
+
+const palette = paletteOf(TERMINAL_THEME);
+const cellSize = () => {
+  const dims = terminal._core && terminal._core._renderService && terminal._core._renderService.dimensions;
+  return dims ? dims.css.cell : { width: 0, height: 0 };
+};
+// The width a character has in the font, to space the drawn rows on the grid.
+const glyph = (() => {
+  const context = document.createElement('canvas').getContext('2d');
+  context.font = `${FONT_SIZE}px ${TERMINAL_FONT}`;
+  return context.measureText('W').width;
+})();
+
+function lay() {
+  const cell = cellSize();
+  if (!cell.height) return;
+  const holds = Math.floor(room.clientHeight / cell.height);
+  const below = emptyRowsBelow(terminal, Math.min(holds, terminal.rows));
+  grid.style.height = `${terminal.rows * cell.height}px`;
+  grid.style.bottom = `${-below * cell.height}px`;
+  surface.moved();
+  const count = Math.max(0, holds - terminal.rows);
+  above.hidden = !count;
+  if (!count) return;
+  above.style.bottom = `${terminal.rows * cell.height}px`;
+  above.style.font = `${FONT_SIZE}px ${TERMINAL_FONT}`;
+  above.style.lineHeight = `${cell.height}px`;
+  above.style.height = `${count * cell.height}px`;
+  above.style.letterSpacing = `${cell.width - glyph}px`;
+  above.style.setProperty('--cell-w', `${cell.width}px`);
+  const from = terminal.buffer.active.viewportY - count;
+  const rows = rowsHtml(terminal, from, count, palette, undefined, surface.marks(from, from + count - 1));
+  while (above.children.length > count) above.lastChild.remove();
+  while (above.children.length < count) {
+    const row = document.createElement('div');
+    row.style.height = `${cell.height}px`;
+    above.append(row);
+  }
+  rows.forEach((html, index) => {
+    const row = above.children[index];
+    if (row.drawn !== html) { row.innerHTML = html; row.drawn = html; }
+  });
+}
+let laying = 0;
+const layNext = () => { if (!laying) laying = requestAnimationFrame(() => { laying = 0; lay(); }); };
+terminal.onRender(layNext);
+terminal.onScroll(layNext);
+terminal.onSelectionChange(layNext);
+above.addEventListener('wheel', (event) => {
+  const { height } = cellSize();
+  if (height) terminal.scrollLines(Math.trunc(event.deltaY / height) || Math.sign(event.deltaY));
+}, { passive: true });
+
+let resized = 0;
+new ResizeObserver(() => {
+  layNext();
+  clearTimeout(resized);
+  resized = setTimeout(() => {
+    if (live && columns() !== terminal.cols) post({ type: 'take', cols: columns() });
+  }, RESIZED_MS);
+}).observe(room);
+
+const surface = createSurface({
+  terminal, room, cellSize, hold, release, keepDraft,
+  isLive: () => live,
+  darwin: platform === 'darwin',
+  openLink: pressLink,
+  send: sendComment,
+});
+list();

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="build" content="">
+  <title>AgentTerm</title>
+  <link rel="stylesheet" href="panel.css">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow: hidden; background: #0c0c0c; color: #cccccc; color-scheme: dark;
+      font: 13px system-ui, -apple-system, "Segoe UI", sans-serif; }
+    body { display: flex; flex-direction: column; }
+    button { font: inherit; color: #cccccc; background: none; border: 1px solid transparent; border-radius: 5px;
+      padding: 3px 8px; cursor: pointer; white-space: nowrap; }
+    button:hover { background: #26282c; }
+    /* The session's name, and all of it the way back: nothing but the name at
+       rest, lit under the pointer, as a viewer's rolled-up bar in the window
+       is (viewer-band.js), and of its height. */
+    #yield { flex: none; display: flex; align-items: center; gap: 10px; height: 26px; padding: 0 10px; text-align: left;
+      border: 0; border-bottom: 1px solid #2a2c30; border-radius: 0; color: #9aa0a6; transition: background-color 160ms ease; }
+    #yield:disabled { background: none; cursor: default; }
+    #yield:focus-visible { outline: 1px solid #8ab4f8; outline-offset: -1px; }
+    #back { display: none; color: #e8eaed; }
+    #yield:enabled:hover #back, #yield:focus-visible #back { display: inline; }
+    #title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #room { position: relative; flex: 1; min-height: 0; overflow: hidden; margin: 4px 0 4px 8px; }
+    #grid { position: absolute; left: 0; right: 0; }
+    #above { position: absolute; left: 0; right: 0; white-space: pre; overflow: hidden; cursor: text;
+      user-select: none; font-variant-ligatures: none; }
+    #above mark { background: none; color: inherit; }
+    #above mark.sel { background: #26639f; }
+    #above .w1, #above .w2 { display: inline-block; letter-spacing: 0; }
+    #above .w1 { width: var(--cell-w); }
+    #above .w2 { width: calc(var(--cell-w) * 2); }
+    /* A link under the pointer, over either kind of row. */
+    #pick > div { position: absolute; z-index: 5; pointer-events: none; background: rgba(212, 212, 212, 0.08);
+      box-shadow: inset 0 -1px 0 #cccccc; }
+    #room.link, #room.link * { cursor: pointer; }
+    #hint { position: absolute; z-index: 6; pointer-events: none; padding: 4px 8px; border-radius: 5px; font-size: 12px;
+      line-height: 1.2; color: #c9d1d9; background: rgba(32, 33, 36, 0.95); border: 1px solid rgba(138, 180, 248, 0.32);
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28); white-space: nowrap; }
+    #hint[hidden] { display: none; }
+    #bubble { position: absolute; z-index: 7; left: 0; right: 8px; padding: 10px; border-radius: 7px; background: #202124;
+      border: 1px solid rgba(255, 255, 255, 0.14); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.44); }
+    #bubble p { color: #f28b82; font-size: 12px; margin-top: 6px; }
+    #bubble p:empty { display: none; }
+    #sheet { position: absolute; inset: 0; z-index: 10; background: #0c0c0c; overflow: auto; padding: 24px 16px;
+      display: flex; flex-direction: column; gap: 10px; }
+    #sheet p { color: #9aa0a6; line-height: 1.45; }
+    #sheet button { border-color: #3c4043; text-align: left; white-space: normal; padding: 9px 12px; }
+    #sheet button small { display: block; color: #8a9097; margin-top: 2px; overflow-wrap: anywhere; }
+    body:not(.sheet) #sheet { display: none; }
+  </style>
+</head>
+<body class="sheet">
+  <button id="yield" disabled><span id="title">AgentTerm</span><span id="back">Give back</span></button>
+  <div id="room"><div id="above"></div><div id="grid"></div><div id="sheet"></div></div>
+  <script src="panel.js"></script>
+</body>
+</html>
