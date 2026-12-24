@@ -2121,7 +2121,9 @@ function heartbeat() {
 
 // A Chrome panel has the terminal: the user has this session in front of them,
 // whatever this window is behind.
-const inChrome = () => !!chromePanel && chromePanel.taken();
+const inChrome = () => !!chromePanel && chromePanel.shown();
+// Or one has it and shows another session's.
+const keptInChrome = () => !!chromePanel && chromePanel.taken();
 
 function getInputClock() {
   if (!inputClock) inputClock = createInputClock(app.getPath('userData'));
@@ -2668,7 +2670,7 @@ function launchNewInstance({
         ...(cwd ? { AGENT_TERM_START_CWD: cwd } : {}),
         ...(resumeSession !== null ? { AGENT_TERM_RESUME_SESSION: String(resumeSession) } : {}),
         ...(readyFile ? { AGENT_TERM_READY_FILE: readyFile } : {}),
-        ...(inPlace && inChrome() ? { AGENT_TERM_REPLACES: String(process.pid), AGENT_TERM_OVER: placeOver().over } : {}),
+        ...(inPlace && keptInChrome() ? { AGENT_TERM_REPLACES: String(process.pid), AGENT_TERM_OVER: placeOver().over } : {}),
       } : undefined,
       consoleLog: newConsoleLogPath(),
     });
@@ -3409,10 +3411,11 @@ function startChromePanel() {
       log,
       describe: () => ({
         title: firstPrompt || null, cli: detectedCli || null, cwd: sessionCwd || shellStartCwd() || null,
-        hue: lockedHue, usedAt: lastInputTime, replaces: replacesAtStart ? replacesAtStart.pid : null,
+        session: sessionIndex, hue: lockedHue, usedAt: lastInputTime, replaces: replacesAtStart ? replacesAtStart.pid : null,
       }),
       onTake: (take) => { log('[panel] taken cols=' + take.cols); sendHint('panel-take', take); tellNewCode(); },
       onUse: () => { noteUserInput(); notePresence(); },
+      sessionId: () => sessionIndex,
       onFront: (name, args) => frontAct(name, args),
       onMissed: sendWindowFront, // told to a panel that was gone before it had the terminal
       onInput: (data) => sendHint('panel-input', data),
@@ -3443,6 +3446,7 @@ ipcMain.on('panel-copy', (_event, copy) => {
   if (chromePanel) chromePanel.copy({ ...copy, picker: pickerOpen ? pickerPayload() : null });
 });
 ipcMain.on('panel-again', () => { if (chromePanel) chromePanel.refresh(); });
+ipcMain.on('page-mentioned', (_event, url) => { if (chromePanel) chromePanel.mentioned(url); });
 ipcMain.on('page-updated', (_event, url) => {
   log('[panel] page updated');
   if (chromePanel) chromePanel.pageUpdated(url);
@@ -4058,14 +4062,14 @@ const HANDOFF_POLL_MS = 100;
 // Where a window that comes in this one's place goes, while the terminal here is
 // in Chrome.
 function placeOver() {
-  return inChrome() && mainWindow && !mainWindow.isDestroyed() ? { over: mainWindow.getMediaSourceId() } : {};
+  return keptInChrome() && mainWindow && !mainWindow.isDestroyed() ? { over: mainWindow.getMediaSourceId() } : {};
 }
 // The session picked here is in the window of `pid`, and this one has nothing
 // to show. A Chrome panel goes there first.
 let closeOnceLeft = false;
 function leaveFor(pid) {
   if (sessionIndex !== null || iconLocked) return;
-  if (!inChrome()) { app.quit(); return; }
+  if (!keptInChrome()) { app.quit(); return; }
   closeOnceLeft = true;
   chromePanel.go(pid);
 }

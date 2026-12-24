@@ -18,43 +18,25 @@ export function createRefresh({ row }) {
   const waiting = new Map(); // a tab's id to the timer of its refresh
   let shown = null; // the tab the row is about
 
-  function hide() {
-    shown = null;
-    row.hidden = true;
-    row.replaceChildren();
-  }
-  function button(label, onPress) {
-    const el = document.createElement('button');
-    el.textContent = label;
-    el.addEventListener('click', onPress);
-    return el;
-  }
+  function hide() { shown = null; row.hide(); }
   function show(tab, { unsent = false } = {}) {
     shown = tab.id;
-    const text = document.createElement('span');
-    text.textContent = `Updated: ${tab.title || tab.url}`;
-    text.title = tab.title || tab.url;
-    const buttons = [button('Refresh', () => { hide(); chrome.tabs.reload(tab.id).catch(() => {}); })];
+    const buttons = [['Refresh', () => { hide(); chrome.tabs.reload(tab.id).catch(() => {}); }]];
     if (!unsent) {
       // Asked for in the press itself: Chrome wants one for it.
-      buttons.push(button('Always refresh this site', () => {
+      buttons.push(['Always refresh this site', () => {
         chrome.permissions.request({ origins: [siteOf(tab.url)] }).then(async (allowed) => {
           if (!allowed) return;
           await watchTyping();
           await refresh(tab.id);
         }).catch((error) => console.warn('[refresh]', error));
-      }));
+      }]);
     }
-    const close = button('✕', hide);
-    close.setAttribute('aria-label', 'Dismiss');
-    const parts = [text];
-    if (unsent) {
-      const why = document.createElement('small');
-      why.textContent = 'You have text there that is not sent.';
-      parts.push(why);
-    }
-    row.replaceChildren(...parts, ...buttons, close);
-    row.hidden = false;
+    row.show(`Updated: ${tab.title || tab.url}`, {
+      note: unsent ? 'You have text there that is not sent.' : '',
+      buttons,
+      onClose: () => { shown = null; },
+    });
   }
 
   // From the start of each page of the sites allowed, also while no panel is open.
@@ -84,7 +66,6 @@ export function createRefresh({ row }) {
     await chrome.tabs.reload(tabId);
   }
 
-  row.addEventListener('mousedown', (event) => event.preventDefault()); // the keyboard stays with the terminal
   chrome.tabs.onUpdated.addListener((id, { status }) => { if (id === shown && status === 'loading') hide(); });
   chrome.tabs.onRemoved.addListener((id) => { if (id === shown) hide(); });
   watchTyping().catch((error) => console.warn('[refresh]', error));

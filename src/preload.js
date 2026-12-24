@@ -40,6 +40,8 @@ contextBridge.exposeInMainWorld('pty', {
   panelCopy: (copy) => ipcRenderer.send('panel-copy', copy),
   panelTakeBack: () => ipcRenderer.send('panel-take-back'),
   panelAgain: () => ipcRenderer.send('panel-again'),
+  // The conversation has this web page's address (panel/pages.js).
+  pageMentioned: (url) => ipcRenderer.send('page-mentioned', url),
   // The agent printed that it changed this web page (page-updates.js).
   pageUpdated: (url) => ipcRenderer.send('page-updated', url),
   onPanelOffer: (callback) => ipcRenderer.on('panel-offer', (_event, notice) => callback(notice)),

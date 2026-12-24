@@ -2,9 +2,9 @@
 
 Your terminal can sit in Chrome's side panel, next to the page you are discussing with your agent: a code review, an issue, or the site you are building. It is your own Chrome, so you are already signed in. The page keeps most of the width, and the terminal is a narrow column for the conversation.
 
-With the panel open, a web link you click in AgentTerm opens in that Chrome window, whichever browser is your default, and the terminal moves beside it. A pull request or a Gerrit change you already have open there is shown again, in the tab where you left it. You can select terminal output in the panel and [comment on it](comment.md), as you do in the window, and notes you have not sent yet go along when the terminal moves.
+With the panel open, a web link you click in AgentTerm opens in that Chrome window, whichever browser is your default, and the terminal moves beside it. If several Chrome windows have the panel open, a session keeps to the one it was in, and a new one goes to the window you used last. A pull request or a Gerrit change you already have open there is shown again, in the tab where you left it. You can select terminal output in the panel and [comment on it](comment.md), as you do in the window, and notes you have not sent yet go along when the terminal moves.
 
-Each Chrome window shows one session beside its tabs. When you work with several sessions, give each a Chrome window of its own.
+With several sessions, the panel follows the tab you are on. Go to a page, and the session you are discussing it in is beside it. A page belongs to the session where you clicked its link, or to the one you choose beside it, and the session stays with the tab as you follow links from there.
 
 The session itself stays in AgentTerm, so keep its window open. The terminal goes back there when you close the panel or click the session's name at its top.
 

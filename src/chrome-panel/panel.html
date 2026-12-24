@@ -16,22 +16,27 @@
     /* The session's name, and all of it the way back: nothing but the name at
        rest, lit under the pointer, as a viewer's rolled-up bar in the window
        is (viewer-band.js), and of its height. */
-    #yield { flex: none; display: flex; align-items: center; gap: 10px; height: 26px; padding: 0 10px; text-align: left;
-      border: 0; border-bottom: 1px solid #2a2c30; border-radius: 0; color: #9aa0a6; transition: background-color 160ms ease; }
+    #bar { flex: none; display: flex; height: 26px; border-bottom: 1px solid #2a2c30; }
+    #bar button { padding: 0 10px; border: 0; border-radius: 0; }
+    #others { display: none; color: #e8eaed; }
+    #bar:hover #others, #others:focus-visible, #bar:has(:focus-visible) #others { display: block; }
+    body.sheet #others { display: none !important; }
+    #yield { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; text-align: left;
+      color: #9aa0a6; transition: background-color 160ms ease; }
     #yield:disabled { background: none; cursor: default; }
     #yield:focus-visible { outline: 1px solid #8ab4f8; outline-offset: -1px; }
     #back { display: none; color: #e8eaed; }
     #yield:enabled:hover #back, #yield:focus-visible #back { display: inline; }
     #title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    /* A page the agent changed, while its refresh is the user's to press. Under
-       the text, since what stands in front of the terminal is at the top. */
-    #updated { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 5px 4px 5px 10px;
+    /* What the panel has to say (row.js): a page the agent changed, and a page that
+       is another session's. */
+    .row { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 5px 4px 5px 10px;
       border-top: 1px solid #2a2c30; color: #e8eaed; }
-    #updated[hidden] { display: none; }
-    #updated span { flex: 1 1 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #updated small { flex: 1 1 100%; color: #9aa0a6; }
-    #updated button { border-color: #3c4043; }
-    #updated button:last-child { margin-left: auto; border-color: transparent; color: #9aa0a6; }
+    .row[hidden], body.sheet #whose { display: none; }
+    .row span { flex: 1 1 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .row small { flex: 1 1 100%; color: #9aa0a6; }
+    .row button { border-color: #3c4043; }
+    .row button:last-child { margin-left: auto; border-color: transparent; color: #9aa0a6; }
     #room { position: relative; flex: 1; min-height: 0; overflow: hidden; margin: calc(4px + var(--at-launcher-height, 0px)) 0 4px 8px; }
     #grid { position: absolute; left: 0; right: 0; }
     #above { position: absolute; left: 0; right: 0; white-space: pre; overflow: hidden; cursor: text;
@@ -57,14 +62,15 @@
       display: flex; flex-direction: column; gap: 10px; }
     #sheet p { color: #9aa0a6; line-height: 1.45; }
     #sheet button { border-color: #3c4043; text-align: left; white-space: normal; padding: 9px 12px; }
-    #sheet button small { display: block; color: #8a9097; margin-top: 2px; overflow-wrap: anywhere; }
+    #sheet button small { display: block; color: #8a9097; margin-top: 2px; overflow-wrap: anywhere; white-space: pre-line; }
     body:not(.sheet) #sheet { display: none; }
   </style>
 </head>
 <body class="sheet">
-  <button id="yield" disabled><span id="title">AgentTerm</span><span id="back">Give back</span></button>
+  <div id="bar"><button id="yield" disabled><span id="title">AgentTerm</span><span id="back">Give back</span></button><button id="others">Sessions</button></div>
   <div id="room"><div id="above"></div><div id="grid"></div><div id="sheet"></div></div>
-  <div id="updated" hidden></div>
+  <div id="whose" class="row" hidden></div>
+  <div id="updated" class="row" hidden></div>
   <script src="panel.js"></script>
 </body>
 </html>

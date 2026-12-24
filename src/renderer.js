@@ -515,6 +515,8 @@ const streamViewerCandidates = new ViewerStreamAccumulator({ limit: 100 });
 // drawing its screen again by `sightings`.
 const reviewSightings = new Set();
 const hintsAtUpdate = createHint();
+const PAGE_AGAIN_MS = 5000; // a page drawn over and over is told to main this often at most
+const pagesMentioned = new Map(); // when each was told last
 // Conversation docs already sighted. Only a doc's first sighting is a handoff:
 // agents name their docs again in passing, so a later mention moves nothing.
 const conversationSightings = new Set();
@@ -541,6 +543,11 @@ function captureViewerCandidates(data) {
       conversationSightings.add(entry.key);
       if (viewerAutoOpenArmed) handoffs.push(entry);
       continue;
+    }
+    if (entry.kind === 'url' && /^https?:/i.test(entry.key)
+      && Date.now() - (pagesMentioned.get(entry.key) || 0) > PAGE_AGAIN_MS) {
+      pagesMentioned.set(entry.key, Date.now());
+      window.pty.pageMentioned(entry.key);
     }
     if (entry.kind !== 'review' || !looksLikeRealViewerUrl(entry.key)) continue;
     sightings.sighted();

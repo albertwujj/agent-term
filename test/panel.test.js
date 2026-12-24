@@ -175,6 +175,67 @@ test('what stands in front of the terminal goes with it, and what happens there'
   assert.deepEqual(events.slice(7), [['return', 'closed'], ['missed', 'show-picker', 2]]);
 }));
 
+test('a link goes to the panel that had the terminal, or else to the one used last', () => withServer(async ({ server, events, join, until }) => {
+  assert.equal(await server.open('https://example.com/none'), false, 'no panel');
+  const [older, newer, plain] = [join(), join(), join()];
+  older.say({ type: 'near', at: 100 });
+  newer.say({ type: 'near', at: 200 });
+  plain.say({ type: 'describe' }); // one that only asks
+  await until(() => plain.heard.length === 1);
+  const goes = async (url, to, others) => {
+    const opened = server.open(url);
+    await until(() => to.heard.some((m) => m.type === 'open' && m.url === url));
+    for (const other of others) other.say({ type: 'opened', ok: false }); // was not asked
+    to.say({ type: 'opened', ok: true });
+    assert.equal(await opened, true);
+    assert.ok(!others.some(({ heard }) => heard.some((m) => m.url === url)));
+  };
+  await goes('https://example.com/1', newer, [older, plain]);
+  older.say({ type: 'near', at: 300 });
+  older.say({ type: 'describe' });
+  await until(() => older.heard.some((m) => m.type === 'description'));
+  await goes('https://example.com/2', older, [newer, plain]);
+  newer.say({ type: 'take', cols: 45 });
+  await until(() => events.some(([what]) => what === 'take'));
+  await goes('https://example.com/3', newer, [older, plain]);
+  const opened = server.open('https://example.com/4');
+  newer.socket.destroy(); // closed before it could
+  assert.equal(await opened, false);
+  await goes('https://example.com/5', older, [plain]);
+}));
+
+test('a terminal left in Chrome for another waits there, with all that goes with it', () => withServer(async ({ server, events, join, until }) => {
+  const panel = join();
+  panel.say({ type: 'take', cols: 45 });
+  await until(() => events.length === 1);
+  server.copy({ id: 1, cols: 45, rows: 30, data: 'screen', after: 0, comments: [], front: { strip: null } });
+  panel.say({ type: 'waiting', comments: ['not sent'] });
+  panel.say({ type: 'front', state: { picker: { text: 'abc' } } });
+  await until(() => panel.heard.some((m) => m.type === 'in-front'));
+  panel.say({ type: 'park' });
+  await until(() => !server.shown());
+  assert.ok(server.taken(), 'the window does not have it either');
+  const before = panel.heard.length;
+  server.output('said meanwhile');
+  assert.equal(server.front('new-code', { uncommitted: false }), true, 'kept for the panel');
+  server.refresh(); // which must not bring it back by itself
+  panel.say({ type: 'take', cols: 45 });
+  await until(() => events.length === 2);
+  assert.deepEqual(events[1], ['take', 2, 45]);
+  server.copy({ id: 2, cols: 45, rows: 30, data: 'screen, said meanwhile', after: 0 });
+  await until(() => panel.heard.slice(before).some((m) => m.type === 'front'));
+  const heard = panel.heard.slice(before).filter((m) => m.type !== 'description');
+  assert.deepEqual(heard.map((m) => m.type), ['copy', 'output', 'waiting', 'copied', 'in-front', 'front']);
+  assert.equal(heard[1].data, 'screen, said meanwhile');
+  assert.equal(heard[2].comment, 'not sent');
+  assert.deepEqual(heard[4].state, { picker: { text: 'abc' } });
+  panel.say({ type: 'park' });
+  await until(() => !server.shown());
+  panel.socket.destroy(); // the panel closes with it waiting
+  await until(() => events.length === 3);
+  assert.deepEqual(events[2], ['return', 'closed', ['not sent'], { picker: { text: 'abc' } }]);
+}));
+
 test('one panel has the terminal at a time, and one without the token has nothing', () => withServer(async ({ server, events, join, until }) => {
   const stranger = join('no');
   stranger.say({ type: 'take', cols: 45 });

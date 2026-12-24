@@ -1,4 +1,5 @@
-// The Chrome side panel: an AgentTerm window's terminal beside the page.
+// The Chrome side panel: an AgentTerm window's terminal beside the page, that of
+// the session the page in front belongs to.
 //
 // It shows a copy of the window's terminal and the output that comes after
 // (src/panel/server.js), and sends back what is typed. The grid is as wide as
@@ -10,7 +11,8 @@ import '@xterm/xterm/css/xterm.css';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { putLinks } from '../panel/links';
-import { tabFor } from '../panel/page-match';
+import { pageOf, tabFor } from '../panel/page-match';
+import { isWith, whosePage } from '../panel/whose-page';
 import { altArrowInput, handleTerminalKeydown } from '../terminal-keyboard';
 import { emptyRowsBelow } from '../terminal-dock';
 import { paletteOf, rowsHtml } from '../terminal-rows';
@@ -20,12 +22,14 @@ import { toast } from '../comment-ui';
 import { piecer } from '../panel/wire';
 import { createSessionFront } from '../session-front';
 import { createRefresh } from './refresh';
+import { createRow } from './row';
 import { createSurface } from './surface';
 
 const HOST = 'com.agentterm.panel';
 const FONT_SIZE = 13; // some forty columns in the narrowest panel Chrome allows
 const LOOK_MS = 1500;
 const LINK_MS = 120000; // a panel opened this soon after a link was is for that link
+const FOLLOW_MS = 350; // a tab passed on the way to another is not gone to
 const USED_MS = 5000; // the window hears this often, at most, that it is in use
 const RESIZED_MS = 250; // a drag of the panel's edge is one change of width
 const platform = /Win/.test(navigator.platform) ? 'win32' : /Mac/.test(navigator.platform) ? 'darwin' : 'linux';
@@ -55,10 +59,14 @@ let port = null;
 let shown = null; // the window whose terminal this is, or was last
 let live = false; // the terminal is here
 let taking = false; // or has been asked for
+let quietly = false; // and the keyboard is left where it is
+let choosing = false; // the list of sessions is over the terminal
+const away = new Set(); // the sessions given back to AgentTerm
 let looking = 0; // asks again while the list of windows is shown
 let listed = ''; // what that list shows
 
-const post = (message) => { if (port) port.postMessage(message); };
+const send = (message) => { if (port) port.postMessage(message); }; // to the helper, or the window it names
+const post = (message) => { if (shown) send({ ...message, to: shown.id }); };
 
 // ---- what is on the panel ----
 
@@ -69,6 +77,7 @@ function sheet(build) {
   document.body.classList.toggle('sheet', !!build);
   byId('yield').disabled = !!build; // nothing here to give back
   listed = '';
+  choosing = false;
 }
 function words(el, text) {
   const p = document.createElement('p');
@@ -134,25 +143,155 @@ async function showList(windows) {
   if (heir) { kept.set('next', heir.id); kept.set('left', ''); }
   if (live || taking || await isUpdated() || live || taking) return;
   const next = windows.find((win) => win.id === kept.get('next'));
+  const own = whosePage(windows, { away });
   const first = !kept.get('opened');
   if (windows.length) kept.set('opened', 'yes');
   kept.set('next', '');
   if (next) { take(next); return; }
+  if (first && own && own.take) { withTab(inFront.tab, own.win); take(own.win); return; }
   if (first && windows.length) {
     const from = windows.reduce((a, b) => ((b.linkAt || 0) > (a.linkAt || 0) ? b : a));
-    if (windows.length === 1 || Date.now() - (from.linkAt || 0) < LINK_MS) { take(from); return; }
+    const linked = Date.now() - (from.linkAt || 0) < LINK_MS;
+    if (linked) withTab(inFront.tab, from); // whose address may have led on, as one that signs in
+    if (windows.length === 1 || linked) { take(from); return; }
   }
   looking = setTimeout(list, LOOK_MS);
-  const now = JSON.stringify(windows.map((win) => [win.id, nameOf(win), win.cwd]));
+  const now = JSON.stringify(windows.map((win) => [win.id, nameOf(win), win.cwd, win.pages]));
   if (now === listed) return;
   byId('title').textContent = 'AgentTerm';
   byId('title').title = '';
+  const tabs = await chrome.tabs.query({});
+  if (live || taking) return;
   sheet((el) => {
     if (!windows.length) words(el, 'No AgentTerm window is open.');
-    for (const win of windows) press(el, nameOf(win), win.cwd || '', () => take(win));
+    for (const win of windows) press(el, nameOf(win), about(win, tabs), () => choose(win));
   });
   listed = now;
 }
+// What a session is about: the pages it has open here, or else its folder.
+function about(win, tabs) {
+  const titles = (win.pages || []).map((url) => tabFor(url, tabs)).filter(Boolean)
+    .map(({ id }) => tabs.find((tab) => tab.id === id).title);
+  return [...new Set(titles)].join('\n') || win.cwd || '';
+}
+// The sessions over the terminal, which goes on under them.
+async function showSessions(windows) {
+  const tabs = await chrome.tabs.query({});
+  if (!live) return;
+  sheet((el) => {
+    for (const win of windows) {
+      const here = win.id === shown.id;
+      press(el, nameOf(win) + (here ? ' (shown now)' : ''), about(win, tabs), () => { if (here) sheet(null); else choose(win); });
+    }
+    press(el, 'Cancel', '', () => sheet(null));
+  });
+  choosing = true;
+}
+byId('others').addEventListener('click', () => send({ type: 'list', why: 'choose' }));
+document.addEventListener('keydown', (event) => {
+  if (!choosing || event.key !== 'Escape') return;
+  event.preventDefault();
+  event.stopPropagation();
+  sheet(null);
+  terminal.focus();
+}, true);
+
+// ---- the page in front ----
+
+// The panel is its Chrome window's, and stays when the tab changes. The session
+// goes with the page: the windows are asked whose it is (panel/pages.js). Where
+// a link led on to a page that is no session's, it goes with the tab.
+let nearAt = Date.now(); // when this Chrome window was used last
+let inFront = { tab: null, url: '' }; // the tab in front, and its address
+let following = 0;
+let besideTold = ''; // the page and session last said to go together
+const declined = new Set(); // pages whose offer was closed
+const tabSessions = new Map(); // by tab, the session ({ id, session }) at each page it was on, the last one last
+const whose = createRow(byId('whose'));
+
+const keyOf = (url) => (pageOf(url) || {}).key || null;
+function withTab(tab, win, key = keyOf(inFront.url)) {
+  if (tab === null || !win) return;
+  const pages = tabSessions.get(tab) || new Map();
+  pages.delete(key);
+  tabSessions.set(tab, pages.set(key, { id: win.id, session: win.session || null }));
+}
+// On the way back to a page, the one it was with there.
+function sessionOf(tab, key) {
+  const pages = tabSessions.get(tab);
+  return pages ? pages.get(key) || [...pages.values()].pop() : null;
+}
+async function tabInFront() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  return { tab: tab ? tab.id : null, url: (tab && (tab.pendingUrl || tab.url)) || '' };
+}
+function askWhose() {
+  clearTimeout(following);
+  if (keyOf(inFront.url)) following = setTimeout(() => send({ type: 'list', why: 'follow', url: inFront.url }), FOLLOW_MS);
+}
+async function follow() {
+  const was = inFront;
+  inFront = await tabInFront();
+  if (inFront.tab === was.tab && keyOf(inFront.url) === keyOf(was.url)) return; // another place in the page
+  besideTold = '';
+  whose.hide();
+  askWhose();
+}
+function showWhose(windows, url) {
+  const key = keyOf(url);
+  if (key !== keyOf(inFront.url) || choosing) return;
+  if (commented) { askWhose(); return; } // its answer comes first
+  const current = shown && (live || taking || away.has(shown.id)) ? shown.id : null;
+  const tab = sessionOf(inFront.tab, key);
+  const found = whosePage(windows, { current, away, tab });
+  if (!found) {
+    const here = windows.find(({ id }) => id === current);
+    if (here && ((here.page && here.page.at) || (tab && isWith(tab, here)))) withTab(inFront.tab, here);
+    return;
+  }
+  if (found.take) {
+    withTab(inFront.tab, found.win);
+    take(found.win, { quiet: true });
+    return;
+  }
+  if (declined.has(key)) return;
+  whose.show(`This page is from: ${nameOf(found.win)}`, {
+    buttons: [['Switch', () => choose(found.win)]],
+    onClose: () => declined.add(key),
+  });
+}
+// The session shown and the page go together: by the user's choice, or because
+// they type in it here, which counts if the page is in the conversation.
+function beside(chosen, url = inFront.url) {
+  const now = `${shown.id} ${keyOf(url)}`;
+  if (!keyOf(url) || (!chosen && now === besideTold)) return;
+  if (url === inFront.url) besideTold = now;
+  post({ type: 'beside', url, chosen });
+  if (!chosen) askWhose(); // whether it counted
+}
+function choose(win) {
+  take(win);
+  beside(true);
+  withTab(inFront.tab, win);
+}
+chrome.windows.getCurrent().then(({ id: mine }) => {
+  chrome.tabs.onActivated.addListener(({ windowId }) => { if (windowId === mine) follow(); });
+  chrome.tabs.onUpdated.addListener((_id, { url }, tab) => { if (url && tab.active && tab.windowId === mine) follow(); });
+  // Of several Chrome windows with a panel, a link goes to the one used last.
+  chrome.windows.onFocusChanged.addListener((id) => {
+    if (id !== mine) return;
+    nearAt = Date.now();
+    send({ type: 'near', at: nearAt });
+  });
+});
+// A link opened in a tab of its own is with the session of the page it was on.
+// An empty tab counts the one in front as its opener too, and is with none.
+chrome.tabs.onCreated.addListener(({ id, openerTabId, pendingUrl, url }) => {
+  if (tabSessions.has(openerTabId) && !tabSessions.has(id) && !/^chrome:/.test(pendingUrl || url || '')) {
+    withTab(id, sessionOf(openerTabId), '');
+  }
+});
+chrome.tabs.onRemoved.addListener((id) => tabSessions.delete(id));
 
 // ---- links ----
 
@@ -163,44 +302,50 @@ async function openLink(url) {
   const tab = tabFor(url, tabs);
   if (tab) {
     await chrome.tabs.update(tab.id, { active: true, ...(tab.url ? { url: tab.url } : {}) });
-    return;
+    return tab.id;
   }
   const front = tabs.find((one) => one.active);
-  await chrome.tabs.create({ url, active: true, ...(front ? { index: front.index + 1, openerTabId: front.id } : {}) });
+  return (await chrome.tabs.create({ url, active: true, ...(front ? { index: front.index + 1, openerTabId: front.id } : {}) })).id;
 }
 function pressLink(url) {
-  openLink(url).catch((error) => console.warn('[links]', url, error));
+  const win = shown;
+  beside(true, url);
+  openLink(url).then((tab) => withTab(tab, win, keyOf(url))).catch((error) => console.warn('[links]', url, error));
 }
 // A link clicked in AgentTerm: the terminal comes with it.
-async function openFor(url) {
+async function openFor(url, id) {
+  const answer = (ok) => send({ type: 'opened', ok, to: id });
   try {
-    await openLink(url);
-    const { id, state } = await chrome.windows.getCurrent();
-    await chrome.windows.update(id, { focused: true, ...(state === 'minimized' ? { state: 'normal' } : {}) });
+    withTab(await openLink(url), known.get(id) || { id }, keyOf(url));
+    const { id: mine, state } = await chrome.windows.getCurrent();
+    await chrome.windows.update(mine, { focused: true, ...(state === 'minimized' ? { state: 'normal' } : {}) });
   } catch {
-    post({ type: 'opened', ok: false });
+    answer(false);
     return;
   }
-  post({ type: 'opened', ok: true });
-  if (!live) post({ type: 'take', cols: columns() });
+  answer(true);
+  if (!live || shown.id !== id) take(known.get(id) || { id });
 }
 
-const pageUpdated = createRefresh({ row: byId('updated') });
+const pageUpdated = createRefresh({ row: createRow(byId('updated')) });
 
 // ---- the helper ----
 
 function list() {
   if (!port) connect();
-  post({ type: 'list' });
+  send({ type: 'list', why: 'list', url: inFront.url });
 }
 function connect() {
   port = chrome.runtime.connectNative(HOST);
   port.onMessage.addListener(piecer(heard));
+  send({ type: 'near', at: nearAt });
   port.onDisconnect.addListener(() => {
     const why = chrome.runtime.lastError && chrome.runtime.lastError.message;
     port = null;
     live = false;
     taking = false;
+    known.clear();
+    away.clear();
     surface.drop();
     front.clear();
     clearTimeout(looking);
@@ -216,18 +361,27 @@ function columns() {
   const size = fit.proposeDimensions();
   return size && Number.isFinite(size.cols) ? size.cols : 40;
 }
-function take(win) {
+const known = new Map(); // the windows whose terminals are here or were, by id
+// quiet: not by a press here, so the keyboard stays where it is.
+function take(win, { quiet = false } = {}) {
   clearTimeout(looking);
   kept.set('left', '');
-  if (live && shown.id !== win.id) { // the other window has what waited
+  whose.hide();
+  away.delete(win.id);
+  if (taking && shown.id === win.id) return;
+  if ((live || taking) && shown.id !== win.id) { // the other window has what waited
+    post({ type: 'park' });
+    if (commented) commented({ ok: false, error: 'Another session is shown' });
     live = false;
     surface.drop();
     front.clear();
   }
   taking = true;
+  quietly = quiet;
   shown = win;
+  known.set(win.id, win);
   showName();
-  post({ type: 'connect', id: win.id });
+  send({ type: 'connect', id: win.id });
   post({ type: 'take', cols: columns() });
 }
 
@@ -312,7 +466,22 @@ for (const name of ['keydown', 'pointerdown', 'wheel']) {
   }, { capture: true, passive: true });
 }
 
+// From a window whose terminal is not the one shown.
+function heardAside(message) {
+  const { type, from } = message;
+  if (type === 'open') openFor(message.url, from);
+  else if (type === 'updated') pageUpdated(message.url);
+  else if (type === 'gone') known.delete(from);
+  else if (type === 'returned') noteReturned(from, message.reason);
+  else if (type === 'description') known.set(from, { ...known.get(from), title: message.title, cli: message.cli, cwd: message.cwd, session: message.session });
+}
+// Given back by the user, it is not taken again for a page: only for a press.
+function noteReturned(id, reason) {
+  if (reason === 'yield' || reason === 'taken-back') away.add(id);
+}
+
 function heard(message) {
+  if (message.from && !(shown && message.from === shown.id)) { heardAside(message); return; }
   if (message.type === 'output' && held) { held.push(message.data); pausePill.show(); return; }
   if (message.type === 'copy' || message.type === 'returned' || message.type === 'gone') {
     if (message.type !== 'copy') {
@@ -327,17 +496,27 @@ function heard(message) {
     toldWaiting = '';
   }
   if (message.type === 'returned' || message.type === 'gone') taking = false;
-  if (message.type === 'windows') showList(message.windows || []);
+  if (message.type === 'returned') noteReturned(shown.id, message.reason);
+  if (message.type === 'windows') {
+    if (message.why === 'follow') showWhose(message.windows, message.url);
+    else if (message.why === 'choose') showSessions(message.windows);
+    else showList(message.windows || []);
+  }
   else if (message.type === 'description') {
-    const { title, cli, cwd } = message;
-    shown = { ...shown, title, cli, cwd };
+    const { title, cli, cwd, session } = message;
+    shown = { ...shown, title, cli, cwd, session };
+    known.set(shown.id, shown);
     showName();
     if (cli) front.cliRuns();
   }
   // Each after the output it came after, and the terminal's own arrival.
   else if (message.type === 'in-front') terminal.write('', () => { toldFront = ''; front.accept(message.state, message.picker); });
   else if (message.type === 'front') terminal.write('', () => front.heard(message.name, message.payload));
-  else if (message.type === 'go') take({ id: message.id });
+  else if (message.type === 'go') { // the window has nothing left to show
+    const { id } = shown;
+    take({ id: message.id });
+    send({ type: 'leave', id });
+  }
   else if (message.type === 'waiting') arriving.push(message.comment);
   else if (message.type === 'commented') { if (commented) commented(message); }
   else if (message.type === 'copy') {
@@ -346,7 +525,7 @@ function heard(message) {
   } else if (message.type === 'output') terminal.write(message.data);
   else if (message.type === 'links') {
     terminal.write('', () => { try { putLinks(terminal, message.links); } catch {} });
-  } else if (message.type === 'open') openFor(message.url);
+  } else if (message.type === 'open') openFor(message.url, shown.id);
   else if (message.type === 'updated') pageUpdated(message.url);
   else if (message.type === 'copied') {
     terminal.write('', () => {
@@ -356,7 +535,7 @@ function heard(message) {
       sheet(null);
       lay();
       if (here) { surface.renewed(true); return; } // the keyboard is where it was
-      terminal.focus();
+      if (!quietly) terminal.focus();
       surface.accept(arriving);
     });
   } else if (message.type === 'returned') {
@@ -397,7 +576,12 @@ terminal.parser.registerOscHandler(52, (data) => {
   return true;
 });
 
-terminal.onData((data) => { if (live) post({ type: 'input', data }); });
+const FOCUS_RE = /^\x1b\[[IO]$/; // a CLI that asked is told of the focus
+terminal.onData((data) => {
+  if (!live) return;
+  post({ type: 'input', data });
+  if (!FOCUS_RE.test(data)) beside(false);
+});
 terminal.attachCustomKeyEventHandler((event) => {
   // Left to the browser, whose paste xterm takes from its own field.
   const chord = platform === 'darwin' ? event.metaKey : event.ctrlKey;
@@ -488,4 +672,4 @@ const surface = createSurface({
   openLink: pressLink,
   send: sendComment,
 });
-list();
+tabInFront().then((now) => { inFront = now; }, () => {}).then(list);

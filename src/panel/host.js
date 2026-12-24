@@ -1,7 +1,8 @@
 // The helper Chrome starts for the panel (native messaging): it finds the
-// AgentTerm windows that are open and carries messages between the panel and
-// the one it connects to. One runs for each open panel, and ends with it, which
-// is what tells the window that its terminal is back (server.js, 'closed').
+// AgentTerm windows that are open, stays connected to each, and carries messages
+// between them and the panel: `to` and `from` say which. One runs for each open panel,
+// and ends with it, which is what tells the windows that their terminals are
+// back (server.js, 'closed').
 //
 // It runs from the folder setup.js put it in, beside the windows' endpoints.
 
@@ -34,37 +35,61 @@ function open(endpoint, onMessage, onClose) {
 
 // Asked of each window, so a title is the one it has now, and a file left by
 // a window that crashed is no window.
-function describe(id) {
+function describe(id, url) {
   const endpoint = endpointOf(id);
   if (!endpoint) return Promise.resolve(null);
   return new Promise((resolve) => {
     const done = (answer) => { clearTimeout(timer); resolve(answer); socket.destroy(); };
     const socket = open(endpoint, (message) => done({ ...message, id }), () => done(null));
     const timer = setTimeout(() => done(null), DESCRIBE_MS);
-    socket.write(line({ type: 'describe' }));
+    socket.write(line({ type: 'describe', url }));
   });
 }
 
-async function list() {
+function windowIds() {
   let names = [];
   try { names = fs.readdirSync(WINDOWS_DIR); } catch {}
-  const ids = names.filter((name) => /^\d+\.json$/.test(name)).map((name) => name.slice(0, -5));
-  const windows = (await Promise.all(ids.map(describe))).filter(Boolean);
-  windows.sort((a, b) => (b.usedAt || 0) - (a.usedAt || 0));
-  out({ type: 'windows', windows });
+  return names.filter((name) => /^\d+\.json$/.test(name)).map((name) => name.slice(0, -5));
 }
 
-let link = null;
+// `url`: the page to ask them about. `why` goes back with the answer.
+async function list({ url = '', why = '' }) {
+  const ids = windowIds();
+  reachAll(ids);
+  const windows = (await Promise.all(ids.map((id) => describe(id, url)))).filter(Boolean);
+  windows.sort((a, b) => (b.usedAt || 0) - (a.usedAt || 0));
+  out({ type: 'windows', windows, url, why });
+}
+
+const links = new Map(); // a window's id to its socket
 function connect(id) {
-  if (link) { const old = link; link = null; old.destroy(); }
+  if (links.has(id)) return;
   const endpoint = endpointOf(id);
-  if (!endpoint) { out({ type: 'gone' }); return; }
-  const socket = open(endpoint, out, () => {
-    if (link !== socket) return;
-    link = null;
-    out({ type: 'gone' });
+  if (!endpoint) { out({ type: 'gone', from: id }); return; }
+  const socket = open(endpoint, (message) => out({ ...message, from: id }), () => {
+    if (links.get(id) !== socket) return;
+    links.delete(id);
+    out({ type: 'gone', from: id });
   });
-  link = socket;
+  links.set(id, socket);
+  if (nearAt) socket.write(line({ type: 'near', at: nearAt }));
+}
+// A window can have a page for the panel before its terminal was ever here.
+let nearAt = 0; // when the panel's Chrome window was used last
+function reachAll(ids = windowIds()) {
+  for (const id of ids) if (!links.has(id) && endpointOf(id)) connect(id);
+}
+let reaching = 0;
+try {
+  fs.watch(WINDOWS_DIR, () => { // a window opened
+    clearTimeout(reaching);
+    reaching = setTimeout(() => reachAll(), 200);
+  }).on('error', () => {});
+} catch {}
+function leave(id) {
+  const socket = links.get(id);
+  links.delete(id);
+  if (socket) socket.destroy();
 }
 
 // A page opened for a click in AgentTerm is in front in its Chrome, and Chrome
@@ -88,9 +113,14 @@ process.stdin.on('data', nativeReader((message) => {
   if (message.type === 'installed') { noteExtension(); out({ type: 'noted' }); return; }
   if (message.type === 'connect') noteExtension();
   if (message.type === 'opened' && message.ok) bringChromeForward();
-  if (message.type === 'list') list();
+  if (message.type === 'list') list(message);
+  else if (message.type === 'near') {
+    nearAt = message.at;
+    for (const socket of links.values()) socket.write(line(message));
+  }
   else if (message.type === 'connect') connect(message.id);
-  else if (link) link.write(line(message));
+  else if (message.type === 'leave') leave(message.id);
+  else if (links.has(message.to)) links.get(message.to).write(line(message));
 }));
 process.stdin.on('end', () => process.exit(0));
 process.stdout.on('error', () => process.exit(0));

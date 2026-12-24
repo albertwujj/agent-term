@@ -16,8 +16,13 @@
 // panel says what it has whenever that changes, so they are here when it closes
 // or crashes.
 //
-// A link clicked in the window goes to the panel that had its terminal last, if
-// that is still open: it opens the page beside itself and takes the terminal.
+// A panel that goes on to another window's terminal leaves this one's in Chrome
+// (`parked`): the grid stays as it is, so there is nothing for the CLI to print
+// again on the way back, and the panel gets a new copy then.
+//
+// A link clicked in the window goes to the panel that had its terminal last, or
+// else to the one whose Chrome window was used last (`near`): it opens the page
+// beside itself and takes the terminal. So every open panel stays connected.
 //
 // Whoever connects can type into the shell, so the socket's folder is the
 // user's alone, and a connection says the token in the endpoint file before
@@ -27,6 +32,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const net = require('net');
 const path = require('path');
+const { createPages } = require('./pages');
 const { line, lineReader, parts } = require('./wire');
 
 const LEAST_COLS = 20;
@@ -36,8 +42,9 @@ const OPEN_MS = 2000; // a panel that has not opened the page by then will not
 
 function createPanelServer({
   dir, platform = process.platform, pid = process.pid, describe, onTake, onInput, onComment, onReturn,
-  onFront = () => {}, onMissed = () => {}, onUse = () => {}, log = () => {},
+  onFront = () => {}, onMissed = () => {}, onUse = () => {}, sessionId = () => null, log = () => {},
 }) {
+  const pages = createPages({ dir: path.join(dir, 'pages'), sessionId, log });
   const token = crypto.randomBytes(24).toString('hex');
   const windowsDir = path.join(dir, 'windows');
   const endpoint = path.join(windowsDir, `${pid}.json`);
@@ -45,12 +52,13 @@ function createPanelServer({
     ? `\\\\.\\pipe\\agent-term-panel-${pid}-${crypto.randomBytes(8).toString('hex')}`
     : path.join(dir, `${pid}.sock`);
   const sockets = new Set();
-  let owner = null; // { socket, cols, id, held }: held is the output since the take, until the copy
+  let owner = null; // { socket, cols, id, held, parked }: held is the output since the take, until the copy
   let toFront = null; // for a panel new to the terminal: what happened in front of it before it had the copy
   let inFront = null; // what the panel with the terminal has there; null until it got the window's
   let takes = 0;
   let last = null; // the socket of the panel that had the terminal last
-  let answered = null; // called with whether `last` opened the page it was sent
+  let asked = null; // the socket of the panel that was sent a page to open
+  let answered = null; // called with whether it did
   let linkAt = 0; // when a link was last opened from this window
   let named = ''; // what `last` was told this window is
   let waiting = null; // the comments the panel with the terminal has; null until it got the window's
@@ -60,11 +68,11 @@ function createPanelServer({
   // A session is picked, gets its first prompt or ends while a panel has it.
   function tellName() {
     if (!last) return;
-    const { title, cli, cwd } = describe();
-    const name = JSON.stringify([title, cli, cwd]);
+    const { title, cli, cwd, session } = describe();
+    const name = JSON.stringify([title, cli, cwd, session]);
     if (name === named) return;
     named = name;
-    send(last, { type: 'description', title, cli, cwd });
+    send(last, { type: 'description', title, cli, cwd, session });
   }
 
   function take(socket, { cols }) {
@@ -73,7 +81,7 @@ function createPanelServer({
     if (!owner || owner.socket !== socket) toFront = [];
     takes += 1;
     last = socket;
-    owner = { socket, cols, id: takes, held: [] };
+    owner = { socket, cols, id: takes, held: [], parked: false };
     named = '';
     tellName();
     onTake({ id: owner.id, cols });
@@ -103,9 +111,18 @@ function createPanelServer({
       return;
     }
     const mine = owner && owner.socket === socket;
-    if (message.type === 'describe') send(socket, { type: 'description', ...describe(), linkAt });
+    if (message.type === 'describe') {
+      send(socket, { type: 'description', ...describe(), linkAt, page: message.url ? pages.of(message.url) : null, pages: pages.recent() });
+    }
     else if (message.type === 'take') take(socket, message);
     else if (message.type === 'yield') { if (mine) giveBack('yield'); }
+    else if (message.type === 'park') {
+      if (!mine) return;
+      owner.parked = true;
+      owner.held = null;
+      if (!toFront) toFront = [];
+    }
+    else if (message.type === 'beside') { if (mine && typeof message.url === 'string') pages.used(message.url, { chosen: message.chosen === true }); }
     else if (message.type === 'input') { if (mine && typeof message.data === 'string') onInput(message.data); }
     else if (message.type === 'comment') {
       if (!mine || typeof message.text !== 'string') return;
@@ -116,7 +133,8 @@ function createPanelServer({
     else if (message.type === 'front') { if (mine && message.state) inFront = message.state; }
     else if (message.type === 'act') { if (mine && Array.isArray(message.args)) onFront(message.name, message.args); }
     else if (message.type === 'used') { if (mine) onUse(); }
-    else if (message.type === 'opened') { if (socket === last && answered) answered(message.ok === true); }
+    else if (message.type === 'opened') { if (socket === asked && answered) answered(message.ok === true); }
+    else if (message.type === 'near') { if (Number.isFinite(message.at)) socket.near = message.at; }
   }
 
   const server = net.createServer((socket) => {
@@ -126,10 +144,8 @@ function createPanelServer({
     socket.on('error', () => {});
     socket.on('close', () => {
       sockets.delete(socket);
-      if (last === socket) {
-        last = null;
-        if (answered) answered(false);
-      }
+      if (last === socket) last = null;
+      if (asked === socket && answered) answered(false);
       if (!owner || owner.socket !== socket) return;
       owner = null;
       handBack('closed');
@@ -154,8 +170,10 @@ function createPanelServer({
   return {
     listen,
     taken: () => !!owner,
+    shown: () => !!owner && !owner.parked,
+    mentioned: pages.mentioned,
     output(data) {
-      if (!owner) return;
+      if (!owner || owner.parked) return;
       if (owner.held) owner.held.push(data);
       else for (const part of parts(data)) send(owner.socket, { type: 'output', data: part });
     },
@@ -163,8 +181,10 @@ function createPanelServer({
     // linkAt tells the panel opened beside it whose terminal to take.
     open(url) {
       linkAt = Date.now();
+      pages.used(url, { chosen: true });
       if (answered) answered(false);
-      if (!last) return Promise.resolve(false);
+      asked = last || [...sockets].filter((one) => one.near).sort((a, b) => b.near - a.near)[0] || null;
+      if (!asked) return Promise.resolve(false);
       return new Promise((resolve) => {
         const timer = setTimeout(() => answered(false), OPEN_MS);
         answered = (ok) => {
@@ -172,7 +192,7 @@ function createPanelServer({
           answered = null;
           resolve(ok);
         };
-        send(last, { type: 'open', url });
+        send(asked, { type: 'open', url });
       });
     },
     // The agent changed a page: the panel beside it, with the terminal or not,
@@ -206,7 +226,7 @@ function createPanelServer({
       for (const chunk of later) this.output(chunk);
     },
     // The terminal changed by more than its output (cleared): copied again.
-    refresh() { if (owner) take(owner.socket, { cols: owner.cols }); },
+    refresh() { if (owner && !owner.parked) take(owner.socket, { cols: owner.cols }); },
     giveBack,
     tellName,
     close() {

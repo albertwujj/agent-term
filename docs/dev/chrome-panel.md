@@ -11,9 +11,22 @@ AgentTerm writes the extension's folder and registers its helper at each start, 
 Every web page that leaves the app goes one way (`openWebPage` in `src/main.js`), whether its link was in the terminal, a document or a page in the viewer. It opens beside the panel, in the tab of that Chrome window that already has the page, or in a new one. A review or an issue counts as one page (`src/panel/page-match.js`: Gerrit, GitHub, GitLab), so a link to a file of a change goes to the change's tab, and a link to the change itself shows the tab as it was left.
 
 - **In the panel**, the extension opens it (`src/chrome-panel/surface.js`).
-- **In the AgentTerm window**, the panel that had this terminal last opens it, if it is still open, and the terminal goes there. Otherwise the default browser gets the link, and a panel opened within two minutes takes the terminal the link was clicked in. If the extension was never seen, the window offers it (`src/panel/offer.js`).
+- **In the AgentTerm window**, a panel opens it, and the terminal goes there. There can be one in every Chrome window: it is the panel that had this terminal last, or else the one whose Chrome window was used last. With no panel open, the default browser gets the link, and a panel opened within two minutes takes the terminal the link was clicked in. If the extension was never seen, the window offers it (`src/panel/offer.js`).
 
 The extension has the `tabs` permission for this: it reads the addresses of the open tabs, and none of what is in them.
+
+## The session of the page in front
+
+A Chrome window has one panel, which stays when the tab changes, and it shows the session the page in front belongs to. When a tab comes to the front, and stays there a moment, the panel asks every AgentTerm window about its address, and each answers for its own session (`src/panel/pages.js`). `src/panel/whose-page.js` picks from the answers:
+
+- **A page is a session's own** if its link was clicked there, if the user chose that session beside it, or if they typed in the session beside it while its address was in the conversation. The session is shown at once. Of several, the one it was made the own of last has it.
+- **A page a session only names** in its conversation is offered, in a row under the terminal. So is one whose session was given back to AgentTerm, since the user has it there.
+- **Any other page** goes with its tab, if a link led on to it from a session's page, in the same tab or into a new one, or if it is where the address of a clicked link led. While it is open, the panel remembers which session each tab was with, at each page, so the way back brings that one.
+- **A page and tab of no session** change nothing. Typing beside a page the conversation does not have makes it nobody's own, or a mail tab would call up whichever session was typed in there.
+
+The pages are kept by the session's id, in `chrome-panel/pages/` in AgentTerm's app data, so they go along when the session resumes in another window.
+
+The session that was shown stays in Chrome when the panel goes to another (`parked` in `server.js`). Its window keeps the panel's grid and goes on reading the output, and has the comments and the picker it had. So the way back is a new copy, with no change of width for the CLI to answer: some 30 ms after the wait, measured on 2026-12-23 with two Claude Code sessions. The helper holds a connection to each of these windows, which is also how a session that is not shown can open a link or have a page refreshed. For hiding idle windows it counts as any window that is not in use ([auto-hide.md](auto-hide.md)).
 
 ## Pages the agent changed
 
@@ -25,7 +38,7 @@ The panel finds the tab in its own Chrome window (`src/chrome-panel/refresh.js`)
 
 ## How it works
 
-`src/panel/` is AgentTerm's side and `src/chrome-panel/` the extension. Chrome starts a helper (`host.js`, native messaging) for each open panel, which connects to a window's local socket (`server.js`). The window's own terminal goes on reading all the output, on the panel's grid, and the panel is a copy of it fed the same output (`page.js`). A click on the session's name at the panel's top (**Give back**, under the pointer) returns the terminal and brings its window forward. When the panel closes or Chrome quits, the helper ends, and the window has its terminal back where it is, without coming forward.
+`src/panel/` is AgentTerm's side and `src/chrome-panel/` the extension. Chrome starts a helper (`host.js`, native messaging) for each open panel, which connects to the local sockets (`server.js`) of the windows whose terminals the panel has. The window's own terminal goes on reading all the output, on the panel's grid, and the panel is a copy of it fed the same output (`page.js`). A click on the session's name at the panel's top (**Give back**, under the pointer) returns the terminal and brings its window forward. When the panel closes or Chrome quits, the helper ends, and the window has its terminal back where it is, without coming forward.
 
 The panel changes the grid's width and never its height. Claude Code answers a change of width by printing its last screen again, which leaves the old copy in the scrollback; `repaint.js` finds that copy by its text and removes it, never leaving less of a text than there was before the change, since output that repeats itself looks like a copy too. On Windows ConPTY prints the screen as well, some 100 ms before the CLI and from another row, so what was removed for one print is put back when the next begins, and looked for again. Measured on 2026-12-21 with Claude Code 2.1.354 (Haiku), between 165 and 45 columns: about 45 repeated lines for each round trip without it, none in ten round trips with it, five of them while it was answering.
 
@@ -39,4 +52,4 @@ What stands in front of the terminal between sessions is the window's own code t
 
 A serialized terminal has no link addresses, so they go with the copy (`links.js`). Neither system lets an app put itself in front of the one in use. On macOS the helper brings Chrome forward; on Windows AgentTerm, in front at the click, lets Chrome come forward, and takes the front back at **Give back** (`win-foreground.js`).
 
-`test/e2e/chrome-panel.mjs`, `chrome-panel-links.mjs`, `chrome-panel-refresh.mjs`, `chrome-panel-comments.mjs` and `chrome-panel-picker.mjs` run the app, the helper and the extension with the installed Chrome, on a profile of its own. They run without windows, so Chrome coming to the front is not covered, and they open the panel's page as a tab. `chrome-panel-surface.mjs` uses Chrome's real side panel, taller than the terminal. None of them covers Windows; what it still has to show is in [stable-pending.md](stable-pending.md).
+`test/e2e/chrome-panel.mjs`, `chrome-panel-links.mjs`, `chrome-panel-refresh.mjs`, `chrome-panel-comments.mjs` and `chrome-panel-picker.mjs` run the app, the helper and the extension with the installed Chrome, on a profile of its own. They run without windows, so Chrome coming to the front is not covered, and they open the panel's page as a tab. `chrome-panel-surface.mjs` uses Chrome's real side panel, taller than the terminal, and `chrome-panel-follow.mjs` uses it over several tabs, with two windows. None of them covers Windows; what it still has to show is in [stable-pending.md](stable-pending.md).
