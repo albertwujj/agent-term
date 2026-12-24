@@ -618,7 +618,7 @@ test('on Windows an app takes the front with an empty input, and lets another ha
   createForeground({ platform: 'darwin', loadKoffi: () => assert.fail('for Windows alone') }).claim();
 });
 
-test('the panel is offered after a web link, until the extension is seen or the offer closed', () => {
+test('after a web link the panel is offered, or said to be closed to who has it, until told not to', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-term-offer-'));
   try {
     const inWindow = () => createPanelOffer({ dir });
@@ -629,9 +629,27 @@ test('the panel is offered after a web link, until the extension is seen or the 
     assert.ok(second.afterLink(), 'left alone, once more in the next');
     second.decline();
     assert.equal(inWindow().afterLink(), null, 'closed, in none');
-    fs.rmSync(path.join(dir, 'offer-closed'));
+    // Who has it is told that it is closed, by the same rule.
     fs.writeFileSync(path.join(dir, SEEN_FILE), '');
-    assert.equal(inWindow().afterLink(), null, 'and none for who has it');
+    const third = inWindow();
+    assert.match(third.afterLink().text, /Shift\+Y/);
+    assert.equal(third.afterLink(), null, 'once in a window');
+    const fourth = createPanelOffer({ dir, platform: 'win32' });
+    assert.match(fourth.afterLink().text, /Press Ctrl\+Shift\+Y/);
+    fourth.decline();
+    assert.equal(inWindow().afterLink(), null, 'closed, in none');
+    // Without Chrome, and then with it.
+    const without = createPanelOffer({ dir: path.join(dir, 'new'), chrome: false });
+    assert.match(without.afterLink().text, /With Google Chrome installed/);
+    without.decline();
+    assert.equal(createPanelOffer({ dir: path.join(dir, 'new'), chrome: false }).afterLink(), null);
+    assert.match(createPanelOffer({ dir: path.join(dir, 'new') }).afterLink().text, /Set it up/);
+    // The extension added while a window is open: both have their turn there.
+    for (const name of ['offer-closed', 'reminder-closed', SEEN_FILE]) fs.rmSync(path.join(dir, name));
+    const both = inWindow();
+    assert.match(both.afterLink().text, /Set it up/);
+    fs.writeFileSync(path.join(dir, SEEN_FILE), '');
+    assert.match(both.afterLink().text, /Shift\+Y/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

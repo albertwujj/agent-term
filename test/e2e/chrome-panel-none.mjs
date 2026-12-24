@@ -1,0 +1,52 @@
+// Someone without Chrome: a link goes to the default browser at once, a notice
+// says what Chrome would add, and nothing is set up for a Chrome.
+//
+// Run after npm run build: node test/e2e/chrome-panel-none.mjs
+
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { launchElectron, CHECKOUT_DIR } from './electron.mjs';
+
+const require = createRequire(import.meta.url);
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'at-no-chrome-')));
+const home = path.join(tmp, 'home'); // which has none
+const userData = path.join(tmp, 'app');
+fs.mkdirSync(home);
+const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), LOCALAPPDATA: home, AGENT_TERM_CHROME_PANEL: '1' };
+delete env.AGENT_TERM_CHROME_HOSTS_DIR;
+
+let app;
+try {
+  app = await launchElectron({
+    executablePath: require('electron'), args: ['--no-sandbox', `--user-data-dir=${userData}`, CHECKOUT_DIR], env, timeout: 45_000,
+  });
+  const page = await app.firstWindow();
+  await page.waitForSelector('.xterm-helper-textarea', { state: 'attached', timeout: 30_000 });
+  await app.evaluate(({ shell }) => {
+    globalThis.handed = [];
+    shell.openExternal = (link) => { globalThis.handed.push(link); return Promise.resolve(); };
+  });
+  await page.waitForSelector('.at-picker-overlay');
+  await page.keyboard.press('Escape'); // the session picker
+  await page.waitForSelector('.at-picker-overlay', { state: 'detached' });
+  const link = 'https://example.com/c/build/+/12345';
+  await page.evaluate((url) => window.pty.openURL(url), link);
+  assert.deepEqual(await app.evaluate(() => globalThis.handed), [link]);
+  const notice = page.locator('.nav-feedback-setup[data-kind="panel"]');
+  await notice.waitFor({ timeout: 5000 });
+  assert.match(await notice.textContent(), /With Google Chrome installed/);
+  if (process.env.AGENT_TERM_SHOTS) await page.screenshot({ path: path.join(process.env.AGENT_TERM_SHOTS, 'panel-none.png') });
+  await notice.locator('button').click();
+  await page.evaluate((url) => window.pty.openURL(url), link);
+  await page.waitForTimeout(500);
+  assert.equal(await notice.count(), 0);
+  assert.deepEqual(fs.readdirSync(path.join(userData, 'chrome-panel')), ['chrome-offer-closed'], 'no extension and no helper');
+  assert.equal(fs.existsSync(path.join(home, 'Library', 'Application Support', 'Google')), false);
+  console.log('PASS chrome panel none: a link opens, and Chrome is mentioned once');
+} finally {
+  if (app) await app.close().catch(() => {});
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
+}

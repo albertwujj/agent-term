@@ -18,7 +18,7 @@ You choose which sites refresh by themselves. A page where you have written some
 
 ## Add the extension to Chrome
 
-AgentTerm comes with the extension, and Chrome loads it from a folder on your computer. You do this once for each Chrome profile:
+This takes Google Chrome, which does not have to be your default browser. AgentTerm comes with the extension, and Chrome loads it from a folder on your computer. You do this once for each Chrome profile:
 
 1. Open `chrome://extensions` and turn on **Developer mode**. It has to stay on.
 2. Click **Load unpacked** and choose this folder:

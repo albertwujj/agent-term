@@ -2,7 +2,7 @@
 
 An AgentTerm window's terminal can move into a side panel of Chrome, beside a page in your own profile with its logins, and back. The shell and the session stay in the AgentTerm window, which has to stay open; the panel is its screen and keyboard meanwhile. [The user's page](../chrome-panel.md) says what it is for and how the extension is loaded.
 
-It is on for whoever has Chrome, unless `"chromePanel": false` is in `~/.agent-term/config.json`. It is the terminal with its scrollback, copy and paste, web links, select and comment, and the session picker. File paths, thread references and search are still the window's.
+It is on for whoever has Chrome, and mentioned to who has not (`src/panel/offer.js`), unless `"chromePanel": false` is in `~/.agent-term/config.json`. It is the terminal with its scrollback, copy and paste, web links, select and comment, and the session picker. File paths, thread references and search are still the window's.
 
 AgentTerm writes the extension's folder and registers its helper at each start, so a relaunch brings the extension along with the app: a panel takes the new code the next time it opens, or, if it is open, the next time it looks for a window. A change to the manifest or the background script needs the extension loaded again, which closes the panel; the panel says so and has the button for it. End-to-end tests run with the panel off (`test/e2e/electron.mjs`), so that they register nothing with your Chrome; those for the panel bring a profile of their own.
 
@@ -11,7 +11,7 @@ AgentTerm writes the extension's folder and registers its helper at each start, 
 Every web page that leaves the app goes one way (`openWebPage` in `src/main.js`), whether its link was in the terminal, a document or a page in the viewer. It opens beside the panel, in the tab of that Chrome window that already has the page, or in a new one. A review or an issue counts as one page (`src/panel/page-match.js`: Gerrit, GitHub, GitLab), so a link to a file of a change goes to the change's tab, and a link to the change itself shows the tab as it was left.
 
 - **In the panel**, the extension opens it (`src/chrome-panel/surface.js`).
-- **In the AgentTerm window**, a panel opens it, and the terminal goes there. There can be one in every Chrome window: it is the panel that had this terminal last, or else the one whose Chrome window was used last. With no panel open, the default browser gets the link, and a panel opened within two minutes takes the terminal the link was clicked in. If the extension was never seen, the window offers it (`src/panel/offer.js`).
+- **In the AgentTerm window**, a panel opens it, and the terminal goes there. There can be one in every Chrome window: it is the panel that had this terminal last, or else the one whose Chrome window was used last. With no panel open, the default browser gets the link, and a panel opened within two minutes takes the terminal the link was clicked in. The window then says that the link could have opened beside it: that this takes Chrome, how to add the extension if it was never seen, or else that the panel is closed. It says each once in a window, until it is closed in one.
 
 The extension has the `tabs` permission for this: it reads the addresses of the open tabs, and none of what is in them.
 

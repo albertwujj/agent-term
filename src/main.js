@@ -417,7 +417,7 @@ function startMainLoopDelayDiagnostics() {
 let mainWindow;
 let ptyProcess;
 let chromePanel = null; // the terminal in a Chrome side panel (src/panel/server.js)
-let panelOffer = null; // to who has not got it (src/panel/offer.js)
+let panelOffer = null; // to who has not got the panel, or has it closed (src/panel/offer.js)
 const foreground = createForeground({ log: (line) => log(line) });
 let userClosed = false;
 // Set once the app is on its way out (a typed exit, the live cap, a logout or
@@ -3399,9 +3399,12 @@ function createPty(cols, rows) {
 // The terminal in a Chrome side panel, where the config asks for it.
 function startChromePanel() {
   const registerIn = process.env.AGENT_TERM_CHROME_HOSTS_DIR || null; // a test's own Chrome
-  if (!CHROME_PANEL || !(registerIn || hasChrome())) return;
+  if (!CHROME_PANEL) return;
+  const dir = path.join(app.getPath('userData'), 'chrome-panel');
+  const chrome = !!registerIn || hasChrome();
+  panelOffer = createPanelOffer({ dir, chrome });
+  if (!chrome) return;
   try {
-    const dir = path.join(app.getPath('userData'), 'chrome-panel');
     const { extension } = setUpPanel({
       dir, srcDir: __dirname, distDir: path.join(__dirname, '..', 'dist'),
       registerIn, log,
@@ -3436,10 +3439,10 @@ function startChromePanel() {
       },
     });
     chromePanel = panel;
-    panelOffer = createPanelOffer({ dir });
     panel.listen().then(() => log('[panel] ready; extension in ' + extension));
   } catch (err) {
     log('[panel] unavailable: ' + (err && err.message));
+    panelOffer = null; // there is nothing to offer
   }
 }
 ipcMain.on('panel-copy', (_event, copy) => {

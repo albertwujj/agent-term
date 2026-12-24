@@ -280,6 +280,16 @@ try {
   await press(page, 'FILE-HEAD');
   await until('handed to the browser', async () => (await handed()).length === 4);
   assert.equal((await handed())[3], file);
+
+  // Which tells that the panel is closed, and is answered by opening it.
+  await offer.waitFor({ timeout: 5000 });
+  assert.match(await offer.textContent(), /Press (Cmd|Ctrl)\+Shift\+Y/);
+  if (shots) await page.screenshot({ path: path.join(shots, 'panel-closed.png') });
+  const again = await context.newPage();
+  await again.goto(`chrome-extension://${id}/panel.html`);
+  await until('the terminal in the new panel', () => again.evaluate(() => !document.body.classList.contains('sheet')));
+  await until('nothing more to tell', async () => (await offer.count()) === 0);
+  assert.equal(fs.existsSync(path.join(panelDir, 'reminder-closed')), false);
   assert.deepEqual(errors, [], 'no exceptions');
   console.log('PASS chrome panel links: from the window and the panel, one tab for each page');
 } finally {
