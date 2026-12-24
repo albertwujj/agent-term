@@ -19,6 +19,15 @@ How the agents there work through this list and report is in [mac-windows-collab
   2. Write a comment on the terminal's text and let it wait. Its bar is under the session's name, nothing is under the prompt, and the text stays where it was.
   3. Have a page updated that has unsent text. Its row is at the top too, and the search bar (`Ctrl+F`) comes below both.
 
+- `5f82664`, a changed page refreshes by itself from the start (#24): the extension has access to every site, and the panel has no refresh to press ([chrome-panel.md](chrome-panel.md#pages-the-agent-changed)).
+
+  By the agent: `node test/e2e/chrome-panel-refresh.mjs`, `node test/e2e/chrome-panel-follow.mjs` and `node test/e2e/chrome-panel-update.mjs`.
+
+  With the user:
+  1. Start AgentTerm on this code, press **Load it** in the panel, and open the panel again. Note whether Chrome asked anything. The panel does not say that pages cannot refresh by themselves.
+  2. Beside a page of a site that was never allowed one by one, have the agent change the page and print its `Page updated:` line. The page refreshes without a press.
+  3. In `chrome://extensions`, under **Details** of AgentTerm, set the site access to **On click**. The panel says at its top that pages cannot refresh by themselves. Press **Allow** there and accept Chrome's question, which no test can: the row goes, and the site access is on all sites again.
+
 ## stable/mac
 
 No entries.
