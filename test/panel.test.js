@@ -78,6 +78,7 @@ async function withServer(run) {
     onOver: (over) => events.push(['over', over]),
     onPress: (press) => events.push(['press', press]),
     onImage: (data) => { events.push(['image', data]); return data === 'good'; },
+    browser: () => session.browser || '',
   });
   await server.listen();
   const file = path.join(dir, 'windows', `${process.pid}.json`);
@@ -786,6 +787,14 @@ test('a link clicked in the window goes to the panel that had its terminal last'
   other.say({ type: 'describe' });
   await until(() => other.heard.length === 1);
   assert.ok(Date.now() - other.heard[0].linkAt < 5000, 'a panel opened now can tell what it was opened for');
+  for (const [browser, here] of [['Microsoft Edge', false], ['Google Chrome', true], ['', false]]) {
+    session.browser = browser;
+    await server.open('https://example.com/a');
+    other.heard.length = 0;
+    other.say({ type: 'describe' });
+    await until(() => other.heard.length === 1);
+    assert.equal(other.heard[0].linkInChrome, here, `and whether its tab is that of the link: ${browser || 'unknown'}`);
+  }
   assert.equal(await server.open('https://example.com/a'), false, 'one that only looked is not asked');
   const panel = join();
   panel.say({ type: 'take', cols: 45 });

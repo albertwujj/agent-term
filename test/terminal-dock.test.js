@@ -139,6 +139,15 @@ async function run() {
     check('a larger text size counts the same screen in fewer columns', of(plan(1600, 12)) === `2:${MIN_COLS}:473` && at(plan(1600, 12)) === 654, of(plan(1600, 12)));
     const kept = planSides({ width: 1288, page: 702, cellWidth: 7.8, chrome: CHROME, fewest: 45 });
     check('a grid that keeps its columns has them all beside the page', kept.cols >= 45 && planSides({ width: 1288, page: 702, cellWidth: 7.8, chrome: CHROME }).cols < 45, kept);
+    // 44 of 9.14 with a classic scrollbar's strips, on 1920 pixels at 175%.
+    const small = (fewest, width = 1098) => planSides({ width, page: 754, cellWidth: 9.14, chrome: 45, strip: 22, fewest });
+    const rowsRoom = (p) => p.side - (45 - 22);
+    check('a small screen has them beside the page too, whole without the scrollbar', small(44) && small(44).sides === 1
+      && rowsRoom(small(44)) >= 44 * 9.14 && small(44).page >= Math.ceil(754 * PAGE_LEAST), small(44));
+    check('and the ends of the rows cut off where even that is too wide, the page at its least', small(54).cols === 54
+      && small(54).page === Math.ceil(754 * PAGE_LEAST) && rowsRoom(small(54)) > MIN_COLS * 9.14, small(54));
+    check('but only where a terminal of its own would be beside it', small(54, 1030) === null && small(MIN_COLS, 1030) === null && small(MIN_COLS, 1031) !== null,
+      [small(54, 1030), small(MIN_COLS, 1030), small(MIN_COLS, 1031)]);
     const wide = planSides({ width: 3000, page: 702, cellWidth: 7.8, chrome: CHROME, fewest: MAX_COLS + 9 });
     check('more of them than a side has by itself', wide.cols === MAX_COLS + 9, wide);
     check('nothing to measure, nothing planned', plan(0) === null && planSides({ width: 1600, page: 702, cellWidth: 0 }) === null);

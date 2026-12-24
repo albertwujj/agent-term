@@ -44,7 +44,7 @@ const OPEN_MS = 2000; // a panel that has not opened the page by then will not
 function createPanelServer({
   dir, platform = process.platform, pid = process.pid, describe, onTake, onInput, onComment, onReturn,
   onFront = () => {}, onMissed = () => {}, onUse = () => {}, onOver = () => {}, onPress = () => {}, onImage = () => false,
-  sessionId = () => null, log = () => {},
+  sessionId = () => null, browser = () => '', log = () => {},
 }) {
   const pages = createPages({ dir: path.join(dir, 'pages'), sessionId, log });
   const token = crypto.randomBytes(24).toString('hex');
@@ -62,6 +62,7 @@ function createPanelServer({
   let asked = null; // the socket of the panel that was sent a page to open
   let answered = null; // called with whether it did
   let linkAt = 0; // when a link was last opened from this window
+  let linkInChrome = false; // and whether Chrome got it, where no panel did
   let named = ''; // what `last` was told this window is
   let waiting = null; // the comments the panel with the terminal has; null until it got the window's
 
@@ -114,7 +115,7 @@ function createPanelServer({
     }
     const mine = owner && owner.socket === socket;
     if (message.type === 'describe') {
-      send(socket, { type: 'description', ...describe(), linkAt, page: message.url ? pages.of(message.url) : null, pages: pages.recent() });
+      send(socket, { type: 'description', ...describe(), linkAt, linkInChrome, page: message.url ? pages.of(message.url) : null, pages: pages.recent() });
     }
     else if (message.type === 'take') take(socket, message);
     else if (message.type === 'yield') { if (mine) giveBack('yield'); }
@@ -186,12 +187,14 @@ function createPanelServer({
       else for (const part of parts(data)) send(owner.socket, { type: 'output', data: part });
     },
     // Whether a panel has it. If not, the page is the caller's to open, and
-    // linkAt tells the panel opened beside it whose terminal to take.
+    // linkAt tells a panel opened soon after whose terminal to take, and
+    // linkInChrome that the tab in front is where the link led.
     open(url) {
       linkAt = Date.now();
       pages.used(url, { chosen: true });
       if (answered) answered(false);
       asked = last || [...sockets].filter((one) => one.near).sort((a, b) => b.near - a.near)[0] || null;
+      linkInChrome = !asked && /chrom/i.test(browser());
       if (!asked) return Promise.resolve(false);
       return new Promise((resolve) => {
         const timer = setTimeout(() => answered(false), OPEN_MS);

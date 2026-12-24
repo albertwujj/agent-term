@@ -331,6 +331,27 @@ try {
   assert.equal(await beta.page.locator('.at-panel-cover').count(), 1, 'the other stays in Chrome');
 
   assert.deepEqual(await inPanel('wrong'), []);
+
+  // A panel opened after a link that the default browser got: the tab in front
+  // is where the link led only if that browser is this one.
+  for (const [browser, whose] of [['Microsoft Edge', 'alpha'], ['Google Chrome', 'beta']]) {
+    await inPanel('sessionStorage.clear()');
+    await tell('Page.navigate', { url: 'about:blank' });
+    await until('both windows have theirs', async () => (await Promise.all([alpha, beta].map(({ page }) => page.locator('.at-panel-cover').count()))).join() === '0,0');
+    await go('mail');
+    await beta.app.evaluate(({ app }, name) => { app.getApplicationNameForProtocol = () => name; globalThis.handed = []; }, browser);
+    await clicking(pageAt(909));
+    await until('the default browser has it', () => beta.app.evaluate(() => globalThis.handed.length === 1));
+    await tell('Page.navigate', { url: `chrome-extension://${id}/panel.html` });
+    await until('the panel again', () => inPanel('!!window.agentTermPanel').catch(() => false));
+    await until('beta, whose link it was', () => shows('beta'));
+    await go('alpha');
+    await until('alpha', () => shows('alpha'));
+    await go('mail');
+    await sleep(900);
+    assert.equal(await title(), whose, `the tab in front after a link in ${browser}`);
+  }
+
   assert.deepEqual(errors, [], 'no exceptions');
   console.log(`PASS chrome panel follow: each session with its page, in ${took.join(', ')} ms from the change of tab`);
 } finally {

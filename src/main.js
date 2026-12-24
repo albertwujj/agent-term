@@ -3412,6 +3412,7 @@ function startChromePanel() {
     const panel = createPanelServer({
       dir,
       log,
+      browser: () => app.getApplicationNameForProtocol('https://'),
       describe: () => ({
         title: firstPrompt || null, cli: detectedCli || null, cwd: sessionCwd || shellStartCwd() || null,
         session: sessionIndex, hue: lockedHue, usedAt: lastInputTime, replaces: replacesAtStart ? replacesAtStart.pid : null,

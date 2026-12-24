@@ -156,7 +156,7 @@ async function showList(windows) {
   if (first && windows.length) {
     const from = windows.reduce((a, b) => ((b.linkAt || 0) > (a.linkAt || 0) ? b : a));
     const linked = Date.now() - (from.linkAt || 0) < LINK_MS;
-    if (linked) withTab(inFront.tab, from); // whose address may have led on, as one that signs in
+    if (linked && from.linkInChrome) withTab(inFront.tab, from); // whose address may have led on, as one that signs in
     if (windows.length === 1 || linked) { take(from); return; }
   }
   looking = setTimeout(list, LOOK_MS);

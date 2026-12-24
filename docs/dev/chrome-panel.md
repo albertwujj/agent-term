@@ -19,7 +19,7 @@ The extension has the `tabs` permission for this: it reads the addresses of the 
 
 A path, a line of code, a symbol or a thread reference in the panel does what it does in the window, because the window does it: it has the same text, the session's folders and the viewers. The panel asks it what is under a pointer at rest, to underline it, and passes a click on (`src/panel/spot.js` says where, by the row's place from the end and its text). So a new kind of target in `renderer.js` works in the panel as it is.
 
-What opens in the window's own viewers brings the window forward, and so does a choice between several files. The terminal stays in Chrome, and beside a document in the window it is shown at the panel's width. What goes to the IDE or the system leaves the window where it is, and what the window has to say about it is said in the panel too.
+What opens in the window's own viewers brings the window forward, and so does a choice between several files. The terminal stays in Chrome, and beside a document in the window it is shown at the panel's width. Where a small screen has no room for all of that, it goes without its scrollbar, and then without the ends of its rows (`planSides` in `src/terminal-dock.js`). What goes to the IDE or the system leaves the window where it is, and what the window has to say about it is said in the panel too.
 
 An image pasted in the panel goes to the window, which saves it and types its path, as for one pasted there. Search is the window's own code (`src/search.js`), over the panel's copy of the text.
 
@@ -29,7 +29,7 @@ A Chrome window has one panel, which stays when the tab changes, and it shows th
 
 - **A page is a session's own** if its link was clicked there, if the user chose that session beside it, or if they typed in the session beside it while its address was in the conversation. The session is shown at once. Of several, the one it was made the own of last has it.
 - **A page a session only names** in its conversation is offered, in a row under the terminal. So is one whose session was given back to AgentTerm, since the user has it there.
-- **Any other page** goes with its tab, if a link led on to it from a session's page, in the same tab or into a new one, or if it is where the address of a clicked link led. While it is open, the panel remembers which session each tab was with, at each page, so the way back brings that one.
+- **Any other page** goes with its tab, if a link led on to it from a session's page, in the same tab or into a new one, or if it is where the address of a clicked link led. A link that no panel took went to the default browser, so the tab in front of a panel opened soon after counts as that only where Chrome is the default. While it is open, the panel remembers which session each tab was with, at each page, so the way back brings that one.
 - **A page and tab of no session** change nothing. Typing beside a page the conversation does not have makes it nobody's own, or a mail tab would call up whichever session was typed in there.
 
 The pages are kept by the session's id, in `chrome-panel/pages/` in AgentTerm's app data, so they go along when the session resumes in another window.
