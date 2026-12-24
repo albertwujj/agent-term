@@ -26,6 +26,7 @@ const {
 } = require('./terminal-selection');
 const { createPausePill, createTerminalComments } = require('./terminal-comments');
 const { createPicker } = require('./sessions-picker');
+const { keepConptyScreen } = require('./conpty-screen');
 const { createViewerSelector } = require('./viewer-selector');
 const { isBandFilePath } = require('./band-viewable');
 const { FILE_EXTENSION_NAMES } = require('./file-extensions');
@@ -1396,6 +1397,7 @@ terminal.loadAddon(fitAddon);
 
 const container = document.getElementById('terminal');
 terminal.open(container);
+if (window.pty.platform === 'win32') keepConptyScreen(terminal, () => !currentCli);
 const screenElement = document.querySelector('.xterm-screen');
 
 // WebGL atlas corruption (yellow garbage chars mid-text) is a long-tail
