@@ -43,7 +43,8 @@ async function until(what, check, ms = 15_000) {
 }
 
 // A page as Gerrit's are: its boxes are in a shadow root, one of them filled by
-// the site with a draft that is saved.
+// the site with a draft that is saved, and beside icons, which an extension may
+// not look into.
 const asked = [];
 const site = http.createServer((request, response) => {
   if (request.url === '/favicon.ico') { response.statusCode = 404; response.end(); return; }
@@ -51,7 +52,7 @@ const site = http.createServer((request, response) => {
   response.setHeader('content-type', 'text/html');
   response.end(`<title>Change 12345: Fix login</title><div id="host"></div><script>
     const root = document.getElementById('host').attachShadow({ mode: 'open' });
-    root.innerHTML = '<textarea id="saved"></textarea><textarea id="reply"></textarea>';
+    root.innerHTML = '<svg width="9" height="9"><rect width="9" height="9"/></svg><textarea id="saved"></textarea><textarea id="reply"></textarea>';
     root.getElementById('saved').value = 'a draft that is saved';
   </script>`);
 });

@@ -50,7 +50,8 @@ export function createRefresh({ row, accessRow }) {
     const target = { tabId, allFrames: true };
     await chrome.scripting.executeScript({ target, files: ['typing.js'] }); // for a page older than the extension
     const answers = await chrome.scripting.executeScript({ target, func: () => globalThis.agentTermTyping() });
-    return answers.some(({ result }) => result);
+    if (answers.some(({ result }) => result === true)) return true;
+    return answers.every(({ result }) => result === false) ? false : null; // one that failed does not say
   }
 
   async function refresh(tabId) {

@@ -22,6 +22,7 @@
   function* boxes(root) {
     for (const element of root.querySelectorAll('*')) {
       if (element.localName === 'textarea' || element.hasAttribute('contenteditable')) yield element;
+      if (!(element instanceof HTMLElement)) continue; // an icon's, which Chrome refuses to look into
       const inside = chrome.dom.openOrClosedShadowRoot(element);
       if (inside) yield* boxes(inside);
     }
