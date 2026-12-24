@@ -28,6 +28,7 @@ dom.window.Range.prototype.getBoundingClientRect = dom.window.Range.prototype.ge
   || (() => ({ width: 10, height: 10, left: 0, right: 10, top: 0, bottom: 10 }));
 
 const { createMarkdownViewer } = require('../src/markdown-viewer');
+const { applyDrafts } = require('../src/thread-drafts');
 
 const FIXTURE = [
   '# Heading Words Here',
@@ -56,12 +57,18 @@ const store = {
 };
 
 const noop = () => {};
+const copy = (x) => JSON.parse(JSON.stringify(x));
 const viewer = createMarkdownViewer({
   readMarkdownFile: async () => ({ success: true, path: '/fake/doc.md', content: FIXTURE, mtimeMs: 1, size: FIXTURE.length }),
   statMarkdownFile: async () => ({ success: true, mtimeMs: 1, size: FIXTURE.length }),
+  // As main keeps them: the page draws again from the store at its next poll.
+  syncMarkdownDrafts: async ({ docPath, ...changes }) => {
+    const { ids } = applyDrafts(store, [], changes, { anchor: (a) => a, fields: { title: '' } });
+    return { success: true, ids, data: copy(store) };
+  },
   submitMarkdownThreads: async () => ({ success: true, data: store }),
   preflightMarkdownRunbook: async () => ({ runbook: '/fake/agent-threads/md/user-intent.md' }),
-  readMarkdownThreads: async () => ({ success: true, data: store }),
+  readMarkdownThreads: async () => ({ success: true, data: copy(store) }),
   addMarkdownThreadMessage: async () => ({ success: true, data: store }),
   writeMarkdownFile: async () => ({ success: true, path: '/fake/doc.md', mtimeMs: 1, size: 0 }),
   showToast: noop,

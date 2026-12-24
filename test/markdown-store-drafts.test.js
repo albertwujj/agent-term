@@ -186,7 +186,7 @@ async function restAway(heading = 'Plan') {
 }
 async function openReplyOn(id) {
   const row = () => primary().querySelector(`[data-md-keep-key="thread:${id}"]`);
-  if (row() && row().classList.contains('md-thread-resolved-line')) {
+  if (row() && row().matches('.md-thread-resolved-line, .md-thread-waiting-line')) {
     click(row());
     await sleep(20);
   }
@@ -417,6 +417,25 @@ async function run() {
   check('and keeps the words on the page', queuedMarks().some((t) => t.includes('kept through')), queuedMarks());
   await sleep(POLL);
   check('the next poll writes them again', draftBodies().includes('kept through a failed write'), draftBodies());
+
+  // The same for a reply's words, and for a saved comment's new ones.
+  failNextSync = true;
+  await openReplyOn('t-asked');
+  typeInto(find('.md-thread-reply textarea'), 'a reply kept through one too');
+  await restAway();
+  await sleep(POLL);
+  check('a reply a failed write left out stays in its card', !!draftRow() && draftRow().textContent.includes('kept through one too'),
+    draftRow() && draftRow().textContent);
+  check('and is written again', replyDraft() && replyDraft().body === 'a reply kept through one too', replyDraft());
+  failNextSync = true;
+  click(findAll('.md-queued-comment-mark').find((m) => m.textContent.includes('kept through a failed write')));
+  await sleep(20);
+  typeInto(find('.md-comment-card textarea'), 'reworded through a failed write');
+  await restAway();
+  await sleep(POLL);
+  check('new words on a saved comment stay too', queuedMarks().some((m) => m.includes('reworded through')), queuedMarks());
+  check('and take the old ones\' place in the store', draftBodies().includes('reworded through a failed write')
+    && !draftBodies().includes('kept through a failed write'), draftBodies());
 
   // A poll's read that a draft write crossed is old news: it lacks the draft
   // just written, and must not draw the page without it.

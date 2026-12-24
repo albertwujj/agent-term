@@ -6029,16 +6029,18 @@ function createMarkdownViewer({
   async function writeDrafts(ask) {
     draftWriting = true;
     draftWrites += 1;
-    let result = null;
+    let result; // null when there was nothing to write
     try {
       result = await writeDraftsNow(ask);
+    } catch (error) {
+      result = { success: false, error: error && error.message };
     } finally {
       draftWriting = false;
     }
-    if (result && result.success) {
+    if (!result || result.success) {
       ask.ctx.failed = false;
-      if (ask.ctx === state.draftCtx) reconcileDrafts(result.data);
-    } else if (result && !result.success) {
+      if (result && ask.ctx === state.draftCtx) reconcileDrafts(result.data);
+    } else {
       // Said once, until a write goes through again; each poll writes again.
       if (!ask.ctx.failed && typeof showToast === 'function') {
         showToast(`Could not keep your unsent words: ${result.error || 'the store could not be written'}`);
@@ -6120,13 +6122,14 @@ function createMarkdownViewer({
   function reconcileDrafts(stored) {
     const ctx = state.draftCtx;
     if (!stored || !draftsAtRest()) return;
-    const page = draftIndexOfPage();
-    // A record the store does not hold yet is never drawn over: after a
-    // failed write it is written again, and otherwise it waits.
-    if (page.unbound) {
-      if (ctx.failed) syncDrafts();
+    // After a failed write the page's words are the newer ones, new or
+    // reworded, a comment's or a reply's: written again, never drawn over.
+    if (ctx.failed) {
+      syncDrafts();
       return;
     }
+    const page = draftIndexOfPage();
+    if (page.unbound) return; // one the store does not hold yet waits
     const sig = draftIndexOfStore(stored);
     // Once for a store that reads one way: a draft the page draws in its own
     // words (a selection quoted anew) must not redraw at every poll.
