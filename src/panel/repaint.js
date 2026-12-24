@@ -172,6 +172,14 @@ function cutRow(terminal, row, keep) {
   return { line, was };
 }
 
+// xterm's scrollbar keeps a height and a place of its own, and hears of a scroll
+// and a resize only. Where it is not told, the wheel moves the bar alone until it
+// is down to the rows there are.
+function tellScrollbar(terminal) {
+  const viewport = terminal._core._viewport; // none before the terminal is on a page
+  if (viewport) viewport._sync();
+}
+
 // Takes rows out of the scrollback, and the end of the row above them. The buffer
 // tells its markers, so what is kept by one (a comment, a reference) stays with
 // its row. Gives what it took, for putBack, or null.
@@ -185,6 +193,7 @@ function dropRows(terminal, { from, to, keep }) {
   if (count) buffer.lines.splice(from, count);
   buffer.ybase -= count;
   buffer.ydisp = Math.max(0, Math.min(buffer.ybase, buffer.ydisp - (buffer.ydisp >= from ? count : 0)));
+  tellScrollbar(terminal);
   return { lines, cut };
 }
 
@@ -198,6 +207,7 @@ function putBack(terminal, at, drops, before) {
   buffer.lines.splice(at, 0, ...lines);
   buffer.ybase += lines.length;
   if (buffer.ydisp >= at) buffer.ydisp += lines.length;
+  tellScrollbar(terminal);
   if (first) { before.base.dispose(); before.base = markRow(terminal, at); }
 }
 

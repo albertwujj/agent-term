@@ -3,7 +3,7 @@
 // Ten times over it is taken and given back, and nothing is lost: every line
 // printed is in the panel once, though the CLI prints its screen again at each
 // change of width, every key typed there reaches the CLI once, and the panel
-// is what the window's own terminal is.
+// is what the window's own terminal is. Given back, the window scrolls at once.
 //
 // Chrome runs on a profile of its own, and its helper is registered in that
 // profile. The panel's page is opened as a tab, as wide as a side panel: Chrome
@@ -131,6 +131,14 @@ try {
   await until('the window\'s width again', async () => (await homeCols()) === wide);
   await sleep(300);
   if (shots) await page.screenshot({ path: path.join(shots, 'window-after.png') });
+  // The scrollbar knows of the rows that were taken out: the wheel's first notch
+  // moves the text.
+  const atEnd = await rowsOf(page);
+  const { width, height } = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  await page.mouse.move(width / 2, height / 2);
+  await page.mouse.wheel(0, -100);
+  await sleep(400);
+  assert.notDeepEqual(await rowsOf(page), atEnd, 'the window scrolls at once');
   await panel.click('text=Bring it here');
   await until('taken again', inPanel);
   await sleep(400);
