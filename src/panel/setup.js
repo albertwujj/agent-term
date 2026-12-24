@@ -77,8 +77,8 @@ function setUpPanel({
   const helper = fs.readFileSync(path.join(built, 'host.js'), 'utf8');
   const manifest = JSON.parse(files['manifest.json']);
   const icons = ICONS.map((name) => [name, fs.readFileSync(path.join(written, 'icons', name))]);
-  const page = buildOf([files['panel.html'], files['panel.js'], files['panel.css'], files['typing.js'], helper]);
-  manifest.version_name = `${manifest.version} (${buildOf([files['manifest.json'], files['background.js'], ...icons.map(([, image]) => image)])})`;
+  const page = buildOf([files['panel.html'], files['panel.js'], files['panel.css'], helper]);
+  manifest.version_name = `${manifest.version} (${buildOf([files['manifest.json'], files['background.js'], files['typing.js'], ...icons.map(([, image]) => image)])})`;
   files['manifest.json'] = JSON.stringify(manifest, null, 2) + '\n';
   files['panel.html'] = files['panel.html'].replace('<meta name="build" content="">', `<meta name="build" content="${page}">`);
 

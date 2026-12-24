@@ -331,7 +331,7 @@ async function openFor(url, id) {
   if (!live || shown.id !== id) take(known.get(id) || { id });
 }
 
-const pageUpdated = createRefresh({ row: createRow(byId('updated')) });
+const pageUpdated = createRefresh({ row: createRow(byId('updated')), accessRow: createRow(byId('access')) });
 
 // ---- the helper ----
 

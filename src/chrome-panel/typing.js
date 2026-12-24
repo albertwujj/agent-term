@@ -1,6 +1,6 @@
-// Runs in the pages of a site the user has chosen to have refreshed
-// (refresh.js), and says whether one holds text the user typed and has not sent:
-// loading the page again would lose it. Nothing of the text leaves the page.
+// Runs in every web page, from its start, and says when asked (refresh.js)
+// whether the page holds text the user typed and has not sent: loading it again
+// would lose that. Nothing of the text leaves the page.
 //
 // It goes by what was typed since the page loaded and is still in its box. A
 // draft that is saved, or a box the site filled itself, is not the user's to

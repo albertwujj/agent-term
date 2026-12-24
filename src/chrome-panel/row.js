@@ -13,7 +13,7 @@ export function createRow(row) {
   return {
     hide,
     // buttons: [label, onPress] each. onClose: the ✕ was pressed.
-    show(text, { note = '', buttons, onClose = () => {} }) {
+    show(text, { note = '', buttons = [], onClose = () => {} }) {
       const said = document.createElement('span');
       said.textContent = text;
       said.title = text;

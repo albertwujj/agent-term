@@ -12,9 +12,22 @@
     "tabs",
     "scripting"
   ],
-  "optional_host_permissions": [
+  "host_permissions": [
     "http://*/*",
     "https://*/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "typing.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true
+    }
   ],
   "side_panel": {
     "default_path": "panel.html"

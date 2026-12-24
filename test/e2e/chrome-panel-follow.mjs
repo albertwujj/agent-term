@@ -266,8 +266,9 @@ try {
   // A page the session that is not shown has changed.
   await go('alpha');
   await until('alpha', () => shows('alpha'));
+  await tabs.beta.evaluate(() => { window.before = true; });
   say('beta', `Page updated: ${url.beta}`);
-  await until('told', () => inPanel(`document.getElementById('updated').textContent.startsWith('Updated: Change 202')`));
+  await until('its page loaded again', () => tabs.beta.evaluate(() => document.readyState === 'complete' && !window.before).catch(() => false));
   assert.equal(await title(), 'alpha');
 
   // Links in the page. 606 and 707 are in no conversation.

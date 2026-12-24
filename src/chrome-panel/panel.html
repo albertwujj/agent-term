@@ -33,13 +33,14 @@
        and the text, which stands on it, stays where it is under a row that comes.
        What else is at the top goes below them (--at-front-top, panel.js). */
     #rows { flex: none; }
-    .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 5px 4px 5px 10px;
+    .row { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 5px 36px 5px 10px;
       border-bottom: 1px solid #2a2c30; color: #e8eaed; }
     .row[hidden], body.sheet #whose { display: none; }
     .row span { flex: 1 1 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .row small { flex: 1 1 100%; color: #9aa0a6; }
+    .row.warn { background: #241d0f; box-shadow: inset 3px 0 0 #d9a441; }
     .row button { border-color: #3c4043; }
-    .row button:last-child { margin-left: auto; border-color: transparent; color: #9aa0a6; }
+    .row button:last-child { position: absolute; top: 2px; right: 4px; border-color: transparent; color: #9aa0a6; }
     #room { position: relative; flex: 1; min-height: 0; overflow: hidden; margin: calc(4px + var(--at-launcher-height, 0px)) 0 4px 8px; }
     #grid { position: absolute; left: 0; right: 0; }
     #above { position: absolute; left: 0; right: 0; white-space: pre; overflow: hidden; cursor: text;
@@ -81,6 +82,7 @@
   <div id="rows">
     <div id="whose" class="row" hidden></div>
     <div id="updated" class="row" hidden></div>
+    <div id="access" class="row warn" hidden></div>
     <div id="said" class="row" hidden></div>
   </div>
   <div id="room"><div id="above"></div><div id="grid"></div><div id="sheet"></div></div>

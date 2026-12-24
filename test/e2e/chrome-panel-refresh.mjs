@@ -1,12 +1,12 @@
 // The agent prints that it changed a page, and the tab that has the page is
 // loaded again where it is, behind whatever tab is in front. Text the user typed
-// there and has not sent holds it, and so does a site not allowed yet: the panel
-// then has a row with the refresh to press. A page only mentioned, and the line
-// drawn again by the CLI, do nothing.
+// there and has not sent leaves it to the user, and a row of the panel says so.
+// Another says that Chrome does not give the access this takes. A page only
+// mentioned, and the line drawn again by the CLI, do nothing.
 //
 // Chrome and the panel are run as in chrome-panel-links.mjs. Chrome's own
-// question for a site cannot be answered from here, so 127.0.0.1 is allowed by
-// the manifest of the copy this test loads, and localhost is the site that is not.
+// question for the access cannot be answered from here: it is given back in
+// the settings.
 // Run after npm run build: node test/e2e/chrome-panel-refresh.mjs
 
 import assert from 'node:assert/strict';
@@ -116,24 +116,20 @@ try {
   await until('the CLI', () => page.evaluate(() => /READY/.test(document.querySelector('.xterm-rows').textContent)));
 
   const extension = path.join(userData, 'chrome-panel', 'extension');
-  const manifestFile = path.join(extension, 'manifest.json');
-  const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
-  fs.writeFileSync(manifestFile, JSON.stringify({ ...manifest, host_permissions: ['http://127.0.0.1/*'] }));
   context = await chromium.launchPersistentContext(profile, {
     executablePath: CHROME, headless: !process.env.AGENT_TERM_E2E_WINDOW, viewport: { width: 380, height: 700 },
     ignoreDefaultArgs: ['--disable-extensions'], args: ['--enable-unsafe-extension-debugging'],
   });
   const cdp = await context.browser().newBrowserCDPSession();
-  const { id } = await cdp.send('Extensions.loadUnpacked', { path: extension });
-  const before = await context.newPage(); // open before the panel ever was
+  const before = await context.newPage(); // open before the extension was there
   await before.goto(early);
+  const { id } = await cdp.send('Extensions.loadUnpacked', { path: extension });
   const panel = await context.newPage();
   panel.on('pageerror', (error) => errors.push(`panel: ${error.message}`));
   panel.on('console', (message) => { if (message.text().startsWith('[refresh]')) errors.push(message.text()); });
   await panel.goto(`chrome-extension://${id}/panel.html`);
   const inPanel = () => panel.evaluate(() => !document.body.classList.contains('sheet'));
   await until('the terminal in the panel', inPanel);
-  await until('the pages watched', () => panel.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).length === 1));
 
   const review = await context.newPage();
   await review.goto(change);
@@ -174,7 +170,7 @@ try {
   await key('a');
   await row.waitFor({ timeout: 8000 });
   assert.match(await row.innerText(), /Change 12345[\s\S]*not sent/);
-  assert.deepEqual(await row.locator('button').allInnerTexts(), ['Refresh', '✕']);
+  assert.deepEqual(await row.locator('button').allInnerTexts(), ['✕'], 'the browser has the refresh');
   // Over the terminal, whose text stays where it was.
   const [over, now] = [await row.boundingBox(), await place()];
   assert.ok(over.y + over.height <= now.room.y && now.room.y > calm.room.y, JSON.stringify([over, calm, now]));
@@ -192,23 +188,57 @@ try {
   await row.waitFor({ timeout: 8000 });
   assert.match(await row.innerText(), /not sent/);
   assert.equal(loads(early), 1);
-  await row.getByText('Refresh', { exact: true }).click();
-  await until('loaded again by the press', () => loads(early) === 2);
+  await before.reload();
+  await until('the row gone with the user\'s own refresh', async () => !(await row.isVisible()));
+  assert.equal(loads(early), 2);
   await key('e');
   await until('and by itself from then on', () => loads(early) === 3);
 
-  // A site not allowed.
+  // The access taken away in Chrome's settings, which is said at once.
+  const settings = await context.newPage();
+  await settings.goto('chrome://extensions');
+  const access = (hostAccess) => settings.evaluate(([extensionId, how]) => chrome.developerPrivate.updateExtensionConfiguration({ extensionId, hostAccess: how }), [id, hostAccess]);
+  const warning = panel.locator('#access');
+  assert.equal(await warning.isVisible(), false, 'nothing to say while Chrome gives it');
+  await panel.evaluate(() => { chrome.permissions.request = async (what) => { window.wanted = what; return false; }; });
+  const everySite = { origins: ['http://*/*', 'https://*/*'] };
+  await access('ON_CLICK');
+  await panel.bringToFront();
+  await warning.waitFor({ timeout: 8000 });
+  assert.match(await warning.innerText(), /cannot refresh by themselves/);
+  if (shots) await panel.screenshot({ path: path.join(shots, 'panel-access.png') });
+  await warning.getByText('Allow').click();
+  assert.deepEqual(await panel.evaluate(() => window.wanted), everySite);
+  await panel.evaluate(() => { window.wanted = null; });
+  // A page that was updated meanwhile says it instead.
   await key('o');
   await row.waitFor({ timeout: 8000 });
+  assert.equal(await warning.isVisible(), false);
   assert.equal(loads(other), 1);
-  assert.deepEqual(await row.locator('button').allInnerTexts(), ['Refresh', 'Always refresh this site', '✕']);
+  assert.deepEqual(await row.locator('button').allInnerTexts(), ['Allow', '✕']);
   if (shots) await panel.screenshot({ path: path.join(shots, 'panel-updated.png') });
-  await panel.evaluate(() => { chrome.permissions.request = async (what) => { window.wanted = what; return false; }; });
-  await row.getByText('Always refresh this site').click();
-  assert.deepEqual(await panel.evaluate(() => window.wanted), { origins: ['http://localhost/*'] });
-  await row.getByText('Refresh', { exact: true }).click();
-  await until('loaded again by the press', () => loads(other) === 2);
+  await row.getByText('Allow').click();
+  assert.deepEqual(await panel.evaluate(() => window.wanted), everySite);
+  await row.getByText('✕').click();
+  await access('ON_ALL_SITES');
+  await key('o');
+  await until('loaded again with the access back', () => loads(other) === 2);
   assert.equal(await row.isVisible(), false);
+  // Closed, it is not said again, until the access was there once more.
+  const taken = async (shows) => {
+    await access('ON_CLICK');
+    await panel.bringToFront();
+    await sleep(700);
+    assert.equal(await warning.isVisible(), shows);
+  };
+  await taken(true);
+  await warning.getByText('✕').click();
+  assert.equal(await panel.evaluate(() => !!localStorage.getItem('access-closed')), true);
+  await access('ON_ALL_SITES');
+  await until('the answer forgotten', () => panel.evaluate(() => !localStorage.getItem('access-closed')));
+  await taken(true);
+  await access('ON_ALL_SITES');
+  await until('the row gone with the access', async () => !(await warning.isVisible()));
 
   // With the terminal given back and the panel still open.
   await panel.click('#yield');
@@ -219,7 +249,7 @@ try {
   await until('loaded again from the window', () => loads(change) === 4);
 
   assert.deepEqual(errors, [], 'no exceptions');
-  console.log('PASS chrome panel refresh: loaded again in place, held by unsent text and by a site not allowed');
+  console.log('PASS chrome panel refresh: loaded again in place, left to the user with unsent text there, and the missing access said');
 } finally {
   if (context) await context.close().catch(() => {});
   if (app) await app.close().catch(() => {});

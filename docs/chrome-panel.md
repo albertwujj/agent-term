@@ -14,7 +14,7 @@ When your agent comments on the review beside it, the page can refresh by itself
 
 > After you change a web page I may have open, such as posting a comment or a draft comment on a review, print `Page updated: <url>` on a line of its own, with the page's full address.
 
-You choose which sites refresh by themselves. A page where you have written something and not sent it waits for you.
+A page where you have written something and not sent it is left for you to refresh.
 
 ## Add the extension to Chrome
 
@@ -28,6 +28,8 @@ This takes Google Chrome, which does not have to be your default browser. AgentT
 
 Chrome lets only you open a side panel, so you press that key once in each Chrome window. Leave the panel open after that, and links find it.
 
-The extension updates along with AgentTerm. It can see the addresses of your open tabs, which is how it finds a page you already have open. It looks into a page only on the sites you let it refresh, to see whether you are in the middle of writing there.
+The extension updates along with AgentTerm. It can see the addresses of your open tabs, which is how it finds a page you already have open.
+
+Adding it gives it access to read and change every site you visit, and Chrome does not ask you about that. It uses the access to refresh a page your agent changed, after a check that you are not in the middle of writing there. What you write stays in the page. If you turn the access off under the extension's **Details** in Chrome, everything else in the panel works, and you refresh those pages yourself.
 
 To leave Chrome alone altogether, add `"chromePanel": false` to `~/.agent-term/config.json`. On Windows that file is in your WSL home.
