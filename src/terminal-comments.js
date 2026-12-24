@@ -7,7 +7,8 @@
 const { createComposer, toPromptAction, isPasteCommentShortcut } = require('./comment-ui');
 const { buildTerminalCommentBatchMessage, buildTerminalCommentMessage } = require('./terminal-annotations');
 const { createTerminalMarks } = require('./terminal-marks');
-const { getSelectionEndColumn, getSelectionEndRow, selectionCommentContext } = require('./terminal-selection');
+const { describePassage, findPassage, readBuffer } = require('./terminal-passage');
+const { getSelectionEndColumn, getSelectionEndRow, passageCommentContext, selectionCommentContext } = require('./terminal-selection');
 
 function ensureStyles() {
   if (document.getElementById('terminal-comment-style')) return;
@@ -125,6 +126,9 @@ function ensureStyles() {
       user-select: none;
       box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
       -webkit-app-region: no-drag;
+      box-sizing: border-box;
+      width: max-content; /* or it is as wide as half the page */
+      max-width: calc(100vw - 16px);
     }
     .terminal-output-frozen-pill:hover {
       background: rgba(48, 49, 52, 0.98);
@@ -147,7 +151,7 @@ function ensureStyles() {
 }
 
 // The word that output is held, and a way to let it go.
-function createPausePill(onResume) {
+function createPausePill(onResume, how = 'right-click or Esc') {
   let pill = null;
   return {
     show() {
@@ -155,7 +159,7 @@ function createPausePill(onResume) {
       ensureStyles();
       pill = document.createElement('div');
       pill.className = 'terminal-output-frozen-pill';
-      pill.textContent = '❄ Output paused — right-click or Esc to resume';
+      pill.textContent = `❄ Output paused — ${how} to resume`;
       pill.title = 'Resume live output';
       pill.addEventListener('mousedown', (e) => e.stopPropagation());
       pill.addEventListener('click', (e) => { e.stopPropagation(); onResume(); });
@@ -206,12 +210,15 @@ function makeBubbleDraggable(bubble, handle) {
 //   top()            nothing is put above this
 //   beside()         the terminal is beside a view that has the bar for its
 //                    comments: none is shown here
+//   drawsMore()      more of the buffer is on the screen than the terminal's own
+//                    rows: a passage that is shown stays where the reader has it
 //   blocked()        something is over the terminal, and takes the keys
 //   raise(el)        over whatever is over the page
 //   holdForWriting() output waits while a comment is written, if any comes
 //   release(why)     and goes on
 //   engaged()        the reader is at it: a hold that would end by itself goes on
-//   changed()        what waits, or its marks, are others now
+//   changed()        what waits is something else now
+//   marksChanged()   a mark has come or gone
 //   send(text, { toPrompt })  a promise of { success, error }
 //   sendWithOthers({ toPrompt })  a promise of whether it is dealt with: what
 //                    waits in the view beside goes in the one message
@@ -321,7 +328,7 @@ function createTerminalComments(host) {
       document.body.appendChild(hint);
       host.raise(hint);
     }
-    placeHint(context.selection);
+    placeHint(context.visualRange);
   }
 
   function scheduleHint() {
@@ -451,7 +458,7 @@ function createTerminalComments(host) {
 
   function next() {
     // Repeated clicks save the editor being left before choosing the next note.
-    if (!setAside() && writing) close({ focus: false, restore: writing.queueMode });
+    if (!setAside()) close({ focus: false, restore: true });
 
     const ordered = queued
       .filter((c) => Number.isFinite(c.targetRow))
@@ -462,12 +469,96 @@ function createTerminalComments(host) {
     lastRevealed = target.id;
     // Centred, like a search hit: the comment is usually about the lines around
     // its anchor, so landing it at the viewport edge would hide the context.
-    // Beside a view's document two sides of the buffer are on the screen, and
-    // a passage that is already shown stays where the reader has it.
-    if (!(host.beside() && host.rowBox(target.targetRow))) {
+    if (!target.lost && !(host.drawsMore() && host.rowBox(target.targetRow))) {
       terminal.scrollToLine(Math.max(0, target.targetRow - Math.floor(terminal.rows / 2)));
     }
     edit(target);
+  }
+
+  // ---- in another terminal ----
+
+  // Its place in the text. Kept from when it was first asked for, but for `now`,
+  // which has it from where its mark is: more may have been said below since.
+  function placeOf(about, highlight, read, now) {
+    const marked = highlight ? highlight.row() : -1;
+    if (!about.place || (now && marked >= 0)) {
+      about.place = describePassage(terminal, { text: about.selectedText, row: marked >= 0 ? marked : about.targetRow }, read());
+    }
+  }
+  // The buffer is read once, and only if it has to be.
+  const reading = () => { let read = null; return () => (read = read || readBuffer(terminal.buffer.active)); };
+
+  const told = ({ comment, selectedText, place }) => ({ comment, selectedText, place });
+  const byAge = (a, b) => a.createdAt - b.createdAt;
+
+  // What waits, to be told to another process.
+  function say() {
+    const read = reading();
+    if (writing) placeOf(writing.context, writing.highlight, read);
+    for (const one of queued) placeOf(one, one.highlight, read);
+    return pending().sort(byAge).map(told);
+  }
+
+  // What a comment is about, by its place. Where that is not in this terminal
+  // (cleared, or laid out as something else at this width) it is about its words
+  // alone, on rows far from any other's, so no two passages are taken for one.
+  function aboutPlace({ selectedText, place }, read) {
+    const range = findPassage(terminal, place, read());
+    if (range) return { ...passageCommentContext(terminal, selectedText, range), place, lost: false };
+    const lines = String(selectedText).split(/\r?\n/);
+    const row = -100000 * ++ids;
+    return {
+      kind: 'selection',
+      selectedText,
+      selection: { start: { row, column: 0 }, end: { row: row + lines.length - 1, column: lines[lines.length - 1].length } },
+      contextLines: lines.map((text, i) => ({ row: row + i, endRow: row + i, text })),
+      targetRow: row,
+      visualRange: null,
+      place,
+      lost: true,
+    };
+  }
+
+  // All that waits goes to another terminal, but what is too long to be sent.
+  function give(most = 100000) {
+    if (!setAside()) close({ focus: false, restore: true });
+    disarm();
+    const read = reading();
+    const given = [];
+    for (const one of [...queued].sort(byAge)) {
+      placeOf(one, one.highlight, read, true);
+      if (JSON.stringify(told(one)).length > most) continue;
+      queued.splice(queued.indexOf(one), 1);
+      dispose(one);
+      given.push(told(one));
+    }
+    syncBar();
+    return given;
+  }
+
+  // And comes from one.
+  function accept(list) {
+    const read = reading();
+    for (const one of Array.isArray(list) ? list : []) {
+      if (!one || typeof one.comment !== 'string' || !one.comment.trim() || typeof one.selectedText !== 'string') continue;
+      const context = aboutPlace(one, read);
+      queued.push(record(context, one.comment, marks.highlight(context.visualRange, { ruler: true })));
+    }
+    syncBar();
+  }
+
+  // This terminal's text is about to be written anew, or has been (`done`).
+  function moving(done) {
+    const read = reading();
+    const all = writing ? [...queued, writing] : queued;
+    for (const one of all) {
+      const about = one === writing ? one.context : one;
+      if (!done) { placeOf(about, one.highlight, read, true); dispose(one); continue; }
+      const context = aboutPlace(about, read);
+      if (one === writing) one.context = context; else Object.assign(one, context);
+      one.highlight = marks.highlight(context.visualRange, { ruler: true });
+    }
+    if (done && writing) placeBubble(writing.bubble, ...anchorOf(writing.context));
   }
 
   function clear() {
@@ -609,7 +700,7 @@ function createTerminalComments(host) {
     writing = null;
     openToken += 1;
     if (restore && was.was) {
-      was.was.highlight = was.highlight;
+      Object.assign(was.was, was.context, { highlight: was.highlight }); // moved since, perhaps
       was.highlight = null;
       enqueue(was.was, was.queueIndex);
     }
@@ -641,12 +732,13 @@ function createTerminalComments(host) {
     // Two exits: Escape backs out of the session (a revisited queued comment
     // survives as its mark); Discard destroys the comment — the typed draft,
     // and on a revisit the queued original too. Same grammar as the md bubble.
-    const cancel = () => close({ restore: queueMode });
+    const cancel = () => close({ restore: true });
     // Shared composer (comment-ui), dark variant so it sits on the terminal bubble.
     // The bubble, positioning, outside-click and queue/draft stay terminal-local;
     // only the textarea + buttons come from the shared piece.
     const composer = createComposer({
       theme: 'dark',
+      quote: context.lost ? context.selectedText : '', // no mark to show what it is on
       placeholder: 'Comment...',
       seed: comment,
       seedFrom,
@@ -673,7 +765,7 @@ function createTerminalComments(host) {
       if (openToken !== token || bubble.contains(e.target)) return;
       if (bar && bar.el.contains(e.target)) return;
       if (hint && hint.contains(e.target)) return;
-      if (!setAside()) close({ focus: false, restore: queueMode });
+      if (!setAside()) close({ focus: false, restore: true });
     };
     // A press in a page of the web viewer (a review beside the terminal in
     // the three columns) is the page's process's, and reaches this document
@@ -706,6 +798,7 @@ function createTerminalComments(host) {
     document.addEventListener('keydown', onKey, true);
 
     const send = async ({ toPrompt = false } = {}) => {
+      const about = writing ? writing.context : context; // moved since, perhaps
       const text = composer.textarea.value.trim();
       if (composer.primaryButton.disabled) return;
       // An empty box is no comment, but "Send all" still means the queued ones:
@@ -725,7 +818,7 @@ function createTerminalComments(host) {
         return;
       }
       try {
-        const result = await host.send(buildTerminalCommentMessage({ ...context, comment: text }), { toPrompt });
+        const result = await host.send(buildTerminalCommentMessage({ ...about, comment: text }), { toPrompt });
         if (!result || !result.success) {
           host.toast((result && result.error) || 'Could not send comment');
           notSent();
@@ -771,25 +864,30 @@ function createTerminalComments(host) {
     });
   }
 
+  // Under the passage's last row, in from the left edge of the rows it is in
+  // (the terminal's at home, a side's beside a view's document).
+  function anchorOf(context) {
+    const endRow = getSelectionEndRow(context.visualRange || context.selection);
+    const box = host.rowBox(endRow == null ? context.targetRow : endRow);
+    const rect = box || host.textBox();
+    return [Math.max(14, rect.left + 16), box ? box.top : rect.top + 20];
+  }
+
   function writeOnSelection({ comment = '', seedFrom } = {}) {
     const context = selectionCommentContext(terminal) || armed;
     if (!context) return;
     clearSelection();
-    if (!setAside()) close({ focus: false, restore: !!(writing && writing.queueMode) });
+    if (!setAside()) close({ focus: false, restore: true });
     disarm();
-    // Under the passage's last row, in from the left edge of the rows it is in
-    // (the terminal's at home, a side's beside a view's document).
-    const endRow = getSelectionEndRow(context.visualRange || context.selection);
-    const box = host.rowBox(endRow == null ? context.targetRow : endRow);
-    const rect = box || host.textBox();
+    const [anchorX, anchorY] = anchorOf(context);
     write({
       context,
       // Ruler tick from the moment a comment is being written: this highlight is
       // handed to the queued draft if the composer is left, so the mark and the
       // unsent work have the same lifetime.
       highlight: marks.highlight(context.visualRange, { ruler: true }),
-      anchorX: Math.max(14, rect.left + 16),
-      anchorY: box ? box.top : rect.top + 20,
+      anchorX,
+      anchorY,
       comment,
       seedFrom,
       queueMode: queued.length > 0,
@@ -806,6 +904,10 @@ function createTerminalComments(host) {
     reachable,
     pending,
     messageOf,
+    say,
+    give,
+    accept,
+    moving,
     scheduleHint,
     showHint,
     disarm,

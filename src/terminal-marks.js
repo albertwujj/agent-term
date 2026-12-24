@@ -78,6 +78,7 @@ function createTerminalMarks({ terminal, changed = () => {} }) {
     }
     if (!painted.length) return null;
     return {
+      row: () => painted[0].marker.line, // -1 once it is gone from the scrollback
       dispose() {
         for (const part of painted) {
           part.decoration.dispose();

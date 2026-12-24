@@ -33,6 +33,7 @@ function toast(msg) {
     toastStyled = true;
     const st = document.createElement('style');
     st.textContent = '.cu-toast{position:fixed;left:50%;bottom:64px;transform:translateX(-50%);'
+      + 'box-sizing:border-box;width:max-content;max-width:calc(100vw - 16px);' // or it is as wide as half the page
       + 'z-index:2147483001;background:#1f2328;color:#fff;padding:7px 14px;border-radius:6px;'
       + 'font:12px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;'
       + 'box-shadow:0 4px 12px rgba(0,0,0,.3);opacity:1;transition:opacity 320ms ease}'

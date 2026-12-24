@@ -246,11 +246,11 @@ try {
     return { x: box.x + 20, y: box.y + box.height / 2 };
   });
   await panel.mouse.dblclick(word.x, word.y);
-  await panel.waitForSelector('#hint');
+  await panel.waitForSelector('.terminal-comment-selection-hint');
   await panel.keyboard.type('by whom?');
   await panel.keyboard.press('Enter');
   await until('the comment at the CLI', () => /\[selected\]Posted:\[\/selected\][\s\S]*by whom\?/.test(fs.readFileSync(heardFile, 'utf8')));
-  await until('the composer gone', async () => (await panel.locator('#bubble').count()) === 0);
+  await until('the composer gone', async () => (await panel.locator('.terminal-comment-bubble').count()) === 0);
 
   // From the window, with the panel open beside another page.
   assert.equal(await forward(), 0);

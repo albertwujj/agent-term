@@ -50,7 +50,7 @@ async function withServer(run) {
     describe: () => ({ ...session, usedAt: Date.now() }),
     onTake: (take) => events.push(['take', take.id, take.cols]),
     onInput: (data) => events.push(['input', data]),
-    onReturn: (reason) => events.push(['return', reason]),
+    onReturn: (reason, comments) => events.push(['return', reason, ...(comments && comments.length ? [comments] : [])]),
   });
   await server.listen();
   const file = path.join(dir, 'windows', `${process.pid}.json`);
@@ -85,6 +85,37 @@ test('a panel gets the copy, then only the output the copy does not hold', () =>
   panel.socket.destroy();
   await until(() => events.length === 3);
   assert.deepEqual(events, [['take', 1, 45], ['input', 'k'], ['return', 'closed']]);
+}));
+
+test('comments that wait are where the terminal is, whatever ends the panel', () => withServer(async ({ server, events, join, until }) => {
+  const [one, two, three] = ['one', 'two', 'three'].map((comment) => ({ comment, selectedText: 'x', place: null }));
+  const panel = join();
+  const other = join();
+  const copied = async (socket, id, comments) => {
+    server.copy({ id, cols: 45, rows: 30, data: '', after: 0, comments });
+    await until(() => socket.heard.some((m) => m.type === 'copied'));
+    return socket.heard.filter((m) => m.type === 'waiting').map((m) => m.comment);
+  };
+  panel.say({ type: 'take', cols: 45 });
+  await until(() => events.length === 1);
+  assert.deepEqual(await copied(panel, 1, [one, two]), [one, two], 'they come with the copy');
+  panel.say({ type: 'waiting', comments: [two, three] });
+  other.say({ type: 'waiting', comments: [] }); // it has no say
+  panel.say({ type: 'input', data: 'k' });
+  await until(() => events.length === 2);
+  other.say({ type: 'take', cols: 50 });
+  await until(() => events.length === 3);
+  assert.deepEqual(await copied(other, 2, [one, two]), [two, three], 'another panel gets what this one had last');
+  other.socket.destroy();
+  await until(() => events.length === 4);
+  assert.deepEqual(events[3], ['return', 'closed', [two, three]]);
+  // Gone before the copy came: the window keeps its own.
+  const third = join();
+  third.say({ type: 'take', cols: 45 });
+  await until(() => events.length === 5);
+  third.socket.destroy();
+  await until(() => events.length === 6);
+  assert.deepEqual(events[5], ['return', 'closed']);
 }));
 
 test('one panel has the terminal at a time, and one without the token has nothing', () => withServer(async ({ server, events, join, until }) => {

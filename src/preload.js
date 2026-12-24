@@ -36,7 +36,7 @@ contextBridge.exposeInMainWorld('pty', {
   // answered with a copy, typed into from there, and given back.
   onPanelTake: (callback) => ipcRenderer.on('panel-take', (_event, take) => callback(take)),
   onPanelInput: (callback) => ipcRenderer.on('panel-input', (_event, data) => callback(data)),
-  onPanelReturned: (callback) => ipcRenderer.on('panel-returned', () => callback()),
+  onPanelReturned: (callback) => ipcRenderer.on('panel-returned', (_event, comments) => callback(comments)),
   panelCopy: (copy) => ipcRenderer.send('panel-copy', copy),
   panelTakeBack: () => ipcRenderer.send('panel-take-back'),
   panelAgain: () => ipcRenderer.send('panel-again'),

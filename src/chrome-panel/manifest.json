@@ -9,7 +9,6 @@
     "sidePanel",
     "nativeMessaging",
     "clipboardWrite",
-    "storage",
     "tabs"
   ],
   "side_panel": {

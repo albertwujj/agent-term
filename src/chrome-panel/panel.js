@@ -15,6 +15,7 @@ import { altArrowInput, handleTerminalKeydown } from '../terminal-keyboard';
 import { emptyRowsBelow } from '../terminal-dock';
 import { paletteOf, rowsHtml } from '../terminal-rows';
 import { TERMINAL_FONT, TERMINAL_THEME } from '../terminal-theme';
+import { createPausePill } from '../terminal-comments';
 import { createSurface } from './surface';
 
 const HOST = 'com.agentterm.panel';
@@ -189,6 +190,7 @@ function connect() {
     port = null;
     live = false;
     taking = false;
+    surface.drop();
     clearTimeout(looking);
     sheet((el) => {
       words(el, 'AgentTerm cannot be reached. Open it, then try again.');
@@ -203,8 +205,11 @@ function columns() {
   return size && Number.isFinite(size.cols) ? size.cols : 40;
 }
 function take(win) {
-  if (shown && shown.id !== win.id) surface.drop(); // kept, for when that one is back
   clearTimeout(looking);
+  if (live && shown.id !== win.id) { // the other window has what waited
+    live = false;
+    surface.drop();
+  }
   taking = true;
   shown = win;
   showName();
@@ -214,39 +219,49 @@ function take(win) {
 
 // Output held back while a passage is being read for a comment (surface.js).
 let held = null;
+const pausePill = createPausePill(() => surface.letGo(), 'Esc');
 const hold = () => { if (!held) held = []; };
 function release() {
   if (!held) return;
   const pieces = held;
   held = null;
+  pausePill.hide();
   for (const data of pieces) terminal.write(data);
 }
 
-// What was being written, for as long as Chrome runs: a panel closed on a
-// comment has it when it is open on that terminal again.
-const draftOf = () => `draft-${shown.id}`;
-const keepDraft = (draft) => (draft ? chrome.storage.session.set({ [draftOf()]: draft }) : chrome.storage.session.remove(draftOf()));
-async function resumeDraft() {
-  const name = draftOf();
-  const { [name]: draft } = await chrome.storage.session.get(name);
-  if (live && name === draftOf()) surface.resume(draft);
+// The comments not sent, told to the window whenever they change: it has them
+// again when the terminal goes back, whatever ends this panel.
+let toldWaiting = '';
+function waitingChanged(say) {
+  if (!live) return;
+  const comments = say();
+  const now = JSON.stringify(comments);
+  if (now === toldWaiting) return;
+  toldWaiting = now;
+  post({ type: 'waiting', comments });
 }
+let arriving = []; // the window's, on their way here with the terminal
 
 let commented = null; // called with the answer to the comment sent
 function sendComment(text, { toPrompt }) {
-  if (!live) return Promise.resolve({ ok: false, error: 'The terminal is in AgentTerm' });
+  if (!live) return Promise.resolve({ success: false, error: 'The terminal is in AgentTerm' });
   return new Promise((resolve) => {
-    commented = (answer) => { commented = null; resolve(answer); };
+    commented = ({ ok, error }) => { commented = null; resolve({ success: ok, error }); };
     post({ type: 'comment', text, toPrompt });
   });
 }
 
 function heard(message) {
-  if (message.type === 'output' && held) { held.push(message.data); return; }
+  if (message.type === 'output' && held) { held.push(message.data); pausePill.show(); return; }
   if (message.type === 'copy' || message.type === 'returned' || message.type === 'gone') {
+    if (message.type !== 'copy') {
+      live = false;
+      if (commented) commented({ ok: false, error: 'The terminal was given back' });
+      surface.drop();
+    } else if (live) surface.renewed(false);
     release();
-    surface.reset();
-    if (message.type !== 'copy' && commented) commented({ ok: false, error: 'The terminal was given back' });
+    arriving = [];
+    toldWaiting = '';
   }
   if (message.type === 'returned' || message.type === 'gone') taking = false;
   if (message.type === 'windows') showList(message.windows || []);
@@ -255,6 +270,7 @@ function heard(message) {
     shown = { ...shown, title, cli, cwd };
     showName();
   }
+  else if (message.type === 'waiting') arriving.push(message.comment);
   else if (message.type === 'commented') { if (commented) commented(message); }
   else if (message.type === 'copy') {
     // In the output's order: what came before the copy is read before it.
@@ -265,15 +281,16 @@ function heard(message) {
   } else if (message.type === 'open') openFor(message.url);
   else if (message.type === 'copied') {
     terminal.write('', () => {
+      const here = live; // copied anew: what waits is here, and newer than what came
       live = true;
       taking = false;
       sheet(null);
       lay();
+      if (here) { surface.renewed(true); return; } // the keyboard is where it was
       terminal.focus();
-      resumeDraft();
+      surface.accept(arriving);
     });
   } else if (message.type === 'returned') {
-    live = false;
     sheet((el) => {
       words(el, message.reason === 'elsewhere' ? 'This terminal is in another panel.' : 'This terminal is in AgentTerm.');
       press(el, 'Bring it here', '', () => {
@@ -283,7 +300,6 @@ function heard(message) {
       press(el, 'Another terminal', '', list);
     });
   } else if (message.type === 'gone') {
-    live = false;
     list();
   }
 }
@@ -395,7 +411,9 @@ new ResizeObserver(() => {
 }).observe(room);
 
 const surface = createSurface({
-  terminal, room, cellSize, hold, release, keepDraft,
+  terminal, room, cellSize, hold, release, waitingChanged,
+  isHeld: () => !!held,
+  redraw: layNext,
   isLive: () => live,
   darwin: platform === 'darwin',
   openLink: pressLink,

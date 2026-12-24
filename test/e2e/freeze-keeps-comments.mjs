@@ -106,6 +106,15 @@ async function main() {
     check('both are queued without covering the output', s.count === '2 comments' && s.cards === 0, s);
     check('the batch has a Send of its own', s.hasSend, s);
 
+    console.log('Esc on a comment opened again leaves it waiting');
+    await page.click('.terminal-comment-footer-count');
+    await sleep(300);
+    check('it is open', await page.locator('.terminal-comment-bubble').count() === 1);
+    await page.keyboard.press('Escape');
+    await sleep(300);
+    s = await state();
+    check('both comments still wait', s.count === '2 comments' && await page.locator('.terminal-comment-bubble').count() === 0, s);
+
     console.log('freezing the view');
     await focusTerm();
     await page.keyboard.type('for i in $(seq 1 400); do echo "stream $i"; done');

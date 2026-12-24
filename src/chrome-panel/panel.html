@@ -9,7 +9,7 @@
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body { height: 100%; overflow: hidden; background: #0c0c0c; color: #cccccc; color-scheme: dark;
       font: 13px system-ui, -apple-system, "Segoe UI", sans-serif; }
-    body { display: flex; flex-direction: column; }
+    body { display: flex; flex-direction: column; --at-chrome-height: 26px; }
     button { font: inherit; color: #cccccc; background: none; border: 1px solid transparent; border-radius: 5px;
       padding: 3px 8px; cursor: pointer; white-space: nowrap; }
     button:hover { background: #26282c; }
@@ -36,14 +36,12 @@
     #pick > div { position: absolute; z-index: 5; pointer-events: none; background: rgba(212, 212, 212, 0.08);
       box-shadow: inset 0 -1px 0 #cccccc; }
     #room.link, #room.link * { cursor: pointer; }
-    #hint { position: absolute; z-index: 6; pointer-events: none; padding: 4px 8px; border-radius: 5px; font-size: 12px;
-      line-height: 1.2; color: #c9d1d9; background: rgba(32, 33, 36, 0.95); border: 1px solid rgba(138, 180, 248, 0.32);
-      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28); white-space: nowrap; }
-    #hint[hidden] { display: none; }
-    #bubble { position: absolute; z-index: 7; left: 0; right: 8px; padding: 10px; border-radius: 7px; background: #202124;
-      border: 1px solid rgba(255, 255, 255, 0.14); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.44); }
-    #bubble p { color: #f28b82; font-size: 12px; margin-top: 6px; }
-    #bubble p:empty { display: none; }
+    /* The bar for the comments that wait is a row of the panel, under the text:
+       in a panel this narrow it would cover the prompt. */
+    body > .terminal-comment-footer { position: static; flex: none; transform: none; width: 100%; gap: 6px; padding: 5px 8px;
+      border: 0; border-top: 1px solid #2a2c30; border-radius: 0; box-shadow: none; background: none; }
+    body > .terminal-comment-footer button.terminal-comment-footer-count { flex: 1; min-width: 0; }
+    body.sheet > .terminal-comment-footer { display: none; }
     #sheet { position: absolute; inset: 0; z-index: 10; background: #0c0c0c; overflow: auto; padding: 24px 16px;
       display: flex; flex-direction: column; gap: 10px; }
     #sheet p { color: #9aa0a6; line-height: 1.45; }

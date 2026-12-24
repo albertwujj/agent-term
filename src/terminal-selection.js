@@ -61,13 +61,15 @@ function logicalLines(buffer, startLogicalRow, endLogicalRow) {
 }
 
 // What a comment on the selection is about (terminal-annotations.js), or null.
-// contextRows: how many logical lines around it go along.
-function selectionCommentContext(terminal, contextRows = 0) {
+function selectionCommentContext(terminal) {
   if (!terminal.hasSelection()) return null;
   const selectedText = terminal.getSelection();
   const range = normalizeTerminalSelectionRange(terminal.getSelectionPosition());
-  if (!selectedText || !range) return null;
+  return selectedText && range ? passageCommentContext(terminal, selectedText, range) : null;
+}
 
+// The same for a passage that is not selected.
+function passageCommentContext(terminal, selectedText, range) {
   const buffer = terminal.buffer.active;
   const selectedEndRow = getSelectionEndRow(range);
   const startLogicalRow = bufferLogicalLineStart(buffer, range.start.row);
@@ -85,7 +87,7 @@ function selectionCommentContext(terminal, contextRows = 0) {
         column: getLogicalLineOffset(buffer, endLogicalRow, selectedEndRow, getSelectionEndColumn(range, terminal.cols)),
       },
     },
-    contextLines: logicalLines(buffer, Math.max(0, startLogicalRow - contextRows), Math.min(buffer.length - 1, endLogicalRow + contextRows)),
+    contextLines: logicalLines(buffer, startLogicalRow, endLogicalRow),
     targetRow: startLogicalRow,
     // Visual (wrapped-row) buffer coords, unlike `selection` above which is
     // logical: the cell-exact highlight needs what was on screen.
@@ -131,6 +133,7 @@ module.exports = {
   getSelectionEndColumn,
   getLogicalLineOffset,
   selectionCommentContext,
+  passageCommentContext,
   selectTerminalRange,
   wordCellsAt,
 };

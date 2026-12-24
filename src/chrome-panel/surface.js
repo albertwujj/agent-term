@@ -1,5 +1,5 @@
 // The pointer and the keyboard over the panel's text: links, what is picked
-// out, and a comment on it.
+// out, and the comments on it (terminal-comments.js, as in the window).
 //
 // Some of the rows are xterm's and the ones above are drawn from its buffer
 // (panel.js, lay), and a reader sees one text. So a press is taken here before
@@ -7,14 +7,14 @@
 // under it. What it picks out is the terminal's own selection, which a copy and
 // a comment take, as beside a document in the window (terminal-dock.js).
 //
-// While something is picked out for a comment, output is held (`hold`), so the
-// text stays where it was read.
+// While something is picked out or a comment waits, output is held (`hold`), so
+// the text stays where it was read.
 
-import { createComposer, isPasteCommentShortcut, toPromptAction } from '../comment-ui';
-import { buildTerminalCommentMessage } from '../terminal-annotations';
+import { toast } from '../comment-ui';
+import { createTerminalComments } from '../terminal-comments';
+import { isTerminalProtocol } from '../terminal-input';
 import {
-  getSelectionEndColumn, getSelectionEndRow, normalizeTerminalSelectionRange,
-  selectTerminalRange, selectionCommentContext, wordCellsAt,
+  getSelectionEndColumn, getSelectionEndRow, normalizeTerminalSelectionRange, selectTerminalRange, wordCellsAt,
 } from '../terminal-selection';
 import { snapTerminalSelection } from '../terminal-word-snap';
 import { linkAt } from '../panel/links';
@@ -22,12 +22,9 @@ import { linkAt } from '../panel/links';
 const SCROLL_MS = 50; // a row at a time while a drag is past the text's edge
 const IDLE_MS = 4000; // output is let go under a selection nothing is done with
 
-// send(text, { toPrompt }) gives a promise of { ok, error }. draft: what was
-// being written, kept by the panel ({ context, comment }, or null).
-export function createSurface({ terminal, room, cellSize, isLive, darwin, openLink, hold, release, send, keepDraft }) {
-  let armed = null; // what a comment would be on: { context }
-  let hint = null;
-  let writing = null; // { bubble, composer, context }
+// send(text, { toPrompt }) gives a promise of { success, error }.
+// waitingChanged(say): what say() gives, the comments not sent, is other now.
+export function createSurface({ terminal, room, cellSize, isLive, darwin, openLink, hold, release, isHeld, send, waitingChanged, redraw }) {
   let idle = 0;
 
   const at = document.createElement('div'); // the link under the pointer
@@ -101,11 +98,13 @@ export function createSurface({ terminal, room, cellSize, isLive, darwin, openLi
     event.stopPropagation();
     over = null;
     pick(null);
-    if (!writing) { disarm(); terminal.focus(); }
+    comments.disarm();
+    terminal.focus();
     const here = cellAt(event);
     const link = event.detail === 1 && !event.shiftKey ? linkAt(terminal, here.bufferRow, here.col) : null;
     const before = event.shiftKey && terminal.hasSelection() && normalizeTerminalSelectionRange(terminal.getSelectionPosition());
     const anchor = before ? { bufferRow: before.start.row, col: before.start.column } : here;
+    const wasHeld = isHeld(); // for comments that wait
     hold();
     const word = event.detail === 2 ? wordCellsAt(terminal, here.bufferRow, here.col) : null;
     if (word) selectTerminalRange(terminal, { bufferRow: here.bufferRow, col: word.start }, { bufferRow: here.bufferRow, col: word.end });
@@ -134,153 +133,108 @@ export function createSurface({ terminal, room, cellSize, isLive, darwin, openLi
       document.removeEventListener('mouseup', onUp, true);
       if (moved) snapToWords();
       if (link && !moved) openLink(link.uri);
-      if (terminal.hasSelection()) arm(); else if (!writing) release();
+      if (terminal.hasSelection()) comments.scheduleHint(); else if (!wasHeld || !comments.waiting()) release();
     };
     document.addEventListener('mousemove', onMove, true);
     document.addEventListener('mouseup', onUp, true);
   }, true);
 
-  // ---- a comment ----
+  // ---- comments ----
 
-  // Picked out: the next thing typed is a comment on it. With one being
-  // written, what is picked out is there to copy.
-  function arm() {
-    if (writing) return;
-    const context = selectionCommentContext(terminal);
-    if (!context) { release(); return; }
-    armed = { context };
-    if (!hint) {
-      hint = document.createElement('div');
-      hint.id = 'hint';
-      hint.textContent = 'Type to comment · esc dismisses';
-      room.append(hint);
-    }
-    placeHint();
-    clearTimeout(idle);
-    idle = setTimeout(release, IDLE_MS);
+  // Where a buffer row is on the page, in either kind of row.
+  function rowBox(row) {
+    const place = placeOf(row, 0);
+    if (!place) return null;
+    const box = room.getBoundingClientRect();
+    return { left: box.left + place.left, top: box.top + place.top, cellWidth: place.width, cellHeight: place.height };
   }
-  function disarm() {
-    clearTimeout(idle);
-    armed = null;
-    if (hint) hint.remove();
-    hint = null;
-  }
-  function placeHint() {
-    const range = armed.context.visualRange;
-    const place = placeOf(getSelectionEndRow(range), getSelectionEndColumn(range, terminal.cols));
-    hint.hidden = !place;
-    if (!place) return;
-    hint.style.left = `${Math.max(6, Math.min(room.clientWidth - hint.offsetWidth - 6, place.left - hint.offsetWidth))}px`;
-    const under = place.top + place.height + 4;
-    hint.style.top = `${under + hint.offsetHeight > room.clientHeight ? Math.max(0, place.top - hint.offsetHeight - 4) : under}px`;
-  }
-
-  // Under the passage, or over it where there is no room, or at the foot.
-  function placeBubble() {
-    const { bubble, context } = writing;
-    const range = context.visualRange;
-    const height = bubble.offsetHeight;
-    const end = placeOf(getSelectionEndRow(range), 0);
-    const start = placeOf(range.start.row, 0);
-    let top = room.clientHeight - height - 8;
-    if (end && end.top + end.height + 6 <= top) top = end.top + end.height + 6;
-    else if (start && start.top - height - 6 >= 0) top = start.top - height - 6;
-    bubble.style.top = `${Math.max(0, top)}px`;
-  }
-
-  function close() {
-    writing.bubble.remove();
-    writing = null;
-    keepDraft(null);
-    terminal.clearSelection();
-    release();
-    terminal.focus();
-  }
-
-  function write(context, { seed = '', seedFrom } = {}) {
-    disarm();
-    hold();
-    const bubble = document.createElement('div');
-    bubble.id = 'bubble';
-    const wrong = document.createElement('p');
-    const submit = async (toPrompt) => {
-      const comment = composer.textarea.value.trim();
-      if (!comment || composer.primaryButton.disabled) return;
-      composer.primaryButton.disabled = true;
-      wrong.textContent = '';
-      const { ok, error } = await send(buildTerminalCommentMessage({ ...context, comment }), { toPrompt });
-      if (ok) { close(); return; }
-      composer.primaryButton.disabled = false;
-      wrong.textContent = error || 'Could not send the comment';
-    };
-    const composer = createComposer({
-      theme: 'dark',
-      placeholder: 'Comment...',
-      seed,
-      seedFrom,
-      rows: 3,
-      onCancel: close,
-      onInput: ({ textarea }) => keepDraft({ context, comment: textarea.value }),
-      actions: [
-        { label: 'Discard', onClick: close },
-        { label: 'Send', primary: true, title: 'Enter', onClick: () => submit(false) },
-        toPromptAction(() => submit(true)),
-      ],
-    });
-    composer.textarea.spellcheck = true;
-    bubble.append(composer.root, wrong);
-    room.append(bubble);
-    writing = { bubble, composer, context };
-    keepDraft({ context, comment: seed });
-    placeBubble();
-    composer.focus();
-  }
+  const comments = createTerminalComments({
+    terminal,
+    rowBox,
+    textBox: () => room.getBoundingClientRect(),
+    top: () => room.getBoundingClientRect().top,
+    beside: () => false,
+    drawsMore: () => true,
+    blocked: () => !isLive(),
+    raise: () => {},
+    holdForWriting: hold,
+    release,
+    // Held output is let go once nothing is done with what is picked out. While
+    // comments wait it stays, as in the window, until it is asked for.
+    engaged() {
+      clearTimeout(idle);
+      if (!isHeld() || comments.isWriting() || comments.waiting()) return;
+      if (terminal.hasSelection()) idle = setTimeout(release, IDLE_MS); else release();
+    },
+    changed: () => { waitingChanged(comments.say); redraw(); },
+    marksChanged: redraw,
+    send,
+    sendWithOthers: async () => false,
+    othersWaiting: () => 0,
+    toast,
+  });
 
   window.addEventListener('keydown', (event) => {
-    if (!armed || writing || !isLive()) return;
-    if (event.target.closest && event.target.closest('button')) return;
-    const paste = isPasteCommentShortcut(event);
-    const typed = event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing;
-    if (!paste && !typed && event.key !== 'Escape') return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
+    if (!isLive()) return;
     if (event.key === 'Escape') {
-      disarm();
-      terminal.clearSelection();
-      release();
-    } else if (paste) {
-      const { context } = armed;
-      navigator.clipboard.readText().catch(() => '').then((text) => { if (!writing) write(context, { seed: text, seedFrom: 'paste' }); });
-    } else write(armed.context, { seed: event.key, seedFrom: 'key' });
+      if (comments.isWriting()) return; // the composer's
+      if (!comments.isArmed() && !isHeld()) return; // the CLI's
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      letGo();
+      return;
+    }
+    if (event.target.closest && event.target.closest('button')) return;
+    comments.onKeydown(event);
   }, true);
-  // A key that goes to the CLI ends the picking out, as xterm ends its own.
-  terminal.onData(() => { if (armed) { disarm(); release(); } });
+  function letGo() {
+    comments.disarm();
+    comments.clearSelection();
+    release();
+  }
+  // A key that goes to the CLI ends the picking out, as xterm ends its own, and
+  // has the CLI's answer shown.
+  terminal.onData((data) => {
+    if (isTerminalProtocol(data)) return;
+    comments.disarm();
+    release();
+  });
 
   return {
-    // The rows picked out, for the ones drawn above xterm's.
+    letGo,
+    // What is picked out or has a comment, for the rows drawn above xterm's.
     marks(from, to) {
-      const range = terminal.hasSelection() && normalizeTerminalSelectionRange(terminal.getSelectionPosition());
-      if (!range) return null;
       const rows = new Map();
-      const endRow = getSelectionEndRow(range);
-      for (let row = Math.max(from, range.start.row); row <= Math.min(to, endRow); row += 1) {
-        rows.set(row, [{
-          start: row === range.start.row ? range.start.column : 0,
-          end: row === endRow ? getSelectionEndColumn(range, terminal.cols) : terminal.cols,
-          cls: 'sel',
-        }]);
+      const add = (row, start, end) => {
+        if (row >= from && row <= to) rows.set(row, [...(rows.get(row) || []), { start, end, cls: 'sel' }]);
+      };
+      const range = terminal.hasSelection() && normalizeTerminalSelectionRange(terminal.getSelectionPosition());
+      if (range) {
+        const endRow = getSelectionEndRow(range);
+        for (let row = Math.max(from, range.start.row); row <= Math.min(to, endRow); row += 1) {
+          add(row, row === range.start.row ? range.start.column : 0, row === endRow ? getSelectionEndColumn(range, terminal.cols) : terminal.cols);
+        }
       }
-      return rows;
+      for (const { marker, startCol, endCol } of comments.marks.parts) if (!marker.isDisposed) add(marker.line, startCol, endCol);
+      return rows.size ? rows : null;
     },
     // The text has moved under what is placed on it.
     moved() {
       if (over) pick(linkUnder(over));
-      if (armed && hint) placeHint();
+      if (comments.isArmed()) comments.showHint();
     },
-    resume(draft) { if (draft && draft.comment.trim() && !writing) write(draft.context, { seed: draft.comment }); },
-    // The terminal is another one, or anew: what was picked out in it is gone.
-    // A comment being written stays, with the passage it is on.
-    reset() { disarm(); if (!writing) release(); },
-    drop() { if (writing) { writing.bubble.remove(); writing = null; } disarm(); release(); },
+    // The terminal's text is about to be another copy, or is (`done`): the
+    // comments that wait, and one being written, are on their passages again.
+    renewed(done) {
+      if (!done) comments.disarm();
+      comments.moving(done);
+      if (done && comments.isWriting()) hold();
+    },
+    accept: comments.accept,
+    // The terminal is gone from here, and the window has what waited.
+    drop() {
+      comments.discard();
+      letGo();
+    },
   };
 }

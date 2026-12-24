@@ -3371,9 +3371,9 @@ function startChromePanel() {
         const { success, error } = submitInlineComment(text, options);
         return { ok: success, error };
       },
-      onReturn: (reason) => {
-        log('[panel] back: ' + reason);
-        sendHint('panel-returned');
+      onReturn: (reason, comments) => {
+        log('[panel] back: ' + reason + (comments && comments.length ? ' with ' + comments.length + ' unsent comment(s)' : ''));
+        sendHint('panel-returned', comments);
         // Given back is to go on with here. A panel closed is not: the reader
         // is still with the page.
         if (reason === 'yield') { foreground.claim(); bringForward(); }

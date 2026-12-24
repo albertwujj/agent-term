@@ -61,11 +61,13 @@ function modesLeftOut(terminal) {
   return out;
 }
 
-// send(copy): to main. beforeTake: lets go of whatever holds output back.
+// send(copy): to main. beforeTake: lets go of whatever holds output back, and
+// gives the comments that wait, which go along (terminal-comments.js).
+// accept(comments): has them again, once the text is laid out as it was.
 // onChange(taken): the page shows whose the terminal is. refit: the grid may
 // be its container's again. box: the container's size, as a string. again():
 // has the terminal taken anew, for a new copy.
-function createPanelHold({ terminal, send, beforeTake, onChange, refit, box, again }) {
+function createPanelHold({ terminal, send, beforeTake, accept = () => {}, onChange, refit, box, again }) {
   const serializer = new SerializeAddon();
   terminal.loadAddon(serializer);
 
@@ -73,6 +75,7 @@ function createPanelHold({ terminal, send, beforeTake, onChange, refit, box, aga
   // launcher strip, a view beside a document): while a panel has it, none do.
   const resize = terminal.resize.bind(terminal);
   let taken = null; // { id, cols, home, parsed, copied, timer }
+  let lent = null; // the comments that went along, until they are back
   let repaint = null; // the CLI's answer to a change of width, while it is awaited
   let tail = '';
   terminal.resize = (cols, rows) => { if (!taken) resize(cols, rows); };
@@ -185,6 +188,7 @@ function createPanelHold({ terminal, send, beforeTake, onChange, refit, box, aga
       after: taken.parsed,
       data: serializer.serialize({ scrollback: SCROLLBACK }) + modesLeftOut(terminal),
       links: linksIn(terminal, SCROLLBACK),
+      comments: lent,
     });
   }
 
@@ -208,7 +212,7 @@ function createPanelHold({ terminal, send, beforeTake, onChange, refit, box, aga
       };
     },
     take({ id, cols }) {
-      if (!taken) beforeTake();
+      if (!taken) lent = [...(lent || []), ...(beforeTake() || [])];
       const home = taken ? taken.home : { cols: terminal.cols, rows: terminal.rows, box: box() };
       if (taken) clearTimeout(taken.timer);
       const first = !taken;
@@ -219,8 +223,10 @@ function createPanelHold({ terminal, send, beforeTake, onChange, refit, box, aga
         regrid(() => resize(cols, home.rows), () => copyWhenWhole(id), () => { if (taken && taken.id === id) again(); });
       });
     },
-    returned() {
+    // comments: what the panel had last, or null where it never got them.
+    returned(comments) {
       if (!taken) return;
+      if (comments) lent = comments;
       const { home, timer } = taken;
       clearTimeout(timer);
       taken = null;
@@ -228,7 +234,13 @@ function createPanelHold({ terminal, send, beforeTake, onChange, refit, box, aga
         if (taken) return; // and taken again
         // In a box the size it was, the grid is the one it had (settle, in
         // terminal-dock.js, says why a fit alone is not the same).
-        regrid(() => { if (box() === home.box) resize(home.cols, home.rows); else refit(); }, () => refit(), () => {});
+        regrid(() => { if (box() === home.box) resize(home.cols, home.rows); else refit(); }, () => {
+          if (taken) return; // the comments go along again
+          refit();
+          const list = lent;
+          lent = null;
+          accept(list);
+        }, () => {});
       });
       onChange(false);
     },

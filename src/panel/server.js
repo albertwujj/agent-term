@@ -11,6 +11,9 @@
 // by whatever is still on its way there. Output since the take is kept here
 // until the copy arrives with how much of it the copy already holds (`after`).
 //
+// Comments that wait to be sent are where the terminal is. The panel says what
+// it has whenever that changes, so they are here when it closes or crashes.
+//
 // A link clicked in the window goes to the panel that had its terminal last, if
 // that is still open: it opens the page beside itself and takes the terminal.
 //
@@ -45,6 +48,7 @@ function createPanelServer({
   let answered = null; // called with whether `last` opened the page it was sent
   let linkAt = 0; // when a link was last opened from this window
   let named = ''; // what `last` was told this window is
+  let waiting = null; // the comments the panel with the terminal has; null until it got the window's
 
   const send = (socket, message) => { if (!socket.destroyed) socket.write(line(message)); };
 
@@ -74,7 +78,13 @@ function createPanelServer({
     const { socket } = owner;
     owner = null;
     send(socket, { type: 'returned', reason });
-    onReturn(reason);
+    handBack(reason);
+  }
+
+  function handBack(reason) {
+    const comments = waiting;
+    waiting = null;
+    onReturn(reason, comments);
   }
 
   function heard(socket, message) {
@@ -93,6 +103,7 @@ function createPanelServer({
       const { ok, error } = onComment(message.text, { toPrompt: message.toPrompt === true });
       send(socket, { type: 'commented', ok, error });
     }
+    else if (message.type === 'waiting') { if (mine && Array.isArray(message.comments)) waiting = message.comments; }
     else if (message.type === 'opened') { if (socket === last && answered) answered(message.ok === true); }
   }
 
@@ -109,7 +120,7 @@ function createPanelServer({
       }
       if (!owner || owner.socket !== socket) return;
       owner = null;
-      onReturn('closed');
+      handBack('closed');
     });
   });
   server.on('error', (err) => log(`[panel] socket failed: ${err && err.message}`));
@@ -152,13 +163,15 @@ function createPanelServer({
         send(last, { type: 'open', url });
       });
     },
-    copy({ id, cols, rows, data, after, links = [] }) {
+    copy({ id, cols, rows, data, after, links = [], comments }) {
       if (!owner || owner.id !== id || !owner.held) return; // taken again, or given back, meanwhile
       const later = owner.held.slice(after);
       owner.held = null;
+      if (!waiting) waiting = comments || [];
       send(owner.socket, { type: 'copy', cols, rows });
       for (const part of parts(data)) send(owner.socket, { type: 'output', data: part });
       for (let i = 0; i < links.length; i += LINKS_AT_ONCE) send(owner.socket, { type: 'links', links: links.slice(i, i + LINKS_AT_ONCE) });
+      for (const comment of waiting) send(owner.socket, { type: 'waiting', comment }); // one at a time, for Chrome's limit
       send(owner.socket, { type: 'copied' });
       for (const chunk of later) this.output(chunk);
     },

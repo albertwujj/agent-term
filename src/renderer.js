@@ -1527,7 +1527,11 @@ const panelCover = createPanelCover({ takeBack: () => window.pty.panelTakeBack()
 const panelHold = createPanelHold({
   terminal,
   send: (copy) => window.pty.panelCopy(copy),
-  beforeTake: () => unfreezeTerminalOutput('panel'),
+  beforeTake: () => {
+    unfreezeTerminalOutput('panel');
+    return comments.give();
+  },
+  accept: (list) => comments.accept(list),
   onChange: (taken) => {
     panelCover.show(taken);
     if (taken) dropSetupNotice('panel');
@@ -1538,7 +1542,7 @@ const panelHold = createPanelHold({
   again: () => window.pty.panelAgain(),
 });
 window.pty.onPanelTake((take) => panelHold.take(take));
-window.pty.onPanelReturned(() => panelHold.returned());
+window.pty.onPanelReturned((list) => panelHold.returned(list));
 window.pty.onPanelOffer((notice) => showSetupNotice(notice, 'panel', () => window.pty.panelOfferClosed()));
 // As if typed here, so what listens to the terminal's input hears it.
 window.pty.onPanelInput((data) => terminal.input(data, true));
@@ -1860,7 +1864,7 @@ function cancelTerminalFreeze(reason = 'cancel') {
   // The composer is a different matter: Esc on an open one cancels the draft
   // being written, which is what Esc means in a composer everywhere else. Only
   // work you already set aside is protected here.
-  comments.close({ focus: false });
+  comments.close({ focus: false, restore: true }); // one that waited, opened again, waits on
   try { terminal.clearSelection(); } catch {}
   comments.disarm();
   unfreezeTerminalOutput(reason);
@@ -2113,6 +2117,7 @@ const comments = createTerminalComments({
   textBox: () => screenElement.getBoundingClientRect(),
   top: () => (terminalDock.isDocked() ? 0 : getVisibleTerminalTop()),
   beside: () => terminalDock.isDocked(),
+  drawsMore: () => terminalDock.isDocked(),
   blocked: () => !!(activePicker || document.querySelector('.at-picker-overlay')),
   raise, // over a view that has the terminal beside its document (top-layer.js)
   // Same live-output gate as the press path: idle output needs no hold. The

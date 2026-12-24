@@ -2,7 +2,8 @@
 // shows: the rows above the terminal's own are drawn, and a reader sees one
 // text. A link opens from either kind of row and from any row it is broken
 // over, a drag runs from one kind to the other, and a comment on what it picks
-// out reaches the window, with output held while it is written.
+// out reaches the window, with output held while it is written. Comments that
+// wait go in one message, and outlive the panel's page and a new copy.
 //
 // The panel is Chrome's own, opened by a press on a page of the extension. A
 // window is stood in for: a panel server with a terminal of its own.
@@ -54,18 +55,20 @@ said[10] = `  ${mark('high', 'HIGHTAIL')} there`;
 said[15] = 'plain https://example.com/plain/address/that/wraps/in/a/panel ok';
 said[37] = `see ${mark('low', 'LOWHEAD')} there`;
 const comments = [];
+let waiting = []; // not sent, as the window has them while the panel does not have the terminal
 let title = null; // no session picked yet
 let refuse = false;
 const server = createPanelServer({
   dir: path.join(tmp, 'panel'),
   describe: () => ({ title, cwd: '/a/project' }),
-  onInput: (data) => typed.push(data), onReturn() {},
+  onInput: (data) => typed.push(data),
+  onReturn: (_reason, list) => { if (list) waiting = list; },
   onComment: (text, options) => { if (refuse) return { ok: false, error: 'No active terminal process' }; comments.push({ text, ...options }); return { ok: true }; },
   onTake({ id, cols }) {
     const terminal = new Terminal({ cols, rows: ROWS, scrollback: 500, allowProposedApi: true });
     const serializer = new SerializeAddon();
     terminal.loadAddon(serializer);
-    terminal.write(said.join('\r\n'), () => server.copy({ id, cols, rows: ROWS, after: 0, data: serializer.serialize(), links: linksIn(terminal, 500) }));
+    terminal.write(said.join('\r\n'), () => server.copy({ id, cols, rows: ROWS, after: 0, data: serializer.serialize(), links: linksIn(terminal, 500), comments: waiting }));
   },
 });
 const typed = [];
@@ -196,12 +199,12 @@ try {
   assert.deepEqual(kinds, ['drawn', 'own'], 'the drag crosses from one to the other');
   const passage = 'row 26 of what the agent said\nrow 27 of what the agent said\nrow 28 of what the agent said\nrow 29 of what';
   assert.equal(await read('agentTermPanel.terminal.getSelection()'), passage);
-  await until('the hint', () => read('!!document.getElementById("hint")'));
+  await until('the hint', () => read('!!document.querySelector(".terminal-comment-selection-hint")'));
   await sleep(100);
   assert.ok(await read('document.querySelectorAll("#above mark.sel").length') >= 1, 'the drawn rows show it');
   await shoot('surface-picked.png');
   for (const letter of 'why?') await key(letter);
-  assert.equal(await read('document.querySelector("#bubble textarea").value'), 'why?');
+  assert.equal(await read('document.querySelector(".terminal-comment-bubble textarea").value'), 'why?');
   assert.deepEqual(typed, [], 'none of it goes to the CLI');
   server.output('\r\nmore from the agent');
   await sleep(300);
@@ -211,7 +214,7 @@ try {
   // Not sent, and then the panel's page is loaded again: it is still there.
   refuse = true;
   await key('Enter', enter);
-  await until('why it was not sent', () => read('document.querySelector("#bubble p").textContent === "No active terminal process"'));
+  await until('why it was not sent', () => read('[...document.querySelectorAll(".cu-toast")].some((one) => one.textContent === "No active terminal process")'));
   refuse = false;
   await say('Page.reload');
   await until('the list of windows', () => read('!!document.querySelector("#sheet button")').catch(() => false));
@@ -219,25 +222,88 @@ try {
   await until('the list to follow', () => read('document.querySelector("#sheet button").textContent.startsWith("another prompt")'));
   await read('document.querySelector("#sheet button").click()');
   await until('the terminal again', live);
-  await until('the comment again', () => read('!!document.querySelector("#bubble textarea") && document.querySelector("#bubble textarea").value === "why?"'));
+  const count = () => read('(document.querySelector(".terminal-comment-footer-count") || {}).textContent || ""');
+  await until('the comment again', async () => (await count()) === '1 comment');
+  assert.deepEqual(waiting.map((one) => one.comment), ['why?'], 'the window had it meanwhile');
+  assert.ok(await until('its mark in the drawn rows', () => read('document.querySelectorAll("#above mark.sel").length')) >= 1);
+  await read('document.querySelector(".terminal-comment-footer-count").click()');
+  assert.equal(await read('document.querySelector(".terminal-comment-bubble textarea").value'), 'why?');
   await key('Enter', enter);
   await until('the comment sent', () => comments.length === 1);
   assert.equal(comments[0].toPrompt, false);
   assert.match(comments[0].text, /\[selected\]row 26 of what[\s\S]*row 29 of what\[\/selected\] the agent said[\s\S]*why\?/);
-  await until('the composer gone', () => read('!document.getElementById("bubble")'));
+  await until('the composer gone', () => read('!document.querySelector(".terminal-comment-bubble")'));
+
+  // ---- two that wait ----
+
+  const wordsOf = async (from, to, text) => {
+    await drag(from, to);
+    await until('the hint', () => read('!!document.querySelector(".terminal-comment-selection-hint")'));
+    for (const letter of text) await key(letter);
+    await read('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(1))))'); // the box is in its place
+    const { y } = await find('row 40 of');
+    await mouse('mousePressed', 300, y, { ...left, buttons: 1 }); // elsewhere, which sets it aside
+    await mouse('mouseReleased', 300, y, left);
+    await until('the composer gone', () => read('!document.querySelector(".terminal-comment-bubble")'));
+  };
+  await wordsOf('row 24 of', 'row 24 of', 'high');
+  await wordsOf('row 35 of', 'row 35 of', 'low');
+  await until('both to wait', async () => (await count()) === '2 comments');
+  const layout = await read(`(() => {
+    const [bar, room] = ['.terminal-comment-footer', '#room'].map((one) => document.querySelector(one).getBoundingClientRect());
+    return { under: bar.top >= room.bottom - 1, whole: bar.bottom <= innerHeight + 1, wide: document.documentElement.scrollWidth <= innerWidth };
+  })()`);
+  assert.deepEqual(layout, { under: true, whole: true, wide: true }, 'the bar is a row under the text');
+  await shoot('surface-waiting.png');
+  server.output('\r\nsaid while they wait');
+  await until('the word that output is held', () => read('!!document.querySelector(".terminal-output-frozen-pill")'));
+  await shoot('surface-paused.png');
+  assert.equal(await find('said while they wait'), null);
+  const escape = { code: 'Escape', windowsVirtualKeyCode: 27 };
+  await key('Escape', escape);
+  await until('the output held', () => find('said while they wait'));
+  assert.equal(await read('!!document.querySelector(".terminal-output-frozen-pill")'), false);
+  assert.equal(await count(), '2 comments', 'going on with the output drops none');
+
+  // Copied anew, as for another width: they are on their passages again.
+  said.push('said while they wait');
+  const markedRows = () => read(`(() => {
+    const above = [...document.querySelectorAll('#above > div')].filter((row) => row.querySelector('mark.sel')).map((row) => row.textContent.trim());
+    return [above.length ? above[0] : null, document.querySelectorAll('.terminal-comment-mark').length];
+  })()`);
+  const marked = await until('the marks', async () => { const now = await markedRows(); return now[0] && now; });
+  assert.match(marked[0], /^row 24 of/);
+  server.refresh();
+  await sleep(500);
+  assert.deepEqual(await markedRows(), marked, 'the marks are where they were');
+  assert.equal(await count(), '2 comments');
+
+  // Escape on one that waited leaves it waiting.
+  await read('document.querySelector(".terminal-comment-footer-count").click()');
+  await until('a composer', () => read('!!document.querySelector(".terminal-comment-bubble textarea")'));
+  await key('Escape', escape);
+  await until('the composer gone', () => read('!document.querySelector(".terminal-comment-bubble")'));
+  assert.equal(await count(), '2 comments');
+  await read('document.querySelector(".terminal-comment-footer-send").click()');
+  await until('one message', () => comments.length === 2);
+  assert.match(comments[1].text, /\[selected 1\]row 24 of\[\/selected 1\][\s\S]*high[\s\S]*\[selected 2\]row 35 of\[\/selected 2\][\s\S]*low/);
+  await until('the bar gone', async () => (await count()) === '');
+  assert.deepEqual(typed, []);
+  await key('Escape', escape); // nothing is held or picked out: this one is the CLI's
+  await until('Escape for the CLI', () => typed.join('') === '\x1b');
+  typed.length = 0;
 
   // Picked out and let go: nothing is left over, and output goes on.
   await drag('row 30 of', 'row 30 of what');
-  await until('the hint', () => read('!!document.getElementById("hint")'));
+  await until('the hint', () => read('!!document.querySelector(".terminal-comment-selection-hint")'));
   server.output('\r\nthe latest line');
-  await key('Escape', { code: 'Escape', windowsVirtualKeyCode: 27 });
+  await key('Escape', escape);
   await until('the output held', () => find('the latest line'));
-  assert.equal(await read('agentTermPanel.terminal.hasSelection() || !!document.getElementById("hint")'), false);
+  assert.equal(await read('agentTermPanel.terminal.hasSelection() || !!document.querySelector(".terminal-comment-selection-hint")'), false);
   assert.deepEqual(typed, []);
   await key('k');
   await until('a key for the CLI', () => typed.join('') === 'k');
-  assert.deepEqual(await read('chrome.storage.session.get()'), {}, 'no draft is left');
-  console.log('PASS chrome panel surface: links, a passage and a comment, in the drawn rows and the terminal\'s own');
+  console.log('PASS chrome panel surface: links, a passage and comments, in the drawn rows and the terminal\'s own');
 } finally {
   if (context) await context.close().catch(() => {});
   server.close();
