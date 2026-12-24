@@ -41,6 +41,7 @@ async function until(what, check, ms = 15_000) {
 fs.mkdirSync(path.join(project, 'docs/a/folder/deep/enough/to/wrap'), { recursive: true });
 const doc = 'docs/a/folder/deep/enough/to/wrap/in-a-panel.md';
 fs.writeFileSync(path.join(project, doc), '# The document\n\nIts text.\n');
+fs.writeFileSync(path.join(project, 'docs/setup.md'), '# Set up\n');
 fs.mkdirSync(path.join(project, 'src'));
 fs.writeFileSync(path.join(project, 'src/engine.js'), 'one();\ntwo();\nthree();\n');
 const heardFile = path.join(tmp, 'heard');
@@ -55,6 +56,11 @@ console.log('Lost no-such-note.md there');
 console.log('nothing to press');
 process.stdin.setRawMode(true);
 process.stdin.on('data', (data) => { if (/^z+$/.test(data)) process.stdout.write(data); });
+process.stdin.on('data', (data) => { // an address marked as Claude Code does, to the end of its row, and a file's name
+  if (String(data) !== 'm') return;
+  const address = 'https://example.com/c/'.padEnd(process.stdout.columns - 2, '1');
+  process.stdout.write('\\r\\n  \\x1b]8;id=a;' + address + '\\x07' + address + '\\x1b]8;;\\x07\\r\\n  docs/setup.md\\r\\n');
+});
 process.stdin.on('data', (data) => require('fs').appendFileSync(${JSON.stringify(heardFile)}, data));
 `);
 
@@ -161,7 +167,9 @@ try {
     const [screen, side] = ['#terminal .xterm-screen', '.at-terminal-dock-rows'].map((one) => document.querySelector(one).getBoundingClientRect());
     return screen.right <= side.right + 1 && screen.right <= innerWidth;
   });
-  await until('the whole width of the terminal beside it', beside);
+  const WHOLE_FROM = 1180; // a window this wide has room for it all
+  const roomy = await page.evaluate((least) => innerWidth >= least, WHOLE_FROM);
+  if (roomy) await until('the whole width of the terminal beside it', beside);
   if (shots) {
     await sleep(600);
     await page.screenshot({ path: path.join(shots, 'text-window.png') });
@@ -172,7 +180,7 @@ try {
   const full = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize());
   const resize = (width, height) => app.evaluate(({ BrowserWindow }, to) => BrowserWindow.getAllWindows()[0].setContentSize(...to), [width, height]);
   const widths = [];
-  for (let width = 1180; width >= 940; width -= 15) {
+  for (let width = WHOLE_FROM; width >= 940; width -= 15) {
     await resize(width, 638);
     await sleep(420);
     widths.push(await page.evaluate(() => {
@@ -189,7 +197,7 @@ try {
   const without = widths.findIndex(({ shown }) => !shown);
   const beforeThat = widths.slice(0, without < 0 ? widths.length : without);
   assert.ok(beforeThat.length && beforeThat.every((one) => one.cols === cols), `the panel's columns throughout: ${places}`);
-  assert.equal(beforeThat[0].shown, cols, places);
+  if (beforeThat[0].width >= WHOLE_FROM) assert.equal(beforeThat[0].shown, cols, places); // a small screen gives less
   assert.ok(beforeThat.some(({ shown }) => shown < cols && shown >= 36), `the part that fits: ${places}`);
   assert.ok(widths.slice(beforeThat.length).every(({ shown }) => !shown), places);
   // Typed at in an end that is cut off, the cursor is kept in sight.
@@ -202,8 +210,7 @@ try {
   });
   await page.evaluate(() => document.querySelector('.xterm-helper-textarea').focus());
   await page.keyboard.type('z'.repeat(cols - 2));
-  const atEnd = await until('the text moved for the cursor', async () => { const now = await cursor(); return now.moved && now; });
-  assert.equal(atEnd.out, 0, JSON.stringify(atEnd));
+  await until('the text moved for the cursor', async () => { const now = await cursor(); return now.moved && !now.out; });
   await page.evaluate(() => document.activeElement.blur());
   assert.equal((await cursor()).moved, 0, 'and back');
   fs.writeFileSync(heardFile, '');
@@ -213,7 +220,7 @@ try {
     await page.screenshot({ path: path.join(shots, 'text-small.png') });
   }
   await resize(...full);
-  await until('the whole width again', beside);
+  if (roomy) await until('the whole width again', beside);
 
   // ---- a line of code: after the wait, and not for the first of two ----
 
@@ -257,6 +264,15 @@ try {
   await until('the text that came with an image', () => heard().replace(/\x1b\[20[01]~/g, '').endsWith('words'));
   await paste(['broken']);
   await until('that it could not be pasted', () => panel.evaluate(() => [...document.querySelectorAll('.cu-toast')].some((one) => /could not be pasted/.test(one.textContent))));
+
+  // ---- a file's name below an address that fills its row ----
+
+  const tabs = context.pages().length;
+  await panel.evaluate(() => window.agentTermPanel.terminal.focus());
+  await panel.keyboard.press('m');
+  await press('setup.md');
+  await until('the file opened, and not the address with its name', () => page.evaluate(() => [...document.querySelectorAll('.md-viewer-body h1')].some((one) => one.textContent.trim() === 'Set up')));
+  assert.equal(context.pages().length, tabs);
 
   // ---- find ----
 

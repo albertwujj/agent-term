@@ -6,6 +6,7 @@
 //
 // Rows are counted from the top of the screen, back into the scrollback.
 
+const { markedUri } = require('../marked-links');
 const { logicalCells } = require('../terminal-word-snap');
 const { bufferLogicalLineStart, rendererWrappedTargetsAt } = require('../viewer-history');
 
@@ -92,7 +93,7 @@ function linkAt(terminal, row, col) {
     for (let y = first; y < buffer.length && collect(y); y += 1);
     return { uri: marked.uri, cells };
   }
-  for (const { entry, segments } of rendererWrappedTargetsAt(buffer, bufferLogicalLineStart(buffer, row))) {
+  for (const { entry, segments } of rendererWrappedTargetsAt(buffer, bufferLogicalLineStart(buffer, row), (y, x) => markedUri(terminal, y, x))) {
     if (entry.kind !== 'url' || !/^https?:/i.test(entry.key)) continue;
     const cells = segments.map(({ row: y, start, end }) => {
       const units = logicalCells(buffer, y).cells.filter((unit) => unit.row === y);

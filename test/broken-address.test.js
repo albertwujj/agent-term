@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Terminal } = require('@xterm/xterm');
 const { analyzeRendererWrappedTarget, rendererWrappedTargetsAt } = require('../src/viewer-history');
+const { markedUri } = require('../src/marked-links');
 
 const FOO = 'https://gerrit.example.com/c/platform/build/+/123456/7/src/main/java/com/example/platform/service/implementation/Foo.java';
 
@@ -74,5 +75,29 @@ for (const [name, [cols, rows]] of Object.entries(WHOLE)) {
   test(`left alone: ${name}`, async () => {
     const buffer = await printed(cols, rows);
     for (let row = 0; row < rows.length; row += 1) assert.deepEqual(at(buffer, row), []);
+  });
+}
+
+// A CLI's marks say which rows are one address: Claude Code gives them all one
+// id, Codex none. Measured 2026-12-24 with 2.1 and 0.179.
+const mark = (uri, text, id = '') => `\x1b]8;${id && `id=${id}`};${uri}\x07${text}\x1b]8;;\x07`;
+const [SHORT, LONG] = ['https://gerrit.example.com/c/build/+/101', 'https://gerrit.example.com/c/platform/build/+/123456/7'];
+const [ONE, TWO] = ['https://gerrit.example.com/c/platform/buil', 'd/+/123456/7'];
+const MARKED = {
+  'a file name below a marked address': [[`  ${mark(SHORT, SHORT, 'a')}`, '  docs/setup.md'], [[], []]],
+  'after a wide character': [[`漢${mark(SHORT, SHORT, 'a')}`, '  docs/setup.md'], [[], []]],
+  'a marked file below one': [[`  ${mark(SHORT, SHORT, 'a')}`, `  ${mark('file:///w/docs/setup.md', 'docs/setup.md', 'b')}`], [[], []]],
+  'one address marked with an id on both of its rows': [[`  ${mark(LONG, ONE, 'a')}`, `  ${mark(LONG, TWO, 'a')}`, '  docs/setup.md'], [[`url:${LONG}`], [`url:${LONG}`], []]],
+  'and without one': [[`  ${mark(LONG, ONE)}`, `  ${mark(LONG, TWO)}`], [[`url:${LONG}`], [`url:${LONG}`]]],
+  'one that is not marked': [[`  ${ONE}`, `  ${TWO}`], [[`url:${LONG}`], [`url:${LONG}`]]],
+};
+for (const [name, [rows, wanted]] of Object.entries(MARKED)) {
+  test(`marked: ${name}`, async () => {
+    const terminal = new Terminal({ cols: 44, rows: 20, allowProposedApi: true });
+    await new Promise((resolve) => terminal.write(rows.join('\r\n'), resolve));
+    const { active } = terminal.buffer;
+    wanted.forEach((keys, row) => assert.deepEqual(
+      rendererWrappedTargetsAt(active, row, (y, x) => markedUri(terminal, y, x)).map(({ entry }) => `${entry.kind}:${entry.key}`), keys, `row ${row}`,
+    ));
   });
 }

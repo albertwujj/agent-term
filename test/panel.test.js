@@ -627,6 +627,14 @@ test('a link is found from any row it is on', async () => {
   assert.equal(linkAt(terminal, 4, 6), null);
 });
 
+test('a file name below a marked address is not part of it', async () => {
+  const terminal = new Terminal({ cols: 44, rows: 8, scrollback: 50, allowProposedApi: true });
+  const uri = 'https://gerrit.example.com/c/build/+/101';
+  await new Promise((resolve) => terminal.write(`  \x1b]8;id=a;${uri}\x07${uri}\x1b]8;;\x07\r\n  docs/setup.md`, resolve));
+  assert.deepEqual(linkAt(terminal, 0, 9), { uri, cells: [{ row: 0, from: 2, to: 42 }] });
+  assert.equal(linkAt(terminal, 1, 5), null);
+});
+
 test('a link the CLI broke with a row of its own is whole on each of its rows', async () => {
   const terminal = new Terminal({ cols: 44, rows: 8, scrollback: 50, allowProposedApi: true });
   await new Promise((resolve) => terminal.write([

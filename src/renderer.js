@@ -15,6 +15,7 @@ const { navigationNeedsDelay, opensImmediately, matchForPress, CONTEXT_PATH_PATT
 const { THREAD_REF_SOURCE, threadRefText, findThreadRefs } = require('./thread-ref');
 const { getBorderedContentSpan, parseDiffLineText, diffLineContinuedAt, diffBodyTop, diffMinusTarget } = require('./diff-rows');
 const { snapTerminalSelection } = require('./terminal-word-snap');
+const { markedUri } = require('./marked-links');
 const {
   normalizeTerminalSelectionRange, getSelectionEndRow, getSelectionEndColumn, getLogicalLineOffset,
   selectTerminalRange, wordCellsAt,
@@ -2371,13 +2372,11 @@ function decorationNavigationContext(match) {
 }
 
 function nativeHyperlinkAtMouseEvent(event) {
-  // xterm's public cell currently carries its extended OSC 8 attributes. Keep
-  // this guarded like our other xterm-internal adapters. Its built-in provider
-  // accepts only http(s) unless allowNonHttpProtocols is enabled (ours isn't).
+  // xterm's built-in provider accepts only http(s) unless allowNonHttpProtocols
+  // is enabled (ours isn't).
   try {
     const position = getMouseBufferPosition(event);
-    const cell = position?.buffer.getLine(position.bufferRow)?.getCell(position.col);
-    const uri = terminal._core._oscLinkService.getLinkData(cell?.extended?.urlId)?.uri;
+    const uri = position && markedUri(terminal, position.bufferRow, position.col);
     return uri && /^https?:$/.test(new URL(uri).protocol) ? uri : null;
   } catch { return null; }
 }
@@ -5092,12 +5091,14 @@ function getRowText(bufferLineIndex) {
   return logical ? { text: logical.text, endIndex: logical.endRow } : { text: '', endIndex: bufferLineIndex };
 }
 
+const markedAt = (row, col) => markedUri(terminal, row, col);
+
 // Where a decoration pass starts: the logical line holding `row`, backed up to
 // the head of any renderer-wrapped target that line continues, so a viewport
 // opening on a continuation row still decorates the join whole rather than
 // its tail as a misleading standalone `ng.md` target.
 function decorationScanStart(buffer, row) {
-  return rendererWrappedRunStart(buffer, row);
+  return rendererWrappedRunStart(buffer, row, markedAt);
 }
 
 function getMouseBufferPosition(event) {
@@ -5248,7 +5249,7 @@ function clickableMatchAt({ buffer, bufferRow, col }) {
   // file is confirmed, and holds them back while that check is in flight. A
   // join that names no file leaves its fragments to the ordinary matchers.
   const claimed = [];
-  for (const analysis of rendererWrappedTargetsAt(buffer, logicalStart)) {
+  for (const analysis of rendererWrappedTargetsAt(buffer, logicalStart, markedAt)) {
     const { status } = ensureRendererWrappedViewerValidation(analysis.entry);
     if (status === 'invalid') continue;
     const segment = analysis.segments.find((candidate) => (
@@ -5510,8 +5511,8 @@ function decorateImageAttachmentRow(buffer, row) {
 // run's last row, or -1 when `row` begins no wrapped target.
 function decorateRendererWrappedTargetRow(buffer, row) {
   const joins = [];
-  for (let analysis = analyzeRendererWrappedTarget(buffer, row); analysis;
-    analysis = analyzeRendererWrappedTarget(buffer, analysis.tailRow)) {
+  for (let analysis = analyzeRendererWrappedTarget(buffer, row, markedAt); analysis;
+    analysis = analyzeRendererWrappedTarget(buffer, analysis.tailRow, markedAt)) {
     joins.push({ analysis, validation: ensureRendererWrappedViewerValidation(analysis.entry) });
   }
   if (!joins.length) return -1;

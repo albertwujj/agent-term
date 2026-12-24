@@ -50,13 +50,15 @@ function runsOn(last, next, length) {
 }
 
 // `head` is a logical line of the buffer ({ text, rows }, the text with its
-// trailing cells) and `lineAfter(line)` the one below it, or null. Returns
-// { uri, parts: [{ line, start, end }] } for an address that `head` ends in and
-// the lines below go on with, or null.
-function brokenAddress(head, lineAfter) {
+// trailing cells) and `lineAfter(line)` the one below it, or null. `markAt(line,
+// index)` is the address of the link the CLI marked there, or null: a marked one
+// goes on only where that mark does. Returns { uri, parts: [{ line, start, end }] }
+// for an address that `head` ends in and the lines below go on with, or null.
+function brokenAddress(head, lineAfter, markAt = () => null) {
   const opening = OPENING_RE.exec(head.text.replace(ROW_END_RE, ''));
   if (!opening) return null;
   const parts = [{ line: head, start: opening.index, text: opening[0], alone: true }];
+  let mark; // read once there is a line that may go on with it
   let whole = opening[0];
   while (parts.length < MAX_ROWS) {
     const last = parts[parts.length - 1];
@@ -65,6 +67,8 @@ function brokenAddress(head, lineAfter) {
     if (!found) break;
     const next = { line, start: found[1].length, text: found[2], alone: MIDDLE_ROW_RE.test(line.text) };
     if (!runsOn(last, next, whole.length)) break;
+    if (mark === undefined) mark = markAt(head, opening.index);
+    if (markAt(line, next.start) !== mark) break;
     parts.push(next);
     whole += next.text;
   }
