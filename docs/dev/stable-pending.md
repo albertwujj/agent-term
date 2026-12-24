@@ -34,6 +34,14 @@ The agents there cannot push: they report in GitHub issues, as [development.md](
   8. Open a second Chrome window and its panel, and a third AgentTerm window with a session no panel has had. Click a link there: it opens in the second Chrome window, the one used last, which comes to the front. Close that Chrome window, and click another link: it opens in the first one.
   9. Close the panel: all windows have their terminals again, at their full width, with no lines missing or there twice.
 
+- `cd2bbd7`, a note after a link that could have opened beside the terminal and did not ([chrome-panel.md](chrome-panel.md#links)). The test for someone without Chrome runs on Windows with a `LOCALAPPDATA` of its own, which only a run there shows to be enough.
+
+  By the agent: `npm test`, once for all entries, and `node test/e2e/chrome-panel-none.mjs`.
+
+  With the user, after the steps above:
+  1. Close every Chrome panel, open a new AgentTerm window with a session, and click a link in it. The default browser opens it at once, and a note in the AgentTerm window says that the panel is closed and names `Ctrl+Shift+Y`.
+  2. Press that in Chrome within two minutes. The terminal comes to the panel. Give it back: the note is gone.
+
 ## stable/mac
 
 No entries.
