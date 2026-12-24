@@ -6,10 +6,6 @@ What each `stable/` pointer's next moves wait for, under the rules in [developme
 
 How the agents there work through this list and report is in [mac-windows-collab.md](mac-windows-collab.md).
 
-- The commit that adds this entry: the panel says that a page was refreshed (#35), and a reply or a reworded comment in a document whose save fails stays on the page and is saved at the next try. The unsteady `markdown-reply-collapse.test.js` had a store that kept no drafts, so a poll dropped one when the test ran slowly; it keeps them now.
-
-  By the agent, all of it: `npm test`, with several running at once; `node test/e2e/chrome-panel-refresh.mjs`.
-
 - A question, which does not hold the pointer: can an extension read what the user selects in a Gerrit draft comment? Comments on web pages, sent to the agent from the panel, are to be built on it. The Gerrit the user is signed in to on that machine can answer it; the public one shows no drafts.
 
   With the user, who picks the change and agrees to the draft before it is saved:
