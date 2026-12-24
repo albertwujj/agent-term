@@ -290,6 +290,25 @@ test('WSL launcher does not load the UNC PowerShell file through -File', () => {
   assert.doesNotMatch(launcher, /\s-File\s/);
 });
 
+test('Windows starts at the same moment get the shared folder ready one at a time', () => {
+  const launcher = fs.readFileSync(
+    path.join(__dirname, '..', 'scripts', 'start-windows-from-wsl.ps1'),
+    'utf8',
+  );
+  const order = [
+    'New-Object System.Threading.Mutex($false, "Local\\AgentTermWslDev-$runnerKey-$dependencyKey")',
+    'Write-Utf8NoBom $runnerPackage',
+    'Copy-Changed $sourcePtyPerms',
+    '& $npmPath ci',
+    'Write-Utf8NoBom $installStamp',
+    '$turn.ReleaseMutex()',
+    '& $electronExe $runnerRoot',
+  ].map((step) => launcher.indexOf(step));
+  assert.ok(order.every((at, i) => at > (i ? order[i - 1] : 0)), `out of order: ${order}`);
+  // Windows PowerShell reads a script without a byte order mark as ANSI.
+  assert.match(launcher, /^[\x00-\x7f]*$/);
+});
+
 test('Windows source launch passes npm invocation cwd instead of pinning the checkout', () => {
   const bashLauncher = fs.readFileSync(
     path.join(__dirname, '..', 'scripts', 'start-windows-from-wsl.sh'),

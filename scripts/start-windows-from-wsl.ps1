@@ -6,8 +6,20 @@ param(
 $ErrorActionPreference = 'Stop'
 
 function Write-Utf8NoBom([string]$Path, [string]$Text) {
+  if ((Test-Path -LiteralPath $Path) -and [System.IO.File]::ReadAllText($Path).Equals($Text)) { return }
   $encoding = New-Object System.Text.UTF8Encoding($false)
   [System.IO.File]::WriteAllText($Path, $Text, $encoding)
+}
+
+function Copy-Changed([string]$Source, [string]$Destination) {
+  if ((Test-Path -LiteralPath $Destination) -and
+      (Get-FileHash -LiteralPath $Source).Hash -eq (Get-FileHash -LiteralPath $Destination).Hash) { return }
+  Copy-Item -Force -LiteralPath $Source -Destination $Destination
+}
+
+function Wait-Turn([System.Threading.Mutex]$Turn, [int]$Milliseconds) {
+  try { return $Turn.WaitOne($Milliseconds) }
+  catch [System.Threading.AbandonedMutexException] { return $true } # a start that was ended left it to this one
 }
 
 function Get-HashPrefix([string]$Identity) {
@@ -81,85 +93,100 @@ $runnerPackage = Join-Path $runnerRoot 'package.json'
 $runnerLock = Join-Path $runnerRoot 'package-lock.json'
 $runnerBootstrap = Join-Path $runnerRoot 'bootstrap.js'
 $installStamp = Join-Path $runnerRoot '.dependency-stamp'
-New-Item -ItemType Directory -Force -Path $runnerScripts | Out-Null
-
-# Keep the source dependency graph and version, but make the cache-resident
-# bootstrap the Electron entry point. Its per-process source snapshot has this
-# runner's Windows node_modules as an ancestor, so Linux and Windows native
-# modules never share a directory.
-$manifest.main = 'bootstrap.js'
-Write-Utf8NoBom $runnerPackage ($manifest | ConvertTo-Json -Depth 100)
-Copy-Item -Force -LiteralPath $sourceLock -Destination $runnerLock
-Copy-Item -Force -LiteralPath $sourceRuntime -Destination (Join-Path $runnerScripts 'runtime-source.js')
-Copy-Item -Force -LiteralPath $sourceBootstrap -Destination $runnerBootstrap
-Copy-Item -Force -LiteralPath $sourcePostinstall -Destination (Join-Path $runnerScripts 'postinstall.js')
-Copy-Item -Force -LiteralPath $sourcePtyPerms -Destination (Join-Path $runnerScripts 'fix-pty-perms.js')
-
-$wantedStamp = $installIdentity
 $electronExe = Join-Path $runnerRoot 'node_modules\electron\dist\electron.exe'
-$currentStamp = if (Test-Path -LiteralPath $installStamp) {
-  Get-Content -Raw -LiteralPath $installStamp
-} else {
-  ''
+
+# Starts at the same moment share this folder, and Windows refuses a write to a
+# file another process has open. They get it ready one at a time, and write only
+# what differs, since AgentTerm may be reading it already. The one that installs
+# keeps the others waiting, and they find it done.
+$turn = New-Object System.Threading.Mutex($false, "Local\AgentTermWslDev-$runnerKey-$dependencyKey")
+if (-not (Wait-Turn $turn 3000)) {
+  Write-Host 'Another start is preparing AgentTerm. Waiting for it...'
+  [void](Wait-Turn $turn ([System.Threading.Timeout]::Infinite))
 }
+try {
+  New-Item -ItemType Directory -Force -Path $runnerScripts | Out-Null
 
-if ($currentStamp -ne $wantedStamp -or -not (Test-Path -LiteralPath $electronExe)) {
-  # Invalidate before mutating node_modules. If npm ci is interrupted, the next
-  # launch must retry instead of trusting the stamp from a partial install.
-  Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $installStamp
+  # Keep the source dependency graph and version, but make the cache-resident
+  # bootstrap the Electron entry point. Its per-process source snapshot has this
+  # runner's Windows node_modules as an ancestor, so Linux and Windows native
+  # modules never share a directory.
+  $manifest.main = 'bootstrap.js'
+  Write-Utf8NoBom $runnerPackage ($manifest | ConvertTo-Json -Depth 100)
+  Copy-Changed $sourceLock $runnerLock
+  Copy-Changed $sourceRuntime (Join-Path $runnerScripts 'runtime-source.js')
+  Copy-Changed $sourceBootstrap $runnerBootstrap
+  Copy-Changed $sourcePostinstall (Join-Path $runnerScripts 'postinstall.js')
+  Copy-Changed $sourcePtyPerms (Join-Path $runnerScripts 'fix-pty-perms.js')
 
-  $npmCommand = Get-Command npm.cmd -ErrorAction SilentlyContinue
-  $npmPath = if ($npmCommand) { $npmCommand.Source } else { '' }
-  $nodeCommand = Get-Command node.exe -ErrorAction SilentlyContinue
-  $nodePath = if ($nodeCommand) { $nodeCommand.Source } else { '' }
-  if (-not $npmPath) {
-    # A WSL session opened before Node was installed can carry an old Windows
-    # PATH. The MSI's standard location still makes the first launch work
-    # immediately, without asking the contributor to restart WSL.
-    $standardNpm = Join-Path $env:ProgramFiles 'nodejs\npm.cmd'
-    if (Test-Path -LiteralPath $standardNpm) {
-      $npmPath = $standardNpm
+  $wantedStamp = $installIdentity
+  $currentStamp = if (Test-Path -LiteralPath $installStamp) {
+    Get-Content -Raw -LiteralPath $installStamp
+  } else {
+    ''
+  }
+
+  if ($currentStamp -ne $wantedStamp -or -not (Test-Path -LiteralPath $electronExe)) {
+    # Invalidate before mutating node_modules. If npm ci is interrupted, the next
+    # launch must retry instead of trusting the stamp from a partial install.
+    Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $installStamp
+
+    $npmCommand = Get-Command npm.cmd -ErrorAction SilentlyContinue
+    $npmPath = if ($npmCommand) { $npmCommand.Source } else { '' }
+    $nodeCommand = Get-Command node.exe -ErrorAction SilentlyContinue
+    $nodePath = if ($nodeCommand) { $nodeCommand.Source } else { '' }
+    if (-not $npmPath) {
+      # A WSL session opened before Node was installed can carry an old Windows
+      # PATH. The MSI's standard location still makes the first launch work
+      # immediately, without asking the contributor to restart WSL.
+      $standardNpm = Join-Path $env:ProgramFiles 'nodejs\npm.cmd'
+      if (Test-Path -LiteralPath $standardNpm) {
+        $npmPath = $standardNpm
+      }
     }
-  }
-  if (-not $nodePath -and $npmPath) {
-    $siblingNode = Join-Path (Split-Path -Parent $npmPath) 'node.exe'
-    if (Test-Path -LiteralPath $siblingNode) {
-      $nodePath = $siblingNode
+    if (-not $nodePath -and $npmPath) {
+      $siblingNode = Join-Path (Split-Path -Parent $npmPath) 'node.exe'
+      if (Test-Path -LiteralPath $siblingNode) {
+        $nodePath = $siblingNode
+      }
     }
-  }
-  if (-not $npmPath -or -not $nodePath) {
-    throw 'Windows Node.js/npm is required. Install Windows Node.js, then run this WSL command again.'
-  }
+    if (-not $npmPath -or -not $nodePath) {
+      throw 'Windows Node.js/npm is required. Install Windows Node.js, then run this WSL command again.'
+    }
 
-  # npm.cmd can be found by its absolute path while package lifecycle scripts
-  # still fail to resolve bare `node`. This happens when WSL was opened before
-  # the Windows Node MSI was installed, so refresh PATH for this process.
-  $nodeDirectory = Split-Path -Parent $nodePath
-  $pathEntries = @($env:Path -split ';' | Where-Object { $_ })
-  if ($pathEntries -notcontains $nodeDirectory) {
-    $env:Path = "$nodeDirectory;$env:Path"
-  }
+    # npm.cmd can be found by its absolute path while package lifecycle scripts
+    # still fail to resolve bare `node`. This happens when WSL was opened before
+    # the Windows Node MSI was installed, so refresh PATH for this process.
+    $nodeDirectory = Split-Path -Parent $nodePath
+    $pathEntries = @($env:Path -split ';' | Where-Object { $_ })
+    if ($pathEntries -notcontains $nodeDirectory) {
+      $env:Path = "$nodeDirectory;$env:Path"
+    }
 
-  # Corporate TLS roots normally live in the Windows certificate store. Newer
-  # Node LTS releases can combine that store with Node's bundled roots, which
-  # lets Electron's postinstall download work without weakening TLS checks.
-  $originalNodeOptions = $env:NODE_OPTIONS
-  $nodeHelp = (& $nodePath --help 2>$null) -join "`n"
-  if ($nodeHelp -match '--use-system-ca' -and $originalNodeOptions -notmatch '(^|\s)--use-system-ca($|\s)') {
-    $env:NODE_OPTIONS = @($originalNodeOptions, '--use-system-ca') -join ' '
-    $env:NODE_OPTIONS = $env:NODE_OPTIONS.Trim()
-  }
+    # Corporate TLS roots normally live in the Windows certificate store. Newer
+    # Node LTS releases can combine that store with Node's bundled roots, which
+    # lets Electron's postinstall download work without weakening TLS checks.
+    $originalNodeOptions = $env:NODE_OPTIONS
+    $nodeHelp = (& $nodePath --help 2>$null) -join "`n"
+    if ($nodeHelp -match '--use-system-ca' -and $originalNodeOptions -notmatch '(^|\s)--use-system-ca($|\s)') {
+      $env:NODE_OPTIONS = @($originalNodeOptions, '--use-system-ca') -join ' '
+      $env:NODE_OPTIONS = $env:NODE_OPTIONS.Trim()
+    }
 
-  Write-Host "Preparing isolated Windows Electron dependencies in $runnerRoot"
-  Push-Location $runnerRoot
-  try {
-    & $npmPath ci
-    if ($LASTEXITCODE -ne 0) { throw "Windows npm ci failed with exit code $LASTEXITCODE" }
-  } finally {
-    Pop-Location
-    $env:NODE_OPTIONS = $originalNodeOptions
+    Write-Host "Preparing isolated Windows Electron dependencies in $runnerRoot"
+    Push-Location $runnerRoot
+    try {
+      & $npmPath ci
+      if ($LASTEXITCODE -ne 0) { throw "Windows npm ci failed with exit code $LASTEXITCODE" }
+    } finally {
+      Pop-Location
+      $env:NODE_OPTIONS = $originalNodeOptions
+    }
+    Write-Utf8NoBom $installStamp $wantedStamp
   }
-  Write-Utf8NoBom $installStamp $wantedStamp
+} finally {
+  $turn.ReleaseMutex()
+  $turn.Dispose()
 }
 
 if (-not (Test-Path -LiteralPath $electronExe)) {
