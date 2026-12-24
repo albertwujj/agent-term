@@ -153,16 +153,24 @@ try {
   // Loaded again as it was, not taken to the comment, with the panel's tab in front.
   await key('a');
   await until('the change loaded again', () => loads(change) === 2);
+  const said = panel.locator('.cu-toast');
+  await said.waitFor({ timeout: 8000 });
+  assert.equal(await said.innerText(), 'Page refreshed: Change 12345: Fix login');
+  if (shots) { await sleep(300); await panel.screenshot({ path: path.join(shots, 'panel-refreshed.png') }); }
   assert.equal(review.url(), change);
   assert.equal(await panel.evaluate(async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0].url.endsWith('/panel.html')), true);
   assert.equal(await row.isVisible(), false);
   const calm = await place();
+
+  await until('the message gone by itself', async () => !(await said.count()));
+  assert.deepEqual(await place(), calm, 'and nothing moved');
 
   await key('r');
   await sleep(NOTHING_MS);
   await key('m');
   await sleep(NOTHING_MS);
   assert.equal(loads(change), 2, 'drawn again, and mentioned');
+  assert.equal(await said.count(), 0);
 
   // Text not sent.
   await review.bringToFront();

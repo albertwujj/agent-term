@@ -331,7 +331,11 @@ async function openFor(url, id) {
   if (!live || shown.id !== id) take(known.get(id) || { id });
 }
 
-const pageUpdated = createRefresh({ row: createRow(byId('updated')), accessRow: createRow(byId('access')) });
+const pageUpdated = createRefresh({
+  row: createRow(byId('updated')),
+  accessRow: createRow(byId('access')),
+  say: (text) => toast(text, { dwell: SAID_MS }),
+});
 
 // ---- the helper ----
 

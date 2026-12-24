@@ -4,7 +4,8 @@
 // Loading a page again loses what is being written in it, so a look into the
 // page comes first (typing.js), and one with unsent text is left to the user,
 // with a row of the panel to say that it was updated. The browser's own refresh
-// is all it takes then.
+// is all it takes then. One that was loaded again is said in passing (say): it
+// changes under the user's eyes, or behind another tab.
 //
 // The look takes access to the site. Chrome gives it for every site when the
 // extension is added, and lets the user take it away: a row says so.
@@ -18,8 +19,9 @@ const CLOSED = 'access-closed'; // the user has read that the access is missing
 // A pattern takes no port, and one without it covers them all.
 const siteOf = (url) => { const { protocol, hostname } = new URL(url); return `${protocol}//${hostname}/*`; };
 
-export function createRefresh({ row, accessRow }) {
+export function createRefresh({ row, accessRow, say }) {
   const waiting = new Map(); // a tab's id to the timer of its refresh
+  const loading = new Map(); // a tab loaded again here, to its title from before: a site may set it late
   let shown = null; // the tab the row is about
 
   function hide() { shown = null; row.hide(); }
@@ -68,15 +70,21 @@ export function createRefresh({ row, accessRow }) {
       return;
     }
     if (shown === tabId) hide();
+    loading.set(tabId, tab.title || tab.url);
     await chrome.tabs.reload(tabId);
   }
 
-  chrome.tabs.onUpdated.addListener((id, { status }) => { if (id === shown && status === 'loading') hide(); });
-  chrome.tabs.onRemoved.addListener((id) => { if (id === shown) hide(); });
-  const say = () => { sayAccess().catch((error) => console.warn('[refresh]', error)); };
-  chrome.permissions.onAdded.addListener(say);
-  chrome.permissions.onRemoved.addListener(say);
-  say();
+  chrome.tabs.onUpdated.addListener((id, { status }) => {
+    if (id === shown && status === 'loading') hide();
+    if (status !== 'complete' || !loading.has(id)) return;
+    say(`Page refreshed: ${loading.get(id)}`);
+    loading.delete(id);
+  });
+  chrome.tabs.onRemoved.addListener((id) => { loading.delete(id); if (id === shown) hide(); });
+  const accessChanged = () => { sayAccess().catch((error) => console.warn('[refresh]', error)); };
+  chrome.permissions.onAdded.addListener(accessChanged);
+  chrome.permissions.onRemoved.addListener(accessChanged);
+  accessChanged();
 
   return async function updated(url) {
     const tab = tabFor(url, await chrome.tabs.query({ currentWindow: true }));
