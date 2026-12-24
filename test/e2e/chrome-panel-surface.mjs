@@ -198,7 +198,7 @@ try {
   const kinds = await drag('row 26 of', 'row 29 of what');
   assert.deepEqual(kinds, ['drawn', 'own'], 'the drag crosses from one to the other');
   const passage = 'row 26 of what the agent said\nrow 27 of what the agent said\nrow 28 of what the agent said\nrow 29 of what';
-  assert.equal(await read('agentTermPanel.terminal.getSelection()'), passage);
+  assert.equal((await read('agentTermPanel.terminal.getSelection()')).replace(/\r\n/g, '\n'), passage); // xterm's line ends on Windows
   await until('the hint', () => read('!!document.querySelector(".terminal-comment-selection-hint")'));
   await sleep(100);
   assert.ok(await read('document.querySelectorAll("#above mark.sel").length') >= 1, 'the drawn rows show it');
