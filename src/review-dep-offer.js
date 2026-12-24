@@ -92,7 +92,7 @@ function offerReviewDepInstall({
     recede();
     polling = setInterval(tick, pollMs);
   }
-  return { el, remove };
+  return { el, remove, waiting: () => !!polling };
 }
 
 module.exports = {

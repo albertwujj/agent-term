@@ -19,6 +19,7 @@ import { createPausePill } from '../terminal-comments';
 import { toast } from '../comment-ui';
 import { piecer } from '../panel/wire';
 import { createSessionFront } from '../session-front';
+import { createRefresh } from './refresh';
 import { createSurface } from './surface';
 
 const HOST = 'com.agentterm.panel';
@@ -184,6 +185,8 @@ async function openFor(url) {
   if (!live) post({ type: 'take', cols: columns() });
 }
 
+const pageUpdated = createRefresh({ row: byId('updated') });
+
 // ---- the helper ----
 
 function list() {
@@ -344,6 +347,7 @@ function heard(message) {
   else if (message.type === 'links') {
     terminal.write('', () => { try { putLinks(terminal, message.links); } catch {} });
   } else if (message.type === 'open') openFor(message.url);
+  else if (message.type === 'updated') pageUpdated(message.url);
   else if (message.type === 'copied') {
     terminal.write('', () => {
       const here = live; // copied anew: what waits is here, and newer than what came

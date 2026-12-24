@@ -175,6 +175,9 @@ function createPanelServer({
         send(last, { type: 'open', url });
       });
     },
+    // The agent changed a page: the panel beside it, with the terminal or not,
+    // has the tab loaded again.
+    pageUpdated(url) { if (last) send(last, { type: 'updated', url }); },
     // Whether a panel has the terminal, and so what stands in front of it.
     front(name, payload) {
       if (!owner) return false;

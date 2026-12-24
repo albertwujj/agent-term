@@ -9,7 +9,12 @@
     "sidePanel",
     "nativeMessaging",
     "clipboardWrite",
-    "tabs"
+    "tabs",
+    "scripting"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
   ],
   "side_panel": {
     "default_path": "panel.html"

@@ -57,6 +57,8 @@ const {
   sameViewer,
   viewerFileUrlToPath,
 } = require('./viewer-history');
+const { createSightings } = require('./sightings');
+const { createHint, updatedPagesIn } = require('./page-updates');
 const {
   MENTIONED_SCAN_ROWS_ABOVE,
   MENTIONED_SCAN_ROWS_BELOW,
@@ -476,6 +478,9 @@ function takeDownReviewDepOffer() {
   reviewDepOffer = null;
 }
 function offerReviewDep(reviewUrl, pkgPath, { python, prompt } = {}) {
+  // Asked for again, by a click or by the agent printing its link, while the
+  // install is under way: it opens by itself once that is done.
+  if (reviewDepOffer && reviewDepOffer.reviewUrl === reviewUrl && reviewDepOffer.waiting()) return;
   takeDownReviewDepOffer();
   const offer = offerReviewDepInstall({
     python,
@@ -496,6 +501,7 @@ function offerReviewDep(reviewUrl, pkgPath, { python, prompt } = {}) {
       openUrlFromTerminal(reviewUrl, 'review-dep', false);
     },
   });
+  offer.reviewUrl = reviewUrl;
   reviewDepOffer = offer;
 }
 
@@ -504,15 +510,11 @@ function offerReviewDep(reviewUrl, pkgPath, { python, prompt } = {}) {
 // boundaries, removes terminal control styling, retains OSC 8 URL targets, and
 // records every individual URL/markdown candidate rather than one per type.
 const streamViewerCandidates = new ViewerStreamAccumulator({ limit: 100 });
-// url → the copies of the link the terminal buffer is known to hold, one
-// xterm marker per copy (a marker follows its line as output scrolls and is
-// disposed when the line is trimmed); null: sighted, not yet surveyed. A first
-// sighting auto-opens; a LATER sighting is either the agent deliberately
-// printing the link again (the "look at this" ping) or a TUI repainting bytes
-// already on screen — told apart by surveyReviewSightings.
-const reviewSightings = new Map();
-// Sightings waiting for a survey.
-const pendingReviewSurveys = new Set();
+// Review links already sighted in the stream. The first sighting auto-opens; a
+// link printed again later is the agent's "look at this" ping, told from a CLI
+// drawing its screen again by `sightings`.
+const reviewSightings = new Set();
+const hintsAtUpdate = createHint();
 // Conversation docs already sighted. Only a doc's first sighting is a handoff:
 // agents name their docs again in passing, so a later mention moves nothing.
 const conversationSightings = new Set();
@@ -525,6 +527,7 @@ if (typeof window.pty.onViewerAutoOpen === 'function') {
 }
 
 function captureViewerCandidates(data) {
+  if (hintsAtUpdate(data)) sightings.sighted();
   const captured = streamViewerCandidates.push(data);
   const handoffs = [];
   for (const entry of captured) {
@@ -540,10 +543,9 @@ function captureViewerCandidates(data) {
       continue;
     }
     if (entry.kind !== 'review' || !looksLikeRealViewerUrl(entry.key)) continue;
-    pendingReviewSurveys.add(entry.key);
-    if (Date.now() - gridResizedAt < RESIZE_REPAINT_MS) resizeRepaintSightings.add(entry.key);
+    sightings.sighted();
     if (reviewSightings.has(entry.key)) continue;
-    reviewSightings.set(entry.key, null);
+    reviewSightings.add(entry.key);
     // First sighting captures the reviewed branch and auto-opens a real package.
     try { window.pty.captureReviewBranch(entry.key); } catch {}
     if (viewerAutoOpenArmed) handoffs.push(entry);
@@ -552,90 +554,6 @@ function captureViewerCandidates(data) {
   // in the order they were printed, so the first of a burst is the one shown.
   for (const entry of handoffs.reverse()) queueHandoffOpen(entry);
 }
-
-// A sighting is bytes in the stream; whether they are a new copy of the link
-// or a redraw of one shows in the terminal buffer, which exists only once
-// xterm has parsed them. So the survey waits: a beat after the last sighting
-// (a screen repainting every frame coalesces into one survey), then queued
-// behind the parser through an empty write, so a repaint whose erase and
-// rewrite landed in separate PTY chunks is surveyed whole. Frozen output is
-// not yet written; unfreezing writes it and schedules the survey then.
-const REVIEW_SURVEY_SETTLE_MS = 1000;
-// How far up the buffer a survey reads. A repaint redraws the screen and a new
-// print lands at the cursor, so everything that moves is within a few screens
-// of the bottom; a copy above that only ever leaves, by trimming, which
-// disposes its marker. Reading the whole scrollback would stall the renderer
-// for hundreds of milliseconds at its 100k-line cap.
-const REVIEW_SURVEY_ROWS = 2000;
-let reviewSurveyTimer = null;
-function scheduleReviewSurvey() {
-  if (!pendingReviewSurveys.size || terminalOutputFrozen) return;
-  if (reviewSurveyTimer) clearTimeout(reviewSurveyTimer);
-  reviewSurveyTimer = setTimeout(() => {
-    reviewSurveyTimer = null;
-    try { terminal.write('', surveyReviewSightings); } catch {}
-  }, REVIEW_SURVEY_SETTLE_MS);
-}
-// Match each link's copies in the window against its markers. A copy on its
-// marker's row is the same copy; a marker whose row is gone or holds the link
-// no more is a copy lost; a copy on a row without a marker is new. More new
-// than lost means the agent printed the link again — a repaint only moves
-// copies (one lost, one new) or redraws them in place (neither), except one
-// that answers a change of the grid's size (RESIZE_REPAINT_MS, below).
-function surveyReviewSightings() {
-  const buffer = terminal.buffer.active;
-  // Markers live on the normal buffer: a TUI on the alternate screen is
-  // surveyed once the normal buffer is back (the next chunk reschedules).
-  if (buffer.type === 'alternate') return;
-  const keys = [...pendingReviewSurveys];
-  pendingReviewSurveys.clear();
-  const start = Math.max(0, buffer.length - REVIEW_SURVEY_ROWS);
-  const foundRows = new Map(); // key → the row of each copy, one entry per copy
-  for (const { entry, row } of collectBufferViewerMatchRows(buffer, start)) {
-    if (entry.kind !== 'review' || !keys.includes(entry.key)) continue;
-    if (!foundRows.has(entry.key)) foundRows.set(entry.key, []);
-    foundRows.get(entry.key).push(row);
-  }
-  for (const key of keys) {
-    const repaint = resizeRepaintSightings.delete(key);
-    if (!reviewSightings.has(key)) continue;
-    const known = reviewSightings.get(key);
-    const rows = foundRows.get(key) || [];
-    const kept = [];
-    let lost = 0;
-    for (const marker of known || []) {
-      if (marker.isDisposed) { lost++; continue; }
-      if (marker.line < start) { kept.push(marker); continue; }
-      const at = rows.indexOf(marker.line);
-      if (at !== -1) { rows.splice(at, 1); kept.push(marker); continue; }
-      lost++;
-      marker.dispose();
-    }
-    for (const row of rows) {
-      const marker = terminal.registerMarker(row - buffer.baseY - buffer.cursorY);
-      if (marker) kept.push(marker);
-    }
-    reviewSightings.set(key, kept);
-    if (known !== null && !repaint && rows.length > lost) maybeRevealReprintedReview(key);
-  }
-}
-
-// A repaint that answers a change of the grid's size can add a copy. The
-// CLI repaints its screen while the terminal re-wraps the rows above, and
-// where the two disagree a stale copy of part of the screen stays in the
-// scrollback (terminal-dock.js; md-editing-design.md has the measurements):
-// a link on the screen among long lines comes out of a resize with a copy
-// more. The three columns change the width on the way in and out, so
-// leaving them for the terminal would bring the review straight back up.
-// A sighting in output that arrives within RESIZE_REPAINT_MS of a resize is
-// taken as the CLI's answer to it: its survey records the copies it finds
-// and reveals nothing. The CLI answers in about a tenth of that. The cost is
-// a deliberate re-print that lands in the window (or in the same survey as
-// such a sighting), which goes unrevealed, with its link still clickable.
-const RESIZE_REPAINT_MS = 1500;
-let gridResizedAt = -Infinity;
-const resizeRepaintSightings = new Set();
-function noteGridResized() { gridResizedAt = Date.now(); }
 
 // An agent's handoff opens on its own, so the user needn't click it: a
 // review:// link (produce-review's) or a conversation doc's path
@@ -690,8 +608,8 @@ function noteSkippedHandoff(kind) {
 // inline CLI resetting its viewport when its output shrinks or the window
 // resizes, a keystroke redrawing the input line. What separates the two is the
 // terminal buffer: a repaint rewrites rows the buffer already has, a re-print
-// adds one, so only a sighting that adds a copy of the link
-// (surveyReviewSightings) reaches here. The actions are idempotent — revealing
+// adds one, so only a sighting that adds a copy of the link (sightings.js)
+// reaches here. The actions are idempotent — revealing
 // an open band and re-opening the current review are no-ops — and another
 // viewer on stage stays untouched (the link in the terminal remains clickable).
 // Like the first sighting, it moves the band only in output answering the
@@ -1368,6 +1286,24 @@ window.pty.onPanelInput((data) => terminal.input(data, true));
 // Start PTY with current dimensions
 window.pty.start(terminal.cols, terminal.rows);
 
+// What AgentTerm acts on when the agent prints it, and not when the CLI draws it
+// again (sightings.js): a review link printed another time, and the line that
+// says a web page was changed. Both only in output answering the user's turn.
+const sightings = createSightings({
+  terminal,
+  held: () => terminalOutputFrozen,
+  find: (start) => [
+    ...collectBufferViewerMatchRows(terminal.buffer.active, start)
+      .filter(({ entry }) => entry.kind === 'review' && looksLikeRealViewerUrl(entry.key))
+      .map(({ entry, row }) => ({ key: entry.key, row })),
+    ...updatedPagesIn(terminal, start),
+  ],
+  onPrinted: (key, { first }) => {
+    if (!/^review:/i.test(key)) { if (viewerAutoOpenArmed) window.pty.pageUpdated(key); }
+    else if (!first) maybeRevealReprintedReview(key); // the first opened from the stream
+  },
+});
+
 // The pty follows the grid, whatever re-fit it. A window resize is not the
 // only thing that does: the launcher strip takes rows when it mounts and gives
 // them back when it goes, with the window unchanged. A pty left at another
@@ -1376,7 +1312,7 @@ window.pty.start(terminal.cols, terminal.rows);
 // and stale rows stay at the bottom, until the next window resize.
 terminal.onResize(({ cols, rows }) => {
   window.pty.resize(cols, rows);
-  noteGridResized();
+  sightings.resized();
 });
 
 // Streaming buffer watcher: polls the active xterm buffer, pushes
@@ -1660,7 +1596,7 @@ function unfreezeTerminalOutput(reason = 'unspecified') {
     try { writeTerminalOutput(pending); } catch {}
   }
   publishTerminalState();
-  scheduleReviewSurvey();
+  sightings.wrote();
 }
 // Esc / pill click / right-click: abandon any in-progress comment, then resume.
 // Focus MUST land back on the terminal: the click that froze (and the double-click
@@ -1785,7 +1721,7 @@ window.pty.onData((data) => {
     frozenTerminalChars += data.length;
     if (first) publishTerminalState(); // a view's bar says more is waiting
   } else writeTerminalOutput(data);
-  scheduleReviewSurvey();
+  sightings.wrote();
 });
 
 // Handle PTY exit

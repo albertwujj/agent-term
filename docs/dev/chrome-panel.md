@@ -15,6 +15,14 @@ Every web page that leaves the app goes one way (`openWebPage` in `src/main.js`)
 
 The extension has the `tabs` permission for this: it reads the addresses of the open tabs, and none of what is in them.
 
+## Pages the agent changed
+
+An agent that has changed a web page prints `Page updated: <url>` on a line of its own, and the tab that has the page is loaded again where it is. The agent learns the line from the user's own guide; [the user's page](../chrome-panel.md) has the sentence for it. It says what happened and names no command, so it reads as text anywhere else, and AgentTerm needs to know nothing of the site.
+
+The window reads the line from its terminal's rows (`src/page-updates.js`), where a link broken over rows is whole again. A CLI draws its screen again all the time, and the same line drawn again is not news: `src/sightings.js` tells the two apart, for this and for a review link printed again. As with those, it counts only in output that answers a turn of the user's, so a conversation reprinted on resume refreshes nothing, and it is read once the output rests. The panel that had this terminal last is told, whether the terminal is there or was given back.
+
+The panel finds the tab in its own Chrome window (`src/chrome-panel/refresh.js`). Loading a page loses text that is being written in it, so it first looks for some (`typing.js`), by what the user typed since the page loaded and is still in its box. That takes access to the site, which the user gives one site at a time from the panel. Until then, and when there is unsent text, a row under the terminal has the refresh to press.
+
 ## How it works
 
 `src/panel/` is AgentTerm's side and `src/chrome-panel/` the extension. Chrome starts a helper (`host.js`, native messaging) for each open panel, which connects to a window's local socket (`server.js`). The window's own terminal goes on reading all the output, on the panel's grid, and the panel is a copy of it fed the same output (`page.js`). A click on the session's name at the panel's top (**Give back**, under the pointer) returns the terminal and brings its window forward. When the panel closes or Chrome quits, the helper ends, and the window has its terminal back where it is, without coming forward.
@@ -31,4 +39,4 @@ What stands in front of the terminal between sessions is the window's own code t
 
 A serialized terminal has no link addresses, so they go with the copy (`links.js`). Neither system lets an app put itself in front of the one in use. On macOS the helper brings Chrome forward; on Windows AgentTerm, in front at the click, lets Chrome come forward, and takes the front back at **Give back** (`win-foreground.js`).
 
-`test/e2e/chrome-panel.mjs`, `chrome-panel-links.mjs`, `chrome-panel-comments.mjs` and `chrome-panel-picker.mjs` run the app, the helper and the extension with the installed Chrome, on a profile of its own. They run without windows, so Chrome coming to the front is not covered, and they open the panel's page as a tab. `chrome-panel-surface.mjs` uses Chrome's real side panel, taller than the terminal. None of them covers Windows; what it still has to show is in [stable-pending.md](stable-pending.md).
+`test/e2e/chrome-panel.mjs`, `chrome-panel-links.mjs`, `chrome-panel-refresh.mjs`, `chrome-panel-comments.mjs` and `chrome-panel-picker.mjs` run the app, the helper and the extension with the installed Chrome, on a profile of its own. They run without windows, so Chrome coming to the front is not covered, and they open the panel's page as a tab. `chrome-panel-surface.mjs` uses Chrome's real side panel, taller than the terminal. None of them covers Windows; what it still has to show is in [stable-pending.md](stable-pending.md).

@@ -3443,6 +3443,10 @@ ipcMain.on('panel-copy', (_event, copy) => {
   if (chromePanel) chromePanel.copy({ ...copy, picker: pickerOpen ? pickerPayload() : null });
 });
 ipcMain.on('panel-again', () => { if (chromePanel) chromePanel.refresh(); });
+ipcMain.on('page-updated', (_event, url) => {
+  log('[panel] page updated');
+  if (chromePanel) chromePanel.pageUpdated(url);
+});
 ipcMain.on('panel-offer-closed', () => {
   try { if (panelOffer) panelOffer.decline(); }
   catch (err) { log('[panel] the closed offer is not remembered: ' + (err && err.message)); }

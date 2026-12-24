@@ -162,8 +162,13 @@ try {
   });
   check('the strip waits, with no second ask', !!waiting && waiting.action === null, waiting);
   await page.screenshot({ path: path.join(SHOT_DIR, 'review-dep-waiting.png') });
+  await sleep(1800); // the two before it are counted
+  await page.locator('.xterm-helper-textarea').focus();
+  await page.keyboard.type(`echo review://${pkg}`); // the link printed again meanwhile
+  await page.keyboard.press('Enter');
   await sleep(2500);
-  check('the review is still held', !(await bandOpen()) && (await strip()) !== null);
+  const held = await strip();
+  check('the review is still held, and the strip still waits', !(await bandOpen()) && !!held && held.action === null, held);
 
   install();
   check('once the import works, the review opens on its own',

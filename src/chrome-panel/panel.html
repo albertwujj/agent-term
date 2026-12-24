@@ -23,6 +23,15 @@
     #back { display: none; color: #e8eaed; }
     #yield:enabled:hover #back, #yield:focus-visible #back { display: inline; }
     #title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* A page the agent changed, while its refresh is the user's to press. Under
+       the text, since what stands in front of the terminal is at the top. */
+    #updated { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 5px 4px 5px 10px;
+      border-top: 1px solid #2a2c30; color: #e8eaed; }
+    #updated[hidden] { display: none; }
+    #updated span { flex: 1 1 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #updated small { flex: 1 1 100%; color: #9aa0a6; }
+    #updated button { border-color: #3c4043; }
+    #updated button:last-child { margin-left: auto; border-color: transparent; color: #9aa0a6; }
     #room { position: relative; flex: 1; min-height: 0; overflow: hidden; margin: calc(4px + var(--at-launcher-height, 0px)) 0 4px 8px; }
     #grid { position: absolute; left: 0; right: 0; }
     #above { position: absolute; left: 0; right: 0; white-space: pre; overflow: hidden; cursor: text;
@@ -55,6 +64,7 @@
 <body class="sheet">
   <button id="yield" disabled><span id="title">AgentTerm</span><span id="back">Give back</span></button>
   <div id="room"><div id="above"></div><div id="grid"></div><div id="sheet"></div></div>
+  <div id="updated" hidden></div>
   <script src="panel.js"></script>
 </body>
 </html>

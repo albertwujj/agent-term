@@ -4,7 +4,17 @@ Your terminal can sit in Chrome's side panel, next to the page you are discussin
 
 With the panel open, a web link you click in AgentTerm opens in that Chrome window, whichever browser is your default, and the terminal moves beside it. A pull request or a Gerrit change you already have open there is shown again, in the tab where you left it. You can select terminal output in the panel and [comment on it](comment.md), as you do in the window, and notes you have not sent yet go along when the terminal moves.
 
+Each Chrome window shows one session beside its tabs. When you work with several sessions, give each a Chrome window of its own.
+
 The session itself stays in AgentTerm, so keep its window open. The terminal goes back there when you close the panel or click the session's name at its top.
+
+## See what your agent posted
+
+When your agent comments on the review beside it, the page can refresh by itself so you see the comment. Your agent has to say that it changed the page. Add this to the instructions it reads for that work, such as your guide for posting review comments:
+
+> After you change a web page I may have open, such as posting a comment or a draft comment on a review, print `Page updated: <url>` on a line of its own, with the page's full address.
+
+You choose which sites refresh by themselves. A page where you have written something and not sent it waits for you.
 
 ## Add the extension to Chrome
 
@@ -18,6 +28,6 @@ AgentTerm comes with the extension, and Chrome loads it from a folder on your co
 
 Chrome lets only you open a side panel, so you press that key once in each Chrome window. Leave the panel open after that, and links find it.
 
-The extension updates along with AgentTerm. It can see the addresses of your open tabs, which is how it finds a page you already have open. It cannot read the pages.
+The extension updates along with AgentTerm. It can see the addresses of your open tabs, which is how it finds a page you already have open. It looks into a page only on the sites you let it refresh, to see whether you are in the middle of writing there.
 
 To leave Chrome alone altogether, add `"chromePanel": false` to `~/.agent-term/config.json`. On Windows that file is in your WSL home.
