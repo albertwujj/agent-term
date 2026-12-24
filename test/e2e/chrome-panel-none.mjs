@@ -1,5 +1,6 @@
 // Someone without Chrome: a link goes to the default browser at once, a notice
-// says what Chrome would add, and nothing is set up for a Chrome.
+// says what Chrome would add, and nothing is set up for a Chrome. And with one,
+// a window that cannot write what Chrome loads is there for the panel anyway.
 //
 // Run after npm run build: node test/e2e/chrome-panel-none.mjs
 
@@ -8,10 +9,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { launchElectron, CHECKOUT_DIR } from './electron.mjs';
+import { launchElectron, followMainLog, CHECKOUT_DIR } from './electron.mjs';
 
 const require = createRequire(import.meta.url);
-const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'at-no-chrome-')));
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'at-none-')));
 const home = path.join(tmp, 'home'); // which has none
 const userData = path.join(tmp, 'app');
 fs.mkdirSync(home);
@@ -45,7 +46,21 @@ try {
   assert.equal(await notice.count(), 0);
   assert.deepEqual(fs.readdirSync(path.join(userData, 'chrome-panel')), ['chrome-offer-closed'], 'no extension and no helper');
   assert.equal(fs.existsSync(path.join(home, 'Library', 'Application Support', 'Google')), false);
-  console.log('PASS chrome panel none: a link opens, and Chrome is mentioned once');
+  await app.close();
+
+  const panelDir = path.join(tmp, 'b', 'chrome-panel'); // short: a socket's path has a limit
+  fs.mkdirSync(path.join(panelDir, 'host.js', 'in-the-way'), { recursive: true });
+  app = await launchElectron({
+    executablePath: require('electron'), args: ['--no-sandbox', `--user-data-dir=${path.dirname(panelDir)}`, CHECKOUT_DIR],
+    env: { ...env, AGENT_TERM_CHROME_HOSTS_DIR: path.join(tmp, 'hosts') }, timeout: 45_000,
+  });
+  const log = await followMainLog(app);
+  for (let tries = 0; tries < 100 && !/\[panel\] ready/.test(log.text); tries += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.match(log.text, /could not write what Chrome loads/);
+  assert.match(log.text, /\[panel\] ready/);
+  assert.deepEqual(fs.readdirSync(path.join(panelDir, 'windows')).filter((name) => name.endsWith('.json')).length, 1, 'the panel can list it');
+  assert.deepEqual(fs.readdirSync(panelDir).filter((name) => name.endsWith('.tmp')), []);
+  console.log('PASS chrome panel none: a link opens, and Chrome is mentioned once; a window that could not write is listed');
 } finally {
   if (app) await app.close().catch(() => {});
   fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });

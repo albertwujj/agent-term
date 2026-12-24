@@ -3405,10 +3405,16 @@ function startChromePanel() {
   panelOffer = createPanelOffer({ dir, chrome });
   if (!chrome) return;
   try {
-    const { extension } = setUpPanel({
+    setUpPanel({
       dir, srcDir: __dirname, distDir: path.join(__dirname, '..', 'dist'),
       registerIn, log,
     });
+  } catch (err) {
+    // What an earlier start wrote may serve, so the window is there for it.
+    log('[panel] could not write what Chrome loads: ' + (err && err.message));
+    panelOffer = null; // there may be nothing to add to Chrome
+  }
+  try {
     const panel = createPanelServer({
       dir,
       log,
@@ -3447,10 +3453,10 @@ function startChromePanel() {
       },
     });
     chromePanel = panel;
-    panel.listen().then(() => log('[panel] ready; extension in ' + extension));
+    panel.listen().then(() => log('[panel] ready; extension in ' + path.join(dir, 'extension')));
   } catch (err) {
     log('[panel] unavailable: ' + (err && err.message));
-    panelOffer = null; // there is nothing to offer
+    panelOffer = null;
   }
 }
 // The user pressed something in the panel that is to be seen here.

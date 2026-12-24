@@ -44,7 +44,7 @@ console.log('atomic-file');
     assert.deepStrictEqual(fs.readdirSync(dir), ['taken']);
   });
 
-  await test('two processes writing the same file concurrently both succeed', (dir) => {
+  await test('two processes writing the same file concurrently both succeed', async (dir) => {
     // Simulates the two-window heartbeat: each writer takes its own temp path,
     // so the second rename never looks for a temp the first one moved away.
     const file = path.join(dir, 'shared.json');
@@ -52,13 +52,37 @@ console.log('atomic-file');
       const { writeFileAtomicSync } = require(${JSON.stringify(path.resolve(__dirname, '../src/atomic-file.js'))});
       for (let i = 0; i < 200; i++) writeFileAtomicSync(${JSON.stringify(file)}, JSON.stringify({ pid: process.pid, i }));
     `;
-    const { spawnSync } = require('child_process');
-    const a = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8' });
-    const b = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8' });
-    assert.strictEqual(a.status, 0, a.stderr);
-    assert.strictEqual(b.status, 0, b.stderr);
+    const run = require('util').promisify(require('child_process').execFile);
+    await Promise.all([1, 2].map(() => run(process.execPath, ['-e', script])));
     assert.ok(JSON.parse(fs.readFileSync(file, 'utf8')).i === 199);
     assert.deepStrictEqual(fs.readdirSync(dir), ['shared.json']);
+  });
+
+  await test('a rename Windows refuses while the file is in use is tried again, for a while', async (dir) => {
+    const file = path.join(dir, 'busy.json');
+    const real = { sync: fs.renameSync, async: fs.promises.rename };
+    let refusals;
+    const refusing = (rename) => (...args) => {
+      if (refusals > 0) { refusals -= 1; throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' }); }
+      return rename(...args);
+    };
+    fs.renameSync = refusing(real.sync);
+    fs.promises.rename = async (...args) => refusing(real.async)(...args);
+    try {
+      refusals = 3;
+      writeFileAtomicSync(file, 'one');
+      assert.strictEqual(fs.readFileSync(file, 'utf8'), 'one');
+      refusals = 3;
+      await writeFileAtomic(file, 'two');
+      assert.strictEqual(fs.readFileSync(file, 'utf8'), 'two');
+      refusals = Infinity;
+      assert.throws(() => writeFileAtomicSync(file, 'three'), /EPERM/);
+      await assert.rejects(writeFileAtomic(file, 'three'), /EPERM/);
+    } finally {
+      fs.renameSync = real.sync;
+      fs.promises.rename = real.async;
+    }
+    assert.deepStrictEqual(fs.readdirSync(dir), ['busy.json']);
   });
 
   await test('writeFileAtomic (async) replaces the file', async (dir) => {

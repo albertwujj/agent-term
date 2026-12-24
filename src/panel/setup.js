@@ -14,6 +14,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
+const { writeFileAtomicSync } = require('../atomic-file');
 
 const HOST_NAME = 'com.agentterm.panel';
 const WRITTEN_FILES = ['manifest.json', 'panel.html', 'background.js', 'typing.js'];
@@ -33,11 +34,7 @@ function put(file, content, mode) {
   const body = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8');
   let same = false;
   try { same = fs.readFileSync(file).equals(body); } catch {}
-  if (!same) {
-    const next = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(next, body);
-    fs.renameSync(next, file);
-  }
+  if (!same) writeFileAtomicSync(file, body);
   if (mode && process.platform !== 'win32') fs.chmodSync(file, mode);
 }
 
