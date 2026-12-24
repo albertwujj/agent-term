@@ -6,14 +6,14 @@ What each `stable/` pointer's next moves wait for, under the rules in [developme
 
 The agents there cannot push: they report in GitHub issues, as [development.md](development.md#record-what-a-pointer-waits-for) sets out.
 
-- `8d01b58`, how a trip to the Chrome panel takes out the old copy of the screen ([chrome-panel.md](chrome-panel.md)): it left rows of it (#10) and took out real lines of output that repeats itself (#13). It depends on what ConPTY prints at a change of width, which was only simulated on macOS. The rest of `c52a8af` was checked in #14.
+- `da7d449`, comments in the Chrome panel ([chrome-panel.md](chrome-panel.md)): several can wait there, by the window's own code, and those not sent go along when the terminal moves. They are found again by their text after the screen is printed for the new width, which on Windows ConPTY does as well.
 
   By the agent: `npm test`.
 
-  With the user, one step at a time, the panel open, ten trips to the panel and back for each:
-  1. Claude Code counts from 1001 to 1060, a number on each line. Each number is in the scrollback once.
-  2. Claude Code writes 60 numbered sentences of some 25 words, and the first trips are made while it writes. Each is there once.
-  3. In a shell with no CLI, `yes OK | head -40`, then `yes "the worker waits for a job from the queue, and there is none so far" | head -40`. There are still 40 lines of each.
+  With the user, one step at a time, in Claude Code with an answer of some 20 lines on the screen:
+  1. In the window, comment on two passages and send neither; leave the second in its box. Open the panel, and press **Load it** if it asks. Both wait there, marked on the same words.
+  2. In the panel, open one from the count in the bar and change it, comment on a third passage, and close the panel without sending. The window has all three, as they were left, on the same words.
+  3. Open the panel again and press **Send** in the bar. Claude Code gets one message with all three.
 
 ## stable/mac
 
