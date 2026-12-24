@@ -4,7 +4,7 @@ What each `stable/` pointer's next moves wait for, under the rules in [developme
 
 ## stable/windows
 
-The agents there cannot push: they report in GitHub issues, as [development.md](development.md#record-what-a-pointer-waits-for) sets out.
+How the agents there work through this list and report is in [mac-windows-collab.md](mac-windows-collab.md).
 
 - `78a0ac1`, a page beside the Chrome panel refreshed when the agent says it changed it ([chrome-panel.md](chrome-panel.md#pages-the-agent-changed)). ConPTY prints the screen again in its own way, which must not count as the agent printing the line again, and Chrome's own question about a site could not be answered in a test.
 
