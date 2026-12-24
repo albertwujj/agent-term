@@ -57,6 +57,7 @@ const { VOICE_RUNBOOK, voicePromptPrefix } = require('./voice-prompt');
 const { agentThreadsClonePrompt } = require('./loop-install');
 const { REVIEW_PYTHON_MODULE, reviewDepInstallPrompt } = require('./review-python-dep');
 const { checkoutPointer } = require('./checkout-pointer');
+const { CHECK_COMMAND, createNewCode, readCheck } = require('./new-code');
 const net = require('net');
 const pty = require('node-pty');
 const {
@@ -464,10 +465,19 @@ function sendTerminalOutput(data) {
   sendHint('pty-output', data);
   if (chromePanel) chromePanel.output(data);
 }
-function notifyResumeHintSubmit() { sendHint('resume-hint-submit'); }
+// What happens to what stands in front of the terminal (session-front.js), told
+// to the page that has it: the window's, or the Chrome panel's.
+function sendFront(name, payload) {
+  if (chromePanel && chromePanel.front(name, payload)) return;
+  sendWindowFront(name, payload);
+}
+function sendWindowFront(name, payload) {
+  try { if (mainWindow) mainWindow.webContents.send('front', name, payload); } catch {}
+}
+function notifyResumeHintSubmit() { sendFront('resume-hint-submit'); }
 // The intercept was cancelled by non-Enter input; the hint drops its
 // "press Enter" promise and shows the manual /resume guidance instead.
-function notifyResumeHintInterceptOff() { sendHint('resume-hint-intercept-off'); }
+function notifyResumeHintInterceptOff() { sendFront('resume-hint-intercept-off'); }
 
 // --- Per-window taskbar icon ---
 // Recipe: pure colored rounded square + faint inset top highlight; hue advances
@@ -552,7 +562,7 @@ let activeFileWritten = false;
 // this just saves them the /resume keystrokes when they're ready.
 let pendingResumeIntercept = false;
 // A window opened to take a session over from the one that launched it (the
-// older-code notice's restart): the id arrives in the environment, read once
+// new-code notice's restart): the id arrives in the environment, read once
 // so no window this one opens inherits it.
 const resumeSessionAtStart = (() => {
   const raw = process.env.AGENT_TERM_RESUME_SESSION;
@@ -566,6 +576,14 @@ const readyFileAtStart = (() => {
   const file = process.env.AGENT_TERM_READY_FILE || null;
   delete process.env.AGENT_TERM_READY_FILE;
   return file;
+})();
+// And one opened while the other's terminal is in Chrome takes its place there
+// too: which process that was, for the panel, and which window, to open over.
+const replacesAtStart = (() => {
+  const { AGENT_TERM_REPLACES: pid, AGENT_TERM_OVER: over } = process.env;
+  delete process.env.AGENT_TERM_REPLACES;
+  delete process.env.AGENT_TERM_OVER;
+  return pid && over ? { pid: Number(pid), over } : null;
 })();
 function announceWindowReady() {
   if (!readyFileAtStart) return;
@@ -1994,6 +2012,15 @@ function pickerSessionPayload(userDataDir, s) {
   };
 }
 
+let pickerCwd = null; // where a new session starts, when it is not where the shell did
+function pickerPayload() {
+  const userDataDir = app.getPath('userData');
+  const sessions = sessionsLog.menuList(userDataDir).map(s => pickerSessionPayload(userDataDir, s));
+  // On startup the shell has just spawned, so its cwd is the start dir:
+  // read synchronously rather than probing the live process. A reopen
+  // passes the live cwd, which a cd in between has moved.
+  return { sessions, activeIds: sessions.filter(s => s.isActive).map(s => s.id), cwd: pickerCwd || shellStartCwd() };
+}
 function showSessionsPicker(cwd = null) {
   if (!mainWindow || !mainWindow.webContents) return;
   // Reflect the picker state in the title bar / button text — until the user
@@ -2002,26 +2029,19 @@ function showSessionsPicker(cwd = null) {
     try { mainWindow.setTitle('Sessions'); } catch {}
   }
   try {
-    const userDataDir = app.getPath('userData');
-    const list = sessionsLog.menuList(userDataDir);
-    const sessions = list.map(s => pickerSessionPayload(userDataDir, s));
-    const activeIds = sessions.filter(s => s.isActive).map(s => s.id);
-    // On startup the shell has just spawned, so its cwd is the start dir:
-    // read synchronously rather than probing the live process. A reopen
-    // passes the live cwd, which a cd in between has moved.
-    mainWindow.webContents.send('show-picker', { sessions, activeIds, cwd: cwd || shellStartCwd() });
+    pickerCwd = cwd;
+    sendFront('show-picker', pickerPayload());
     pickerOpen = true;
   } catch (err) {
     console.warn('[main] showSessionsPicker failed:', err && err.message);
   }
 }
 
-// The picker again, in this window, while no CLI has started here: the user
-// went to the shell (Esc, or a command such as cd) and now wants a CLI
-// launched the picker's way, with the line it types. Once a CLI has booted
-// the window is that session's, and a fresh picker belongs in a fresh
-// window (Cmd/Ctrl+Shift+N). Reached from the chrome bar's start line
-// and Cmd/Ctrl+Shift+S.
+// The picker again, while no CLI has started here: the user went to the shell
+// (Esc, or a command such as cd) and now wants a CLI launched the picker's way,
+// with the line it types. Once a CLI has booted the window is that session's,
+// and a fresh picker belongs in a fresh window (Cmd/Ctrl+Shift+N). Reached from
+// the chrome bar's start line and Cmd/Ctrl+Shift+S.
 async function reopenSessionsPicker() {
   if (iconLocked) return;
   clearPendingLaunchLine();
@@ -2098,6 +2118,10 @@ function heartbeat() {
 }
 
 // ---- Auto-hide (docs/dev/auto-hide.md) ----
+
+// A Chrome panel has the terminal: the user has this session in front of them,
+// whatever this window is behind.
+const inChrome = () => !!chromePanel && chromePanel.taken();
 
 function getInputClock() {
   if (!inputClock) inputClock = createInputClock(app.getPath('userData'));
@@ -2202,7 +2226,7 @@ function restartWindowTimer() {
 // process, so on macOS the Dock tile and the Cmd+Tab entry are the app's and
 // go with app.dock.hide(). Only the user brings a window back, so it returns
 // in front.
-function setHidden(hidden) {
+function setHidden(hidden, over = null) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   if (windowHidden === hidden) return;
   windowHidden = hidden;
@@ -2221,39 +2245,52 @@ function setHidden(hidden) {
     Promise.resolve()
       .then(() => app.dock.show())
       .catch((err) => log('[auto-hide] dock show failed: ' + (err && err.message)))
-      .then(() => showWindow());
+      .then(() => showWindow(over));
   } else {
-    showWindow();
+    showWindow(over);
   }
-  if (!hidden) checkOlderCodeOnReturn();
   refreshActivityTimestamps();
 }
 
-// A window that comes back from hiding on older code says so: it returned as it
-// was (its agent was working, or it was picked back within seconds of output)
-// though the checkout changed after it started. The notice waits for the
-// window to be in front, which on macOS follows the Dock tile's return, and
-// stays until dismissed.
-let olderCodeNoticePending = false;
-async function checkOlderCodeOnReturn() {
-  let changedAt = 0;
-  try { changedAt = await latestCheckoutChange(); } catch (err) {
-    log('[auto-hide] source check failed: ' + (err && err.message));
-  }
-  if (PROCESS_STARTED_AT >= changedAt) return;
-  log('[auto-hide] session ' + sessionIndex + ' came back on older code');
-  olderCodeNoticePending = true;
-  deliverOlderCodeNotice();
+// ---- New code (src/new-code.js) ----
+//
+// A window that has its session in front of the user says so once AgentTerm's
+// code has changed, with a restart on it: when the window or its terminal comes
+// to the front, and when the agent ends a turn. Not while the agent works, since
+// a restart ends that. It stays until it is dismissed.
+let newCode = null;
+function watchNewCode() {
+  if (app.isPackaged) return;
+  newCode = createNewCode({
+    startedAt: PROCESS_STARTED_AT,
+    changedAt: latestCheckoutChange,
+    read: async () => {
+      const root = process.platform === 'win32' ? await wslExec(['wslpath', '-u', checkoutRoot.replace(/\\/g, '/')]) : checkoutRoot;
+      const { code, stdout } = await posixSh(`cd ${shellEscape(root)} && ${CHECK_COMMAND}`);
+      return code === 0 ? readCheck(stdout) : null;
+    },
+  });
+}
+// Whether this window goes over to the code as it is now by itself.
+async function outOfDate() {
+  const news = newCode && await newCode.news();
+  return !!news && !news.uncommitted;
+}
+const canTellNewCode = () => sessionIndex !== null && activeFileWritten && !agentBusy()
+  && ((!!mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused()) || inChrome());
+async function tellNewCode() {
+  const news = newCode && await newCode.toTell(canTellNewCode);
+  if (!news) return;
+  log('[new-code] the code changed since this window started' + (news.uncommitted ? '; some of it is not committed' : ''));
+  sendFront('new-code', news);
 }
 
-function deliverOlderCodeNotice() {
-  if (!olderCodeNoticePending || !mainWindow || mainWindow.isDestroyed() || !mainWindow.isFocused()) return;
-  olderCodeNoticePending = false;
-  try { mainWindow.webContents.send('older-code-notice'); } catch {}
-}
-
-function showWindow() {
+// over: another window (its getMediaSourceId) to come right in front of, and
+// not in front of the user: that one's terminal is in Chrome, and so will this
+// one's be.
+function showWindow(over = null) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (over) { showOver(over); return; }
   try { mainWindow.show(); } catch {}
   // Another process (the picker's window) is in front; take activation
   // from it, which a plain focus() does not do across apps on macOS.
@@ -2269,11 +2306,22 @@ function showWindow() {
   }
 }
 
+function showOver(over) {
+  try {
+    if (process.platform !== 'darwin') mainWindow.showInactive();
+    mainWindow.moveAbove(over); // on macOS this shows it
+  } catch (err) {
+    log('[panel] could not open behind Chrome: ' + (err && err.message));
+    try { mainWindow.showInactive(); } catch {}
+  }
+}
+
 // Why this window stays when asked to hide, or null when it may hide. The
 // asking window judged the registry, which is up to a heartbeat old; this
 // re-judges from live state.
 function hideRefusal() {
   if (!mainWindow || mainWindow.isDestroyed()) return 'no window';
+  if (inChrome()) return 'its terminal is in Chrome';
   if (mainWindow.isFocused()) return 'focused';
   // A full-screen window has to leave full screen to hide, which may switch
   // the user to its Space; it stays until a prototype settles that.
@@ -2318,33 +2366,30 @@ function tidyStaleWindows() {
   }
 }
 
-// The user chose this session in a picker ('show' control message).
-function bringForward() {
+// The user chose this session in a picker ('show' control message), which may
+// be in Chrome: the terminal goes there next, and the window comes `over` the
+// picker's.
+function bringForward({ over = null } = {}) {
   restartWindowTimer();
-  if (windowHidden) setHidden(false);
-  else showWindow();
+  if (windowHidden) setHidden(false, over);
+  else if (!over) showWindow();
   tidyStaleWindows();
 }
 
-// A picker is bringing this hidden session back, and the checkout has changed
-// since this window started: end here so the session resumes there on the
-// current code. A window already back in view, or whose agent is working, comes
-// back as it is instead, with its turn intact.
-function retireForCurrentCode() {
-  if (!windowHidden || computeIsWorking() || titleActivity.working === true) {
-    log('[auto-hide] session ' + sessionIndex + ' runs older code but stays: ' +
-        (windowHidden ? 'its agent is working' : 'it is in view'));
-    olderCodeNoticePending = true;
-    bringForward();
-    deliverOlderCodeNotice();
+// A picker brings this session back ('show' control message). Hidden, idle and
+// out of date, it ends here instead, and the picker resumes it on the new code.
+// With its agent at work it comes back with the turn intact.
+async function comeBack(message) {
+  if (windowHidden && await outOfDate() && windowHidden && !agentBusy()) {
+    log('[auto-hide] session ' + sessionIndex + ' started before the code changed; '
+      + 'closing so it resumes on the current code');
+    app.quit();
     return;
   }
-  log('[auto-hide] session ' + sessionIndex + ' started before the code changed; ' +
-      'closing so it resumes on the current code');
-  app.quit();
+  bringForward(message);
 }
 
-// The older-code notice's restart, in one click: a window on the current code
+// The new-code notice's restart, in one click: a window on the current code
 // opens, and once it is up it asks this one for the session ('handover'). Until
 // then this window stays as it is, so a launch that fails costs nothing. An
 // agent that is working keeps its window, as it does when picked back.
@@ -2353,17 +2398,17 @@ function agentBusy() {
 }
 
 function restartOnCurrentCode() {
-  if (sessionIndex === null || !activeFileWritten) return { ok: false, reason: 'This window has no session to resume.' };
-  if (agentBusy()) return { ok: false, reason: 'The agent is working. Restart once it is idle.' };
+  const refuse = sessionIndex === null || !activeFileWritten ? 'This window has no session to resume.'
+    : agentBusy() ? 'The agent is working. Restart once it is idle.' : '';
+  if (refuse) { sendFront('restart-cancelled', refuse); return; }
   log('[restart] session ' + sessionIndex + ' restarts on the current code');
   launchNewInstance({ resumeSession: sessionIndex });
-  return { ok: true };
 }
 
 function handOverSession() {
   if (agentBusy()) {
     log('[restart] session ' + sessionIndex + ' keeps its window: its agent started working');
-    sendHint('restart-cancelled', 'The agent started working, so this window stays. Restart once it is idle.');
+    sendFront('restart-cancelled', 'The agent started working, so this window stays. Restart once it is idle.');
     return;
   }
   log('[restart] session ' + sessionIndex + ' closes; its new window resumes it');
@@ -2380,6 +2425,7 @@ function onTurnEnded() {
     return;
   }
   restartWindowTimer();
+  tellNewCode();
 }
 
 // Past MAX_LIVE live sessions, the hidden ones whose timers restarted longest
@@ -2387,7 +2433,7 @@ function onTurnEnded() {
 // closes another. The session is recorded as closed and resumes through its
 // CLI, like any closed session.
 function checkLiveCap() {
-  if (!windowHidden || sessionIndex === null) return;
+  if (!windowHidden || sessionIndex === null || inChrome()) return;
   const records = windowCap.listLiveRecords(app.getPath('userData'));
   if (!windowCap.capVictims(records).includes(sessionIndex)) return;
   log('[auto-hide] closing hidden session ' + sessionIndex + ': more than ' +
@@ -2498,8 +2544,7 @@ function startCapControlWatcher() {
     sessionIndex,
     {
       hide: hideIfStale,
-      show: bringForward,
-      retire: retireForCurrentCode,
+      show: comeBack,
       handover: handOverSession,
     },
   );
@@ -2591,13 +2636,13 @@ function launchNewInstance({
   announce: announceToWindow = true, resumeSession = null, cwd: cwdOverride = null, readyFile = null, onFail = null,
   why = null,
 } = {}) {
-  const announce = (channel, ...message) => {
-    if (!announceToWindow) return;
-    try { if (mainWindow) mainWindow.webContents.send(channel, ...message); } catch {}
+  const inPlace = resumeSession !== null || !!readyFile; // of this one, wherever its terminal is
+  const announce = (name, payload) => {
+    if (announceToWindow) (inPlace ? sendFront : sendWindowFront)(name, payload);
   };
   const fail = (message) => {
     log('[new-instance] ' + message);
-    announce('new-instance-launch-failed', message);
+    announce('window-failed', message);
     if (onFail) onFail(message);
   };
   let target = { mode: 'electron', execPath: null };
@@ -2613,16 +2658,17 @@ function launchNewInstance({
   }
   const cwd = cwdOverride || successorStartCwd();
   // `why` leads the launch pill when the user did not ask for this window.
-  announce('new-instance-launching', cwd, why);
+  announce('window-coming', { cwd, why });
   let child = null;
   try {
     child = spawnNewInstance(process.argv, target.execPath || successorExecPath, {
       cwd: target.execPath ? path.dirname(target.execPath) : undefined,
-      env: (cwd || resumeSession !== null || readyFile) ? {
+      env: (cwd || inPlace) ? {
         ...process.env,
         ...(cwd ? { AGENT_TERM_START_CWD: cwd } : {}),
         ...(resumeSession !== null ? { AGENT_TERM_RESUME_SESSION: String(resumeSession) } : {}),
         ...(readyFile ? { AGENT_TERM_READY_FILE: readyFile } : {}),
+        ...(inPlace && inChrome() ? { AGENT_TERM_REPLACES: String(process.pid), AGENT_TERM_OVER: placeOver().over } : {}),
       } : undefined,
       consoleLog: newConsoleLogPath(),
     });
@@ -3005,7 +3051,7 @@ function createWindow() {
   notePresence();
   mainWindow.on('focus', noteUserInput);
   mainWindow.on('focus', notePresence);
-  mainWindow.on('focus', deliverOlderCodeNotice);
+  mainWindow.on('focus', tellNewCode);
   // The end of each full-screen animation, for a view that takes the screen
   // and has to give it back (src/full-view.js): asked to leave while
   // macOS is still animating in, Chromium loses track of where it is.
@@ -3022,7 +3068,7 @@ function createWindow() {
   // Windows ends the session by closing windows; those closes are real.
   mainWindow.on('session-end', () => { quitting = true; });
   mainWindow.once('ready-to-show', () => {
-    mainWindow.show();
+    if (replacesAtStart) showOver(replacesAtStart.over); else mainWindow.show();
     announceWindowReady();
     if (resumeSessionAtStart !== null) takeOverSession(resumeSessionAtStart);
     else showSessionsPicker();
@@ -3363,17 +3409,24 @@ function startChromePanel() {
       log,
       describe: () => ({
         title: firstPrompt || null, cli: detectedCli || null, cwd: sessionCwd || shellStartCwd() || null,
-        hue: lockedHue, usedAt: lastInputTime,
+        hue: lockedHue, usedAt: lastInputTime, replaces: replacesAtStart ? replacesAtStart.pid : null,
       }),
-      onTake: (take) => { log('[panel] taken cols=' + take.cols); sendHint('panel-take', take); },
+      onTake: (take) => { log('[panel] taken cols=' + take.cols); sendHint('panel-take', take); tellNewCode(); },
+      onUse: () => { noteUserInput(); notePresence(); },
+      onFront: (name, args) => frontAct(name, args),
+      onMissed: sendWindowFront, // told to a panel that was gone before it had the terminal
       onInput: (data) => sendHint('panel-input', data),
       onComment: (text, options) => {
         const { success, error } = submitInlineComment(text, options);
         return { ok: success, error };
       },
-      onReturn: (reason, comments) => {
+      onReturn: (reason, comments, front) => {
         log('[panel] back: ' + reason + (comments && comments.length ? ' with ' + comments.length + ' unsent comment(s)' : ''));
-        sendHint('panel-returned', comments);
+        if (closeOnceLeft) {
+          closeOnceLeft = false;
+          if (reason === 'closed' && sessionIndex === null && !iconLocked) { app.quit(); return; }
+        }
+        sendHint('panel-returned', { comments, front, picker: pickerOpen ? pickerPayload() : null });
         // Given back is to go on with here. A panel closed is not: the reader
         // is still with the page.
         if (reason === 'yield') { foreground.claim(); bringForward(); }
@@ -3386,7 +3439,9 @@ function startChromePanel() {
     log('[panel] unavailable: ' + (err && err.message));
   }
 }
-ipcMain.on('panel-copy', (_event, copy) => { if (chromePanel) chromePanel.copy(copy); });
+ipcMain.on('panel-copy', (_event, copy) => {
+  if (chromePanel) chromePanel.copy({ ...copy, picker: pickerOpen ? pickerPayload() : null });
+});
 ipcMain.on('panel-again', () => { if (chromePanel) chromePanel.refresh(); });
 ipcMain.on('panel-offer-closed', () => {
   try { if (panelOffer) panelOffer.decline(); }
@@ -3800,16 +3855,6 @@ ipcMain.on('set-title', (event, title) => {
 
 // ---- Sessions picker IPC ----
 
-function sendHiddenSearchProgress(sender, payload) {
-  try {
-    if (!sender || (typeof sender.isDestroyed === 'function' && sender.isDestroyed())) return false;
-    sender.send('hidden-search-progress', payload);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function cancelHiddenPromptSearch(requestId) {
   if (!requestId) return;
   const search = hiddenPromptSearches.get(requestId);
@@ -3832,12 +3877,12 @@ function nextTick() {
   return new Promise(resolve => setImmediate(resolve));
 }
 
-async function runHiddenPromptSearch(sender, requestId, query, search) {
+async function runHiddenPromptSearch(requestId, query, search) {
   const term = String(query || '').trim();
   let matchCount = 0;
   try {
     if (term.length < 3) {
-      sendHiddenSearchProgress(sender, { requestId, query: term, done: true, matchCount: 0, sessions: [] });
+      sendFront('hidden-search-progress', { requestId, query: term, done: true, matchCount: 0, sessions: [] });
       return;
     }
     const userDataDir = app.getPath('userData');
@@ -3855,7 +3900,7 @@ async function runHiddenPromptSearch(sender, requestId, query, search) {
       );
       if (group) {
         matchCount += group.matchCount;
-        const ok = sendHiddenSearchProgress(sender, {
+        sendFront('hidden-search-progress', {
           requestId,
           query: term,
           done: false,
@@ -3866,16 +3911,12 @@ async function runHiddenPromptSearch(sender, requestId, query, search) {
             hiddenMatches: group.matches,
           }],
         });
-        if (!ok) {
-          search.cancelled = true;
-          return;
-        }
       }
       await nextTick();
     }
 
     if (!search.cancelled) {
-      sendHiddenSearchProgress(sender, {
+      sendFront('hidden-search-progress', {
         requestId,
         query: term,
         done: true,
@@ -3886,7 +3927,7 @@ async function runHiddenPromptSearch(sender, requestId, query, search) {
   } catch (err) {
     console.warn('[main] search-hidden-prompts failed:', err && err.message);
     if (!search.cancelled) {
-      sendHiddenSearchProgress(sender, {
+      sendFront('hidden-search-progress', {
         requestId,
         query: term,
         done: true,
@@ -3901,18 +3942,14 @@ async function runHiddenPromptSearch(sender, requestId, query, search) {
   }
 }
 
-ipcMain.on('hidden-search-start', (event, payload = {}) => {
-  const requestId = String(payload.requestId || '');
+function startHiddenPromptSearch(payload) {
+  const requestId = String((payload && payload.requestId) || '');
   if (!requestId) return;
   cancelHiddenPromptSearch(requestId);
   const search = { cancelled: false };
   hiddenPromptSearches.set(requestId, search);
-  runHiddenPromptSearch(event.sender, requestId, payload.query, search);
-});
-
-ipcMain.on('hidden-search-cancel', (event, payload = {}) => {
-  cancelHiddenPromptSearch(String(payload.requestId || ''));
-});
+  runHiddenPromptSearch(requestId, payload.query, search);
+}
 
 // Disk search behind the viewer selector: every file the band renders under
 // the repo, its siblings, then home, walked once per selector open and handed
@@ -4012,59 +4049,46 @@ async function latestCheckoutChange() {
 // window that failed to come back leaves this one open: the registry says it is
 // no longer hidden, and it has taken the message, the only sign from a window
 // that was never hidden.
-const HANDOFF_CONFIRM_MS = 3000;
+const HANDOFF_CONFIRM_MS = 8000; // it asks git about the code, and may have a shell to end
 const HANDOFF_POLL_MS = 100;
+// Where a window that comes in this one's place goes, while the terminal here is
+// in Chrome.
+function placeOver() {
+  return inChrome() && mainWindow && !mainWindow.isDestroyed() ? { over: mainWindow.getMediaSourceId() } : {};
+}
+// The session picked here is in the window of `pid`, and this one has nothing
+// to show. A Chrome panel goes there first.
+let closeOnceLeft = false;
+function leaveFor(pid) {
+  if (sessionIndex !== null || iconLocked) return;
+  if (!inChrome()) { app.quit(); return; }
+  closeOnceLeft = true;
+  chromePanel.go(pid);
+}
+// Its window answers by coming back to the front, or by ending because it was
+// hidden and out of date (comeBack), and then the session resumes here.
 function bringForwardFromPicker(id) {
   const userDataDir = app.getPath('userData');
-  log('[resume] session ' + id + ' is live in another window; bringing it forward');
-  try { windowCap.sendControl(userDataDir, id, 'show'); } catch (err) {
+  log('[resume] session ' + id + ' is live in another window; bringing it back');
+  try { windowCap.sendControl(userDataDir, id, 'show', placeOver()); } catch (err) {
     log('[resume] bring-forward failed: ' + (err && err.message));
-    sendHint('resume-up');
+    sendFront('resume-up');
     return;
   }
-  if (sessionIndex !== null || iconLocked) return;
   const deadline = Date.now() + HANDOFF_CONFIRM_MS;
-  const poll = setInterval(() => {
-    const rec = sessionsLog.readActiveFile(userDataDir, id);
-    if (rec && !rec.hiddenAt && !windowCap.controlPending(userDataDir, id)) {
-      clearInterval(poll);
-      log('[resume] session ' + id + ' is back; closing the picker window');
-      app.quit();
-    } else if (Date.now() > deadline || !sessionsLog.isSessionActive(rec)) {
-      clearInterval(poll);
-      log('[resume] session ' + id + ' did not come back; keeping this window');
-      sendHint('resume-up');
-    }
-  }, HANDOFF_POLL_MS);
-}
-
-// The hidden window runs older code: ask it to end, then resume the session
-// here, on the current code, through its CLI. It stays instead when its agent
-// is working, and then comes back as it is and this picker closes, as for any
-// bring-forward. The close waits out the PTY drain (PTY_QUIT_DRAIN_MS).
-const RETIRE_CONFIRM_MS = 5000;
-function retireThenResumeHere(id) {
-  const userDataDir = app.getPath('userData');
-  log('[resume] session ' + id + ' runs older code; asking it to close so it resumes here');
-  try { windowCap.sendControl(userDataDir, id, 'retire'); } catch (err) {
-    log('[resume] retire request failed: ' + (err && err.message));
-    sendHint('resume-up');
-    return;
-  }
-  const deadline = Date.now() + RETIRE_CONFIRM_MS;
   const poll = setInterval(() => {
     const rec = sessionsLog.readActiveFile(userDataDir, id);
     if (!sessionsLog.isSessionActive(rec)) {
       clearInterval(poll);
       resumeHere(id, { onCurrentCode: true });
-    } else if (!rec.hiddenAt) {
+    } else if (!rec.hiddenAt && !windowCap.controlPending(userDataDir, id)) {
       clearInterval(poll);
-      log('[resume] session ' + id + ' came back as it is; closing the picker window');
-      if (sessionIndex === null && !iconLocked) app.quit();
+      log('[resume] session ' + id + ' is back; closing the picker window');
+      leaveFor(rec.pid);
     } else if (Date.now() > deadline) {
       clearInterval(poll);
-      log('[resume] session ' + id + ' did not answer; keeping this window');
-      sendHint('resume-up');
+      log('[resume] session ' + id + ' did not come back; keeping this window');
+      sendFront('resume-up');
     }
   }, HANDOFF_POLL_MS);
 }
@@ -4087,7 +4111,7 @@ function takeOverSession(id) {
     return;
   }
   log('[restart] asking the window of session ' + id + ' to hand it over');
-  sendHint('resume-pending');
+  sendFront('resume-pending');
   try { windowCap.sendControl(userDataDir, id, 'handover'); } catch (err) {
     log('[restart] handover request failed: ' + (err && err.message));
   }
@@ -4104,11 +4128,6 @@ function takeOverSession(id) {
     }
   }, HANDOFF_POLL_MS);
 }
-
-ipcMain.handle('restart-on-current-code', (event) => {
-  if (!mainWindow || event.sender !== mainWindow.webContents) return { ok: false, reason: '' };
-  return restartOnCurrentCode();
-});
 
 // The second Cmd/Ctrl+Shift+N: the picker becomes the hidden session used most
 // recently. It comes back in front and the picker's window closes, as if that
@@ -4131,10 +4150,8 @@ function bringBackLastHidden() {
 // A session chosen in the picker: a row, or the second Cmd/Ctrl+Shift+N. The
 // list can be hours old by then, so liveness is judged now; taking an id
 // another window holds would give two windows one identity. A held session is
-// brought forward as it is, unless its window is hidden and started before the
-// checkout last changed: every window brought back runs the current code
-// (docs/dev/auto-hide.md). A session nobody holds resumes here.
-async function pickSession(id) {
+// brought forward, and a session nobody holds resumes here.
+function pickSession(id) {
   const rec = sessionsLog.readActiveFile(app.getPath('userData'), id);
   if (!sessionsLog.isSessionActive(rec)) {
     resumeHere(id);
@@ -4143,18 +4160,11 @@ async function pickSession(id) {
   // The session is some window's, and this one has just lost its picker:
   // until that window is back in front, or has closed and the session's CLI
   // is launched here, this window shows a bare shell prompt and nothing else.
-  // The source check below and the old window's close each take seconds, so
+  // That window looks at the code first, and its close takes seconds, so
   // the band says a resume is under way from the pick until the launch line
   // is typed, which says the rest.
-  sendHint('resume-pending');
-  let changedAt = 0;
-  if (rec.hiddenAt) {
-    try { changedAt = await latestCheckoutChange(); } catch (err) {
-      log('[resume] source check failed, bringing the window back as it is: ' + (err && err.message));
-    }
-  }
-  if (rec.processStartedAt < changedAt) retireThenResumeHere(id);
-  else bringForwardFromPicker(id);
+  sendFront('resume-pending');
+  bringForwardFromPicker(id);
 }
 
 // Resume a session nobody holds in this window, through its CLI. When the
@@ -4195,11 +4205,11 @@ async function resumeHere(id, { onCurrentCode = false, restarted = false } = {})
     }
   }
   const direct = resumeLaunch(picked);
-  if (direct) sendHint('resume-direct');
+  if (direct) sendFront('resume-direct');
   const reason = restarted ? 'restarted'
     : onCurrentCode ? 'older-code' : (picked.closedBy === 'cap' ? 'closed-while-hidden' : null);
   if (reason) {
-    sendHint('resume-with-reason', {
+    sendFront('resume-with-reason', {
       cli: picked.cli, prompt: picked.prompt, title: picked.title, conversation: picked.conversation, reason,
     });
   }
@@ -4242,10 +4252,35 @@ async function resumeHere(id, { onCurrentCode = false, restarted = false } = {})
   }
 }
 
-// The renderer's picker closes itself on a pick.
-ipcMain.on('picker-pick', (event, id) => {
-  pickerOpen = false;
-  pickSession(id);
+// What the user does in front of the terminal, in this window's page or in the
+// Chrome panel that has the terminal (session-front.js, which closes its picker
+// itself).
+const frontActs = {
+  pickerPick(id) {
+    if (typeof id !== 'number') return;
+    pickerOpen = false;
+    pickSession(id);
+  },
+  // A live session's row, hidden or not. Brought forward while it lives; one
+  // that closed since the picker opened resumes here like any past session.
+  pickerBringForward(id) { frontActs.pickerPick(id); },
+  pickerStartNew: startFromPicker,
+  reopenPicker() { reopenSessionsPicker(); },
+  // Picker dismissed; the user gets a fresh shell.
+  pickerClose() { pickerOpen = false; },
+  // User dismissed the resume-hint (clicked ✕) before pressing Enter. Drop
+  // the intercept so their next Enter goes through to the CLI as a normal
+  // keystroke instead of being swallowed into a /resume.
+  cancelResumeIntercept() { pendingResumeIntercept = false; },
+  startHiddenPromptSearch,
+  cancelHiddenPromptSearch,
+  restartOnCurrentCode,
+};
+function frontAct(name, args) {
+  if (Object.hasOwn(frontActs, name)) frontActs[name](...args);
+}
+ipcMain.on('front-act', (event, name, ...args) => {
+  if (mainWindow && event.sender === mainWindow.webContents) frontAct(name, args);
 });
 
 // Written as keystrokes: the pty gets the bytes, and prompt-capture sees
@@ -4263,7 +4298,7 @@ function typeLaunchLine(line, cli) {
   clearPendingLaunchLine();
   writeTyped(line);
   pendingLaunch = { cli };
-  if (cli) sendHint('launch-hint-show', { cli, command: line.trim() });
+  if (cli) sendFront('launch-hint-show', { cli, command: line.trim() });
   log('[launch] typed the ' + (cli || 'shell') + ' line, unsubmitted');
 }
 
@@ -4279,10 +4314,10 @@ function endPendingLaunch(reason) {
   if (!pendingLaunch) return;
   log('[launch] ' + (pendingLaunch.cli || 'shell') + ' line: ' + reason);
   pendingLaunch = null;
-  sendHint('launch-hint-off');
+  sendFront('launch-hint-off');
 }
 
-ipcMain.on('picker-start-new', (event, command, { typeOnly = false } = {}) => {
+function startFromPicker(command, { typeOnly = false } = {}) {
   // command is a launch line the picker read as an AI CLI ("codex",
   // "claude --resume") or an arbitrary shell command literal.
   // No resume intercept on fresh starts — only on resumes from past sessions.
@@ -4305,35 +4340,11 @@ ipcMain.on('picker-start-new', (event, command, { typeOnly = false } = {}) => {
   // recorded and shown as starting; a shell command is not a session start.
   clearPendingLaunchLine();
   writeTyped(line + '\r');
-});
-
-ipcMain.on('picker-reopen', () => {
-  reopenSessionsPicker();
-});
-
-ipcMain.on('picker-close', () => {
-  // Picker dismissed; the user gets a fresh shell.
-  pickerOpen = false;
-});
+}
 
 // Right-click on the chrome bar copies the full captured prompt.
 ipcMain.on('chrome-bar-contextmenu', () => {
   copyChromeBarPrompt();
-});
-
-// User dismissed the resume-hint (clicked ✕) before pressing Enter. Drop
-// the intercept so their next Enter goes through to the CLI as a normal
-// keystroke instead of being swallowed into a /resume.
-ipcMain.on('cancel-resume-intercept', () => {
-  pendingResumeIntercept = false;
-});
-
-// Picker → a live session's row, hidden or not. Brought forward while it lives;
-// one that closed since the picker opened resumes here like any past session.
-ipcMain.on('picker-bring-forward', (event, id) => {
-  if (typeof id !== 'number') return;
-  pickerOpen = false;
-  pickSession(id);
 });
 
 // Save clipboard image to temp file, return path (WSL-converted on Windows)
@@ -5812,6 +5823,7 @@ async function endSessionInPlace() {
   updateProgressBar();
   syncChromeState();
   sendHint('session-ended');
+  sendFront('session-ended');
   try { mainWindow.setThumbnailToolTip(''); } catch {}
   // The taskbar preview stops showing the ended session's activity card; the
   // next session's first render turns the card on again.
@@ -5827,14 +5839,10 @@ async function endSessionInPlace() {
   try { cwd = await getPrimaryCwd(); } catch {}
   const live = () => !quitting && mainWindow && !mainWindow.isDestroyed();
   if (!live()) return;
-  // The next session runs the checkout's current code, as every window opened
-  // or brought back does: when it changed since this window started, the
-  // picker opens in a new window instead, and this one closes once that is up.
-  let changedAt = 0;
-  try { changedAt = await latestCheckoutChange(); } catch (err) {
-    log('[cli] source check failed, keeping this window: ' + (err && err.message));
-  }
-  if (PROCESS_STARTED_AT < changedAt && live()) {
+  // The next session runs the code as it is now, as one brought back does: out
+  // of date, this window opens the picker in a new one instead, and closes once
+  // that is up.
+  if (await outOfDate() && live()) {
     log('[cli] the code changed since this window started; the picker opens in a new window');
     if (await moveToNewWindow(cwd)) {
       // A CLI typed here during the wait keeps this window.
@@ -7414,6 +7422,7 @@ app.whenReady().then(async () => {
 
   createWindow();
   startChromePanel();
+  watchNewCode();
   startMainLoopDelayDiagnostics();
 
   // Dynamic per-window icons occasionally fall back to electron.exe after

@@ -9,7 +9,7 @@
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body { height: 100%; overflow: hidden; background: #0c0c0c; color: #cccccc; color-scheme: dark;
       font: 13px system-ui, -apple-system, "Segoe UI", sans-serif; }
-    body { display: flex; flex-direction: column; --at-chrome-height: 26px; }
+    body { display: flex; flex-direction: column; --at-chrome-height: 26px; --at-front-top: 26px; }
     button { font: inherit; color: #cccccc; background: none; border: 1px solid transparent; border-radius: 5px;
       padding: 3px 8px; cursor: pointer; white-space: nowrap; }
     button:hover { background: #26282c; }
@@ -23,7 +23,7 @@
     #back { display: none; color: #e8eaed; }
     #yield:enabled:hover #back, #yield:focus-visible #back { display: inline; }
     #title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #room { position: relative; flex: 1; min-height: 0; overflow: hidden; margin: 4px 0 4px 8px; }
+    #room { position: relative; flex: 1; min-height: 0; overflow: hidden; margin: calc(4px + var(--at-launcher-height, 0px)) 0 4px 8px; }
     #grid { position: absolute; left: 0; right: 0; }
     #above { position: absolute; left: 0; right: 0; white-space: pre; overflow: hidden; cursor: text;
       user-select: none; font-variant-ligatures: none; }
@@ -42,6 +42,8 @@
       border: 0; border-top: 1px solid #2a2c30; border-radius: 0; box-shadow: none; background: none; }
     body > .terminal-comment-footer button.terminal-comment-footer-count { flex: 1; min-width: 0; }
     body.sheet > .terminal-comment-footer { display: none; }
+    /* The picker leaves the bar in reach, to give the terminal back with it open. */
+    body > .at-picker-overlay { top: var(--at-front-top); }
     #sheet { position: absolute; inset: 0; z-index: 10; background: #0c0c0c; overflow: auto; padding: 24px 16px;
       display: flex; flex-direction: column; gap: 10px; }
     #sheet p { color: #9aa0a6; line-height: 1.45; }

@@ -16,12 +16,16 @@ import { emptyRowsBelow } from '../terminal-dock';
 import { paletteOf, rowsHtml } from '../terminal-rows';
 import { TERMINAL_FONT, TERMINAL_THEME } from '../terminal-theme';
 import { createPausePill } from '../terminal-comments';
+import { toast } from '../comment-ui';
+import { piecer } from '../panel/wire';
+import { createSessionFront } from '../session-front';
 import { createSurface } from './surface';
 
 const HOST = 'com.agentterm.panel';
 const FONT_SIZE = 13; // some forty columns in the narrowest panel Chrome allows
 const LOOK_MS = 1500;
 const LINK_MS = 120000; // a panel opened this soon after a link was is for that link
+const USED_MS = 5000; // the window hears this often, at most, that it is in use
 const RESIZED_MS = 250; // a drag of the panel's edge is one change of width
 const platform = /Win/.test(navigator.platform) ? 'win32' : /Mac/.test(navigator.platform) ? 'darwin' : 'linux';
 const byId = (id) => document.getElementById(id);
@@ -123,6 +127,10 @@ async function isUpdated() {
 
 async function showList(windows) {
   clearTimeout(looking);
+  // A window closed under the panel for another to take its place, with its
+  // session or for the next one: the panel goes there with it.
+  const heir = kept.get('left') && windows.find((win) => String(win.replaces) === kept.get('left'));
+  if (heir) { kept.set('next', heir.id); kept.set('left', ''); }
   if (live || taking || await isUpdated() || live || taking) return;
   const next = windows.find((win) => win.id === kept.get('next'));
   const first = !kept.get('opened');
@@ -184,13 +192,14 @@ function list() {
 }
 function connect() {
   port = chrome.runtime.connectNative(HOST);
-  port.onMessage.addListener(heard);
+  port.onMessage.addListener(piecer(heard));
   port.onDisconnect.addListener(() => {
     const why = chrome.runtime.lastError && chrome.runtime.lastError.message;
     port = null;
     live = false;
     taking = false;
     surface.drop();
+    front.clear();
     clearTimeout(looking);
     sheet((el) => {
       words(el, 'AgentTerm cannot be reached. Open it, then try again.');
@@ -206,9 +215,11 @@ function columns() {
 }
 function take(win) {
   clearTimeout(looking);
+  kept.set('left', '');
   if (live && shown.id !== win.id) { // the other window has what waited
     live = false;
     surface.drop();
+    front.clear();
   }
   taking = true;
   shown = win;
@@ -251,11 +262,60 @@ function sendComment(text, { toPrompt }) {
   });
 }
 
+// ---- what stands in front of the terminal (session-front.js) ----
+
+const act = (name) => (...args) => post({ type: 'act', name, args });
+window.pty = {
+  platform,
+  ...Object.fromEntries(['pickerPick', 'pickerBringForward', 'pickerStartNew', 'pickerClose', 'cancelResumeIntercept',
+    'startHiddenPromptSearch', 'cancelHiddenPromptSearch', 'restartOnCurrentCode'].map((name) => [name, act(name)])),
+};
+let pill = null;
+const pillOff = () => { if (pill) pill.remove(); pill = null; };
+let toldFront = '';
+const front = createSessionFront({
+  top: 'var(--at-front-top)',
+  toast: (text) => toast(text, { dwell: 4000 }),
+  pill: (text, ms) => { pillOff(); pill = toast(text, { dwell: ms }); },
+  pillOff,
+  fit: () => layNext(),
+  focus: () => terminal.focus(),
+  closed: () => terminal.focus(),
+  // The window has it again when the terminal goes back, as with the comments.
+  changed: () => {
+    if (!live) return;
+    const state = front.state();
+    const now = JSON.stringify(state);
+    if (now === toldFront) return;
+    toldFront = now;
+    post({ type: 'front', state });
+  },
+});
+// The picker again, while no CLI runs. With one running the chord is its own.
+document.addEventListener('keydown', (event) => {
+  const chord = (event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 's';
+  if (!chord || !live || shown.cli) return;
+  event.preventDefault();
+  event.stopPropagation();
+  act('reopenPicker')();
+}, true);
+// The window is in use while its terminal is, and is not put away.
+let usedAt = 0;
+for (const name of ['keydown', 'pointerdown', 'wheel']) {
+  document.addEventListener(name, () => {
+    if (!live || Date.now() - usedAt < USED_MS) return;
+    usedAt = Date.now();
+    post({ type: 'used' });
+  }, { capture: true, passive: true });
+}
+
 function heard(message) {
   if (message.type === 'output' && held) { held.push(message.data); pausePill.show(); return; }
   if (message.type === 'copy' || message.type === 'returned' || message.type === 'gone') {
     if (message.type !== 'copy') {
+      if (message.type === 'gone' && live) kept.set('left', shown.id);
       live = false;
+      front.clear();
       if (commented) commented({ ok: false, error: 'The terminal was given back' });
       surface.drop();
     } else if (live) surface.renewed(false);
@@ -269,7 +329,12 @@ function heard(message) {
     const { title, cli, cwd } = message;
     shown = { ...shown, title, cli, cwd };
     showName();
+    if (cli) front.cliRuns();
   }
+  // Each after the output it came after, and the terminal's own arrival.
+  else if (message.type === 'in-front') terminal.write('', () => { toldFront = ''; front.accept(message.state, message.picker); });
+  else if (message.type === 'front') terminal.write('', () => front.heard(message.name, message.payload));
+  else if (message.type === 'go') take({ id: message.id });
   else if (message.type === 'waiting') arriving.push(message.comment);
   else if (message.type === 'commented') { if (commented) commented(message); }
   else if (message.type === 'copy') {

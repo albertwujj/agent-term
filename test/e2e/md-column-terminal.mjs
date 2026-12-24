@@ -1059,7 +1059,7 @@ try {
   await settle();
   await page.mouse.click(w.rows.right - 40, w.rows.bottom - 8); // the keyboard, to the terminal
   await page.waitForTimeout(300);
-  await send('show-picker', { sessions: [], activeIds: [], cwd: null });
+  await send('front', 'show-picker', { sessions: [], activeIds: [], cwd: null });
   await page.waitForSelector('.at-picker-overlay');
   await page.waitForTimeout(400);
   const picker = await onTop('.at-picker-overlay');

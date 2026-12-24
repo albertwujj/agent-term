@@ -15,6 +15,7 @@
 //                           typeOnly (Shift+Enter) asks for the line typed
 //                           into the shell and left there to edit, not run
 //     onClose():            user dismissed the picker (Esc / clicked outside / Enter with nothing to activate)
+//     text, onText():       what is typed in it from the start, and that it changed (session-front.js)
 //   });
 //   handle.destroy();   // tear down (called by caller after onPick / onStartNew / onClose)
 //
@@ -63,9 +64,11 @@ function createPicker({
   onPick,
   onStartNew,
   onClose,
+  text = '',
+  onText = () => {},
 } = {}) {
   const activeSet = new Set(activeIds);
-  let filterText = '';
+  let filterText = text;
   let selectedIndex = 0;          // rows in DOM order: [row 0 when typed] then visibleRows[]
   let selectionMoved = false;     // the user moved it here, so it stays on an open session
   let visibleRows = [];
@@ -706,8 +709,10 @@ function createPicker({
     }
   }
 
+  input.value = filterText;
   input.addEventListener('input', () => {
     filterText = input.value;
+    onText();
     mode = 'normal';
     deepSearchState = null;
     resetSelection();              // back to the top row on any filter change
@@ -734,6 +739,7 @@ function createPicker({
   document.body.appendChild(overlay);
   raise(overlay); // over a view that fills the window (top-layer.js)
   render();
+  if (filterText) scheduleDeepSearch();
   // Defer focus so the click that triggered the picker doesn't blur us.
   setTimeout(() => input.focus(), 0);
 
@@ -743,8 +749,9 @@ function createPicker({
       cancelActiveHiddenSearch();
       try { overlay.remove(); } catch {}
     },
-    // exposed for tests
+    text: () => input.value,
     handleHiddenSearchProgress,
+    // exposed for tests
     _state: () => ({ filterText, selectedIndex, visibleRows, mode, deepSearchState }),
   };
 }

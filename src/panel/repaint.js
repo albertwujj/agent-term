@@ -11,6 +11,10 @@
 // their last few rows, those last rows go too. Text laid out anew (a table that
 // became a list) does not match, and stays.
 //
+// What is printed again may begin inside a row of the old copy. That row is kept
+// up to there: a word left in both would be where the next search, for the next
+// change of width, stops matching.
+//
 // Output that says the same thing over and over looks like a copy of itself. So
 // the text is remembered before the width changes, and no row is taken out that
 // would leave less of what it says than there was.
@@ -67,11 +71,13 @@ function saidTwice(old, fresh, before, at, ends) {
   return !!part && timesIn(part, old.text.slice(0, at) + fresh.text) >= timesIn(part, before);
 }
 
-// Where in `old` the text of `fresh` from its row `skip` on begins, as a row of
-// the old copy, given that it runs to the end of what is old; -1 where not.
+// Where in `old` the text of `fresh` from its row `skip` on begins, given that it
+// runs to the end of what is old: the first row that is the old copy's alone, and
+// how much of the row above it is kept, where it begins inside that one. null
+// where it is not there.
 function matchFrom(old, fresh, before, skip, start) {
   const begins = fresh.starts.get(skip);
-  if (begins === undefined || fresh.text.length - begins < LEAST_TEXT) return -1;
+  if (begins === undefined || fresh.text.length - begins < LEAST_TEXT) return null;
   const head = fresh.text.slice(begins);
   const same = repeats(head, old.text);
   const freshEnd = fresh.rowOf[fresh.rowOf.length - 1];
@@ -83,10 +89,12 @@ function matchFrom(old, fresh, before, skip, start) {
     const inFrame = !whole && start - old.rowOf[oldEnds] <= FRAME_ROWS
       && (length === head.length || freshEnd - fresh.rowOf[begins + length] < FRAME_ROWS);
     if (!whole && !inFrame) continue; // the first copy of a text that was said twice
-    const row = old.starts.get(old.rowOf[at]) === at ? old.rowOf[at] : old.rowOf[at] + 1; // a row that begins with text of its own is kept
-    if (old.starts.has(row) && saidTwice(old, fresh, before, old.starts.get(row), oldEnds)) return row;
+    if (!saidTwice(old, fresh, before, at, oldEnds)) continue;
+    const row = old.rowOf[at];
+    const own = at - old.starts.get(row);
+    return own ? { from: row + 1, keep: own } : { from: row, keep: 0 };
   }
-  return -1;
+  return null;
 }
 
 // A copy with less text than that: of a list of numbers, a few rows. Rows are
@@ -107,13 +115,14 @@ function shortCopy(buffer, old, fresh, before, start) {
     const from = above.length - count;
     if (!above.slice(from).every(({ text }, i) => text === below[i].text)) continue;
     const row = above[from].y;
-    if (saidTwice(old, fresh, before, old.starts.get(row), old.text.length)) return { from: row, to: start };
+    if (saidTwice(old, fresh, before, old.starts.get(row), old.text.length)) return { from: row, to: start, keep: 0 };
   }
   return null;
 }
 
-// The rows of the old copy, [from, to), where what was printed again begins at
-// row `start`; null where there is none to be sure of. `before`: what the rows
+// The rows of the old copy, [from, to), and with `keep` how much text the row
+// above them keeps, where what was printed again begins at row `start`; null
+// where there is none to be sure of. `before`: what the rows
 // from `base` on said before the width changed. `again`: the screen is known to
 // have been printed again, so a copy may be short.
 //
@@ -130,39 +139,62 @@ function staleRows(buffer, { start, base, before, again }) {
 function longCopy(old, fresh, before, start) {
   if (old.text.length < LEAST_TEXT || fresh.text.length < LEAST_TEXT) return null;
   for (let skip = 0; skip <= HEAD_ROWS; skip += 1) {
-    let from = matchFrom(old, fresh, before, start + skip, start);
-    if (from === -1) continue;
+    const match = matchFrom(old, fresh, before, start + skip, start);
+    if (!match) continue;
+    let { from, keep } = match;
     if (skip) {
       const sign = fresh.text.slice(0, HEAD_SIGN);
       for (let row = from - 1; row >= Math.max(0, from - 2 * HEAD_ROWS); row -= 1) {
         const at = old.starts.get(row);
-        if (at !== undefined && old.text.startsWith(sign, at)) { from = row; break; }
+        if (at !== undefined && old.text.startsWith(sign, at)) { from = row; keep = 0; break; }
       }
     }
-    return from < start ? { from, to: start } : null;
+    return from < start || keep ? { from, to: start, keep } : null;
   }
   return null;
 }
 
-// Takes rows out of the scrollback. The buffer tells its markers, so what is
-// kept by one (a comment, a reference) stays with its row. Gives the rows, for
-// putBack, or null.
-function dropRows(terminal, { from, to }) {
+// Leaves a row its first `keep` characters, blanks not counted. Gives it with
+// what it was, for putBack.
+function cutRow(terminal, row, keep) {
+  const { buffer } = terminal._core;
+  const line = buffer.lines.get(row);
+  const cells = terminal.buffer.active.getLine(row);
+  const was = line.clone();
+  let kept = 0;
+  let x = 0;
+  for (; x < cells.length; x += 1) {
+    const text = [...cells.getCell(x).getChars()].filter((ch) => !BLANK.test(ch)).join('');
+    if (text && kept >= keep) break;
+    kept += text.length;
+  }
+  line.replaceCells(x, line.length, buffer.getNullCell());
+  return { line, was };
+}
+
+// Takes rows out of the scrollback, and the end of the row above them. The buffer
+// tells its markers, so what is kept by one (a comment, a reference) stays with
+// its row. Gives what it took, for putBack, or null.
+function dropRows(terminal, { from, to, keep }) {
   const buffer = terminal._core && terminal._core.buffer;
   if (!buffer || !buffer.lines || typeof buffer.lines.splice !== 'function') return null;
   const count = Math.min(to, buffer.ybase) - from;
-  if (count <= 0) return null;
+  if (count < 0 || (!count && !keep)) return null;
+  const cut = keep ? cutRow(terminal, from - 1, keep) : null;
   const lines = Array.from({ length: count }, (_, i) => buffer.lines.get(from + i));
-  buffer.lines.splice(from, count);
+  if (count) buffer.lines.splice(from, count);
   buffer.ybase -= count;
   buffer.ydisp = Math.max(0, Math.min(buffer.ybase, buffer.ydisp - (buffer.ydisp >= from ? count : 0)));
-  return lines;
+  return { lines, cut };
 }
 
-// Has rows that were taken out in the scrollback again, above row `at`.
-function putBack(terminal, at, lines, before) {
+// Has what was taken out in the scrollback again, above row `at`. drops: what
+// dropStale gave, the last one first.
+function putBack(terminal, at, drops, before) {
   const { buffer } = terminal._core;
   const first = before.base.line === at;
+  const lines = drops.flatMap((drop) => drop.lines);
+  for (const { cut } of drops) if (cut) cut.line.copyFrom(cut.was);
   buffer.lines.splice(at, 0, ...lines);
   buffer.ybase += lines.length;
   if (buffer.ydisp >= at) buffer.ydisp += lines.length;
@@ -185,15 +217,15 @@ function remember(terminal) {
   return base ? { base, text: textOf(buffer, row, buffer.length).text } : null;
 }
 
-// Takes out the old copy of what is printed from row `start` on, and gives its
-// rows, or null. `before` is from remember.
+// Takes out the old copy of what is printed from row `start` on, and gives it,
+// for putBack, or null. `before` is from remember.
 function dropStale(terminal, start, before, again = false) {
   const buffer = terminal.buffer.active;
   if (buffer.type !== 'normal' || !before || before.base.isDisposed) return null;
   const rows = staleRows(buffer, { start, base: before.base.line, before: before.text, again });
-  const lines = rows && dropRows(terminal, rows);
-  if (lines && before.base.isDisposed) before.base = markRow(terminal, rows.from) || before.base; // it began at the first of them
-  return lines;
+  const drop = rows && dropRows(terminal, rows);
+  if (drop && before.base.isDisposed) before.base = markRow(terminal, rows.from) || before.base; // it began at the first of them
+  return drop;
 }
 
 module.exports = { dropStale, putBack, remember };

@@ -17,7 +17,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function showResumeHint(app, page) {
   await app.evaluate(({ BrowserWindow }) => {
-    BrowserWindow.getAllWindows()[0].webContents.send('show-picker', {
+    BrowserWindow.getAllWindows()[0].webContents.send('front', 'show-picker', {
       sessions: [{
         id: 987654321,
         cli: 'claude',

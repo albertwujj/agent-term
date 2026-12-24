@@ -11,8 +11,10 @@
 // by whatever is still on its way there. Output since the take is kept here
 // until the copy arrives with how much of it the copy already holds (`after`).
 //
-// Comments that wait to be sent are where the terminal is. The panel says what
-// it has whenever that changes, so they are here when it closes or crashes.
+// Comments that wait to be sent are where the terminal is, and so is what stands
+// in front of it: the picker, the bands and the notices (session-front.js). The
+// panel says what it has whenever that changes, so they are here when it closes
+// or crashes.
 //
 // A link clicked in the window goes to the panel that had its terminal last, if
 // that is still open: it opens the page beside itself and takes the terminal.
@@ -33,7 +35,8 @@ const LINKS_AT_ONCE = 100; // well under what Chrome takes in one message
 const OPEN_MS = 2000; // a panel that has not opened the page by then will not
 
 function createPanelServer({
-  dir, platform = process.platform, pid = process.pid, describe, onTake, onInput, onComment, onReturn, log = () => {},
+  dir, platform = process.platform, pid = process.pid, describe, onTake, onInput, onComment, onReturn,
+  onFront = () => {}, onMissed = () => {}, onUse = () => {}, log = () => {},
 }) {
   const token = crypto.randomBytes(24).toString('hex');
   const windowsDir = path.join(dir, 'windows');
@@ -43,6 +46,8 @@ function createPanelServer({
     : path.join(dir, `${pid}.sock`);
   const sockets = new Set();
   let owner = null; // { socket, cols, id, held }: held is the output since the take, until the copy
+  let toFront = null; // for a panel new to the terminal: what happened in front of it before it had the copy
+  let inFront = null; // what the panel with the terminal has there; null until it got the window's
   let takes = 0;
   let last = null; // the socket of the panel that had the terminal last
   let answered = null; // called with whether `last` opened the page it was sent
@@ -65,6 +70,7 @@ function createPanelServer({
   function take(socket, { cols }) {
     if (!Number.isInteger(cols) || cols < LEAST_COLS || cols > MOST_COLS) return;
     if (owner && owner.socket !== socket) send(owner.socket, { type: 'returned', reason: 'elsewhere' });
+    if (!owner || owner.socket !== socket) toFront = [];
     takes += 1;
     last = socket;
     owner = { socket, cols, id: takes, held: [] };
@@ -82,9 +88,12 @@ function createPanelServer({
   }
 
   function handBack(reason) {
-    const comments = waiting;
+    const [comments, front, missed] = [waiting, inFront, toFront];
     waiting = null;
-    onReturn(reason, comments);
+    inFront = null;
+    toFront = null;
+    onReturn(reason, comments, front);
+    for (const [name, payload] of missed || []) onMissed(name, payload);
   }
 
   function heard(socket, message) {
@@ -104,6 +113,9 @@ function createPanelServer({
       send(socket, { type: 'commented', ok, error });
     }
     else if (message.type === 'waiting') { if (mine && Array.isArray(message.comments)) waiting = message.comments; }
+    else if (message.type === 'front') { if (mine && message.state) inFront = message.state; }
+    else if (message.type === 'act') { if (mine && Array.isArray(message.args)) onFront(message.name, message.args); }
+    else if (message.type === 'used') { if (mine) onUse(); }
     else if (message.type === 'opened') { if (socket === last && answered) answered(message.ok === true); }
   }
 
@@ -163,7 +175,16 @@ function createPanelServer({
         send(last, { type: 'open', url });
       });
     },
-    copy({ id, cols, rows, data, after, links = [], comments }) {
+    // Whether a panel has the terminal, and so what stands in front of it.
+    front(name, payload) {
+      if (!owner) return false;
+      if (toFront) toFront.push([name, payload]);
+      else send(owner.socket, { type: 'front', name, payload });
+      return true;
+    },
+    // The panel with the terminal goes to another window's.
+    go(id) { if (owner) send(owner.socket, { type: 'go', id: String(id) }); },
+    copy({ id, cols, rows, data, after, links = [], comments, front = null, picker = null }) {
       if (!owner || owner.id !== id || !owner.held) return; // taken again, or given back, meanwhile
       const later = owner.held.slice(after);
       owner.held = null;
@@ -173,6 +194,12 @@ function createPanelServer({
       for (let i = 0; i < links.length; i += LINKS_AT_ONCE) send(owner.socket, { type: 'links', links: links.slice(i, i + LINKS_AT_ONCE) });
       for (const comment of waiting) send(owner.socket, { type: 'waiting', comment }); // one at a time, for Chrome's limit
       send(owner.socket, { type: 'copied' });
+      if (toFront) {
+        if (!inFront) inFront = front;
+        send(owner.socket, { type: 'in-front', state: inFront, picker });
+        for (const [name, payload] of toFront) send(owner.socket, { type: 'front', name, payload });
+        toFront = null;
+      }
       for (const chunk of later) this.output(chunk);
     },
     // The terminal changed by more than its output (cleared): copied again.

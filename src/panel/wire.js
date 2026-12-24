@@ -63,6 +63,27 @@ function parts(text, size = PART_CHARS) {
   return out;
 }
 
+// One too long for that goes in pieces of its JSON, for the panel to put together
+// (piecer). A piece's text has no control characters, so a character of it is
+// three bytes at most.
+function nativeFrames(message) {
+  const text = JSON.stringify(message);
+  if (text.length <= PART_CHARS) return [nativeFrame(message)];
+  const pieces = parts(text);
+  return pieces.map((piece, i) => nativeFrame({ type: 'piece', text: piece, last: i === pieces.length - 1 }));
+}
+function piecer(onMessage) {
+  let text = '';
+  return (message) => {
+    if (message.type !== 'piece') { onMessage(message); return; }
+    text += message.text;
+    if (!message.last) return;
+    const whole = JSON.parse(text);
+    text = '';
+    onMessage(whole);
+  };
+}
+
 const SEEN_FILE = 'extension-seen'; // left by the helper: Chrome has the extension
 
-module.exports = { SEEN_FILE, line, lineReader, nativeFrame, nativeReader, parts, PART_CHARS };
+module.exports = { SEEN_FILE, line, lineReader, nativeFrame, nativeFrames, nativeReader, parts, piecer, PART_CHARS };

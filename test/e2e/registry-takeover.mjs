@@ -61,17 +61,17 @@ check('compaction skipped while another window is live', sessionsLog.readLog(UD)
 check('disk log created', fs.existsSync(path.join(UD, 'logs', `main-${appPid}.log`)));
 
 // Pick-time liveness: picking a session another window holds brings it forward.
-await app.evaluate(({ ipcMain }) => { ipcMain.emit('picker-pick', {}, 5); });
+await app.evaluate(({ BrowserWindow, ipcMain }) => { ipcMain.emit('front-act', { sender: BrowserWindow.getAllWindows()[0].webContents }, 'pickerPick', 5); });
 await sleep(800);
 let ctl = null; try { ctl = JSON.parse(fs.readFileSync(path.join(UD, 'cap-control', '5.json'), 'utf8')); } catch {}
 check('live session picked -> show control sent to its holder', ctl && ctl.action === 'show', JSON.stringify(ctl));
 check('live session picked -> its record untouched', sessionsLog.readActiveFile(UD, 5).pid === process.pid);
-await sleep(3000);
+await sleep(8500); // past HANDOFF_CONFIRM_MS
 check('holder never came back -> this window stays',
   /session 5 did not come back; keeping this window/.test(fs.readFileSync(path.join(UD, 'logs', `main-${appPid}.log`), 'utf8')));
 
 // Resume a session nobody holds: this window takes the id and writes the record.
-await app.evaluate(({ ipcMain }) => { ipcMain.emit('picker-pick', {}, 6); });
+await app.evaluate(({ BrowserWindow, ipcMain }) => { ipcMain.emit('front-act', { sender: BrowserWindow.getAllWindows()[0].webContents }, 'pickerPick', 6); });
 await sleep(1500);
 const rec6 = sessionsLog.readActiveFile(UD, 6);
 check('resume writes the active record under the app pid', rec6 && rec6.pid === appPid, JSON.stringify(rec6));

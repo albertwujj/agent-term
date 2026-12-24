@@ -37,7 +37,7 @@ const CSS = `
 .at-launcher {
   --at-launcher-accent: #a0c8ff;
   position: fixed;
-  top: calc(env(titlebar-area-height, 42px) + 1px);  /* just below the chrome bar's hue divider */
+  top: var(--at-front-top, calc(env(titlebar-area-height, 42px) + 1px));  /* just below the chrome bar's hue divider */
   left: 0;
   right: 0;
   height: ${HEIGHT_PX}px;
@@ -112,6 +112,13 @@ const CSS = `
 .at-launcher-close:hover {
   background: rgba(255,255,255,0.08);
   color: #e6e6e6;
+}
+/* In a Chrome panel, down to the narrowest there is, all of the names and the ✕. */
+@media (max-width: 480px) {
+  .at-launcher { padding: 0 4px 0 12px; gap: 6px; font-size: 13px; }
+  .at-launcher-chip { padding: 1px 8px 2px; }
+  .at-launcher-chip svg, .at-launcher-hint { display: none; }
+  .at-launcher-close { margin-left: auto; padding: 4px 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .at-launcher { animation: none; }

@@ -25,18 +25,13 @@ const {
   selectTerminalRange, wordCellsAt,
 } = require('./terminal-selection');
 const { createPausePill, createTerminalComments } = require('./terminal-comments');
-const { createPicker } = require('./sessions-picker');
+const { createSessionFront } = require('./session-front');
 const { keepConptyScreen } = require('./conpty-screen');
 const { createViewerSelector } = require('./viewer-selector');
 const { isBandFilePath } = require('./band-viewable');
 const { FILE_EXTENSION_NAMES } = require('./file-extensions');
 const chromeBar = require('./chrome-bar');
-const resumeHint = require('./resume-hint');
-const { showNotice } = require('./notice-strip');
 const { offerReviewDepInstall } = require('./review-dep-offer');
-const launcherBand = require('./launcher-band');
-const { parseLaunch } = require('./cli-detect');
-const { resumeLaunch } = require('./cli-conversation');
 const { readPromptSnapshot, promptHoldsInput } = require('./prompt-completion');
 const { isTerminalProtocol } = require('./terminal-input');
 const streamWatch = require('./stream/renderer-watch');
@@ -116,171 +111,51 @@ window.pty.onChromeState((payload) => {
   }
   // A CLI is starting here: the launcher strip has done its job, and so has the
   // picker, which is still up when it was started from the Chrome panel.
-  if (currentCli) { launcherBand.destroy(); closeActivePicker({ launched: true }); }
+  if (currentCli) front.cliRuns();
   // Re-fit the terminal in case the chrome height was applied (mac fallback path).
   setTimeout(() => { fitTerminal(); }, 0);
 });
 
-// Sessions picker — main process pushes the snapshot once on startup.
-let activePicker = null;
-// launched: a session was picked or started, which plays out in the terminal.
-function closeActivePicker({ launched = false } = {}) {
-  if (activePicker) {
-    try { activePicker.destroy(); } catch {}
-    activePicker = null;
-    try { comments.clearSelection(); } catch {}
-    try { comments.disarm(); } catch {}
-    // Hand keyboard focus back to the terminal so the user can interact with
-    // whatever the CLI launches (prompts, "do you trust this dir?", etc.)
-    // without having to click first. Under a view with no terminal beside
-    // it, what was launched is out of sight: the view goes for the terminal.
+// The picker and what else stands in front of the terminal between sessions.
+const NOTICE_TOP = 'calc(env(titlebar-area-height, 42px) + 1px)';
+const front = createSessionFront({
+  top: NOTICE_TOP,
+  toast: (text, options) => showToast(text, options),
+  pill: (text, ms) => showHandoffPill(text, ms),
+  pillOff: () => dismissHandoffPill(),
+  fit: () => fitTerminal(),
+  focus: () => { try { terminal.focus(); } catch {} },
+  opening: quietComments,
+  // Hand keyboard focus back to the terminal so the user can interact with
+  // whatever the CLI launches (prompts, "do you trust this dir?", etc.)
+  // without having to click first. Under a view with no terminal beside
+  // it, what was launched is out of sight: the view goes for the terminal.
+  closed: ({ launched }) => {
+    quietComments();
     const over = viewOverWindow();
     if (launched && over && document.querySelector('.at-fullscreen-surface') && !terminalDock.isDocked()) {
       try { over.withdraw(); } catch {}
       try { terminal.focus(); } catch {}
     } else focusAfterModal(null);
-  }
-}
-// The launcher strip: the picker's chooser kept in view once the picker
-// hands the window to the shell (Esc, a click outside, or a shell command
-// from its Run row). It mounts together with the picker, beneath it, so
-// the terminal reserves its height from the start and nothing shifts when
-// the picker goes; a pick that starts a CLI removes it. A chip starts that
-// CLI the picker's way (its options included); Shift types the line for
-// editing first. Sessions from the picker order the chips by the CLIs the
-// user has run.
-let lastPickerSessions = [];
-function showLauncher() {
-  if (launcherBand.isMounted()) return;
-  launcherBand.show({
-    clis: launcherBand.launcherClis(lastPickerSessions),
-    platform: window.pty.platform,
-    onStart: (cli, opts) => {
-      launcherBand.destroy();
-      try { window.pty.pickerStartNew(cli, opts); } catch {}
-      try { terminal.focus(); } catch {}
-    },
-    onResize: () => { fitTerminal(); },
-  });
-}
-window.pty.onShowPicker((payload) => {
-  closeActivePicker();
+  },
+});
+function quietComments() {
   try { comments.clearSelection(); } catch {}
   try { comments.disarm(); } catch {}
-  const { sessions = [], activeIds = [], cwd = null } = payload || {};
-  lastPickerSessions = sessions;
-  showLauncher();
-  activePicker = createPicker({
-    sessions,
-    activeIds,
-    cwd,
-    startHiddenPromptSearch: (payload) => window.pty.startHiddenPromptSearch(payload),
-    cancelHiddenPromptSearch: (requestId) => window.pty.cancelHiddenPromptSearch(requestId),
-    onPick: (id) => {
-      // Surface the resume hint immediately. `title` is the identity
-      // title (the CLI's name for this conversation, first after the
-      // first prompt), so it always agrees with the prompt shown in the
-      // chrome line; the CLI's own resume dialog lists it. A session
-      // that resumes by id has no dialog, and no hint.
-      const picked = sessions.find(s => s.id === id);
-      launcherBand.destroy();
-      window.pty.pickerPick(id);
-      if (picked && !resumeLaunch(picked)) {
-        resumeHint.show({
-          cli: picked.cli,
-          prompt: picked.prompt,
-          title: picked.title,
-        });
-      }
-      closeActivePicker({ launched: true });
-    },
-    onStartNew: (command, opts) => {
-      // A launch takes the strip with it; a shell command leaves it up.
-      if (parseLaunch(command)) launcherBand.destroy();
-      window.pty.pickerStartNew(command, opts);
-      closeActivePicker({ launched: true });
-    },
-    onClose: () => { window.pty.pickerClose(); closeActivePicker(); },
-  });
-});
-window.pty.onHiddenPromptSearchProgress((payload) => {
-  if (activePicker && typeof activePicker.handleHiddenSearchProgress === 'function') {
-    activePicker.handleHiddenSearchProgress(payload);
-  }
-});
+}
+window.pty.onFront(front.heard);
 window.pty.onViewerDiskSearchProgress((payload) => {
   if (activeViewerSelector && typeof activeViewerSelector.handleDiskSearchProgress === 'function') {
     activeViewerSelector.handleDiskSearchProgress(payload);
   }
 });
-window.pty.onResumeHintSubmit(() => {
-  resumeHint.recordSubmit();
-});
-// A session resumes here through its CLI where the user expected its window
-// back: it was hidden, and its window started before the code changed or was
-// closed by the live-session cap. The resume band shows as for a picked row
-// (again, when the row pick already showed it), with a note under it saying
-// why. A session that resumes by id has no band, so the note stands alone
-// under the chrome bar. A restart the user asked for needs no note.
-const NOTICE_TOP = 'calc(env(titlebar-area-height, 42px) + 1px)';
-const RESUME_REASONS = {
-  'older-code': "AgentTerm's code changed. This session is re-established on the new code",
-  'closed-while-hidden': 'AgentTerm closed this session while it was hidden, to keep at most 8 running',
-  restarted: '',
-};
-window.pty.onResumeWithReason((picked) => {
-  launcherBand.destroy();
-  closeActivePicker();
-  if (!picked || !(picked.reason in RESUME_REASONS)) return;
-  const why = RESUME_REASONS[picked.reason];
-  if (resumeLaunch(picked)) {
-    if (why) showNotice(`${why}, so it resumed through the CLI.`, { top: NOTICE_TOP });
-    return;
-  }
-  resumeHint.show({
-    cli: picked.cli, prompt: picked.prompt, title: picked.title,
-    note: why && `${why}, so it needs to resume through the CLI.`,
-  });
-});
-// Main resumes the pick by id: its launch line is being typed, and no band
-// has anything to add. That takes down the one that covered the wait for the
-// session's old window, and the one a row pick showed for a Codex session
-// whose thread main found by name only at the pick.
-window.pty.onResumeDirect(() => resumeHint.destroy({ cancelIntercept: false }));
-// A session another window holds was picked, or this window was opened to
-// take one over: until that window is back in front, or has closed and the
-// launch line is typed here, this window would look like an idle shell.
-window.pty.onResumePending(() => {
-  launcherBand.destroy();
-  closeActivePicker();
-  resumeHint.showResuming();
-});
-// Nothing is coming after all (the other window did not answer).
-window.pty.onResumeUp(() => resumeHint.recordResumeUp());
-// The CLI exited, and the session with it: what the session put on this
-// window goes, before main opens the picker for the next one.
-window.pty.onSessionEnded(() => {
-  resumeHint.destroy({ cancelIntercept: false });
-  altScreenNoticed = false;
-});
+window.pty.onSessionEnded(() => { altScreenNoticed = false; });
 // The next session starts here: the ended one's output, scrollback included,
 // goes. The line the cursor is on stays, which is the shell's prompt.
 window.pty.onTerminalClear(() => {
   try { terminal.clearSelection(); terminal.clear(); } catch {}
 });
-window.pty.onResumeHintInterceptOff(() => {
-  resumeHint.recordInterceptOff();
-});
 window.pty.onWslNotice((text) => showToast(text, { variant: 'error' }));
-// A picker launch typed into the shell: the band asks for the Enter that
-// runs it, and goes when main says the line ran, was cleared, or replaced.
-window.pty.onLaunchHintShow((payload) => {
-  resumeHint.showLaunch(payload || {});
-});
-window.pty.onLaunchHintOff(() => {
-  resumeHint.recordLaunchOff();
-});
-
 const openHttpUrl = createHttpUrlOpener({
   openURL: (url) => window.pty.openURL(url),
   log: (message) => console.info(message),
@@ -306,7 +181,7 @@ if (window.pty && typeof window.pty.getWebviewPreloadUrls === 'function') {
 
 let webViewer = null;
 function dismissResumeHintOnViewerOpen() {
-  resumeHint.destroy();
+  front.dismissBand();
 }
 
 function getWebViewer() {
@@ -1215,20 +1090,7 @@ window.promptHoldsInput = () => promptHoldsInput(terminal);
 if (typeof window.pty.onViewerShortcut === 'function') {
   window.pty.onViewerShortcut((action) => { handleViewerShortcut(action); });
 }
-
-// Cmd/Ctrl+Shift+N: the handoff pill covers the gap until the new instance's
-// window appears; a reported failure replaces it with a sticky error toast.
-// The pill names the directory the new window's shell starts in (the
-// established session cwd, or this window's original launch cwd before its
-// first prompt); the new window's picker then shows the same directory on its
-// start-new row.
-if (typeof window.pty.onNewInstanceLaunching === 'function') {
-  window.pty.onNewInstanceLaunching((cwd, why) => {
-    const starting = cwd ? `Starting new AgentTerm in ${cwd}…` : 'Starting new AgentTerm…';
-    showHandoffPill(why ? `${why} ${starting}` : starting, 20000);
-  });
-}
-// An OS handoff gets the same pill; a failed one is taken down (null) before
+// An OS handoff gets the launch's pill; a failed one is taken down (null) before
 // its caller reports the error.
 if (typeof window.pty.onOsHandoff === 'function') {
   window.pty.onOsHandoff((label) => {
@@ -1236,56 +1098,9 @@ if (typeof window.pty.onOsHandoff === 'function') {
     else dismissHandoffPill();
   });
 }
-if (typeof window.pty.onNewInstanceLaunchFailed === 'function') {
-  window.pty.onNewInstanceLaunchFailed((message) => {
-    releaseRestartButton();
-    dismissHandoffPill();
-    showToast('New AgentTerm failed to start: ' + (message || 'unknown error'), { variant: 'error' });
-  });
-}
 if (typeof window.pty.onNotice === 'function') {
   window.pty.onNotice((message) => { if (message) showToast(message); });
 }
-// This window came back from hiding on code older than the checkout. A notice
-// strip under the chrome bar, until dismissed: it can arrive while the user is
-// looking elsewhere. Its button restarts the session on the new code: a new
-// window opens and resumes it, and this one closes once that window is up, so
-// the button waits meanwhile and comes back if the restart does not happen.
-const RESTART_LABEL = 'Restart on the new code';
-let restartButton = null;
-function releaseRestartButton() {
-  if (!restartButton) return;
-  restartButton.disabled = false;
-  restartButton.textContent = RESTART_LABEL;
-  restartButton = null;
-}
-window.pty.onOlderCodeNotice(() => {
-  showNotice("AgentTerm's code changed since this window started. "
-    + 'Restarting closes this window and resumes its session in a new one.',
-  {
-    top: NOTICE_TOP,
-    action: {
-      label: RESTART_LABEL,
-      onClick: async (button) => {
-        if (button.disabled) return;
-        button.disabled = true;
-        button.textContent = 'Restarting…';
-        restartButton = button;
-        let result = null;
-        try { result = await window.pty.restartOnCurrentCode(); } catch {}
-        if (result && result.ok) return;
-        releaseRestartButton();
-        showToast((result && result.reason) || 'Could not restart this window.', { variant: 'warn' });
-      },
-    },
-  });
-});
-window.pty.onRestartCancelled((message) => {
-  releaseRestartButton();
-  dismissHandoffPill();
-  if (message) showToast(message, { variant: 'warn' });
-});
-
 // Auto-refresh: main re-rendered the open review (its package or the source
 // under it changed) → reload the viewer so the update shows, with comments
 // re-anchored across it. Unseen updates keep the handle highlighted until
@@ -1527,6 +1342,7 @@ function fitTerminal() {
 // panel's until it comes back.
 const panelCover = createPanelCover({ takeBack: () => window.pty.panelTakeBack() });
 const panelHold = createPanelHold({
+  front,
   terminal,
   send: (copy) => window.pty.panelCopy(copy),
   beforeTake: () => {
@@ -1544,7 +1360,7 @@ const panelHold = createPanelHold({
   again: () => window.pty.panelAgain(),
 });
 window.pty.onPanelTake((take) => panelHold.take(take));
-window.pty.onPanelReturned((list) => panelHold.returned(list));
+window.pty.onPanelReturned((back) => panelHold.returned(back));
 window.pty.onPanelOffer((notice) => showSetupNotice(notice, 'panel', () => window.pty.panelOfferClosed()));
 // As if typed here, so what listens to the terminal's input hears it.
 window.pty.onPanelInput((data) => terminal.input(data, true));
@@ -2120,7 +1936,7 @@ const comments = createTerminalComments({
   top: () => (terminalDock.isDocked() ? 0 : getVisibleTerminalTop()),
   beside: () => terminalDock.isDocked(),
   drawsMore: () => terminalDock.isDocked(),
-  blocked: () => !!(activePicker || document.querySelector('.at-picker-overlay')),
+  blocked: () => front.pickerOpen(),
   raise, // over a view that has the terminal beside its document (top-layer.js)
   // Same live-output gate as the press path: idle output needs no hold. The
   // selection a comment is on has usually frozen the view already; this covers

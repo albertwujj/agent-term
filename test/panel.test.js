@@ -8,9 +8,9 @@ const net = require('net');
 const os = require('os');
 const path = require('path');
 const { Terminal } = require('@xterm/xterm');
-const { SEEN_FILE, line, lineReader, nativeFrame, nativeReader, parts } = require('../src/panel/wire');
+const { SEEN_FILE, line, lineReader, nativeFrame, nativeFrames, nativeReader, parts, piecer } = require('../src/panel/wire');
 const { createPanelServer } = require('../src/panel/server');
-const { dropStale, remember } = require('../src/panel/repaint');
+const { dropStale, putBack, remember } = require('../src/panel/repaint');
 const { createPanelHold, endsMidSequence } = require('../src/panel/page');
 const { linksIn, linkAt, putLinks } = require('../src/panel/links');
 const { createForeground } = require('../src/win-foreground');
@@ -34,6 +34,14 @@ test('a long text is cut under Chrome\'s limit and never inside a character', ()
   assert.equal(cut.join(''), text);
   for (const part of cut) assert.ok(!/[\ud800-\udbff]$/.test(part), JSON.stringify(part));
   assert.ok(nativeFrame({ type: 'output', data: '\x1b'.repeat(100000) }).length < 1024 * 1024);
+  // A picker's sessions can be more than that, in one message.
+  const sent = [{ type: 'front', payload: ['漢字😀"\n'.repeat(300000)] }, { type: 'after' }];
+  const frames = sent.flatMap(nativeFrames);
+  assert.ok(frames.length > 2 && frames.every((frame) => frame.length < 1024 * 1024));
+  const heard = [];
+  const read = nativeReader(piecer((message) => heard.push(message)));
+  for (const frame of frames) read(frame);
+  assert.deepEqual(heard, sent);
 });
 
 test('output that stops inside an escape sequence is told', () => {
@@ -50,7 +58,10 @@ async function withServer(run) {
     describe: () => ({ ...session, usedAt: Date.now() }),
     onTake: (take) => events.push(['take', take.id, take.cols]),
     onInput: (data) => events.push(['input', data]),
-    onReturn: (reason, comments) => events.push(['return', reason, ...(comments && comments.length ? [comments] : [])]),
+    onReturn: (reason, comments, front) => events.push(['return', reason, ...(comments && comments.length ? [comments] : []), ...(front ? [front] : [])]),
+    onFront: (name, args) => events.push(['act', name, args]),
+    onMissed: (name, payload) => events.push(['missed', name, payload]),
+    onUse: () => events.push(['used']),
   });
   await server.listen();
   const file = path.join(dir, 'windows', `${process.pid}.json`);
@@ -78,8 +89,8 @@ test('a panel gets the copy, then only the output the copy does not hold', () =>
   server.output('two');
   server.copy({ id: 1, cols: 45, rows: 30, data: 'screen with one', after: 1 });
   server.output('three');
-  await until(() => panel.heard.length === 6);
-  assert.deepEqual(panel.heard.map((m) => m.data || m.type), ['description', 'copy', 'screen with one', 'copied', 'two', 'three']);
+  await until(() => panel.heard.length === 7);
+  assert.deepEqual(panel.heard.map((m) => m.data || m.type), ['description', 'copy', 'screen with one', 'copied', 'in-front', 'two', 'three']);
   panel.say({ type: 'input', data: 'k' });
   await until(() => events.length === 2);
   panel.socket.destroy();
@@ -116,6 +127,52 @@ test('comments that wait are where the terminal is, whatever ends the panel', ()
   third.socket.destroy();
   await until(() => events.length === 6);
   assert.deepEqual(events[5], ['return', 'closed']);
+}));
+
+test('what stands in front of the terminal goes with it, and what happens there', () => withServer(async ({ server, events, join, until }) => {
+  const state = (text) => ({ picker: { text }, strip: null, band: null, code: null });
+  assert.equal(server.front('show-picker', 0), false, 'the window has the terminal');
+  const panel = join();
+  const other = join();
+  panel.say({ type: 'take', cols: 45 });
+  await until(() => events.length === 1);
+  assert.equal(server.front('new-code', 1), true);
+  server.copy({ id: 1, cols: 45, rows: 30, data: '', after: 0, front: state('a'), picker: ['its sessions'] });
+  server.front('session-ended');
+  const inFront = (socket) => socket.heard.filter((m) => /front/.test(m.type)).map((m) => [m.type, m.state ? m.state.picker.text : m.name]);
+  await until(() => inFront(panel).length === 3);
+  assert.deepEqual(inFront(panel), [['in-front', 'a'], ['front', 'new-code'], ['front', 'session-ended']], 'what came before the copy is kept');
+  assert.deepEqual(panel.heard.find((m) => m.type === 'in-front').picker, ['its sessions']);
+  panel.say({ type: 'front', state: state('b') });
+  other.say({ type: 'front', state: state('c') }); // it has no say
+  other.say({ type: 'act', name: 'pickerPick', args: [4] });
+  other.say({ type: 'used' });
+  panel.say({ type: 'act', name: 'pickerPick', args: [3] });
+  panel.say({ type: 'used' });
+  await until(() => events.length === 3);
+  assert.deepEqual(events.slice(1), [['act', 'pickerPick', [3]], ['used']]);
+  server.refresh();
+  await until(() => events.length === 4);
+  server.copy({ id: 2, cols: 45, rows: 30, data: '', after: 0, front: state('a') });
+  await until(() => panel.heard.filter((m) => m.type === 'copied').length === 2);
+  assert.equal(inFront(panel).length, 3, 'copied anew, the panel has its own');
+  server.go(7);
+  await until(() => panel.heard.some((m) => m.type === 'go' && m.id === '7'));
+  other.say({ type: 'take', cols: 50 });
+  await until(() => events.length === 5);
+  server.copy({ id: 3, cols: 50, rows: 30, data: '', after: 0, front: state('a') });
+  await until(() => inFront(other).length === 1);
+  assert.deepEqual(inFront(other), [['in-front', 'b']], 'another panel gets what this one had last');
+  server.giveBack('yield');
+  assert.deepEqual(events[5], ['return', 'yield', state('b')]);
+  // Gone before the copy came: the window has its own still, and hears the rest.
+  const third = join();
+  third.say({ type: 'take', cols: 45 });
+  await until(() => events.length === 7);
+  server.front('show-picker', 2);
+  third.socket.destroy();
+  await until(() => events.length === 9);
+  assert.deepEqual(events.slice(7), [['return', 'closed'], ['missed', 'show-picker', 2]]);
 }));
 
 test('one panel has the terminal at a time, and one without the token has nothing', () => withServer(async ({ server, events, join, until }) => {
@@ -161,7 +218,7 @@ test('the old copy a change of width leaves is taken out, and nothing else', asy
     terminal.resize(cols, 12);
     const start = terminal.buffer.active.baseY;
     await write(`\x1b[H${'\x1b[2K\x1b[1B'.repeat(12)}\x1b[H${said.slice(-8).join('\r\n')}\r\n${box(cols)}`);
-    const dropped = (dropStale(terminal, start, before) || []).length;
+    const { lines: { length: dropped } } = dropStale(terminal, start, before) || { lines: [] };
     // Widened, the last screen fits the screen whole and the CLI clears it all.
     assert.equal(dropped > 0, cols === 45, `${cols}: ${dropped} rows dropped`);
     assert.equal(textAt(early), kept, 'a mark stays with its row');
@@ -259,6 +316,50 @@ async function trips(rows, first, answer) {
   }
   return out.map((row) => row.trimEnd());
 }
+
+// Paragraphs as a CLI lays them out: broken between words, by itself.
+const layOut = (paragraphs, cols) => paragraphs.flatMap((text) => {
+  const rows = [''];
+  for (const word of text.split(' ')) {
+    const last = rows[rows.length - 1];
+    if (last && last.length + 1 + word.length > cols - 2) rows.push(word); else rows[rows.length - 1] = last ? `${last} ${word}` : word;
+  }
+  return [...rows.map((row) => `  ${row}`), ''];
+});
+const WORDS = 'some gardeners plant marigolds beside vegetables hoping to discourage pests and attract helpful insects though results vary with the climate and the soil'.split(' ');
+const PARAGRAPHS = Array.from({ length: 24 }, (_, i) => `Item ${i + 1}: ${Array.from({ length: 24 + (i % 5) }, (_word, at) => WORDS[(i * 7 + at) % WORDS.length]).join(' ')}.`);
+
+test('a screen that is printed again from inside an old row leaves no word twice', async () => {
+  const flat = (rows) => rows.join('').replace(/\s/g, '');
+  const said = flat(PARAGRAPHS);
+  // One row more or less puts the top of the screen at another place in a paragraph.
+  await Promise.all([13, 14, 15, 16].map(async (rows) => {
+    const left = await trips(rows, layOut(PARAGRAPHS, 120).join('\r\n'), (cols, { print, clear }) => (
+      print(clear + layOut(PARAGRAPHS, cols).slice(cols === 45 ? -3 * rows : -rows).join('\r\n'))));
+    assert.equal(flat(left), said, `${rows} rows`);
+  }));
+});
+
+test('what was taken out goes back as it was, the end of a cut row too', async () => {
+  const terminal = new Terminal({ cols: 45, rows: 14, scrollback: 1000, allowProposedApi: true });
+  const write = (data) => new Promise((resolve) => terminal.write(data, resolve));
+  const rows = () => Array.from({ length: terminal.buffer.active.length }, (_, y) => terminal.buffer.active.getLine(y).translateToString(true).trimEnd());
+  await write(layOut(PARAGRAPHS, 45).join('\r\n'));
+  const before = remember(terminal);
+  terminal.resize(120, 14);
+  const start = terminal.buffer.active.baseY;
+  const again = layOut(PARAGRAPHS, 120);
+  const from = again.findLastIndex((row, i) => i < again.length - 14 && again[i - 1] && row); // inside a paragraph
+  await write(`\x1b[H\x1b[J${again.slice(from).join('\r\n')}`);
+  const both = rows();
+  const drop = dropStale(terminal, start, before);
+  assert.ok(drop.cut, 'it begins inside a row');
+  assert.ok(drop.lines.length);
+  assert.notDeepEqual(rows(), both);
+  putBack(terminal, start - drop.lines.length, [drop], before);
+  assert.deepEqual(rows(), both);
+});
+
 const LOG_LINE = '2026-01-01 12:00:00 the worker waits for a job from the queue, and there is none so far';
 
 test('output that repeats itself is not taken for a copy', async () => {

@@ -163,7 +163,7 @@ try {
   check('recently used window left alone', readControl(8) === null);
 
   // This window becomes session 6.
-  await app.evaluate(({ ipcMain }) => { ipcMain.emit('picker-pick', {}, 6); });
+  await app.evaluate(({ BrowserWindow, ipcMain }) => { ipcMain.emit('front-act', { sender: BrowserWindow.getAllWindows()[0].webContents }, 'pickerPick', 6); });
   await sleep(2000);
   let rec6 = sessionsLog.readActiveFile(UD, 6);
   check('the session record carries its timer', rec6 && typeof rec6.touchedClock === 'number', JSON.stringify(rec6));
@@ -243,7 +243,7 @@ try {
   await sleep(1500);
   state = await windowState();
   check('the picker brings it back', state.visible === true, JSON.stringify(state));
-  check('a window on the current code comes back without the older-code notice',
+  check('a window on the current code comes back without the new-code notice',
     !(await page.evaluate(() => document.body.innerText.includes('code changed since this window started'))));
 
   // A working window stays, however stale.
@@ -340,7 +340,7 @@ try {
   try {
     const page = await c.firstWindow();
     await page.click('.at-picker-row[data-id="7"]', { timeout: 30_000 });
-    const stayed = await Promise.race([cExited, sleep(4000).then(() => 'running')]);
+    const stayed = await Promise.race([cExited, sleep(9000).then(() => 'running')]); // past HANDOFF_CONFIRM_MS
     check('a session that never answers leaves the picker window open', stayed === 'running', String(stayed));
     check('the log says that too', /session 7 did not come back; keeping this window/.test(cLog.text));
   } finally {

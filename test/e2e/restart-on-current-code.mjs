@@ -1,5 +1,5 @@
-// End-to-end test: the older-code notice restarts its session on the current
-// code in one click. Launches the REAL app against an isolated userData dir.
+// End-to-end test: the notice that the code changed restarts its session on the
+// new code in one click. Launches the REAL app against an isolated userData dir.
 // The window under test loads main with the successor spawn stubbed, so the
 // click's launch is recorded and leaves no detached child; the test then
 // starts the successor itself, with the environment the click asked for.
@@ -86,14 +86,14 @@ async function waitFor(fn, timeoutMs) {
 // foreground job that holds the terminal.
 async function session(w, id, command) {
   await w.page.waitForSelector('.at-picker-input', { timeout: 30_000 });
-  await w.app.evaluate(({ ipcMain }, id) => { ipcMain.emit('picker-pick', {}, id); }, id);
+  await w.app.evaluate(({ BrowserWindow, ipcMain }, id) => { ipcMain.emit('front-act', { sender: BrowserWindow.getAllWindows()[0].webContents }, 'pickerPick', id); }, id);
   await sleep(2000);
   await w.page.evaluate(() => { const ta = document.querySelector('.xterm-helper-textarea'); if (ta) ta.focus(); });
   await w.page.keyboard.type(command);
   await w.page.keyboard.press('Enter');
 }
-const olderCode = (w) => w.app.evaluate(({ BrowserWindow }) => {
-  BrowserWindow.getAllWindows()[0].webContents.send('older-code-notice');
+const newCode = (w) => w.app.evaluate(({ BrowserWindow }) => {
+  BrowserWindow.getAllWindows()[0].webContents.send('front', 'new-code', { uncommitted: false });
 });
 const launches = (w) => w.app.evaluate(() => globalThis.__newInstanceLaunches);
 const button = (w) => w.page.locator('.at-notice-standalone .at-notice-action');
@@ -105,7 +105,7 @@ try {
   const a = await launch({ entry: BOOTSTRAP }); cleanup.push(a);
   await session(a, 6, 'sleep 600');
   await sleep(6000);   // past the 5s of output that reads as working
-  await olderCode(a);
+  await newCode(a);
   await button(a).waitFor({ timeout: 5000 });
   check('the notice offers the restart', (await button(a).textContent()) === 'Restart on the new code');
   await shot(a, 'restart-notice.png');
@@ -142,7 +142,7 @@ try {
   const c = await launch({ entry: BOOTSTRAP }); cleanup.push(c);
   await session(c, 8, '(for i in $(seq 60); do echo work $i; sleep 1; done)');
   await sleep(1500);
-  await olderCode(c);
+  await newCode(c);
   await button(c).waitFor({ timeout: 5000 });
   await button(c).click();
   const toast = await waitFor(() => c.page.evaluate(() => document.body.innerText.includes('The agent is working. Restart once it is idle.')), 5000);

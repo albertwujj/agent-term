@@ -9,12 +9,12 @@ const { execFile } = require('child_process');
 const fs = require('fs');
 const net = require('net');
 const path = require('path');
-const { SEEN_FILE, line, lineReader, nativeFrame, nativeReader } = require('./wire');
+const { SEEN_FILE, line, lineReader, nativeFrames, nativeReader } = require('./wire');
 
 const WINDOWS_DIR = path.join(__dirname, 'windows');
 const DESCRIBE_MS = 1500;
 
-const out = (message) => process.stdout.write(nativeFrame(message));
+const out = (message) => { for (const frame of nativeFrames(message)) process.stdout.write(frame); };
 
 function endpointOf(id) {
   if (!/^\d+$/.test(String(id))) return null;

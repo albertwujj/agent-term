@@ -162,10 +162,11 @@ function shouldRelaunchAfterUserClose(records) {
 
 // Drop a control message for the addressed window. The target's file watcher
 // will pick it up on its next fs event (millisecond-scale latency).
-// `action` is one of: 'hide' | 'show'.
-function sendControl(userDataDir, id, action) {
+// `action` is one of: 'hide' | 'show' | 'handover'. `more` goes to its
+// handler.
+function sendControl(userDataDir, id, action, more = {}) {
   ensureControlDir(userDataDir);
-  writeFileAtomicSync(controlFile(userDataDir, id), JSON.stringify({ action, t: Date.now() }));
+  writeFileAtomicSync(controlFile(userDataDir, id), JSON.stringify({ ...more, action, t: Date.now() }));
 }
 
 // Whether a message still waits for its window, which removes it on taking it.

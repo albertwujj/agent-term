@@ -272,7 +272,7 @@ try {
     if (c === CLIS[CLIS.length - 1]) {
       console.log('3 — a resume the user did not ask for: the reason stands alone');
       await b.app.evaluate(({ BrowserWindow }, payload) => {
-        BrowserWindow.getAllWindows()[0].webContents.send('resume-with-reason', payload);
+        BrowserWindow.getAllWindows()[0].webContents.send('front', 'resume-with-reason', payload);
       }, { cli: c.cli, prompt: 'x', title: null, conversation: { id: c.id, dir: '/w' }, reason: 'older-code' });
       const notice = await waitFor(() => b.page.evaluate(() => {
         const el = document.querySelector('.at-notice-standalone');

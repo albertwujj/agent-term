@@ -99,12 +99,13 @@ let mountedRoot = null;
 let stylesInjected = false;
 let enterCount = 0;
 let mode = 'resume';   // 'resume' | 'launch' | 'resuming': which pick mounted the band
+let shown = null;      // what it was mounted with
 
 const HINT_CSS = `
 .at-resume-hint {
   --at-resume-accent: #a0c8ff;
   position: fixed;
-  top: calc(env(titlebar-area-height, 42px) + 1px);  /* just below the chrome bar's hue divider */
+  top: var(--at-front-top, calc(env(titlebar-area-height, 42px) + 1px));  /* just below the chrome bar's hue divider */
   left: 0;
   right: 0;
   height: ${HINT_HEIGHT_PX}px;
@@ -275,6 +276,13 @@ const HINT_CSS = `
 .at-resume-hint.collapsed:hover .at-resume-hint-close {
   opacity: 1;
 }
+/* In a Chrome panel: as many rows as the words take. */
+@media (max-width: 480px) {
+  .at-resume-hint { padding: 0 4px 0 12px; font-size: 13px; }
+  .at-resume-hint:not(.collapsed) { height: auto; min-height: ${HINT_HEIGHT_PX}px; }
+  .at-resume-hint-text { flex-wrap: wrap; white-space: normal; row-gap: 2px; padding: 6px 0; }
+  .at-resume-hint-text > * { flex: 0 1 auto; }
+}
 @media (prefers-reduced-motion: reduce) {
   .at-resume-hint, .at-resume-hint-pre kbd, .at-resume-hint-busy { animation: none; }
   .at-resume-hint.collapsed,
@@ -383,6 +391,7 @@ function show({ cli, prompt, title, note } = {}) {
   injectStyles();
   enterCount = 0;
   mode = 'resume';
+  shown = { cli, prompt, title, note };
   const el = document.createElement('div');
   el.className = 'at-resume-hint';
   el.innerHTML = renderHintMarkup({ cli, prompt, title });
@@ -413,6 +422,7 @@ function showLaunch({ cli } = {}) {
   injectStyles();
   enterCount = 0;
   mode = 'launch';
+  shown = { cli };
   const el = document.createElement('div');
   el.className = 'at-resume-hint launch';
   el.innerHTML = renderLaunchMarkup({ cli });
@@ -436,6 +446,7 @@ function showResuming() {
   injectStyles();
   enterCount = 0;
   mode = 'resuming';
+  shown = {};
   const el = document.createElement('div');
   el.className = 'at-resume-hint resuming';
   el.innerHTML = renderResumingMarkup();
@@ -456,7 +467,26 @@ function recordLaunchOff() {
   if (mountedRoot && mode === 'launch') destroy({ cancelIntercept: false });
 }
 
+// The band as it is, for another page to put up in its place, and that.
+function state() {
+  if (!mountedRoot) return null;
+  const { note, ...rest } = shown;
+  return {
+    mode,
+    shown: { ...rest, note: mountedRoot.querySelector('.at-resume-hint-note') ? note : undefined },
+    enters: enterCount,
+    interceptOff: mountedRoot.classList.contains('intercept-off'),
+  };
+}
+function restore(was) {
+  ({ resume: show, launch: showLaunch, resuming: showResuming })[was.mode](was.shown);
+  if (was.interceptOff) recordInterceptOff();
+  for (let i = 0; i < was.enters; i += 1) recordSubmit();
+}
+
 module.exports = {
+  state,
+  restore,
   HINT_HEIGHT_PX,
   HINT_CSS,
   AUTO_DISMISS_ENTERS,

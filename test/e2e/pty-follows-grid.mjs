@@ -47,9 +47,9 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   await page.waitForSelector('.xterm-helper-textarea', { state: 'attached' });
 
-  const send = (channel, payload) => app.evaluate(({ BrowserWindow }, [c, p]) => {
-    BrowserWindow.getAllWindows()[0].webContents.send(c, p);
-  }, [channel, payload]);
+  const send = (...message) => app.evaluate(({ BrowserWindow }, sent) => {
+    BrowserWindow.getAllWindows()[0].webContents.send(...sent);
+  }, message);
   // Park the cursor past the bottom-right corner, which the grid clamps, and
   // ask where it is. The reply also proves every earlier message was handled.
   const gridSize = () => app.evaluate(({ BrowserWindow, ipcMain }) => new Promise((resolve, reject) => {
@@ -84,7 +84,7 @@ try {
 
   const full = await expectSameSize('at start');
 
-  await send('show-picker', { sessions: [], activeIds: [], cwd: tmp });
+  await send('front', 'show-picker', { sessions: [], activeIds: [], cwd: tmp });
   await page.waitForSelector('.at-launcher');
   const withStrip = await expectSameSize('launcher strip shown');
   assert.ok(withStrip.rows < full.rows, 'the strip takes rows from the grid');

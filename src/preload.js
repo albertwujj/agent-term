@@ -36,7 +36,7 @@ contextBridge.exposeInMainWorld('pty', {
   // answered with a copy, typed into from there, and given back.
   onPanelTake: (callback) => ipcRenderer.on('panel-take', (_event, take) => callback(take)),
   onPanelInput: (callback) => ipcRenderer.on('panel-input', (_event, data) => callback(data)),
-  onPanelReturned: (callback) => ipcRenderer.on('panel-returned', (_event, comments) => callback(comments)),
+  onPanelReturned: (callback) => ipcRenderer.on('panel-returned', (_event, back) => callback(back)),
   panelCopy: (copy) => ipcRenderer.send('panel-copy', copy),
   panelTakeBack: () => ipcRenderer.send('panel-take-back'),
   panelAgain: () => ipcRenderer.send('panel-again'),
@@ -76,14 +76,9 @@ contextBridge.exposeInMainWorld('pty', {
   onOpenRecentViewerUrl: (callback) => ipcRenderer.on('open-recent-viewer-url', () => callback()),
   // Viewer chords: selector (Cmd/Ctrl+Shift+U) / shrink (...+I) / expand (...+O).
   onViewerShortcut: (callback) => ipcRenderer.on('viewer-shortcut', (_event, action) => callback(action)),
-  // Cmd/Ctrl+Shift+N: the fresh instance is a separate process that takes
-  // seconds to show a window, so main announces the launch and any failure.
-  onNewInstanceLaunching: (callback) => ipcRenderer.on('new-instance-launching', (_event, cwd, why) => callback(cwd, why)),
-  onNewInstanceLaunchFailed: (callback) => ipcRenderer.on('new-instance-launch-failed', (_event, message) => callback(message)),
   // Another app is coming forward for a link or file (label), or that failed (null).
   onOsHandoff: (callback) => ipcRenderer.on('os-handoff', (_event, label) => callback(label)),
   onNotice: (callback) => ipcRenderer.on('notice', (_event, message) => callback(message)),
-  onOlderCodeNotice: (callback) => ipcRenderer.on('older-code-notice', () => callback()),
   // Open a URL outside the app: a web page beside the Chrome panel or in the
   // default browser, anything else with the OS's handler
   openURL: (url) => ipcRenderer.invoke('open-url', url),
@@ -140,35 +135,37 @@ contextBridge.exposeInMainWorld('pty', {
   requestRepaint: () => ipcRenderer.send('renderer-request-repaint'),
   // Get real filesystem path from a dropped File object (Electron 33+ removed file.path)
   getPathForFile: (file) => webUtils.getPathForFile(file),
-  // ---- Sessions picker ----
-  // Main fires this on startup with the current sessions snapshot, and again
-  // on picker-reopen.
-  onShowPicker: (callback) => ipcRenderer.on('show-picker', (event, payload) => callback(payload)),
+  // ---- What stands in front of the terminal between sessions ----
+  // The picker, the strip, the bands and their notices (session-front.js), here
+  // or in the Chrome panel. Main says what happens (sendFront), and these are
+  // what the user does there (frontActs).
+  onFront: (callback) => ipcRenderer.on('front', (_event, name, payload) => callback(name, payload)),
   // The picker again in this window, before a CLI has started here (the
   // chrome bar's start line; Cmd/Ctrl+Shift+S reaches main directly).
-  reopenPicker: () => ipcRenderer.send('picker-reopen'),
+  reopenPicker: () => ipcRenderer.send('front-act', 'reopenPicker'),
   // User picked a past session from the picker → main kicks the resume runner.
-  pickerPick: (id) => ipcRenderer.send('picker-pick', id),
+  pickerPick: (id) => ipcRenderer.send('front-act', 'pickerPick', id),
   // User chose a launch line (a CLI name, with any options typed after it)
   // or an arbitrary shell command. Main runs it; with typeOnly (Shift+Enter
   // in the picker) it types the line into the shell and leaves it there.
-  pickerStartNew: (command, opts) => ipcRenderer.send('picker-start-new', command, opts || {}),
-  // Main typed a launch line into the shell and left it: {cli, command}.
-  // The band asks for Enter; off when that Enter came, the line was
-  // cleared, or a later pick replaced it.
-  onLaunchHintShow: (callback) => ipcRenderer.on('launch-hint-show', (event, payload) => callback(payload)),
-  onLaunchHintOff: (callback) => ipcRenderer.on('launch-hint-off', () => callback()),
+  pickerStartNew: (command, opts) => ipcRenderer.send('front-act', 'pickerStartNew', command, opts || {}),
   // User dismissed the picker without acting (Esc / clicked outside / chose "fresh shell").
-  pickerClose: () => ipcRenderer.send('picker-close'),
+  pickerClose: () => ipcRenderer.send('front-act', 'pickerClose'),
   // User clicked a hidden active session row in the picker → bring it back
   // to the taskbar (un-skip + focus). The originating window picks up the
   // show signal via cap-control file watcher.
-  pickerBringForward: (id) => ipcRenderer.send('picker-bring-forward', id),
+  pickerBringForward: (id) => ipcRenderer.send('front-act', 'pickerBringForward', id),
   // Async saved-prompt deep search used by the picker. Searches user prompts
   // only, not terminal output.
-  startHiddenPromptSearch: (payload) => ipcRenderer.send('hidden-search-start', payload),
-  cancelHiddenPromptSearch: (requestId) => ipcRenderer.send('hidden-search-cancel', { requestId }),
-  onHiddenPromptSearchProgress: (callback) => ipcRenderer.on('hidden-search-progress', (event, payload) => callback(payload)),
+  startHiddenPromptSearch: (payload) => ipcRenderer.send('front-act', 'startHiddenPromptSearch', payload),
+  cancelHiddenPromptSearch: (requestId) => ipcRenderer.send('front-act', 'cancelHiddenPromptSearch', requestId),
+  // User dismissed the resume hint (clicked ✕). Main clears the
+  // pendingResumeIntercept flag so the next Enter goes through to the CLI
+  // as a normal keystroke instead of being replaced with /resume.
+  cancelResumeIntercept: () => ipcRenderer.send('front-act', 'cancelResumeIntercept'),
+  // The new-code notice's button: a window on the current code opens and
+  // takes this session over.
+  restartOnCurrentCode: () => ipcRenderer.send('front-act', 'restartOnCurrentCode'),
   // Viewer selector's on-disk search: same start/cancel/progress shape.
   startViewerDiskSearch: (payload) => ipcRenderer.send('viewer-disk-search-start', payload),
   cancelViewerDiskSearch: (requestId) => ipcRenderer.send('viewer-disk-search-cancel', { requestId }),
@@ -180,32 +177,10 @@ contextBridge.exposeInMainWorld('pty', {
   chromeBarContextMenu: () => ipcRenderer.send('chrome-bar-contextmenu'),
   // The held-reports popover's send button: what is waiting goes out now.
   sendHeldJobReports: () => ipcRenderer.send('job-reports-send-now'),
-  // User dismissed the resume hint (clicked ✕). Main clears the
-  // pendingResumeIntercept flag so the next Enter goes through to the CLI
-  // as a normal keystroke instead of being replaced with /resume.
-  cancelResumeIntercept: () => ipcRenderer.send('cancel-resume-intercept'),
-  // Main observed a real submit sent to the AI CLI after picker resume.
-  // Renderer uses this to age out the resume hint; picker navigation itself
-  // never sends this event.
-  onResumeHintSubmit: (callback) => ipcRenderer.on('resume-hint-submit', () => callback()),
-  onResumeWithReason: (callback) => ipcRenderer.on('resume-with-reason', (_event, picked) => callback(picked)),
-  onResumeDirect: (callback) => ipcRenderer.on('resume-direct', () => callback()),
-  // A session is about to resume here, once the window that holds it closes.
-  onResumePending: (callback) => ipcRenderer.on('resume-pending', () => callback()),
-  // Nothing will resume here after all: the wait is over.
-  onResumeUp: (callback) => ipcRenderer.on('resume-up', () => callback()),
   // The CLI exited and the session with it; the window starts over on the picker.
   onSessionEnded: (callback) => ipcRenderer.on('session-ended', () => callback()),
   // The next session starts in this window: the ended one's output goes.
   onTerminalClear: (callback) => ipcRenderer.on('terminal-clear', () => callback()),
-  // The older-code notice's button: a window on the current code opens and
-  // takes this session over. Resolves { ok, reason }.
-  restartOnCurrentCode: () => ipcRenderer.invoke('restart-on-current-code'),
-  onRestartCancelled: (callback) => ipcRenderer.on('restart-cancelled', (_event, message) => callback(message)),
-  // Main cancelled the resume intercept on non-Enter input (a startup
-  // dialog answered, or the user typing their own command). The next Enter
-  // is plain; the hint switches to its manual /resume wording.
-  onResumeHintInterceptOff: (callback) => ipcRenderer.on('resume-hint-intercept-off', () => callback()),
   // Main found WSL refusing new sessions; the text says what to run.
   onWslNotice: (callback) => ipcRenderer.on('wsl-notice', (_event, text) => callback(text)),
   // ---- Streaming (see src/stream/, ../agent-stream-hub/stream.md) ----

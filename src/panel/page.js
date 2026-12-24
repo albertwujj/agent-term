@@ -64,10 +64,14 @@ function modesLeftOut(terminal) {
 // send(copy): to main. beforeTake: lets go of whatever holds output back, and
 // gives the comments that wait, which go along (terminal-comments.js).
 // accept(comments): has them again, once the text is laid out as it was.
+// front: what stands in front of the terminal, which goes along too, and is back
+// at once (session-front.js). It goes and comes while the panel has the grid: the
+// strip that starts a CLI has rows of the window's, and a change of height on
+// the way would have the CLI print its screen once more.
 // onChange(taken): the page shows whose the terminal is. refit: the grid may
 // be its container's again. box: the container's size, as a string. again():
 // has the terminal taken anew, for a new copy.
-function createPanelHold({ terminal, send, beforeTake, accept = () => {}, onChange, refit, box, again }) {
+function createPanelHold({ terminal, send, beforeTake, accept = () => {}, front = null, onChange, refit, box, again }) {
   const serializer = new SerializeAddon();
   terminal.loadAddon(serializer);
 
@@ -76,6 +80,7 @@ function createPanelHold({ terminal, send, beforeTake, accept = () => {}, onChan
   const resize = terminal.resize.bind(terminal);
   let taken = null; // { id, cols, home, parsed, copied, timer }
   let lent = null; // the comments that went along, until they are back
+  let stood = null; // and what stood in front
   let repaint = null; // the CLI's answer to a change of width, while it is awaited
   let tail = '';
   terminal.resize = (cols, rows) => { if (!taken) resize(cols, rows); };
@@ -100,10 +105,11 @@ function createPanelHold({ terminal, send, beforeTake, accept = () => {}, onChan
     let heard = false; // any output since the change
     let news = false; // and since the last look
     let found = 0; // when the last find was
-    let out = []; // the rows taken out since the screen was last printed from its first row
-    let gone = 0; // how many are, of all prints
+    let out = []; // what was taken out since the screen was last printed from its first row
+    let gone = 0; // how much is, of all prints
     let given = 0; // and how many the panel's copy is without
     let waiting = true; // done is still to be called
+    const much = (drops) => drops.reduce((sum, { lines, cut }) => sum + lines.length + (cut ? 1 : 0), 0);
     let homed = false; // it has gone to the screen's first row, to print it again
     let mark = null; // the row it prints from: the screen's first
     const markScreen = () => {
@@ -114,10 +120,10 @@ function createPanelHold({ terminal, send, beforeTake, accept = () => {}, onChan
       news = false;
       if (!mark || mark.isDisposed) return false;
       try {
-        const lines = dropStale(terminal, mark.line, before, homed);
-        if (!lines) return false;
-        out = [...lines, ...out];
-        gone += lines.length;
+        const drop = dropStale(terminal, mark.line, before, homed);
+        if (!drop) return false;
+        out = [drop, ...out];
+        gone += much([drop]);
       } catch { return false; }
       terminal.scrollToBottom();
       terminal.refresh(0, terminal.rows - 1);
@@ -153,8 +159,9 @@ function createPanelHold({ terminal, send, beforeTake, accept = () => {}, onChan
       // of what was taken out for that one: those rows are put back first.
       home() {
         const { baseY } = terminal.buffer.active;
-        if (out.length && mark && !mark.isDisposed && mark.line + out.length > baseY) {
-          try { putBack(terminal, mark.line, out, before); gone -= out.length; } catch { /* xterm's own shape has changed */ }
+        const rows = out.reduce((sum, { lines }) => sum + lines.length, 0);
+        if (out.length && mark && !mark.isDisposed && mark.line + rows > baseY) {
+          try { putBack(terminal, mark.line, out, before); gone -= much(out); } catch { /* xterm's own shape has changed */ }
         }
         out = []; // or their copy has left the screen, and is safe
         homed = true;
@@ -189,6 +196,7 @@ function createPanelHold({ terminal, send, beforeTake, accept = () => {}, onChan
       data: serializer.serialize({ scrollback: SCROLLBACK }) + modesLeftOut(terminal),
       links: linksIn(terminal, SCROLLBACK),
       comments: lent,
+      front: stood,
     });
   }
 
@@ -217,16 +225,20 @@ function createPanelHold({ terminal, send, beforeTake, accept = () => {}, onChan
       if (taken) clearTimeout(taken.timer);
       const first = !taken;
       taken = { id, cols, home, parsed: 0, copied: false, timer: null };
+      if (first && front) stood = front.give();
       if (first) onChange(true);
       terminal.write('', () => { // after all that is on its way in
         if (!taken || taken.id !== id) return;
         regrid(() => resize(cols, home.rows), () => copyWhenWhole(id), () => { if (taken && taken.id === id) again(); });
       });
     },
-    // comments: what the panel had last, or null where it never got them.
-    returned(comments) {
+    // comments and what stands in front: what the panel had last, or null where it
+    // never got them. picker: what a picker shows now, if one is open.
+    returned({ comments = null, front: stands = null, picker = null } = {}) {
       if (!taken) return;
       if (comments) lent = comments;
+      if (front) front.accept(stands || stood, picker);
+      stood = null;
       const { home, timer } = taken;
       clearTimeout(timer);
       taken = null;

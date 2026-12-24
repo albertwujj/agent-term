@@ -86,6 +86,13 @@ const NOTICE_CSS = `
   background: rgba(255,255,255,0.08);
   color: #e6e6e6;
 }
+/* In a Chrome panel: the action in a row of its own, under the text. */
+@media (max-width: 480px) {
+  .at-notice { flex-wrap: wrap; padding: 6px 4px 6px 12px; font-size: 13px; }
+  .at-notice-text { flex: 1 1 calc(100% - 60px); }
+  .at-notice-close { order: 1; }
+  .at-notice-action { order: 2; margin-bottom: 4px; }
+}
 @media (prefers-reduced-motion: reduce) {
   .at-notice-standalone { animation: none; }
 }

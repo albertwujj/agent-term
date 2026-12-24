@@ -12,20 +12,21 @@
 //      own, on a cleared screen, and `/exit` ends it the same way
 //   4. a CLI suspended with Ctrl+Z is still the window's: nothing ends
 //   5. the ended session picked from the picker resumes in the same window
-//   6. the checkout changed since the window started: the picker opens in a
-//      new window instead, and this one closes once that window says it is up;
-//      a launch that fails leaves the picker here
+//   6. a change of the code that is not committed leaves the picker here. Once
+//      all of it is committed, the picker opens in a new window instead, and
+//      this one closes once that window says it is up; a launch that fails
+//      leaves the picker here
 //
 // The fake comes first on PATH through the rc files of a HOME the test owns,
 // since a fresh shell keeps nothing the old one exported, and a profile of
 // the real HOME may put the real CLI first. Main is loaded with the successor spawn
-// stubbed, so case 6's launch is recorded and leaves no detached child. The
-// checkout changes for real, as in unhide-older-code.mjs: the mtime of
-// src/tools/protocol.md moves to now and is restored at the end.
+// stubbed, so case 6's launch is recorded and leaves no detached child. The code
+// that changes is a checkout of the test's own (own-checkout.mjs).
 //
 // Run: node test/e2e/cli-exit-picker.mjs
 
 import { followMainLog, launchElectron } from './electron.mjs';
+import { ownCheckout } from './own-checkout.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -55,8 +56,7 @@ fs.mkdirSync(BIN);
 fs.mkdirSync(WORK);
 fs.mkdirSync(HOME);
 for (const rc of ['.bashrc', '.zshrc', '.profile']) fs.writeFileSync(path.join(HOME, rc), `export PATH='${BIN}':"$PATH"\n`);
-const MARKER = path.join(APP_DIR, 'src', 'tools', 'protocol.md');
-const markerStat = fs.statSync(MARKER);
+const checkout = ownCheckout();
 const BOOTSTRAP = path.join(T, 'bootstrap.cjs');
 fs.writeFileSync(BOOTSTRAP, `
   const { EventEmitter } = require('node:events');
@@ -121,9 +121,7 @@ try {
   app = await launchElectron({
     executablePath: ELECTRON_BIN,
     args: ['--no-sandbox', '--disable-gpu', `--user-data-dir=${UD}`, BOOTSTRAP],
-    // Main is loaded from the bootstrap's directory; this names the checkout
-    // whose changes it watches.
-    env: { ...process.env, HOME, XDG_CONFIG_HOME: path.join(HOME, '.config'), AGENT_TERM_DEV_SOURCE_WIN: APP_DIR },
+    env: { ...process.env, HOME, XDG_CONFIG_HOME: path.join(HOME, '.config'), ...checkout.env },
     timeout: 45_000,
   });
   const mainLog = await followMainLog(app);
@@ -221,7 +219,17 @@ try {
   const launches = () => app.evaluate(() => globalThis.__newInstanceLaunches);
   const exited = new Promise(r => app.process().once('exit', () => r('exited')));
   await page.keyboard.press('Escape');
-  { const now = new Date(); fs.utimesSync(MARKER, now, now); }
+  checkout.edit();
+  await focusTerminal(page);
+  await page.keyboard.press('Control+C');
+  check('an edit that is not committed leaves the picker here', !!(await waitFor(() => pickerOpen(page), 10_000)));
+  check('with no window launched', (await launches()).length === 0);
+  await page.evaluate(() => window.pty.pickerStartNew('claude'));
+  await waitFor(async () => !(await pickerOpen(page)), 5000);
+  await sleep(1500);
+  await typeLine(page, 'a task after an edit');
+  await waitFor(() => events('prompt').some(e => /after an edit/.test(e.prompt)), 5000);
+  checkout.commit();
   await app.evaluate(() => { globalThis.__failNextLaunch = true; });
   await focusTerminal(page);
   await page.keyboard.press('Control+C');
@@ -251,7 +259,7 @@ try {
   failures.push('exception: ' + (err && err.stack || err));
   console.log('  ✗ ' + (err && err.stack || err));
 } finally {
-  try { fs.utimesSync(MARKER, markerStat.atime, markerStat.mtime); } catch {}
+  checkout.remove();
   try { if (app) await app.close(); } catch {}
   fs.rmSync(UD, { recursive: true, force: true });
   fs.rmSync(T, { recursive: true, force: true });

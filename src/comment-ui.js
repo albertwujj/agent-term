@@ -28,7 +28,8 @@ function nearestHeading(node) {
 }
 
 let toastStyled = false;
-function toast(msg) {
+// dwell: how long it stays, in ms. Returns its element, for one taken down early.
+function toast(msg, { dwell = 1600 } = {}) {
   if (!toastStyled) {
     toastStyled = true;
     const st = document.createElement('style');
@@ -44,8 +45,9 @@ function toast(msg) {
   t.className = 'cu-toast';
   t.textContent = msg;
   document.body.appendChild(t);
-  setTimeout(function () { t.classList.add('cu-toast-out'); }, 1600);
-  setTimeout(function () { t.remove(); }, 2000);
+  setTimeout(function () { t.classList.add('cu-toast-out'); }, dwell);
+  setTimeout(function () { t.remove(); }, dwell + 400);
+  return t;
 }
 
 function escHtml(s) {
