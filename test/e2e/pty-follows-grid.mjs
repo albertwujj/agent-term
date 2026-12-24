@@ -93,7 +93,28 @@ try {
   await page.waitForSelector('.at-picker-overlay', { state: 'detached' });
   assert.equal(await page.locator('.at-launcher').count(), 1, 'the strip stays when the picker goes');
 
+  // A launch line left at the prompt of an empty shell: its band stands where the
+  // strip was, so the line keeps its place and is not covered.
+  const lineTop = () => page.evaluate(() => document.querySelector('.xterm-screen').getBoundingClientRect().top);
+  const before = await lineTop();
+  await page.locator('.at-launcher-chip[data-cli="codex"]').click({ modifiers: ['Shift'] });
+  assert.equal(await page.locator('.at-launcher').count(), 1, 'the strip waits for the line to be typed');
+  await send('front', 'launch-hint-show', { cli: 'codex' });
+  await page.waitForSelector('.at-launcher', { state: 'detached' });
+  await page.waitForTimeout(300); // it slides in
+  const band = await page.locator('.at-resume-hint.launch').boundingBox();
+  assert.ok(band.y + band.height <= before + 1, `the band ends at ${band.y + band.height}, the first line begins at ${before}`);
+  assert.equal(await lineTop(), before, 'the line has not moved');
+  assert.deepEqual(await expectSameSize('launch band shown'), withStrip);
+  await send('front', 'launch-hint-off');
+  await page.waitForSelector('.at-resume-hint', { state: 'detached' });
+  assert.deepEqual(await expectSameSize('launch band gone'), full);
+
   // A window resize while the strip is up: the pty gets the strip's height.
+  await send('front', 'show-picker', { sessions: [], activeIds: [], cwd: tmp });
+  await page.waitForSelector('.at-picker-overlay');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.at-picker-overlay', { state: 'detached' });
   await app.evaluate(({ BrowserWindow }) => {
     const win = BrowserWindow.getAllWindows()[0];
     win.setContentSize(1000, win.getContentSize()[1] + 120);

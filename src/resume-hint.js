@@ -14,7 +14,9 @@
 //   launch         "Add options if you need any · [Enter] starts codex"
 //
 // and goes when main says the line ran, was cleared, or was replaced by a
-// later pick (recordLaunchOff), or on the first submit it sees.
+// later pick (recordLaunchOff), or on the first submit it sees. The shell may
+// be empty but for that line, so this band keeps its height clear of the
+// terminal (band-rows.js), where the others cover its top rows.
 //
 // A session picked while another window still holds it (showResuming) has a
 // wait before anything is typed: that window comes back to the front, or
@@ -89,6 +91,7 @@
 
 const { aiTitleDedupeKey, cleanAiTitle, isConversationTitle } = require('./ai-title');
 const { noticeElement } = require('./notice-strip');
+const { keepRows } = require('./band-rows');
 
 const HINT_HEIGHT_PX = 44;
 const COLLAPSED_HEIGHT_PX = 7;
@@ -316,6 +319,7 @@ function destroy({ cancelIntercept = true } = {}) {
   if (mountedRoot) {
     try { mountedRoot.remove(); } catch {}
     mountedRoot = null;
+    keepRows('launch', 0);
   }
   enterCount = 0;
   if (cancelIntercept) {
@@ -429,6 +433,7 @@ function showLaunch({ cli } = {}) {
   document.body.appendChild(el);
   el.querySelector('.at-resume-hint-close').addEventListener('click', () => destroy({ cancelIntercept: false }));
   mountedRoot = el;
+  keepRows('launch', el.offsetHeight || HINT_HEIGHT_PX);
 }
 
 // The resuming band's inner HTML.

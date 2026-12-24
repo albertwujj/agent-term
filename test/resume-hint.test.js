@@ -301,6 +301,29 @@ test('the launch band goes on the submit that runs the line, or when main ends t
   delete global.document;
 });
 
+test('the launch band keeps its rows clear of the terminal, in the strip\'s place; a resume band covers the top', () => {
+  installDom();
+  const strip = require('../src/launcher-band');
+  let fits = 0;
+  require('../src/band-rows').onChange(() => { fits++; });
+  const kept = () => document.body.style.getPropertyValue('--at-launcher-height');
+
+  show({ cli: 'claude', prompt: 'Fix auth retry handling', title: 'Auth retry work' });
+  assert.strictEqual(kept(), '');
+  destroy({ cancelIntercept: false });
+
+  strip.show({ clis: ['claude'], platform: 'darwin' });
+  assert.deepStrictEqual([kept(), fits], ['44px', 1]);
+  showLaunch({ cli: 'claude' });
+  strip.destroy();
+  assert.deepStrictEqual([kept(), fits], ['44px', 1], 'the terminal does not move');
+  recordSubmit();
+  assert.deepStrictEqual([kept(), fits], ['', 2], 'its rows go back');
+
+  delete global.window;
+  delete global.document;
+});
+
 if (testsFailed > 0) {
   console.error(`${testsFailed} resume-hint test(s) failed`);
   process.exit(1);

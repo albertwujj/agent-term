@@ -9,7 +9,7 @@
 // what there was, and accept() puts that up on the other side.
 //
 // Host: top, the CSS of where a notice goes. toast(text, options), pill(text, ms)
-// and pillOff(). fit(): the strip took or gave back its rows. focus(). opening():
+// and pillOff(). fit(): a band took or gave back rows (band-rows.js). focus(). opening():
 // the picker is about to open. closed({ launched }): it has closed, and with
 // `launched` what was picked plays out in the terminal. changed(), for a host
 // that wants it: what state() says may be other now.
@@ -19,6 +19,7 @@ const { parseLaunch } = require('./cli-detect');
 const { resumeLaunch } = require('./cli-conversation');
 const launcherBand = require('./launcher-band');
 const resumeHint = require('./resume-hint');
+const bandRows = require('./band-rows');
 const { showNotice } = require('./notice-strip');
 
 // A session resumes here through its CLI where the user expected its window
@@ -41,6 +42,7 @@ function createSessionFront({ top, toast, pill, pillOff, fit, focus, opening = (
   let clis = null; // on the strip, while it is up
   let code = null; // { el, button, news }: the notice that the code changed
   const tell = () => { if (changed) changed(); };
+  bandRows.onChange(fit);
   // A button of theirs leaves the keyboard with the terminal.
   document.addEventListener('mousedown', (event) => {
     if (event.target.closest('.at-launcher button, .at-resume-hint button, .at-notice button')) event.preventDefault();
@@ -69,11 +71,10 @@ function createSessionFront({ top, toast, pill, pillOff, fit, focus, opening = (
       clis,
       platform: window.pty.platform,
       onStart: (cli, options) => {
-        launcherBand.destroy();
+        if (!options.typeOnly) launcherBand.destroy(); // else the launch band takes its place
         window.pty.pickerStartNew(cli, options);
         focus();
       },
-      onResize: fit,
     });
   }
 
@@ -107,8 +108,9 @@ function createSessionFront({ top, toast, pill, pillOff, fit, focus, opening = (
         closePicker({ launched: true });
       },
       onStartNew: (command, options) => {
-        // A launch takes the strip with it; a shell command leaves it up.
-        if (parseLaunch(command)) launcherBand.destroy();
+        // A launch takes the strip with it, or has its own band take the
+        // strip's place; a shell command leaves it up.
+        if (parseLaunch(command) && !options.typeOnly) launcherBand.destroy();
         window.pty.pickerStartNew(command, options);
         closePicker({ launched: true });
       },
@@ -155,7 +157,10 @@ function createSessionFront({ top, toast, pill, pillOff, fit, focus, opening = (
     'resume-hint-intercept-off': () => resumeHint.recordInterceptOff(),
     // A picker launch typed into the shell: the band asks for the Enter that
     // runs it, and goes when main says the line ran, was cleared, or replaced.
-    'launch-hint-show': (payload) => resumeHint.showLaunch(payload || {}),
+    'launch-hint-show': (payload) => {
+      resumeHint.showLaunch(payload || {});
+      launcherBand.destroy();
+    },
     'launch-hint-off': () => resumeHint.recordLaunchOff(),
     'resume-with-reason': (picked) => {
       launcherBand.destroy();

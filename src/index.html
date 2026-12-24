@@ -40,9 +40,9 @@
          --at-chrome-bottom-gap adds breathing room below the 1px hue
          divider so the divider reads as a chrome separator rather than
          the topmost xterm row. Set by chrome-bar.js.
-         --at-launcher-height is the launcher strip while it is up
-         (launcher-band.js), so it pushes the terminal down instead of
-         covering its first rows. */
+         --at-launcher-height is what a band keeps clear of the terminal
+         while the shell may still be empty (band-rows.js); other banners
+         cover the top rows. */
       height: calc(100% - var(--at-chrome-height, 0px) - var(--at-chrome-bottom-gap, 0px) - var(--at-launcher-height, 0px));
       width: 100%;
       margin-top: calc(var(--at-chrome-height, 0px) + var(--at-chrome-bottom-gap, 0px) + var(--at-launcher-height, 0px));

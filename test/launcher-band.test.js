@@ -1,6 +1,7 @@
 const assert = require('assert');
 const { JSDOM } = require('jsdom');
 const { launcherClis, renderMarkup, show, destroy, isMounted, HEIGHT_PX } = require('../src/launcher-band');
+const bandRows = require('../src/band-rows');
 
 let testsPassed = 0;
 let testsFailed = 0;
@@ -53,11 +54,11 @@ test('a click starts the CLI; Shift+click asks for the typed line; ✕ removes t
   installDom();
   const starts = [];
   let resizes = 0;
+  bandRows.onChange(() => { resizes++; });
   show({
     clis: ['claude', 'codex'],
     platform: 'darwin',
     onStart: (cli, opts) => starts.push([cli, opts]),
-    onResize: () => { resizes++; },
   });
   assert.ok(isMounted());
   assert.strictEqual(document.body.style.getPropertyValue('--at-launcher-height'), `${HEIGHT_PX}px`,

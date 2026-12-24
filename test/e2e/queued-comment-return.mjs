@@ -88,6 +88,16 @@ async function main() {
       hasRuler: !!ruler,
     };
   });
+  // What the bar covers, and what is over or under it at the top.
+  const places = () => page.evaluate(() => {
+    const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; };
+    return {
+      bar: box(document.querySelector('.terminal-comment-footer')),
+      bubble: box(document.querySelector('.terminal-comment-bubble')),
+      rows: box(document.querySelector('.xterm-screen')),
+      height: innerHeight,
+    };
+  });
   const queueNote = async (anchor, note) => {
     const t = await wordAt(anchor, anchor);
     if (!t) throw new Error(`anchor ${anchor} not found`);
@@ -133,11 +143,15 @@ async function main() {
     check('the passages are off screen', await wordAt('ANCHOR-ALPHA', 'ANCHOR-ALPHA') === null);
     check('the output stays clear', s.cards === 0 && s.editorText === null, s);
     check('the count still reports the unsent work', s.count === '3 comments', s);
+    let at = await places();
+    check('the bar is over the top rows, away from the newest', at.bar.top >= at.rows.top && at.bar.bottom < at.rows.top + 60, at);
 
     console.log('the count opens every comment in passage order');
     s = await nextComment();
     check('the first click opens ALPHA', s.editorText === 'note on ALPHA', s);
     check('and scrolls its passage into view', !!await wordAt('ANCHOR-ALPHA', 'ANCHOR-ALPHA'));
+    at = await places();
+    check('and the editor does not cover the bar', at.bubble.top > at.bar.bottom, at);
     check('opening a comment keeps the total count', s.count === '3 comments', s);
     await page.locator('.terminal-comment-bubble textarea').fill('revised note on ALPHA');
     for (const name of ['BETA', 'GAMMA']) {

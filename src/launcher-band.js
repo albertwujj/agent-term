@@ -15,10 +15,9 @@
 // Shift+Enter), for options added by hand. The CLIs the user has run come
 // first, most recent first (launcherClis), then the rest.
 //
-// The strip is layout, not an overlay: it sets --at-launcher-height on the
-// body, which #terminal (index.html) and the viewer band (viewer-band.js)
-// add to their offset, so no terminal row is covered; onResize lets the
-// renderer re-fit the terminal. It goes when a pick starts a CLI, when a
+// The strip is layout, not an overlay: it keeps its height clear of the
+// terminal (band-rows.js), whose first rows are where the prompt is. It goes
+// when a pick starts a CLI or its launch line is typed, when a
 // CLI starts by any other route (the renderer watches chrome state), or on
 // ✕; the picker coming back mounts it again beneath itself.
 //
@@ -27,6 +26,7 @@
 
 const cliIcons = require('./cli-icons');
 const { KNOWN_CLIS } = require('./cli-detect');
+const { keepRows } = require('./band-rows');
 
 const HEIGHT_PX = 44;
 
@@ -169,28 +169,16 @@ function renderMarkup({ clis = KNOWN_CLIS, platform = 'darwin' } = {}) {
   `;
 }
 
-function setHeightVar(px) {
-  try {
-    if (px) document.body.style.setProperty('--at-launcher-height', px + 'px');
-    else document.body.style.removeProperty('--at-launcher-height');
-  } catch {}
-}
-
-let onResizeCurrent = null;
-
 function destroy() {
   if (!mountedRoot) return;
   try { mountedRoot.remove(); } catch {}
   mountedRoot = null;
-  setHeightVar(0);
-  const onResize = onResizeCurrent;
-  onResizeCurrent = null;
-  if (typeof onResize === 'function') onResize();
+  keepRows('strip', 0);
 }
 
 // Mount the strip. onStart(cli, { typeOnly }) is the pick; the picker chord
 // in the hint text goes through main, not through the strip.
-function show({ clis, platform, onStart, onResize } = {}) {
+function show({ clis, platform, onStart } = {}) {
   destroy();
   injectStyles();
   const el = document.createElement('div');
@@ -207,9 +195,7 @@ function show({ clis, platform, onStart, onResize } = {}) {
   });
   document.body.appendChild(el);
   mountedRoot = el;
-  onResizeCurrent = onResize || null;
-  setHeightVar(HEIGHT_PX);
-  if (typeof onResize === 'function') onResize();
+  keepRows('strip', HEIGHT_PX);
 }
 
 function isMounted() {

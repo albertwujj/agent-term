@@ -49,12 +49,16 @@ function ensureStyles() {
     .terminal-comment-drag:hover::before { background: rgba(255, 255, 255, 0.42); }
     /* The composer (textarea + Cancel/Send) is the shared comment-ui widget
        (.cu-composer.cu-dark); the bubble above is the only terminal-local chrome. */
+    /* Over the top rows, since what is newest is at the bottom, and below a
+       viewer's band (placeBar). In the upper half, the word that output is held goes
+       below it (--at-comments-bottom), and so do messages; the picker and a
+       list to choose from cover it. */
     .terminal-comment-footer {
       position: fixed;
       left: 50%;
-      bottom: 18px;
+      top: calc(var(--at-chrome-height, 0px) + var(--at-launcher-height, 0px) + 10px);
       transform: translateX(-50%);
-      z-index: 10001;
+      z-index: 9998;
       display: flex;
       align-items: center;
       gap: 10px;
@@ -112,7 +116,7 @@ function ensureStyles() {
     }
     .terminal-output-frozen-pill {
       position: fixed;
-      top: calc(var(--at-chrome-height, 0px) + var(--at-launcher-height, 0px) + 10px);
+      top: max(calc(var(--at-chrome-height, 0px) + var(--at-launcher-height, 0px) + 10px), calc(var(--at-comments-bottom, 0px) + 6px));
       left: 50%;
       transform: translateX(-50%);
       z-index: 10002;
@@ -613,11 +617,24 @@ function createTerminalComments(host) {
     return bar;
   }
 
+  // In the window: at the terminal's top, or the bottom of a viewer's band that
+  // covers it, as far as the window goes. For the host to say when that moved.
+  function placeBar() {
+    if (host.barIn) return;
+    document.body.style.removeProperty('--at-comments-bottom');
+    if (!bar) return;
+    const under = host.top();
+    bar.el.style.top = under ? `${Math.min(under + 10, window.innerHeight - 18 - bar.el.offsetHeight)}px` : '';
+    const box = bar.el.getBoundingClientRect();
+    if (box.top < window.innerHeight / 2) document.body.style.setProperty('--at-comments-bottom', `${box.bottom}px`);
+  }
+
   function syncBar() {
     host.changed();
     if (!(queued.length > 0 || (writing && writing.queueMode)) || host.beside()) {
       if (bar) bar.el.remove();
       bar = null;
+      placeBar();
       return;
     }
     const { count } = ensureBar();
@@ -625,6 +642,7 @@ function createTerminalComments(host) {
     count.textContent = `${waiting} comment${waiting === 1 ? '' : 's'}`;
     count.disabled = reachable() === 0;
     count.title = reachable() ? 'Open the next unsent comment' : '';
+    placeBar();
   }
 
   // ---- sending ----
@@ -672,8 +690,9 @@ function createTerminalComments(host) {
     // is a bubble you can't type into. Capped so a full-screen band can't push it
     // off the bottom; dragging is left alone, that's the user's own placement.
     // Beside a view's document no band is over the terminal.
+    // Below the bar too, where that is at the top.
     const minTop = Math.min(
-      Math.max(margin, host.top() + 6),
+      Math.max(margin, (bar ? bar.el.getBoundingClientRect().bottom : host.top()) + 6),
       Math.max(margin, window.innerHeight - margin - 120),
     );
     bubble.style.left = `${Math.max(margin, Math.min(anchorX, window.innerWidth - margin - 420))}px`;
@@ -922,6 +941,7 @@ function createTerminalComments(host) {
     discard,
     close,
     syncBar,
+    placeBar,
   };
 }
 

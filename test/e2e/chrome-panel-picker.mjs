@@ -158,6 +158,22 @@ try {
   await shot('strip');
   await panel.setViewportSize({ width: 360, height: 900 });
   assert.ok(await panel.evaluate(() => document.querySelector('.at-launcher-close').getBoundingClientRect().right <= innerWidth), 'all of it, in the narrowest panel');
+  // A launch line left at the prompt, in a panel lower than the terminal: its
+  // band does not cover it, though the shell is empty but for that line.
+  await panel.setViewportSize({ width: 380, height: 420 });
+  await panel.click('.at-launcher-chip[data-cli="codex"]', { modifiers: ['Shift'] });
+  await until('the line is typed', async () => /codex/.test(await screen()));
+  await until('its band takes the place of the strip', async () => (await has(panel, '.at-resume-hint.launch')) && !(await has(panel, '.at-launcher')));
+  await sleep(400); // it slides in
+  await shot('launch-line');
+  const line = await panel.evaluate(() => {
+    const band = document.querySelector('.at-resume-hint.launch').getBoundingClientRect();
+    const box = document.querySelector('.xterm-screen').getBoundingClientRect();
+    return { band: band.bottom, first: box.top, room: document.querySelector('#room').getBoundingClientRect().bottom };
+  });
+  assert.ok(line.first >= line.band - 1 && line.first < line.room, `the first line is in sight, below the band: ${JSON.stringify(line)}`);
+  await panel.keyboard.press('Control+C');
+  await until('the band goes with the line', async () => !(await has(panel, '.at-resume-hint')));
   await panel.setViewportSize({ width: 380, height: 900 });
   const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
   await panel.keyboard.press(`${mod}+Shift+S`);

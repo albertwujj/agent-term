@@ -3444,11 +3444,21 @@ function dismissHandoffPill() {
 function showHandoffPill(text, timeoutMs) {
   return handoffPillTiming.begin(text, timeoutMs);
 }
+// A message goes below the window's buttons, the bar of the comments that wait
+// and the word that output is held.
+function messageTop() {
+  let taken = 0;
+  for (const el of document.querySelectorAll('.terminal-comment-footer, .terminal-output-frozen-pill')) {
+    const box = el.getBoundingClientRect();
+    if (box.top < window.innerHeight / 2) taken = Math.max(taken, Math.round(box.bottom) + 8);
+  }
+  return `max(calc(var(--at-overlay-bottom, 0px) + 16px), ${taken}px)`;
+}
 function renderHandoffPill(text) {
   const el = document.createElement('div');
   const top = lastToast && lastToast.isConnected
     ? `${Math.round(lastToast.getBoundingClientRect().bottom) + 8}px`
-    : 'calc(var(--at-overlay-bottom, 0px) + 16px)';
+    : messageTop();
   el.className = 'handoff-pill';
   el.style.cssText = `
     position: fixed; top: ${top}; left: 50%; transform: translateX(-50%);
@@ -3500,7 +3510,7 @@ function showToast(message, { variant = 'info', sticky = variant === 'error' } =
   // Centered at the top so it's actually seen — a content-sized chip in the corner
   // was easy to miss. Bigger type + padding + a shadow; progress lingers a beat.
   el.style.cssText = `
-    position: fixed; top: calc(var(--at-overlay-bottom, 0px) + 16px); left: 50%; transform: translateX(-50%);
+    position: fixed; top: ${messageTop()}; left: 50%; transform: translateX(-50%);
     background: ${bg}; color: ${fg};
     border-radius: 8px; z-index: 9999; box-shadow: 0 8px 28px rgba(0,0,0,.38);`
     + (sticky
@@ -5914,6 +5924,7 @@ document.addEventListener('viewer-band-geometry', () => {
     // the pill here — covering it disarmed the snapshot, since a pill that can't
     // be seen must not still own the next printable key.
     comments.showHint();
+    comments.placeBar();
     viewerBandFollowFrame = Date.now() < viewerBandFollowUntil ? requestAnimationFrame(step) : null;
   };
   viewerBandFollowFrame = requestAnimationFrame(step);
