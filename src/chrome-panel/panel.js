@@ -717,6 +717,12 @@ above.addEventListener('wheel', (event) => {
   if (height) terminal.scrollLines(Math.trunc(event.deltaY / height) || Math.sign(event.deltaY));
 }, { passive: true });
 
+// What stands in front of the terminal, and the search, begin below the rows.
+const overRows = byId('rows');
+new ResizeObserver(() => {
+  document.body.style.setProperty('--at-front-top', `${overRows.offsetTop + overRows.offsetHeight}px`);
+}).observe(overRows);
+
 let resized = 0;
 new ResizeObserver(() => {
   layNext();

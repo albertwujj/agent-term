@@ -146,6 +146,10 @@ try {
     await panel.keyboard.press(name);
   };
   const row = panel.locator('#updated');
+  const place = async () => ({
+    room: await panel.locator('#room').boundingBox(),
+    ...await panel.evaluate(() => ({ text: document.querySelector('.xterm-screen').getBoundingClientRect().bottom, rows: window.agentTermPanel.terminal.rows })),
+  });
 
   await sleep(RESIZED_MS);
 
@@ -155,6 +159,7 @@ try {
   assert.equal(review.url(), change);
   assert.equal(await panel.evaluate(async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0].url.endsWith('/panel.html')), true);
   assert.equal(await row.isVisible(), false);
+  const calm = await place();
 
   await key('r');
   await sleep(NOTHING_MS);
@@ -170,6 +175,10 @@ try {
   await row.waitFor({ timeout: 8000 });
   assert.match(await row.innerText(), /Change 12345[\s\S]*not sent/);
   assert.deepEqual(await row.locator('button').allInnerTexts(), ['Refresh', '✕']);
+  // Over the terminal, whose text stays where it was.
+  const [over, now] = [await row.boundingBox(), await place()];
+  assert.ok(over.y + over.height <= now.room.y && now.room.y > calm.room.y, JSON.stringify([over, calm, now]));
+  assert.ok(Math.abs(now.text - calm.text) < 1 && now.rows === calm.rows, JSON.stringify([calm, now]));
   if (shots) await panel.screenshot({ path: path.join(shots, 'panel-unsent.png') });
   assert.equal(loads(change), 2);
   assert.equal(await review.locator('#reply').inputValue(), 'half a thought');

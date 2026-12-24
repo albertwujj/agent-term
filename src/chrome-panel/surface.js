@@ -181,6 +181,7 @@ export function createSurface({ terminal, room, cellSize, isLive, darwin, openLi
   }
   const comments = createTerminalComments({
     terminal,
+    barIn: document.getElementById('rows'),
     rowBox,
     textBox: () => room.getBoundingClientRect(),
     top: () => room.getBoundingClientRect().top,

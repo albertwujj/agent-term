@@ -251,9 +251,9 @@ try {
   await until('both to wait', async () => (await count()) === '2 comments');
   const layout = await read(`(() => {
     const [bar, room] = ['.terminal-comment-footer', '#room'].map((one) => document.querySelector(one).getBoundingClientRect());
-    return { under: bar.top >= room.bottom - 1, whole: bar.bottom <= innerHeight + 1, wide: document.documentElement.scrollWidth <= innerWidth };
+    return { over: bar.top >= document.querySelector('#bar').getBoundingClientRect().bottom - 1 && bar.bottom <= room.top + 1, wide: document.documentElement.scrollWidth <= innerWidth };
   })()`);
-  assert.deepEqual(layout, { under: true, whole: true, wide: true }, 'the bar is a row under the text');
+  assert.deepEqual(layout, { over: true, wide: true }, 'the bar is a row over the text');
   await shoot('surface-waiting.png');
   server.output('\r\nsaid while they wait');
   await until('the word that output is held', () => read('!!document.querySelector(".terminal-output-frozen-pill")'));

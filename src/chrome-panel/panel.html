@@ -9,7 +9,7 @@
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body { height: 100%; overflow: hidden; background: #0c0c0c; color: #cccccc; color-scheme: dark;
       font: 13px system-ui, -apple-system, "Segoe UI", sans-serif; }
-    body { display: flex; flex-direction: column; --at-chrome-height: 26px; --at-front-top: 26px; }
+    body { display: flex; flex-direction: column; --at-front-top: 26px; --at-chrome-height: var(--at-front-top); }
     button { font: inherit; color: #cccccc; background: none; border: 1px solid transparent; border-radius: 5px;
       padding: 3px 8px; cursor: pointer; white-space: nowrap; }
     button:hover { background: #26282c; }
@@ -29,9 +29,12 @@
     #yield:enabled:hover #back, #yield:focus-visible #back { display: inline; }
     #title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     /* What the panel has to say (row.js): a page the agent changed, and a page that
-       is another session's. */
-    .row { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 5px 4px 5px 10px;
-      border-top: 1px solid #2a2c30; color: #e8eaed; }
+       is another session's. At the top, as in the window: the bottom is the CLI's,
+       and the text, which stands on it, stays where it is under a row that comes.
+       What else is at the top goes below them (--at-front-top, panel.js). */
+    #rows { flex: none; }
+    .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 5px 4px 5px 10px;
+      border-bottom: 1px solid #2a2c30; color: #e8eaed; }
     .row[hidden], body.sheet #whose { display: none; }
     .row span { flex: 1 1 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .row small { flex: 1 1 100%; color: #9aa0a6; }
@@ -52,12 +55,14 @@
     #pick > div { position: absolute; z-index: 5; pointer-events: none; background: rgba(212, 212, 212, 0.08);
       box-shadow: inset 0 -1px 0 #cccccc; }
     #room.link, #room.link * { cursor: pointer; }
-    /* The bar for the comments that wait is a row of the panel, under the text:
-       in a panel this narrow it would cover the prompt. */
-    body > .terminal-comment-footer { position: static; flex: none; transform: none; width: 100%; gap: 6px; padding: 5px 8px;
-      border: 0; border-top: 1px solid #2a2c30; border-radius: 0; box-shadow: none; background: none; }
-    body > .terminal-comment-footer button.terminal-comment-footer-count { flex: 1; min-width: 0; }
-    body.sheet > .terminal-comment-footer { display: none; }
+    /* The bar for the comments that wait is one of the rows: in a panel this
+       narrow it would cover the prompt. */
+    #rows > .terminal-comment-footer { position: static; flex: none; transform: none; width: 100%; gap: 6px; padding: 5px 8px;
+      border: 0; border-bottom: 1px solid #2a2c30; border-radius: 0; box-shadow: none; background: none; }
+    #rows > .terminal-comment-footer button.terminal-comment-footer-count { flex: 1; min-width: 0; }
+    body.sheet .terminal-comment-footer { display: none; }
+    /* Below the word that output is held, which has the first place there. */
+    body > .cu-toast { top: calc(var(--at-front-top) + var(--at-launcher-height, 0px) + 46px); bottom: auto; }
     /* The window's has a title bar to clear, and more room (search.js). */
     body > #search-bar { top: calc(var(--at-front-top) + var(--at-launcher-height, 0px) + 6px); right: 10px; max-width: calc(100vw - 20px); }
     body.sheet > #search-bar { display: none !important; }
@@ -73,10 +78,12 @@
 </head>
 <body class="sheet">
   <div id="bar"><button id="yield" disabled><span id="title">AgentTerm</span><span id="back">Give back</span></button><button id="others">Sessions</button></div>
+  <div id="rows">
+    <div id="whose" class="row" hidden></div>
+    <div id="updated" class="row" hidden></div>
+    <div id="said" class="row" hidden></div>
+  </div>
   <div id="room"><div id="above"></div><div id="grid"></div><div id="sheet"></div></div>
-  <div id="whose" class="row" hidden></div>
-  <div id="updated" class="row" hidden></div>
-  <div id="said" class="row" hidden></div>
   <script src="panel.js"></script>
 </body>
 </html>

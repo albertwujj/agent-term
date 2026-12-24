@@ -28,7 +28,7 @@ An image pasted in the panel goes to the window, which saves it and types its pa
 A Chrome window has one panel, which stays when the tab changes, and it shows the session the page in front belongs to. When a tab comes to the front, and stays there a moment, the panel asks every AgentTerm window about its address, and each answers for its own session (`src/panel/pages.js`). `src/panel/whose-page.js` picks from the answers:
 
 - **A page is a session's own** if its link was clicked there, if the user chose that session beside it, or if they typed in the session beside it while its address was in the conversation. The session is shown at once. Of several, the one it was made the own of last has it.
-- **A page a session only names** in its conversation is offered, in a row under the terminal. So is one whose session was given back to AgentTerm, since the user has it there.
+- **A page a session only names** in its conversation is offered, in a row over the terminal. So is one whose session was given back to AgentTerm, since the user has it there.
 - **Any other page** goes with its tab, if a link led on to it from a session's page, in the same tab or into a new one, or if it is where the address of a clicked link led. A link that no panel took went to the default browser, so the tab in front of a panel opened soon after counts as that only where Chrome is the default. While it is open, the panel remembers which session each tab was with, at each page, so the way back brings that one.
 - **A page and tab of no session** change nothing. Typing beside a page the conversation does not have makes it nobody's own, or a mail tab would call up whichever session was typed in there.
 
@@ -42,7 +42,7 @@ An agent that has changed a web page prints `Page updated: <url>` on a line of i
 
 The window reads the line from its terminal's rows (`src/page-updates.js`), where a link broken over rows is whole again. A CLI draws its screen again all the time, and the same line drawn again is not news: `src/sightings.js` tells the two apart, for this and for a review link printed again. As with those, it counts only in output that answers a turn of the user's, so a conversation reprinted on resume refreshes nothing, and it is read once the output rests. The panel that had this terminal last is told, whether the terminal is there or was given back.
 
-The panel finds the tab in its own Chrome window (`src/chrome-panel/refresh.js`). Loading a page loses text that is being written in it, so it first looks for some (`typing.js`), by what the user typed since the page loaded and is still in its box. That takes access to the site, which the user gives one site at a time from the panel. Until then, and when there is unsent text, a row under the terminal has the refresh to press.
+The panel finds the tab in its own Chrome window (`src/chrome-panel/refresh.js`). Loading a page loses text that is being written in it, so it first looks for some (`typing.js`), by what the user typed since the page loaded and is still in its box. That takes access to the site, which the user gives one site at a time from the panel. Until then, and when there is unsent text, a row over the terminal has the refresh to press.
 
 ## How it works
 

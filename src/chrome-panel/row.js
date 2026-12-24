@@ -1,6 +1,5 @@
-// A row of the panel under the terminal: what it has to say, and what there is
-// to press. It is the panel's one place for that, since what stands in front of
-// the terminal is at its top.
+// A row of the panel over the terminal: what it has to say, and what there is
+// to press.
 
 export function createRow(row) {
   const button = (label, onPress) => {

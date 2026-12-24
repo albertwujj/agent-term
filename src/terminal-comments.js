@@ -224,6 +224,8 @@ function makeBubbleDraggable(bubble, handle) {
 //                    waits in the view beside goes in the one message
 //   othersWaiting()  how many wait there
 //   toast(text)
+//   barIn            the element that gets the bar as a row, where it is not to
+//                    float over the page
 function createTerminalComments(host) {
   const { terminal } = host;
   const marks = createTerminalMarks({ terminal, changed: () => host.marksChanged() });
@@ -606,7 +608,7 @@ function createTerminalComments(host) {
       toPrompt.disabled = true;
       Promise.resolve(submit(options)).finally(() => { send.disabled = false; toPrompt.disabled = false; });
     };
-    document.body.appendChild(el);
+    (host.barIn || document.body).append(el);
     bar = { el, count };
     return bar;
   }
