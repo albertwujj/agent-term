@@ -137,6 +137,10 @@ async function run() {
     check('down to the same least share of its measure', of(plan(999)) === `1:${MIN_COLS}:388` && at(plan(999)) === Math.ceil(702 * PAGE_LEAST), at(plan(999)));
     check('and one with no room for both has none', plan(998) === null && plan(960) === null && plan(600) === null);
     check('a larger text size counts the same screen in fewer columns', of(plan(1600, 12)) === `2:${MIN_COLS}:473` && at(plan(1600, 12)) === 654, of(plan(1600, 12)));
+    const kept = planSides({ width: 1288, page: 702, cellWidth: 7.8, chrome: CHROME, fewest: 45 });
+    check('a grid that keeps its columns has them all beside the page', kept.cols >= 45 && planSides({ width: 1288, page: 702, cellWidth: 7.8, chrome: CHROME }).cols < 45, kept);
+    const wide = planSides({ width: 3000, page: 702, cellWidth: 7.8, chrome: CHROME, fewest: MAX_COLS + 9 });
+    check('more of them than a side has by itself', wide.cols === MAX_COLS + 9, wide);
     check('nothing to measure, nothing planned', plan(0) === null && planSides({ width: 1600, page: 702, cellWidth: 0 }) === null);
   }
 

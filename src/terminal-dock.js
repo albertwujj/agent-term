@@ -343,12 +343,13 @@ function ensureStyles() {
 // with nothing left over, the column narrowed for the terminal's least,
 // down to PAGE_LEAST again; with less than that, null, and the terminal
 // goes under the column (planUnder). side: a side's width, to the pixel its
-// columns need; page: what that leaves the column.
-function planSides({ width, page, cellWidth, chrome = 0 }) {
+// columns need; page: what that leaves the column. fewest: a side's least, in
+// columns, where the grid has more that it keeps.
+function planSides({ width, page, cellWidth, chrome = 0, fewest = MIN_COLS }) {
   if (!(width > 0) || !(cellWidth > 0)) return null;
-  const colsIn = (room) => Math.min(MAX_COLS, Math.floor((room - chrome) / cellWidth));
+  const colsIn = (room) => Math.min(Math.max(MAX_COLS, fewest), Math.floor((room - chrome) / cellWidth));
   const sideOf = (cols) => Math.ceil(cols * cellWidth) + chrome;
-  const least = sideOf(MIN_COLS);
+  const least = sideOf(fewest);
   const narrowest = Math.ceil(page * PAGE_LEAST);
   const between = Math.min(page, width - 2 * least);
   if (between >= narrowest) {
@@ -357,7 +358,7 @@ function planSides({ width, page, cellWidth, chrome = 0 }) {
   }
   if (width - least < narrowest) return null;
   const empty = Math.max(0, width - least - page);
-  return { sides: 1, cols: MIN_COLS, side: least, page: width - least - empty, empty };
+  return { sides: 1, cols: fewest, side: least, page: width - least - empty, empty };
 }
 
 // The terminal's place under a table, or under the column where there is
@@ -399,8 +400,10 @@ const linesAbove = (count) => (count > 0
 // (main.js, createWindow), and does not take the screen.
 // marks: what a search has found in the buffer, as a Map from a buffer row
 // to its runs of cells (terminal-rows.js), or null; asked for at each
-// painting. onDock: the terminal has gone into a view.
-function createTerminalDock({ terminal, container, fit, covered, measure, fillsWindow = false, marks, toEnd, onDock, onUndock } = {}) {
+// painting. onDock: the terminal has gone into a view. keptCols: how many
+// columns the grid has while they are not a view's to change (the Chrome panel
+// has the terminal), or 0.
+function createTerminalDock({ terminal, container, fit, covered, measure, fillsWindow = false, marks, toEnd, onDock, onUndock, keptCols = () => 0 } = {}) {
   let held = null; // the grid a view found: { cols, rows }
   let free = false; // no view needs the hold any more
   let slot = null; // the view's element the sides are put in
@@ -461,7 +464,7 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
       const table = planUnder(room);
       return table && { ...table, table: true };
     }
-    return planSides({ ...room, page: pageRoom() }) || planUnder({ ...room, share: UNDER_COLUMN });
+    return planSides({ ...room, page: pageRoom(), fewest: Math.max(MIN_COLS, keptCols()) }) || planUnder({ ...room, share: UNDER_COLUMN });
   };
 
   // The terminal's box at home, in whole pixels.
@@ -472,7 +475,8 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     free = false;
     clearTimeout(awaitTimer);
     awaited = 0;
-    if (!held) held = { cols: terminal.cols, rows: terminal.rows, box: boxAtHome() };
+    // A grid that is kept for another is not the one of this box, to go back to.
+    if (!held) held = { cols: terminal.cols, rows: terminal.rows, box: keptCols() ? null : boxAtHome() };
   }
 
   // The view that has the terminal is about to be left for another that is
@@ -1116,13 +1120,14 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
   // may cost the grid a change of width.
   const onViewResize = () => {
     clearTimeout(relayout);
-    relayout = setTimeout(() => {
-      // A view that has not shown the terminal yet shows it when it is
-      // ready; one that had no room for it shows it when it has.
-      if (!asked || !slot || !slot.isConnected) return;
-      arrange();
-    }, 250);
+    relayout = setTimeout(rearrange, 250);
   };
+  function rearrange() {
+    // A view that has not shown the terminal yet shows it when it is
+    // ready; one that had no room for it shows it when it has.
+    if (!asked || !slot || !slot.isConnected) return;
+    arrange();
+  }
 
   // from: the slot of the view that is leaving. Another view may have the
   // terminal by then (a document opened from the terminal beside a review),
@@ -1149,6 +1154,8 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     reserve,
     dock,
     undock,
+    // keptCols has another answer.
+    rearrange,
     isHeld: () => { settle(); return !!held; },
     isDocked: () => docked,
     // A key or a press here is the terminal's, whatever view is around it.

@@ -38,11 +38,13 @@ const { line, lineReader, parts } = require('./wire');
 const LEAST_COLS = 20;
 const MOST_COLS = 400;
 const LINKS_AT_ONCE = 100; // well under what Chrome takes in one message
+const keysOf = ({ keys }) => Object.fromEntries(['ctrlKey', 'metaKey', 'altKey'].map((name) => [name, !!(keys && keys[name])]));
 const OPEN_MS = 2000; // a panel that has not opened the page by then will not
 
 function createPanelServer({
   dir, platform = process.platform, pid = process.pid, describe, onTake, onInput, onComment, onReturn,
-  onFront = () => {}, onMissed = () => {}, onUse = () => {}, sessionId = () => null, log = () => {},
+  onFront = () => {}, onMissed = () => {}, onUse = () => {}, onOver = () => {}, onPress = () => {}, onImage = () => false,
+  sessionId = () => null, log = () => {},
 }) {
   const pages = createPages({ dir: path.join(dir, 'pages'), sessionId, log });
   const token = crypto.randomBytes(24).toString('hex');
@@ -124,6 +126,12 @@ function createPanelServer({
     }
     else if (message.type === 'beside') { if (mine && typeof message.url === 'string') pages.used(message.url, { chosen: message.chosen === true }); }
     else if (message.type === 'input') { if (mine && typeof message.data === 'string') onInput(message.data); }
+    else if (message.type === 'over') { if (mine) onOver({ n: message.n, spot: message.spot, keys: keysOf(message) }); }
+    else if (message.type === 'press') { if (mine) onPress({ spot: message.spot, ms: message.ms, keys: keysOf(message) }); }
+    else if (message.type === 'press-off') { if (mine) onPress(null); }
+    else if (message.type === 'image') {
+      if (mine && typeof message.data === 'string' && !onImage(message.data)) send(socket, { type: 'said', text: 'This image could not be pasted' });
+    }
     else if (message.type === 'comment') {
       if (!mine || typeof message.text !== 'string') return;
       const { ok, error } = onComment(message.text, { toPrompt: message.toPrompt === true });
@@ -205,6 +213,9 @@ function createPanelServer({
       else send(owner.socket, { type: 'front', name, payload });
       return true;
     },
+    // To the panel that shows the terminal: what is under its pointer, or what
+    // the window has to say.
+    say(message) { if (owner && !owner.parked) send(owner.socket, message); },
     // The panel with the terminal goes to another window's.
     go(id) { if (owner) send(owner.socket, { type: 'go', id: String(id) }); },
     copy({ id, cols, rows, data, after, links = [], comments, front = null, picker = null }) {

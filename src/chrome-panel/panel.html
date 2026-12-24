@@ -43,6 +43,8 @@
       user-select: none; font-variant-ligatures: none; }
     #above mark { background: none; color: inherit; }
     #above mark.sel { background: #26639f; }
+    #above mark.find { background: rgba(234, 179, 8, 0.18); }
+    #above mark.find.current { background: rgba(234, 179, 8, 0.55); }
     #above .w1, #above .w2 { display: inline-block; letter-spacing: 0; }
     #above .w1 { width: var(--cell-w); }
     #above .w2 { width: calc(var(--cell-w) * 2); }
@@ -56,6 +58,9 @@
       border: 0; border-top: 1px solid #2a2c30; border-radius: 0; box-shadow: none; background: none; }
     body > .terminal-comment-footer button.terminal-comment-footer-count { flex: 1; min-width: 0; }
     body.sheet > .terminal-comment-footer { display: none; }
+    /* The window's has a title bar to clear, and more room (search.js). */
+    body > #search-bar { top: calc(var(--at-front-top) + var(--at-launcher-height, 0px) + 6px); right: 10px; max-width: calc(100vw - 20px); }
+    body.sheet > #search-bar { display: none !important; }
     /* The picker leaves the bar in reach, to give the terminal back with it open. */
     body > .at-picker-overlay { top: var(--at-front-top); }
     #sheet { position: absolute; inset: 0; z-index: 10; background: #0c0c0c; overflow: auto; padding: 24px 16px;
@@ -71,6 +76,7 @@
   <div id="room"><div id="above"></div><div id="grid"></div><div id="sheet"></div></div>
   <div id="whose" class="row" hidden></div>
   <div id="updated" class="row" hidden></div>
+  <div id="said" class="row" hidden></div>
   <script src="panel.js"></script>
 </body>
 </html>

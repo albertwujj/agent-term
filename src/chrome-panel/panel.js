@@ -20,6 +20,8 @@ import { TERMINAL_FONT, TERMINAL_THEME } from '../terminal-theme';
 import { createPausePill } from '../terminal-comments';
 import { toast } from '../comment-ui';
 import { piecer } from '../panel/wire';
+import { createSearch } from '../search';
+import { isFindShortcut } from '../search-shortcut';
 import { createSessionFront } from '../session-front';
 import { createRefresh } from './refresh';
 import { createRow } from './row';
@@ -31,6 +33,8 @@ const LOOK_MS = 1500;
 const LINK_MS = 120000; // a panel opened this soon after a link was is for that link
 const FOLLOW_MS = 350; // a tab passed on the way to another is not gone to
 const USED_MS = 5000; // the window hears this often, at most, that it is in use
+const SAID_MS = 4000;
+const LARGEST_IMAGE = 40e6; // bytes; Chrome takes 64 MB from a panel at once, and an image grows by a third on the way
 const RESIZED_MS = 250; // a drag of the panel's edge is one change of width
 const platform = /Win/.test(navigator.platform) ? 'win32' : /Mac/.test(navigator.platform) ? 'darwin' : 'linux';
 const byId = (id) => document.getElementById(id);
@@ -342,12 +346,10 @@ function connect() {
   port.onDisconnect.addListener(() => {
     const why = chrome.runtime.lastError && chrome.runtime.lastError.message;
     port = null;
-    live = false;
     taking = false;
     known.clear();
     away.clear();
-    surface.drop();
-    front.clear();
+    dropped();
     clearTimeout(looking);
     sheet((el) => {
       words(el, 'AgentTerm cannot be reached. Open it, then try again.');
@@ -361,6 +363,14 @@ function columns() {
   const size = fit.proposeDimensions();
   return size && Number.isFinite(size.cols) ? size.cols : 40;
 }
+// The terminal is not here any more, and nothing that was on it.
+function dropped() {
+  live = false;
+  if (search.state.isOpen) search.close({ restoreFocus: false });
+  saidRow.hide();
+  surface.drop();
+  front.clear();
+}
 const known = new Map(); // the windows whose terminals are here or were, by id
 // quiet: not by a press here, so the keyboard stays where it is.
 function take(win, { quiet = false } = {}) {
@@ -372,9 +382,7 @@ function take(win, { quiet = false } = {}) {
   if ((live || taking) && shown.id !== win.id) { // the other window has what waited
     post({ type: 'park' });
     if (commented) commented({ ok: false, error: 'Another session is shown' });
-    live = false;
-    surface.drop();
-    front.clear();
+    dropped();
   }
   taking = true;
   quietly = quiet;
@@ -419,6 +427,45 @@ function sendComment(text, { toPrompt }) {
   });
 }
 
+// ---- what the window knows of the text (panel/spot.js) ----
+
+let asks = 0;
+let answered = null; // called with the answer to the last
+function askWindow(spot, keys) {
+  asks += 1;
+  post({ type: 'over', n: asks, spot, keys });
+  return new Promise((resolve) => { answered = resolve; });
+}
+let pressed = false; // a press was sent, which another may be the second of
+function pressInWindow(spot, { ms, keys }) {
+  pressed = true;
+  post({ type: 'press', spot, ms, keys });
+}
+function pressOff() {
+  if (pressed) post({ type: 'press-off' });
+  pressed = false;
+}
+// As in the window, a click that waits to be sure it is not the first of two is
+// off once the reader goes on: with a key, or by scrolling.
+for (const kind of ['keydown', 'wheel']) window.addEventListener(kind, pressOff, { capture: true, passive: true });
+const saidRow = createRow(byId('said'));
+function said({ text, page }) {
+  if (page) saidRow.show(text, { buttons: [[page.label, () => { saidRow.hide(); pressLink(page.url); }]] });
+  else toast(text, { dwell: SAID_MS });
+}
+
+// ---- find ----
+
+const search = createSearch({ terminal, repaint: () => layNext(), engaged: () => surface.engaged() });
+document.addEventListener('keydown', (event) => {
+  if (!live || choosing || !isFindShortcut(event, platform)) return;
+  const field = event.target.closest('input, textarea');
+  if (field && field !== terminal.textarea && field.id !== 'search-input') return; // another's
+  event.preventDefault(); // Chrome's own looks in the page
+  event.stopPropagation();
+  search.open();
+}, true);
+
 // ---- what stands in front of the terminal (session-front.js) ----
 
 const act = (name) => (...args) => post({ type: 'act', name, args });
@@ -432,7 +479,7 @@ const pillOff = () => { if (pill) pill.remove(); pill = null; };
 let toldFront = '';
 const front = createSessionFront({
   top: 'var(--at-front-top)',
-  toast: (text) => toast(text, { dwell: 4000 }),
+  toast: (text) => toast(text, { dwell: SAID_MS }),
   pill: (text, ms) => { pillOff(); pill = toast(text, { dwell: ms }); },
   pillOff,
   fit: () => layNext(),
@@ -486,10 +533,8 @@ function heard(message) {
   if (message.type === 'copy' || message.type === 'returned' || message.type === 'gone') {
     if (message.type !== 'copy') {
       if (message.type === 'gone' && live) kept.set('left', shown.id);
-      live = false;
-      front.clear();
       if (commented) commented({ ok: false, error: 'The terminal was given back' });
-      surface.drop();
+      dropped();
     } else if (live) surface.renewed(false);
     release();
     arriving = [];
@@ -519,6 +564,8 @@ function heard(message) {
   }
   else if (message.type === 'waiting') arriving.push(message.comment);
   else if (message.type === 'commented') { if (commented) commented(message); }
+  else if (message.type === 'pressable') { if (message.n === asks && answered) answered(message.cells); }
+  else if (message.type === 'said') said(message);
   else if (message.type === 'copy') {
     // In the output's order: what came before the copy is read before it.
     terminal.write('\x1bc', () => terminal.resize(message.cols, message.rows));
@@ -534,7 +581,7 @@ function heard(message) {
       taking = false;
       sheet(null);
       lay();
-      if (here) { surface.renewed(true); return; } // the keyboard is where it was
+      if (here) { surface.renewed(true); search.textMoved(); return; } // the keyboard is where it was
       if (!quietly) terminal.focus();
       surface.accept(arriving);
     });
@@ -583,14 +630,14 @@ terminal.onData((data) => {
   if (!FOCUS_RE.test(data)) beside(false);
 });
 terminal.attachCustomKeyEventHandler((event) => {
-  // Left to the browser, whose paste xterm takes from its own field.
+  // Left to the browser: xterm takes text from its own field, and an image is below.
   const chord = platform === 'darwin' ? event.metaKey : event.ctrlKey;
   if (chord && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'v') return false;
   const proceed = handleTerminalKeydown({
     event, terminal, platform,
-    searchState: null,
-    openSearchBar: () => {},
-    closeSearchBar: () => {},
+    searchState: search.state,
+    openSearchBar: search.open,
+    closeSearchBar: search.close,
     writeClipboardText: (text) => navigator.clipboard.writeText(text),
   });
   const altArrow = proceed && altArrowInput(event, platform);
@@ -599,6 +646,22 @@ terminal.attachCustomKeyEventHandler((event) => {
   terminal.input(altArrow, true);
   return false;
 });
+
+// An image goes to the window, which saves it and has its path typed, as for one
+// pasted there. Text that comes with it is what is meant, there too.
+document.addEventListener('paste', (event) => {
+  if (!live || event.target.closest('input') || !event.clipboardData) return;
+  if (event.target.closest('textarea') && event.target !== terminal.textarea) return;
+  const image = [...event.clipboardData.files].find(({ type }) => type.startsWith('image/'));
+  if (!image || event.clipboardData.getData('text/plain')) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (image.size > LARGEST_IMAGE) { said({ text: 'This image is too large to paste' }); return; }
+  const { id } = shown;
+  const reader = new FileReader();
+  reader.onload = () => send({ type: 'image', data: reader.result.slice(reader.result.indexOf(',') + 1), to: id });
+  reader.readAsDataURL(image);
+}, true);
 
 // ---- the grid in the panel ----
 
@@ -670,6 +733,10 @@ const surface = createSurface({
   isLive: () => live,
   darwin: platform === 'darwin',
   openLink: pressLink,
+  ask: askWindow,
+  press: pressInWindow,
+  pressOff,
+  more: search.marks,
   send: sendComment,
 });
 tabInFront().then((now) => { inFront = now; }, () => {}).then(list);

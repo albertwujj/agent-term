@@ -38,6 +38,12 @@ contextBridge.exposeInMainWorld('pty', {
   onPanelInput: (callback) => ipcRenderer.on('panel-input', (_event, data) => callback(data)),
   onPanelReturned: (callback) => ipcRenderer.on('panel-returned', (_event, back) => callback(back)),
   panelCopy: (copy) => ipcRenderer.send('panel-copy', copy),
+  onPanelOver: (callback) => ipcRenderer.on('panel-over', (_event, over) => callback(over)),
+  onPanelPress: (callback) => ipcRenderer.on('panel-press', (_event, press) => callback(press)),
+  onPanelPressOff: (callback) => ipcRenderer.on('panel-press-off', () => callback()),
+  onPanelImage: (callback) => ipcRenderer.on('panel-image', (_event, imagePath) => callback(imagePath)),
+  panelSay: (message) => ipcRenderer.send('panel-say', message),
+  panelShowWindow: () => ipcRenderer.send('panel-show-window'),
   panelTakeBack: () => ipcRenderer.send('panel-take-back'),
   panelAgain: () => ipcRenderer.send('panel-again'),
   // The conversation has this web page's address (panel/pages.js).

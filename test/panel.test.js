@@ -16,7 +16,8 @@ const { linksIn, linkAt, putLinks } = require('../src/panel/links');
 const { createForeground } = require('../src/win-foreground');
 const { createPanelOffer } = require('../src/panel/offer');
 const { pageOf, tabFor } = require('../src/panel/page-match');
-const { extensionId, hasChrome, launcher } = require('../src/panel/setup');
+const { extensionId, hasChrome, launcher, setUpPanel } = require('../src/panel/setup');
+const { rowOfSpot, spotAt } = require('../src/panel/spot');
 
 test('messages come whole however the stream is cut', () => {
   const sent = [{ type: 'a', data: '漢字\n\x1b[0m' }, { type: 'b' }];
@@ -44,6 +45,18 @@ test('a long text is cut under Chrome\'s limit and never inside a character', ()
   assert.deepEqual(heard, sent);
 });
 
+test('an image as large as the panel sends goes through in no time', () => {
+  const sent = { type: 'image', data: 'A'.repeat(50e6) };
+  const began = Date.now();
+  for (const [reader, bytes] of [[nativeReader, nativeFrame(sent)], [lineReader, line(sent)]]) {
+    let length = 0;
+    const read = reader((message) => { length = message.data.length; });
+    for (let at = 0; at < bytes.length; at += 65536) read(bytes.slice(at, at + 65536));
+    assert.equal(length, sent.data.length);
+  }
+  assert.ok(Date.now() - began < 5000, `${Date.now() - began} ms`); // each piece copied with all before it is minutes
+});
+
 test('output that stops inside an escape sequence is told', () => {
   for (const text of ['\x1b', '\x1b[3', '\x1b]0;title', '\x1bP$q', '\x1b(', 'x\x1b[?20']) assert.equal(endsMidSequence(text), true, JSON.stringify(text));
   for (const text of ['', 'x', '\x1b[31mred', '\x1b]0;t\x07', '\x1b]0;t\x1b\\', '\x1b(B', '\x1b7']) assert.equal(endsMidSequence(text), false, JSON.stringify(text));
@@ -62,6 +75,9 @@ async function withServer(run) {
     onFront: (name, args) => events.push(['act', name, args]),
     onMissed: (name, payload) => events.push(['missed', name, payload]),
     onUse: () => events.push(['used']),
+    onOver: (over) => events.push(['over', over]),
+    onPress: (press) => events.push(['press', press]),
+    onImage: (data) => { events.push(['image', data]); return data === 'good'; },
   });
   await server.listen();
   const file = path.join(dir, 'windows', `${process.pid}.json`);
@@ -567,6 +583,28 @@ test('the copy has the addresses of its links', async () => {
   assert.deepEqual(linked(to), linked(from));
 });
 
+test('a place in the panel is found in the window, which has more above and may be ahead', async () => {
+  const make = async (scrollback, lines) => {
+    const terminal = new Terminal({ cols: 30, rows: 4, scrollback, allowProposedApi: true });
+    await new Promise((done) => terminal.write(lines.join('\r\n'), done));
+    return terminal;
+  };
+  const lines = Array.from({ length: 40 }, (_, i) => `line ${i}`);
+  const window = await make(1000, lines);
+  const panel = await make(6, lines);
+  const rowIn = (terminal, text) => {
+    for (let row = 0; row < terminal.buffer.active.length; row += 1) if (terminal.buffer.active.getLine(row).translateToString(true) === text) return row;
+    return null;
+  };
+  const spot = spotAt(panel, rowIn(panel, 'line 33'), 3);
+  assert.equal(rowOfSpot(window, spot), 33);
+  // Output the panel holds back while its user reads.
+  await new Promise((done) => window.write('\r\nmore\r\nline 33 no\r\nmore', done));
+  assert.equal(rowOfSpot(window, spot), 33);
+  assert.equal(rowOfSpot(window, { ...spot, text: 'gone' }), null);
+  for (const wrong of [null, {}, { ...spot, up: -1 }, { ...spot, col: '3' }, { ...spot, text: '' }, { ...spot, up: 9e9 }]) assert.equal(rowOfSpot(window, wrong), null);
+});
+
 test('a link is found from any row it is on', async () => {
   const terminal = new Terminal({ cols: 30, rows: 8, scrollback: 50, allowProposedApi: true });
   const uri = 'https://example.com/a/marked/one';
@@ -672,6 +710,60 @@ test('the panel is for whoever has Chrome, unless the config says no', () => {
     if (process.platform !== 'win32') assert.deepEqual([on({}), on({ chromePanel: false })], ['true', 'false']);
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
+
+test('the extension is written whole, and has another build when Chrome has to load it again', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atx-'));
+  const src = path.join(dir, 'src');
+  const dist = path.join(dir, 'dist/chrome-panel');
+  fs.cpSync(path.join(__dirname, '../src/chrome-panel'), path.join(src, 'chrome-panel'), { recursive: true });
+  fs.mkdirSync(dist, { recursive: true });
+  for (const name of ['panel.js', 'panel.css', 'host.js']) fs.writeFileSync(path.join(dist, name), '');
+  const set = () => {
+    const { extension } = setUpPanel({ dir: path.join(dir, 'panel'), srcDir: src, distDir: path.join(dir, 'dist'), electron: process.execPath, registerIn: path.join(dir, 'hosts') });
+    const manifest = JSON.parse(fs.readFileSync(path.join(extension, 'manifest.json'), 'utf8'));
+    for (const files of [manifest.icons, manifest.action.default_icon]) {
+      for (const [size, file] of Object.entries(files)) {
+        const image = fs.readFileSync(path.join(extension, file));
+        assert.equal(image.toString('latin1', 1, 4), 'PNG');
+        assert.equal(image.readUInt32BE(16), Number(size), file);
+      }
+    }
+    return manifest.version_name;
+  };
+  const first = set();
+  assert.equal(set(), first);
+  fs.copyFileSync(path.join(src, 'chrome-panel/icons/32.png'), path.join(src, 'chrome-panel/icons/16.png'));
+  assert.throws(set, /16\.png/); // the size of it is what Chrome was told
+  fs.copyFileSync(path.join(__dirname, '../src/chrome-panel/icons/16.png'), path.join(src, 'chrome-panel/icons/16.png'));
+  fs.appendFileSync(path.join(src, 'chrome-panel/icons/16.png'), Buffer.from([0]));
+  assert.notEqual(set(), first);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('what the pointer is on is the window\'s to say, to the panel that shows the terminal', () => withServer(async ({ server, events, join, until }) => {
+  const [one, two] = [join(), join()];
+  const spot = { up: 1, col: 2, text: 'a/file.md' };
+  one.say({ type: 'take', cols: 40 });
+  await until(() => events.some(([kind]) => kind === 'take'));
+  two.say({ type: 'press', spot, ms: 5 }); // it has no terminal
+  one.say({ type: 'over', n: 7, spot, keys: { metaKey: true, other: 1 } });
+  one.say({ type: 'press', spot, ms: 5 });
+  one.say({ type: 'press-off' });
+  one.say({ type: 'image', data: 'good' });
+  one.say({ type: 'image', data: 'bad' });
+  await until(() => one.heard.some(({ type }) => type === 'said'));
+  const keys = { ctrlKey: false, metaKey: false, altKey: false };
+  assert.deepEqual(events.filter(([kind]) => /^(over|press|image)$/.test(kind)), [
+    ['over', { n: 7, spot, keys: { ...keys, metaKey: true } }],
+    ['press', { spot, ms: 5, keys }],
+    ['press', null],
+    ['image', 'good'],
+    ['image', 'bad'],
+  ]);
+  server.say({ type: 'pressable', n: 7, cells: [] });
+  await until(() => one.heard.some(({ type }) => type === 'pressable'));
+  assert.equal(two.heard.some(({ type }) => type === 'pressable'), false);
+}));
 
 test('a panel is told when its window has another name', () => withServer(async ({ server, events, join, until }) => {
   server.tellName(); // to nobody

@@ -1,12 +1,7 @@
 const { Terminal } = require('@xterm/xterm');
 const { WebglAddon } = require('@xterm/addon-webgl');
 const { FitAddon } = require('@xterm/addon-fit');
-const uFuzzy = require('@leeoniya/ufuzzy');
-const {
-  getSearchNavigationState,
-  getSearchCountText,
-  shouldNavigateSearchResults,
-} = require('./search-ui-state');
+const { createSearch } = require('./search');
 const { extractDroppedPaths, hasSupportedPathDropType } = require('./drag-drop-paths');
 const { altArrowInput, handleTerminalKeydown } = require('./terminal-keyboard');
 const { smartCopyText } = require('./smart-copy');
@@ -74,6 +69,7 @@ const { createRefLineWatch } = require('./ref-line-watch');
 const { raise } = require('./top-layer');
 const { TERMINAL_FONT, TERMINAL_THEME } = require('./terminal-theme');
 const { createPanelHold } = require('./panel/page');
+const { rowOfSpot } = require('./panel/spot');
 const { createPanelCover } = require('./panel/cover');
 
 // Custom title-bar / chrome bar — replaces the old session-banner row and
@@ -1195,6 +1191,7 @@ const terminalDock = createTerminalDock({
   covered: () => !!document.querySelector('.vb-shell.open.vb-full'),
   fillsWindow: !!window.pty.viewsFillWindow,
   marks: (first, last) => dockMarksByRow(first, last),
+  keptCols: () => (panelHold.isTaken() ? terminal.cols : 0),
   // The middle button over a side, as over the terminal.
   toEnd: () => terminalToEnd(),
   // A pill armed on a selection is put where its rows were; they are
@@ -1280,15 +1277,17 @@ const panelHold = createPanelHold({
     if (taken) dropSetupNotice('panel');
     if (!taken) { try { terminal.focus(); } catch {} }
   },
-  refit: () => fitTerminal(),
+  refit: () => { fitTerminal(); terminalDock.rearrange(); },
   box: () => `${container.clientWidth}x${container.clientHeight}`,
   again: () => window.pty.panelAgain(),
 });
+terminal.onResize(() => { if (panelHold.isTaken()) terminalDock.rearrange(); });
 window.pty.onPanelTake((take) => panelHold.take(take));
 window.pty.onPanelReturned((back) => panelHold.returned(back));
 window.pty.onPanelOffer((notice) => showSetupNotice(notice, 'panel', () => window.pty.panelOfferClosed()));
 // As if typed here, so what listens to the terminal's input hears it.
 window.pty.onPanelInput((data) => terminal.input(data, true));
+window.pty.onPanelImage((imagePath) => terminal.paste(imagePath));
 
 // Start PTY with current dimensions
 window.pty.start(terminal.cols, terminal.rows);
@@ -2449,15 +2448,16 @@ function handleTerminalPress(event) {
       delayed = false;
     }
   }
-  if (match) {
-    // Also suppress OSC 8 on a cancelled decoration drag/double click: its
-    // independent mouseup activation must not bypass selection protection.
-    pressConsumedByDecoration = true;
-    if (delayed) {
-      match.pressBuffer = terminal.buffer.active;
-      match.pressRowText = getRowText(match.bufferRow).text;
-      match.pressContextPath = decorationNavigationContext(match);
-    }
+  // Also suppress OSC 8 on a cancelled decoration drag/double click: its
+  // independent mouseup activation must not bypass selection protection.
+  if (match) pressConsumedByDecoration = true;
+  pressMatch(match, event, delayed);
+}
+function pressMatch(match, event, delayed) {
+  if (match && delayed) {
+    match.pressBuffer = terminal.buffer.active;
+    match.pressRowText = getRowText(match.bufferRow).text;
+    match.pressContextPath = decorationNavigationContext(match);
   }
   decorationPress.down({
     button: event.button,
@@ -2470,6 +2470,38 @@ function handleTerminalPress(event) {
   });
 }
 screenElement.addEventListener('mousedown', handleTerminalPress);
+
+// The pointer on the terminal's text in the Chrome panel (panel/spot.js): what
+// is under it there, and a press on it, are what they are here.
+function matchAtSpot({ spot, keys }) {
+  const bufferRow = rowOfSpot(terminal, spot);
+  const at = bufferRow === null ? null : { buffer: terminal.buffer.active, bufferRow, col: spot.col };
+  return { bufferRow, match: at && matchForPress(clickableMatchAt(at), keys) };
+}
+window.pty.onPanelOver((over) => {
+  const { bufferRow, match } = matchAtSpot(over);
+  const cells = [];
+  // The rows of the line it is in, as { by, start, end }: by rows below the one asked of.
+  for (let row = match ? match.bufferRow : 0; match && row < terminal.buffer.active.length; row += 1) {
+    if (row > match.bufferRow && !terminal.buffer.active.getLine(row).isWrapped) break;
+    const on = matchCellsOnRow(match, row);
+    if (on) cells.push({ by: row - bufferRow, ...on });
+  }
+  window.pty.panelSay({ type: 'pressable', n: over.n, cells });
+});
+window.pty.onPanelPress((press) => {
+  const { match } = matchAtSpot(press);
+  const event = { button: 0, clientX: 0, clientY: 0, detail: 1, ...press.keys };
+  const delayed = navigationNeedsDelay(match, event);
+  if (delayed && press.ms >= TERMINAL_FREEZE_HOLD_MS) return; // held to read, as decorationPress has it
+  // What opens here is to be read here.
+  const shown = match && opensImmediately(match) && !/^https?:/i.test(match.viewerTarget || match.text)
+    ? { ...match, action: (...args) => { window.pty.panelShowWindow(); return match.action(...args); } }
+    : match;
+  pressMatch(shown, event, delayed);
+  decorationPress.up({ button: 0, x: 0, y: 0 }, decorationPressOptions(event));
+});
+window.pty.onPanelPressOff(() => decorationPress.cancel());
 
 // The rows the dock draws beside the document's column are rows of the terminal
 // too, out of its window: a press on a link in one is a press on the link,
@@ -2643,36 +2675,8 @@ window.pty.onMainLog((msg) => {
   console.log('[main]', msg);
 });
 
-// =============================================================================
-// Find / Search System (Ctrl+F / Cmd+F)
-// =============================================================================
-
-const uf = new uFuzzy({ intraMode: 1 }); // SingleError mode: tolerates 1 typo per term
-
-const searchState = {
-  scope: 'terminal',
-  isOpen: false,
-  query: '',
-  matches: [],           // live matches: { kind, row, col, length }
-  currentIndex: -1,
-  preSearchScrollY: 0,   // saved viewport position
-  preSearchWasAtBottom: true,
-  preSearchBufferType: 'normal',
-  decorations: [],       // search highlight decorations (marker + decoration pairs)
-  debounceTimer: null,
-  isLoading: false,
-};
-
-function getActiveBufferType() {
-  return terminal.buffer.active.type;
-}
-
 function isAlternateBufferActive() {
-  return getActiveBufferType() === 'alternate';
-}
-
-function isAltScreenSearchMode() {
-  return searchState.scope === 'terminal' && searchState.isOpen && isAlternateBufferActive();
+  return terminal.buffer.active.type === 'alternate';
 }
 
 function getOpenMarkdownViewer() {
@@ -2692,268 +2696,25 @@ function getVisibleMarkdownViewer() {
   return viewer && typeof viewer.isVisible === 'function' && viewer.isVisible() ? viewer : null;
 }
 
-function getPreferredSearchScope(scope) {
-  if (scope === 'terminal') return 'terminal';
-  return getVisibleMarkdownViewer() ? 'markdown' : 'terminal';
-}
+// Find (Ctrl/Cmd+F), in the document in sight or else in the terminal.
+const search = createSearch({
+  terminal,
+  repaint: () => terminalDock.repaint(),
+  engaged: () => armTerminalFreezeIdleTimer(),
+  toggled: () => syncSidesForSearch(),
+  documents: { open: getOpenMarkdownViewer, visible: getVisibleMarkdownViewer },
+  // A view over the window has the bar inside it, whichever of the two it
+  // searches: the document, or the terminal beside it.
+  hostFor: (viewer) => {
+    const view = viewer || (terminalDock.isDocked() ? viewOverWindow() : null);
+    return view && typeof view.getSearchHost === 'function' ? view.getSearchHost() : null;
+  },
+});
+const { state: searchState, open: openSearchBar, close: closeSearchBar } = search;
 
-function makeSearchMatchPlaceholders(count, kind) {
-  return Array.from({ length: Math.max(0, count) }, () => ({ kind }));
-}
-
-function syncMarkdownSearchState(result = {}) {
-  const matchCount = Number.isFinite(result.matchCount) ? result.matchCount : 0;
-  searchState.matches = makeSearchMatchPlaceholders(matchCount, 'markdown');
-  searchState.currentIndex = Number.isFinite(result.currentIndex) ? result.currentIndex : -1;
-  searchState.query = typeof result.query === 'string' ? result.query : searchState.query;
-  searchState.isLoading = false;
-}
-
-function isViewportAtBottom() {
-  const buffer = terminal.buffer.active;
-  return buffer.viewportY >= buffer.baseY;
-}
-
-// Get all buffer lines as an array of { row, text }.
-//
-// Reads buffer.active — search deliberately follows what you're looking at. In
-// normal mode that's the full scrollback (up to scrollback:100000); in a
-// full-screen TUI it's the alternate buffer, which keeps NO scrollback (just the
-// visible rows), so search can only reach the current screen, not history, while
-// the TUI is up (see isAltScreenSearchMode). Viewer-history navigation also
-// scans this live frame, but supplements it with buffer.normal and the raw PTY
-// accumulator so links erased by later alternate-screen repaints remain usable.
-function getBufferLines() {
-  const buffer = terminal.buffer.active;
-  const lines = [];
-  for (let row = 0; row < buffer.length; row++) {
-    const line = buffer.getLine(row);
-    if (!line) continue;
-    lines.push({ row, text: line.translateToString() });
-  }
-  return lines;
-}
-
-function isLiveSearchMatch(match) {
-  return !!match && match.kind === 'live';
-}
-
-function getCurrentSearchMatch() {
-  if (searchState.currentIndex < 0 || searchState.currentIndex >= searchState.matches.length) return null;
-  return searchState.matches[searchState.currentIndex];
-}
-
-function getBestInitialSearchIndex(matches) {
-  const buffer = terminal.buffer.active;
-  const viewportCenter = buffer.viewportY + Math.floor(terminal.rows / 2);
-  let bestLiveIndex = -1;
-  let bestLiveDist = Infinity;
-
-  for (let i = 0; i < matches.length; i++) {
-    const match = matches[i];
-    if (!isLiveSearchMatch(match)) continue;
-    const dist = Math.abs(match.row - viewportCenter);
-    if (dist < bestLiveDist) {
-      bestLiveDist = dist;
-      bestLiveIndex = i;
-    }
-  }
-
-  if (bestLiveIndex >= 0) return bestLiveIndex;
-  return matches.length > 0 ? 0 : -1;
-}
-
-function applyCurrentSearchPresentation() {
-  if (isAltScreenSearchMode()) {
-    return;
-  }
-
-  updateCurrentHighlight();
-  const match = getCurrentSearchMatch();
-  if (!match) return;
-  scrollToCurrentMatch();
-}
-
-// Exact case-insensitive search across all buffer lines
-function searchExact(query) {
-  const lowerQuery = query.toLowerCase();
-  const matches = [];
-  const lines = getBufferLines();
-  for (const { row, text } of lines) {
-    const lowerText = text.toLowerCase();
-    let idx = 0;
-    while ((idx = lowerText.indexOf(lowerQuery, idx)) !== -1) {
-      matches.push({ row, col: idx, length: query.length });
-      idx += 1; // advance by 1 to find overlapping matches
-    }
-  }
-  return matches;
-}
-
-// Fuzzy search using uFuzzy — fallback when exact yields 0 results
-function searchFuzzy(query) {
-  const lines = getBufferLines();
-  const haystack = lines.map((l) => l.text);
-
-  const idxs = uf.filter(haystack, query);
-  if (!idxs || idxs.length === 0) return [];
-
-  const info = uf.info(idxs, haystack, query);
-  const order = uf.sort(info, haystack, query);
-
-  const matches = [];
-  for (const idx of order) {
-    const lineIdx = idxs[info.idx[idx]];
-    const row = lines[lineIdx].row;
-    const ranges = info.ranges[idx]; // flat array of [start, end, start, end, ...]
-    // Each pair is a contiguous highlight range
-    for (let r = 0; r < ranges.length; r += 2) {
-      const col = ranges[r];
-      const length = ranges[r + 1] - ranges[r]; // uFuzzy ranges are [start, end) — end exclusive
-      matches.push({ row, col, length });
-    }
-  }
-
-  // Sort by row, then col
-  matches.sort((a, b) => a.row - b.row || a.col - b.col);
-  return matches;
-}
-
-// Run search: exact first, fuzzy fallback if 0 live exact hits and query >= 2 chars
-async function runSearch(query) {
-  if (searchState.scope === 'markdown') {
-    const viewer = getOpenMarkdownViewer();
-    if (!viewer) {
-      closeSearchBar({ restoreFocus: false });
-      return;
-    }
-    searchState.query = query;
-    searchState.isLoading = !!query;
-    const result = viewer.runSearch(query);
-    syncMarkdownSearchState(result);
-    updateSearchNavigationState();
-    updateSearchCount();
-    return;
-  }
-
-  const altScreenOnly = isAltScreenSearchMode();
-  clearSearchDecorations();
-  searchState.query = query;
-  searchState.matches = [];
-  searchState.currentIndex = -1;
-  searchState.isLoading = !!query;
-
-  if (!query) {
-    searchState.isLoading = false;
-    updateSearchNavigationState();
-    updateSearchCount();
-    return;
-  }
-
-  let liveMatches = searchExact(query).map((match) => ({
-    ...match,
-    kind: 'live',
-  }));
-  // Fuzzy only for word-like queries. Punctuation (e.g. "work//", "foo.bar") means
-  // the user typed it literally, so keep it exact — fuzzy loosely matches such a
-  // query to unrelated lines (matching just "work" and ignoring "//"), which shows
-  // a hit count whose ranges don't line up with the query, desyncing count from
-  // the visible highlights.
-  if (liveMatches.length === 0 && query.length >= 2 && /^[\w\s]+$/.test(query)) {
-    liveMatches = searchFuzzy(query).map((match) => ({
-      ...match,
-      kind: 'live',
-    }));
-  }
-
-  searchState.isLoading = false;
-  searchState.matches = liveMatches;
-
-  if (searchState.matches.length > 0) {
-    searchState.currentIndex = altScreenOnly ? -1 : getBestInitialSearchIndex(searchState.matches);
-    createSearchDecorations();
-    applyCurrentSearchPresentation();
-  }
-
-  updateSearchNavigationState();
-  updateSearchCount();
-}
-
-// Create xterm decorations for live search matches in the active buffer
-function createSearchDecorations() {
-  clearSearchDecorations();
-  const buffer = terminal.buffer.active;
-  const altScreenOnly = isAltScreenSearchMode();
-
-  for (let i = 0; i < searchState.matches.length; i++) {
-    const match = searchState.matches[i];
-    if (!isLiveSearchMatch(match)) continue;
-
-    const isCurrent = i === searchState.currentIndex;
-
-    const marker = terminal.registerMarker(match.row - buffer.baseY - buffer.cursorY);
-    if (!marker) continue;
-
-    const decoration = terminal.registerDecoration({
-      marker,
-      x: match.col,
-      width: match.length,
-      layer: 'top',
-    });
-
-    if (!decoration) {
-      marker.dispose();
-      continue;
-    }
-
-    const bgColor = altScreenOnly
-      ? 'rgba(234, 179, 8, 0.32)'
-      : (isCurrent ? 'rgba(234, 179, 8, 0.55)' : 'rgba(234, 179, 8, 0.18)');
-    decoration.onRender((element) => {
-      const viewportLine = marker.line - terminal.buffer.active.viewportY;
-      if (isAlternateBufferActive() && viewportLine >= 0 && viewportLine < terminal.rows) {
-        element.style.display = 'block';
-      }
-      element.style.backgroundColor = bgColor;
-      element.style.pointerEvents = 'none'; // don't interfere with clickable decorations
-    });
-
-    searchState.decorations.push({ marker, decoration, matchIndex: i });
-  }
-  terminalDock.repaint();
-}
-
-// Update the highlight of current vs other matches without recreating all decorations
-function updateCurrentHighlight() {
-  if (isAltScreenSearchMode()) return;
-
-  for (const entry of searchState.decorations) {
-    const isCurrent = entry.matchIndex === searchState.currentIndex;
-    const bgColor = isCurrent ? 'rgba(234, 179, 8, 0.55)' : 'rgba(234, 179, 8, 0.18)';
-    // Update via onRender — the element may not be rendered yet
-    entry.decoration.onRender((element) => {
-      element.style.backgroundColor = bgColor;
-    });
-  }
-  terminalDock.repaint();
-}
-
-// Clear all search decorations
-function clearSearchDecorations() {
-  for (const entry of searchState.decorations) {
-    entry.decoration.dispose();
-    entry.marker.dispose();
-  }
-  searchState.decorations = [];
-  terminalDock.repaint();
-}
-
-// A search's matches by the buffer row each is on now (its marker's), for
-// the rows of the buffer the dock draws beside the document's column
-// (terminal-dock.js): the terminal's decorations mark only the rows it
-// shows itself.
-// first, last: the buffer rows the dock draws. With the search's matches,
-// what is picked out in the terminal (its selection runs on from its own
+// The marks in the rows of the buffer the dock draws beside the document's
+// column (terminal-dock.js), from `first` to `last`, by row: what the search
+// found, what is picked out in the terminal (its selection runs on from its own
 // rows into these) and the passages comments are on.
 function dockMarksByRow(first, last) {
   const rows = new Map();
@@ -2962,14 +2723,7 @@ function dockMarksByRow(first, last) {
     const marks = rows.get(row);
     if (marks) marks.push(mark); else rows.set(row, [mark]);
   };
-  if (searchState.decorations.length && !isAltScreenSearchMode()) {
-    for (const entry of searchState.decorations) {
-      const match = searchState.matches[entry.matchIndex];
-      const row = entry.marker.line;
-      if (!match || !(row >= 0)) continue;
-      add(row, { start: match.col, end: match.col + match.length, cls: entry.matchIndex === searchState.currentIndex ? 'find current' : 'find' });
-    }
-  }
+  search.marks(add);
   const range = terminal.hasSelection() ? normalizeTerminalSelectionRange(terminal.getSelectionPosition()) : null;
   if (range) {
     const endRow = getSelectionEndRow(range);
@@ -3159,284 +2913,6 @@ function whenTerminalDocked(ms = 4000) {
     };
     check();
   });
-}
-
-// Scroll viewport to center the current live match
-function scrollToCurrentMatch() {
-  const match = getCurrentSearchMatch();
-  if (!isLiveSearchMatch(match)) return;
-  const targetLine = Math.max(0, match.row - Math.floor(terminal.rows / 2));
-  terminal.scrollToLine(targetLine);
-}
-
-// Navigate to next match (with wrap-around)
-function navigateToNextMatch() {
-  armTerminalFreezeIdleTimer(); // stepping matches is engagement — hold the thaw
-  if (searchState.scope === 'markdown') {
-    const viewer = getOpenMarkdownViewer();
-    if (!viewer || searchState.matches.length === 0) return;
-    syncMarkdownSearchState(viewer.navigateSearch(1));
-    updateSearchCount();
-    return;
-  }
-
-  if (!shouldNavigateSearchResults({
-    isAltScreenSearchMode: isAltScreenSearchMode(),
-    matchCount: searchState.matches.length,
-  })) return;
-  searchState.currentIndex = (searchState.currentIndex + 1) % searchState.matches.length;
-  applyCurrentSearchPresentation();
-  updateSearchCount();
-}
-
-// Navigate to previous match (with wrap-around)
-function navigateToPrevMatch() {
-  armTerminalFreezeIdleTimer();
-  if (searchState.scope === 'markdown') {
-    const viewer = getOpenMarkdownViewer();
-    if (!viewer || searchState.matches.length === 0) return;
-    syncMarkdownSearchState(viewer.navigateSearch(-1));
-    updateSearchCount();
-    return;
-  }
-
-  if (!shouldNavigateSearchResults({
-    isAltScreenSearchMode: isAltScreenSearchMode(),
-    matchCount: searchState.matches.length,
-  })) return;
-  searchState.currentIndex = (searchState.currentIndex - 1 + searchState.matches.length) % searchState.matches.length;
-  applyCurrentSearchPresentation();
-  updateSearchCount();
-}
-
-function updateSearchNavigationState() {
-  const prevBtn = document.getElementById('search-prev');
-  const nextBtn = document.getElementById('search-next');
-  const navigationState = getSearchNavigationState({
-    isAltScreenSearchMode: isAltScreenSearchMode(),
-  });
-  const displayValue = navigationState.hidden ? 'none' : '';
-
-  if (prevBtn) {
-    prevBtn.disabled = navigationState.disabled;
-    prevBtn.style.display = displayValue;
-  }
-
-  if (nextBtn) {
-    nextBtn.disabled = navigationState.disabled;
-    nextBtn.style.display = displayValue;
-  }
-}
-
-// Update the match counter display
-function updateSearchCount() {
-  const countEl = document.getElementById('search-count');
-  if (!countEl) return;
-  const altScreenOnly = isAltScreenSearchMode();
-  const liveCount = searchState.matches.filter((match) => isLiveSearchMatch(match)).length;
-  countEl.textContent = getSearchCountText({
-    isLoading: searchState.isLoading,
-    isAltScreenSearchMode: altScreenOnly,
-    query: searchState.query,
-    matchCount: searchState.matches.length,
-    liveCount,
-    historyCount: 0,
-    currentIndex: searchState.currentIndex,
-  });
-}
-
-// The bar is the window's, drawn over it. A markdown view that has the screen
-// covers the window, so there the bar is put inside the view (host), and it
-// goes back to the window when the search closes.
-let searchBarHome = null;
-function placeSearchBar(host) {
-  const bar = document.getElementById('search-bar');
-  if (!bar || !bar.parentNode) return;
-  if (!searchBarHome) searchBarHome = { parent: bar.parentNode, next: bar.nextSibling, previous: bar.previousSibling };
-  const parent = host && host.isConnected ? host : searchBarHome.parent;
-  if (bar.parentNode === parent) return;
-  if (parent !== searchBarHome.parent) { parent.appendChild(bar); return; }
-  // Before what followed it; that is the terminal, which may itself be away
-  // in the view (terminal-dock.js), so failing that, after what preceded it.
-  const { next, previous } = searchBarHome;
-  if (next && next.parentNode === parent) parent.insertBefore(bar, next);
-  else parent.insertBefore(bar, previous && previous.parentNode === parent ? previous.nextSibling : parent.firstChild);
-}
-
-// Open the search bar
-function openSearchBar(scope) {
-  const bar = document.getElementById('search-bar');
-  const input = document.getElementById('search-input');
-  if (!bar || !input) return;
-
-  const nextScope = getPreferredSearchScope(scope);
-  if (searchState.isOpen && searchState.scope !== nextScope) {
-    closeSearchBar({ restoreFocus: false });
-  }
-
-  searchState.scope = nextScope;
-  const markdownSearch = nextScope === 'markdown' ? getOpenMarkdownViewer() : null;
-
-  if (!searchState.isOpen && nextScope === 'terminal') {
-    searchState.preSearchScrollY = terminal.buffer.active.viewportY;
-    searchState.preSearchWasAtBottom = isViewportAtBottom();
-    searchState.preSearchBufferType = getActiveBufferType();
-  }
-
-  searchState.isOpen = true;
-  syncSidesForSearch();
-  // A view over the window has the bar inside it, whichever of the two it
-  // searches: the document, or the terminal beside it.
-  const view = markdownSearch || (terminalDock.isDocked() ? viewOverWindow() : null);
-  placeSearchBar(view && typeof view.getSearchHost === 'function' ? view.getSearchHost() : null);
-  bar.classList.toggle('for-terminal', nextScope === 'terminal');
-  bar.style.display = 'flex';
-
-  if (markdownSearch) {
-    syncMarkdownSearchState(markdownSearch.openSearch());
-  }
-
-  updateSearchNavigationState();
-  updateSearchCount();
-
-  // Pre-fill from the active search target selection if any.
-  if (markdownSearch) {
-    const selected = markdownSearch.getSearchSelectionText();
-    if (selected && selected.length < 200) {
-      input.value = selected;
-    }
-  } else if (terminal.hasSelection()) {
-    const sel = terminal.getSelection();
-    if (sel && sel.length < 200) {
-      input.value = sel;
-    }
-  }
-
-  input.focus();
-  input.select();
-
-  // Run search if there's already text
-  if (input.value) {
-    void runSearch(input.value);
-  }
-}
-
-// Close the search bar
-function closeSearchBar({ restoreFocus = true } = {}) {
-  const bar = document.getElementById('search-bar');
-  if (!bar) return;
-
-  clearTimeout(altScreenSearchRefreshTimer);
-  const previousScope = searchState.scope;
-  searchState.isOpen = false;
-  bar.style.display = 'none';
-  placeSearchBar(null);
-
-  if (previousScope === 'markdown') {
-    const viewer = getOpenMarkdownViewer();
-    if (viewer) viewer.closeSearch();
-  } else {
-    clearSearchDecorations();
-  }
-
-  searchState.matches = [];
-  searchState.currentIndex = -1;
-  searchState.query = '';
-  searchState.isLoading = false;
-  searchState.scope = 'terminal';
-  syncSidesForSearch();
-  updateSearchNavigationState();
-
-  if (previousScope === 'terminal' && getActiveBufferType() === searchState.preSearchBufferType) {
-    if (searchState.preSearchWasAtBottom) {
-      terminal.scrollToBottom();
-    } else {
-      terminal.scrollToLine(searchState.preSearchScrollY);
-    }
-  }
-  if (restoreFocus && previousScope === 'terminal') terminal.focus();
-}
-
-// Initialize search bar event wiring
-function initSearchBar() {
-  const input = document.getElementById('search-input');
-  const prevBtn = document.getElementById('search-prev');
-  const nextBtn = document.getElementById('search-next');
-  const closeBtn = document.getElementById('search-close');
-  if (!input) return;
-  const bar = document.getElementById('search-bar');
-
-  if (bar) {
-    bar.addEventListener('mousedown', (e) => e.stopPropagation());
-    bar.addEventListener('click', (e) => e.stopPropagation());
-  }
-
-  // Debounced search on input
-  input.addEventListener('input', () => {
-    armTerminalFreezeIdleTimer(); // searching a frozen frame is engagement — hold the thaw
-    clearTimeout(searchState.debounceTimer);
-    searchState.debounceTimer = setTimeout(() => {
-      void runSearch(input.value);
-    }, 150);
-  });
-
-  // Keyboard navigation inside search input
-  input.addEventListener('keydown', (e) => {
-    e.stopPropagation();
-    const canNavigate = shouldNavigateSearchResults({
-      isAltScreenSearchMode: isAltScreenSearchMode(),
-      matchCount: searchState.matches.length,
-    });
-
-    if (e.key === 'Escape') {
-      closeSearchBar();
-      return;
-    }
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      if (!canNavigate) return;
-      if (e.shiftKey) {
-        navigateToPrevMatch();
-      } else {
-        navigateToNextMatch();
-      }
-      return;
-    }
-    if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      if (!canNavigate) return;
-      navigateToPrevMatch();
-      return;
-    }
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      if (!canNavigate) return;
-      navigateToNextMatch();
-      return;
-    }
-  });
-
-  // Stop keypress/keyup from reaching the terminal
-  input.addEventListener('keypress', (e) => e.stopPropagation());
-  input.addEventListener('keyup', (e) => e.stopPropagation());
-
-  // Button handlers
-  if (prevBtn) prevBtn.addEventListener('click', () => navigateToPrevMatch());
-  if (nextBtn) nextBtn.addEventListener('click', () => navigateToNextMatch());
-  if (closeBtn) closeBtn.addEventListener('click', () => closeSearchBar());
-}
-
-initSearchBar();
-
-let altScreenSearchRefreshTimer = null;
-
-function scheduleAltScreenSearchRefresh(delay = 50) {
-  if (!isAltScreenSearchMode() || !searchState.query) return;
-  clearTimeout(altScreenSearchRefreshTimer);
-  altScreenSearchRefreshTimer = setTimeout(() => {
-    if (!isAltScreenSearchMode() || !searchState.query) return;
-    void runSearch(searchState.query);
-  }, delay);
 }
 
 // =============================================================================
@@ -4000,6 +3476,12 @@ function renderHandoffPill(text) {
 
 let lastToast = null;
 
+// With the terminal in the Chrome panel this window is behind Chrome: what it
+// has to say is said there too.
+function tellPanel(text, page = null) {
+  if (panelHold.isTaken() && !document.hasFocus()) window.pty.panelSay({ type: 'said', text, page });
+}
+
 // Show a simple toast message (blue, 2-second fade)
 // variant: 'info' (default, blue) | 'success' (green) | 'warn' (yellow) | 'error' (red).
 function showToast(message, { variant = 'info', sticky = variant === 'error' } = {}) {
@@ -4010,6 +3492,7 @@ function showToast(message, { variant = 'info', sticky = variant === 'error' } =
     error: { bg: '#f44747', fg: 'white' },
   };
   const { bg, fg } = palette[variant] || palette.info;
+  tellPanel(message);
   // Errors often carry info worth reading/copying (e.g. a render traceback), so an
   // error toast STAYS until dismissed and its text is selectable, with Copy + ✕
   // controls. info/warn stay transient (fade after 2s) unless the caller asks
@@ -4155,6 +3638,7 @@ function dropSetupNotice(kind) {
 }
 function showSetupNotice(notice, kind, onClose = () => {}) {
   document.querySelectorAll('.nav-feedback-setup').forEach((n) => n.remove());
+  tellPanel(notice.text, { url: notice.url, label: notice.linkLabel });
   const el = document.createElement('div');
   el.className = 'nav-feedback nav-feedback-setup';
   el.dataset.kind = kind;
@@ -4276,6 +3760,7 @@ function showNavigationFeedback(target, line, result, { explicit = false } = {})
 // placement as the toast family; chrome-grey palette matching the viewer
 // selector — app chrome over either backdrop. Resolves to the picked path or null.
 function showPathChooser(choices) {
+  if (panelHold.isTaken()) window.pty.panelShowWindow();
   return new Promise((resolve) => {
     const focusBefore = document.activeElement;
     const panel = document.createElement('div');
@@ -5753,9 +5238,10 @@ function stampContextPath(match) {
 
 function getClickableMatchAtMouseEvent(event) {
   const position = getMouseBufferPosition(event);
-  if (!position) return null;
+  return position ? clickableMatchAt(position) : null;
+}
 
-  const { buffer, bufferRow, col } = position;
+function clickableMatchAt({ buffer, bufferRow, col }) {
   const logicalStart = bufferLogicalLineStart(buffer, bufferRow);
 
   // A renderer-wrapped target answers for all its fragments once the joined
@@ -6367,15 +5853,7 @@ terminal.buffer.onBufferChange((buffer) => {
   clearAllDecorations();
   altBufferDirty = buffer.type === 'alternate';
 
-  if (searchState.isOpen && searchState.scope === 'terminal') {
-    if (searchState.query) {
-      void runSearch(searchState.query);
-    } else {
-      clearSearchDecorations();
-      updateSearchCount();
-    }
-  }
-
+  search.bufferChanged();
   scheduleDecorationProcessing();
 });
 
@@ -6393,7 +5871,7 @@ terminal.onWriteParsed(() => {
   if (!isAlternateBufferActive()) return;
   altBufferDirty = true;
   scheduleDecorationProcessing();
-  scheduleAltScreenSearchRefresh();
+  search.altScreenChanged();
 });
 
 terminal.onScroll(() => {
@@ -6404,24 +5882,16 @@ terminal.onScroll(() => {
   if (!isAlternateBufferActive()) return;
   altBufferDirty = true;
   scheduleDecorationProcessing();
-  scheduleAltScreenSearchRefresh();
+  search.altScreenChanged();
 });
 
 // Handle resize: clear and reprocess
-let searchResizeTimer = null;
 window.addEventListener('resize', () => {
   comments.scheduleHint();
   clearAllDecorations();
   altBufferDirty = isAlternateBufferActive();
   scheduleDecorationProcessing();
-  // Re-run search after resize settles (decorations shift with new column layout)
-  if (searchState.isOpen && searchState.scope === 'terminal' && searchState.query) {
-    clearSearchDecorations();
-    clearTimeout(searchResizeTimer);
-    searchResizeTimer = setTimeout(() => {
-      void runSearch(searchState.query);
-    }, 200);
-  }
+  search.textMoved();
 });
 
 // A viewer band opening, rolling up, or resizing sweeps its bottom edge across

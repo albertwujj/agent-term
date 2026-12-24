@@ -11,6 +11,7 @@ function lineReader(onMessage) {
   let rest = '';
   return (chunk) => {
     rest += chunk;
+    if (!chunk.includes('\n')) return; // a long one, an image say, is looked through once
     let end;
     while ((end = rest.indexOf('\n')) !== -1) {
       const text = rest.slice(0, end);
@@ -31,13 +32,21 @@ function nativeFrame(message) {
 
 function nativeReader(onMessage) {
   let waiting = Buffer.alloc(0);
+  let more = []; // what came of a message that is not all here
+  let length = 0;
   return (chunk) => {
-    waiting = Buffer.concat([waiting, chunk]);
+    more.push(chunk);
+    length += chunk.length;
+    if (waiting.length >= 4 && length < 4 + waiting.readUInt32LE(0)) return;
+    waiting = Buffer.concat([waiting, ...more]);
+    more = [];
+    length = waiting.length;
     while (waiting.length >= 4) {
       const size = waiting.readUInt32LE(0);
       if (waiting.length < 4 + size) return;
       const body = waiting.subarray(4, 4 + size).toString('utf8');
       waiting = waiting.subarray(4 + size);
+      length = waiting.length;
       let message;
       try { message = JSON.parse(body); } catch { continue; }
       if (message && typeof message === 'object') onMessage(message);

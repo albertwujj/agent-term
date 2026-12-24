@@ -18,13 +18,18 @@ import {
 } from '../terminal-selection';
 import { snapTerminalSelection } from '../terminal-word-snap';
 import { linkAt } from '../panel/links';
+import { spotAt } from '../panel/spot';
 
 const SCROLL_MS = 50; // a row at a time while a drag is past the text's edge
 const IDLE_MS = 4000; // output is let go under a selection nothing is done with
 
+// ask(spot, keys) gives a promise of what the window says is under the pointer
+// there, and press(spot, { ms, keys }) has it carried out (panel/spot.js);
+// pressOff(): that press was the first of a double one, or of a drag. more(mark):
+// marks of others in the rows drawn here, by mark(row, { start, end, cls }).
 // send(text, { toPrompt }) gives a promise of { success, error }.
 // waitingChanged(say): what say() gives, the comments not sent, is other now.
-export function createSurface({ terminal, room, cellSize, isLive, darwin, openLink, hold, release, isHeld, send, waitingChanged, redraw }) {
+export function createSurface({ terminal, room, cellSize, isLive, darwin, openLink, ask, press, pressOff, more, hold, release, isHeld, send, waitingChanged, redraw }) {
   let idle = 0;
 
   const at = document.createElement('div'); // the link under the pointer
@@ -72,16 +77,38 @@ export function createSurface({ terminal, room, cellSize, isLive, darwin, openLi
       at.append(run);
     }
   }
-  const linkUnder = (event) => {
-    const cell = cellAt(event);
-    return cell && linkAt(terminal, cell.bufferRow, cell.col);
-  };
+  const keysOf = ({ ctrlKey, metaKey, altKey }) => ({ ctrlKey, metaKey, altKey });
+  const rowText = (row) => { const line = terminal.buffer.active.getLine(row); return line ? line.translateToString(true) : ''; };
   let over = null; // where the pointer rests on the text
+  let asked = ''; // the cell the window was asked about last
+  let told = null; // and what it said: { text, row, cells }, of the text of that row
+  // A web link is the panel's own to open. The rest is the window's.
+  function pickUnder() {
+    const cell = over && cellAt(over);
+    if (!cell) { pick(null); return; }
+    const { bufferRow, col } = cell;
+    const link = linkAt(terminal, bufferRow, col);
+    if (link) { pick(link); return; }
+    const isStill = told && rowText(told.row) === told.text;
+    if (isStill && told.cells.some(({ row, from, to }) => row === bufferRow && from <= col && col < to)) { pick(told); return; }
+    pick(null);
+    const text = rowText(bufferRow);
+    const here = `${bufferRow} ${col} ${text}`;
+    if (here === asked || !text.trim()) return;
+    asked = here;
+    ask(spotAt(terminal, bufferRow, col), keysOf(over)).then((cells) => {
+      if (here !== asked) return;
+      told = { text, row: bufferRow, cells: cells.map(({ by, start, end }) => ({ row: bufferRow + by, from: start, to: end })) };
+      if (told.cells.length) pickUnder();
+    });
+  }
+  const offText = () => { over = null; asked = ''; pick(null); };
   room.addEventListener('mousemove', (event) => {
-    over = !event.buttons && isText(event) ? { clientX: event.clientX, clientY: event.clientY } : null;
-    pick(over && linkUnder(over));
+    if (event.buttons || !isText(event)) { offText(); return; }
+    over = { clientX: event.clientX, clientY: event.clientY, ...keysOf(event) };
+    pickUnder();
   });
-  room.addEventListener('mouseleave', () => { over = null; pick(null); });
+  room.addEventListener('mouseleave', offText);
 
   // ---- picking out ----
 
@@ -96,12 +123,15 @@ export function createSurface({ terminal, room, cellSize, isLive, darwin, openLi
     if (event.button !== 0 || (darwin && event.ctrlKey)) return; // the menu's
     event.preventDefault();
     event.stopPropagation();
-    over = null;
-    pick(null);
+    offText();
+    pressOff();
     comments.disarm();
     terminal.focus();
     const here = cellAt(event);
-    const link = event.detail === 1 && !event.shiftKey ? linkAt(terminal, here.bufferRow, here.col) : null;
+    const single = event.detail === 1 && !event.shiftKey;
+    const link = single ? linkAt(terminal, here.bufferRow, here.col) : null;
+    const spot = spotAt(terminal, here.bufferRow, here.col); // as it was pressed
+    const began = Date.now();
     const before = event.shiftKey && terminal.hasSelection() && normalizeTerminalSelectionRange(terminal.getSelectionPosition());
     const anchor = before ? { bufferRow: before.start.row, col: before.start.column } : here;
     const wasHeld = isHeld(); // for comments that wait
@@ -133,6 +163,7 @@ export function createSurface({ terminal, room, cellSize, isLive, darwin, openLi
       document.removeEventListener('mouseup', onUp, true);
       if (moved) snapToWords();
       if (link && !moved) openLink(link.uri);
+      else if (single && !moved) press(spot, { ms: Date.now() - began, keys: keysOf(event) });
       if (terminal.hasSelection()) comments.scheduleHint(); else if (!wasHeld || !comments.waiting()) release();
     };
     document.addEventListener('mousemove', onMove, true);
@@ -159,13 +190,7 @@ export function createSurface({ terminal, room, cellSize, isLive, darwin, openLi
     raise: () => {},
     holdForWriting: hold,
     release,
-    // Held output is let go once nothing is done with what is picked out. While
-    // comments wait it stays, as in the window, until it is asked for.
-    engaged() {
-      clearTimeout(idle);
-      if (!isHeld() || comments.isWriting() || comments.waiting()) return;
-      if (terminal.hasSelection()) idle = setTimeout(release, IDLE_MS); else release();
-    },
+    engaged: () => engaged(),
     changed: () => { waitingChanged(comments.say); redraw(); },
     marksChanged: redraw,
     send,
@@ -177,7 +202,7 @@ export function createSurface({ terminal, room, cellSize, isLive, darwin, openLi
   window.addEventListener('keydown', (event) => {
     if (!isLive()) return;
     if (event.key === 'Escape') {
-      if (comments.isWriting()) return; // the composer's
+      if (comments.isWriting() || event.target.closest('#search-bar')) return; // the composer's, or the search's
       if (!comments.isArmed() && !isHeld()) return; // the CLI's
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -200,14 +225,25 @@ export function createSurface({ terminal, room, cellSize, isLive, darwin, openLi
     release();
   });
 
+  // Held output is let go once nothing is done with what is picked out. While
+  // comments wait it stays, as in the window, until it is asked for.
+  function engaged() {
+    clearTimeout(idle);
+    if (!isHeld() || comments.isWriting() || comments.waiting()) return;
+    if (terminal.hasSelection()) idle = setTimeout(release, IDLE_MS); else release();
+  }
+
   return {
     letGo,
-    // What is picked out or has a comment, for the rows drawn above xterm's.
+    engaged,
+    // What is found, picked out or has a comment, for the rows drawn above xterm's.
     marks(from, to) {
       const rows = new Map();
-      const add = (row, start, end) => {
-        if (row >= from && row <= to) rows.set(row, [...(rows.get(row) || []), { start, end, cls: 'sel' }]);
+      const mark = (row, one) => {
+        if (row >= from && row <= to) rows.set(row, [...(rows.get(row) || []), one]);
       };
+      const add = (row, start, end) => mark(row, { start, end, cls: 'sel' });
+      more(mark);
       const range = terminal.hasSelection() && normalizeTerminalSelectionRange(terminal.getSelectionPosition());
       if (range) {
         const endRow = getSelectionEndRow(range);
@@ -220,7 +256,7 @@ export function createSurface({ terminal, room, cellSize, isLive, darwin, openLi
     },
     // The text has moved under what is placed on it.
     moved() {
-      if (over) pick(linkUnder(over));
+      if (over) pickUnder();
       if (comments.isArmed()) comments.showHint();
     },
     // The terminal's text is about to be another copy, or is (`done`): the

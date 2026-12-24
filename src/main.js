@@ -3422,6 +3422,13 @@ function startChromePanel() {
       onFront: (name, args) => frontAct(name, args),
       onMissed: sendWindowFront, // told to a panel that was gone before it had the terminal
       onInput: (data) => sendHint('panel-input', data),
+      onOver: (over) => sendHint('panel-over', over),
+      onPress: (press) => sendHint(press ? 'panel-press' : 'panel-press-off', press),
+      onImage: (data) => {
+        const imagePath = saveImageToPaste(nativeImage.createFromBuffer(Buffer.from(data, 'base64')));
+        if (imagePath) sendHint('panel-image', imagePath);
+        return !!imagePath;
+      },
       onComment: (text, options) => {
         const { success, error } = submitInlineComment(text, options);
         return { ok: success, error };
@@ -3435,7 +3442,7 @@ function startChromePanel() {
         sendHint('panel-returned', { comments, front, picker: pickerOpen ? pickerPayload() : null });
         // Given back is to go on with here. A panel closed is not: the reader
         // is still with the page.
-        if (reason === 'yield') { foreground.claim(); bringForward(); }
+        if (reason === 'yield') comeFromChrome();
       },
     });
     chromePanel = panel;
@@ -3445,6 +3452,13 @@ function startChromePanel() {
     panelOffer = null; // there is nothing to offer
   }
 }
+// The user pressed something in the panel that is to be seen here.
+function comeFromChrome() {
+  foreground.claim();
+  bringForward();
+}
+ipcMain.on('panel-show-window', comeFromChrome);
+ipcMain.on('panel-say', (_event, message) => { if (chromePanel) chromePanel.say(message); });
 ipcMain.on('panel-copy', (_event, copy) => {
   if (chromePanel) chromePanel.copy({ ...copy, picker: pickerOpen ? pickerPayload() : null });
 });
@@ -4358,9 +4372,10 @@ ipcMain.on('chrome-bar-contextmenu', () => {
   copyChromeBarPrompt();
 });
 
-// Save clipboard image to temp file, return path (WSL-converted on Windows)
-ipcMain.handle('save-clipboard-image', () => {
-  const image = clipboard.readImage();
+// An image pasted here, or in the Chrome panel: saved to a temp file, whose path
+// (WSL-converted on Windows) is what the terminal gets.
+ipcMain.handle('save-clipboard-image', () => saveImageToPaste(clipboard.readImage()));
+function saveImageToPaste(image) {
   if (image.isEmpty()) return null;
   const png = image.toPNG();
   const filename = `clipboard-${Date.now()}.png`;
@@ -4381,7 +4396,7 @@ ipcMain.handle('save-clipboard-image', () => {
     pendingClipboardImagePaths.delete(pendingClipboardImagePaths.values().next().value);
   }
   return terminalPath;
-});
+}
 
 // Generic helper to send navigation requests to the IDE navigator plugin via TCP.
 // An IDE that is not listening (refused, or no connection by the timeout) is
