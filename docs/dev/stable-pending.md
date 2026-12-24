@@ -42,6 +42,17 @@ The agents there cannot push: they report in GitHub issues, as [development.md](
   1. Close every Chrome panel, open a new AgentTerm window with a session, and click a link in it. The default browser opens it at once, and a note in the AgentTerm window says that the panel is closed and names `Ctrl+Shift+Y`.
   2. Press that in Chrome within two minutes. The terminal comes to the panel. Give it back: the note is gone.
 
+- `b233ba1`, paths, images and search in the Chrome panel, and its own icon ([chrome-panel.md](chrome-panel.md#what-else-the-text-is)). An image pasted there needs a path WSL can read, and the window has to come to the front from a click in Chrome.
+
+  By the agent: `npm test`, once for all entries, and `node test/e2e/chrome-panel-text.mjs`.
+
+  With the user, after the steps above, with Claude Code in the panel:
+  1. The extension has a terminal as its icon in Chrome's toolbar, after **Load it** if the panel asks for that.
+  2. Have Claude Code name a Markdown file of the project, and click it in the panel. The AgentTerm window comes to the front with the document open and the terminal whole beside it.
+  3. Have it name a line of a source file, as `path:line`, and click that. The IDE opens it, and the AgentTerm window stays where it is. A double click on it only picks out the word.
+  4. Take a screenshot with `Win+Shift+S` and paste it in the panel with `Ctrl+V`. Claude Code shows `[Image #1]`, and can say what is in it.
+  5. Press `Ctrl+F` in the panel and look for a word that is far up. Enter goes from one to the next, and Escape closes the search.
+
 ## stable/mac
 
 No entries.
