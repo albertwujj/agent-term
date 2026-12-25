@@ -188,7 +188,8 @@ async function main() {
       const all = [...[...document.querySelectorAll('.md-spread-pane')].pop().querySelectorAll('p')].filter((p) => { const r = p.getBoundingClientRect(); return r.top > pane.top + 60 && r.bottom < pane.bottom - 60; });
       return all.map((p) => p.textContent.split(' says')[0]);
     });
-    await keep(`${far[1]} says`, 'And this one.', `${far[4]} says`);
+    // The click away goes above the card, which pushes down what is under it.
+    await keep(`${far[1]} says`, 'And this one.', `${far[0]} says`);
     await chord();
     await waitFor(notice); await sleep(300); n = await notice();
     await shot('kept-right-page.png');

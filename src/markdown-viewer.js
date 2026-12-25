@@ -3856,8 +3856,9 @@ function createMarkdownViewer({
   }
 
   // Show `target`, an element of the primary article, on one of the spread's
-  // two pages: left alone when either page already holds it, otherwise the
-  // spread jumps so it sits a third of the way down the left page.
+  // two pages: left alone when a page that is shown already holds it, otherwise
+  // the spread jumps so it sits a third of the way down the left page. A narrow
+  // window shows the left page alone.
   function bringIntoSpread(target) {
     if (!target || !state.primaryPane || fullViewState()) return;
     const targetTop = getElementTopInPrimaryArticle(target);
@@ -3872,7 +3873,7 @@ function createMarkdownViewer({
     const rightStart = paneTop + pageAdvance;
     const rightEnd = rightStart + paneHeight;
     const isInLeft = targetTop >= leftStart + margin && targetTop <= leftEnd - margin;
-    const isInRight = targetTop >= rightStart + margin
+    const isInRight = !onePage() && targetTop >= rightStart + margin
       && targetTop <= rightEnd - margin;
 
     if (!isInLeft && !isInRight) {

@@ -6,11 +6,11 @@ What each `stable/` pointer's next moves wait for, under the rules in [developme
 
 How the agents there work through this list and report is in [mac-windows-collab.md](mac-windows-collab.md).
 
-- A kept comment sent with no composer open gets the offer to clone agent-threads (#42). By the agent:
+- With one page on the screen, a link to a section and a match of a search are gone to (#44). By the agent, in the pages view of a window that fits one page:
 
-  1. `npm test`.
-  2. In a project without agent-threads, write a comment on a document, send it from its card and press "setup" there. Open the document again, scroll away from the comment, and press Send in the bar at the bottom: the page goes to the comment, with "Ask the agent to clone it into ai/", "Send anyway" and "Cancel" under it. The same with Ctrl+Shift+Enter in the two pages.
-  3. "Ask the agent to clone it into ai/" there: once the clone is in place, the comment goes out by itself.
+  1. `npm test`, and `node test/e2e/md-one-page-links.mjs` and `node test/e2e/runbook-kept-comment.mjs` under WSL.
+  2. "setup", from "agent-threads is not installed", opens `docs/setup.md` with "Add the local components" on the screen.
+  3. A search goes to a match that is on none of the pages shown, also when it is on the next page.
 
 ## stable/mac
 
