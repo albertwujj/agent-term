@@ -96,21 +96,23 @@ try {
     await sleep(1500); // long past a change of size, if there is one
     return at;
   };
-  // The words the marks at home lie under, row by row, as one text: the links
-  // come last in it, whole.
+  // The words the marks at home lie under, row by row, as one text. The links
+  // are in it whole, one after another; what the shell's prompt names may
+  // come after them.
   const marked = () => page.evaluate(() => {
     const screen = document.querySelector('#terminal .xterm-screen').getBoundingClientRect();
     const rows = [...document.querySelectorAll('#terminal .xterm-rows > div')];
     const height = screen.height / rows.length;
-    const cell = rows.map((row) => row.querySelector('span')).filter((span) => span && span.textContent.length > 20)
-      .map((span) => span.getBoundingClientRect().width / span.textContent.length)[0];
+    // The longest run on the screen says a cell's width the closest.
+    const longest = rows.flatMap((row) => [...row.querySelectorAll('span')]).sort((a, b) => b.textContent.length - a.textContent.length)[0];
+    const cell = longest.getBoundingClientRect().width / longest.textContent.length;
     return [...document.querySelectorAll('#terminal .xterm-decoration')].map((mark) => mark.getBoundingClientRect())
       .filter((box) => box.width > 0 && box.height > 0)
       .map((box) => ({ row: Math.round((box.top - screen.top) / height), from: Math.round((box.left - screen.left) / cell), to: Math.round((box.right - screen.left) / cell) }))
       .sort((a, b) => a.row - b.row || a.from - b.from)
       .map(({ row, from, to }) => (rows[row] ? rows[row].textContent.replace(/\u00a0/g, ' ').slice(from, to) : '?')).join('');
   });
-  const marksAre = (when) => until(`the marks are on the links ${when}`, async () => (await marked()).endsWith(links.join('')), 5000)
+  const marksAre = (when) => until(`the marks are on the links ${when}`, async () => (await marked()).includes(links.join('')), 5000)
     .catch(async (error) => { throw new Error(`${error.message} ${await marked()}`); });
 
   const leave = async () => {

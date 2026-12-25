@@ -713,8 +713,9 @@ try {
     })()`);
     const SHORT = 'p[data-e2e="short"]';
     // In the columns, past the end of a short paragraph: it comes to the
-    // middle, and nothing is selected.
-    await inReview(`(() => { const r = document.querySelector('${SHORT}').getBoundingClientRect(); scrollBy(0, r.top - innerHeight * 0.85); return 1; })()`);
+    // middle, and nothing is selected. It is put high on the page: it is
+    // near the start, and with the page at its top can lie in the middle.
+    await inReview(`(() => { const r = document.querySelector('${SHORT}').getBoundingClientRect(); scrollBy(0, r.top - innerHeight * 0.15); return 1; })()`);
     await sleep(300);
     assert.ok(Math.abs(await offCentre(SHORT)) > 40, 'the paragraph is away from the middle to begin with');
     at = await pastEnd(SHORT, 60);
