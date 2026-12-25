@@ -6,7 +6,7 @@
 // picked out is looked for in all of them, and the text around it is read in the
 // order the reader sees, each tree in its place.
 
-const AROUND = 400; // characters, on either side
+const AROUND = 260; // characters, on either side: a message has no more of a line (terminal-annotations.js)
 const MOST_LOOKED = 3000; // elements, in looking for as much
 const NO_TEXT = new Set(['script', 'style', 'noscript', 'template', 'svg', 'textarea', 'select', 'button']);
 const LINE = /^(?:text|search|url|tel|email)$/; // the inputs that say what is picked out in them
@@ -53,12 +53,12 @@ const textOf = (node, shownIn, from, to) => {
   return /^(?:pre|break)/.test(whiteSpace) ? text : text.replace(/\s+/g, ' ');
 };
 
-// The text from a place in the page on, or back from it.
+// The rest of the line that a place in the page is on, from there on or back.
 function textFrom(node, offset, onward) {
   let text = '';
   let looked = 0;
   const add = (piece) => { text = onward ? text + piece : piece + text; };
-  const enough = () => text.length > AROUND * 1.5 || looked > MOST_LOOKED;
+  const enough = () => text.includes('\n') || text.length > AROUND || looked > MOST_LOOKED;
   const inOrder = (nodes) => (onward ? nodes : nodes.reverse());
   function read(one, shownIn) {
     if (one.nodeType === Node.TEXT_NODE) { add(textOf(one, shownIn)); return; }
@@ -91,26 +91,9 @@ function textFrom(node, offset, onward) {
     add(gapOf(getComputedStyle(parent).display));
     here = parent;
   }
-  return trimmed(text.replace(/[ \t]*\n\s*\n/g, '\n').replace(/\n (?=\S)/g, '\n'), onward, enough());
+  return lineOf(text, onward);
 }
-
-// No more than there is to be, from the start of a line or a word. There may be
-// more that was not read.
-function trimmed(text, onward, more = false) {
-  if (onward) {
-    const all = text.trimEnd();
-    if (!more && all.length <= AROUND) return all;
-    const cut = all.slice(0, AROUND);
-    const end = cut.lastIndexOf('\n') > AROUND / 2 ? cut.lastIndexOf('\n') : Math.max(cut.lastIndexOf(' '), AROUND / 2);
-    return `${cut.slice(0, end).trimEnd()}\n...`;
-  }
-  const all = text.trimStart();
-  if (!more && all.length <= AROUND) return all;
-  const cut = all.slice(-AROUND);
-  const line = cut.indexOf('\n');
-  const start = line !== -1 && line < AROUND / 2 ? line + 1 : Math.min(cut.indexOf(' ') + 1 || AROUND / 2, AROUND / 2);
-  return `...\n${cut.slice(start)}`;
-}
+const lineOf = (text, onward) => (onward ? text.split('\n')[0].slice(0, AROUND) : text.split('\n').pop().slice(-AROUND));
 
 // ---- what is picked out ----
 
@@ -125,7 +108,7 @@ export function picked() {
     return {
       text, ranges: [], owner: field,
       box: () => field.getBoundingClientRect(),
-      around: () => ({ before: trimmed(value.slice(0, start), false), after: trimmed(value.slice(end), true) }),
+      around: () => ({ before: lineOf(value.slice(0, start), false), after: lineOf(value.slice(end), true) }),
     };
   }
   const selection = getSelection();

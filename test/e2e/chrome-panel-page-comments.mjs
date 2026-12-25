@@ -242,14 +242,7 @@ try {
     '| Change 101 "Shorter"',
     `| ${url}`,
     '',
-    '| Before the review.',
-    '|    if (ready) {',
-    '|      return parse(token);',
-    '|    }',
-    '| DRAFT',
-    '| The first line of the draft.',
     '| This [selected]sentence[/selected] is much too long.',
-    '| Its last line.',
     '[Comment on selection]',
     'make this shorter',
     '[/Comment]',
@@ -283,7 +276,7 @@ try {
   await page.keyboard.press('Enter');
   await until('both are sent', () => heard().includes('\x1b[201~\r'));
   assert.match(heard(), /My selections and comments on a web page:\n\| Change 101 "Shorter"\n/);
-  assert.match(heard(), /\| {6}return parse\(\[selected\]token\[\/selected\]\);\n/);
+  assert.match(heard(), /\| return parse\(\[selected\]token\[\/selected\]\);\n/);
   assert.match(heard(), /\nc is a key here\n\[\/Comment\]\n\n\| A \[selected\]saved\[\/selected\] draft open for editing\.\n\[Comment on selection\]\nis it\?\n/);
   await until('none waits', async () => (await waiting()) === '' && (await marked()) === 0);
   assert.equal(await page.evaluate(() => document.activeElement.id), 'edit', 'the keyboard is where it was');
@@ -344,6 +337,17 @@ try {
   await until('both again', async () => (await waiting()) === '2 comments');
   await until('the one on this page is marked again', async () => (await marked()) === 1);
 
+  // ---- a whole line, as three clicks select it ----
+
+  await page.evaluate(() => getSelection().removeAllRanges());
+  const middle = await page.evaluate(PASSAGE);
+  await page.mouse.click(middle.left + 4, middle.top + 4, { clickCount: 3 });
+  await pressButton();
+  await boxReady();
+  await page.keyboard.type('all of it');
+  await page.mouse.click(700, 20);
+  await until('it waits too', async () => (await waiting()) === '3 comments');
+
   // ---- a page that is left, and one that lets nothing in ----
 
   await pick(PASSAGE);
@@ -351,7 +355,7 @@ try {
   await boxReady();
   await page.keyboard.type('kept');
   await page.goto(`${base}/elsewhere`);
-  await until('what was written waits', async () => (await waiting()) === '3 comments');
+  await until('what was written waits', async () => (await waiting()) === '4 comments');
   await page.goto(`${base}/closed`);
   await pick(INTRO);
   await pressButton();
@@ -363,11 +367,28 @@ try {
   await until('all are sent', () => heard().includes('\x1b[201~\r'));
   const all = heard().replace('\x1b[200~', '');
   assert.equal(all.match(/^My selections? and comments? on a web page:$/gm).length, 2, 'a page is said once');
-  for (const text of ['half of it', 'and this', 'kept', 'still']) assert.equal(all.split(`\n${text}\n`).length, 2, `${text}, once`);
+  assert.match(all, /\n\n\| \[selected\]This sentence is much too long\.\[\/selected\]\n\[Comment on selection\]\nall of it\n/);
+  for (const text of ['half of it', 'and this', 'all of it', 'kept', 'still']) assert.equal(all.split(`\n${text}\n`).length, 2, `${text}, once`);
   assert.match(all, /\| Closed off\n\| http:\/\/127\.0\.0\.1:\d+\/closed\n\n\| \[selected\]A page that lets nothing in\.?\[\/selected\]/);
   await nothing('and the box is gone');
   await sleep(400);
   assert.deepEqual(await layers(), [], 'with no button for the same words');
+
+  // ---- one opened again and sent by itself is still the page's ----
+
+  await page.goto(`${base}/elsewhere`);
+  await pick(INTRO);
+  await pressButton();
+  await boxReady();
+  await page.keyboard.type('alone');
+  await page.mouse.click(700, 200);
+  await until('it waits', async () => (await waiting()) === '1 comment');
+  fs.writeFileSync(heardFile, '');
+  await inPanel(`document.querySelector('.terminal-comment-footer-count').click()`);
+  await until('it is open in the panel', () => inPanel(`(document.querySelector('.terminal-comment-bubble textarea') || {}).value === 'alone'`));
+  await inPanel(`document.querySelector('.terminal-comment-bubble .cu-primary').click()`);
+  await until('it is sent', () => heard().includes('\x1b[201~\r'));
+  assert.match(heard(), /My selection and comment on a web page:\n\| Elsewhere\n\| http.*\n\n\| \[selected\]Another page\.?\[\/selected\]\.?\n\[Comment on selection\]\nalone\n/);
 
   assert.deepEqual(await inPanel('wrong'), []);
   assert.deepEqual(errors, [], 'no exceptions');

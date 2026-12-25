@@ -1,5 +1,4 @@
 const { selectionLabel, commentOnSelectionLabel, markSelectionsInText } = require('./comment-format');
-const { pageCommentMessage } = require('./page-comment');
 
 const DEFAULT_SELECTION_CONTEXT_LINES = 0;
 const DEFAULT_MAX_LINE_CHARS = 500;
@@ -286,11 +285,11 @@ function markerForSelectionRow(selection, row, text, label, order) {
   };
 }
 
-function addRow(rows, row, text, endRow = row) {
+function addRow(rows, row, text, endRow = row, maxChars = DEFAULT_MAX_LINE_CHARS) {
   if (!Number.isFinite(row)) return;
   if (!rows.has(row)) {
     rows.set(row, {
-      text: normalizeOutputLine(text),
+      text: normalizeOutputLine(text, maxChars),
       endRow: Number.isFinite(endRow) ? Math.max(row, endRow) : row,
     });
   }
@@ -339,8 +338,8 @@ function buildStreamModel(records) {
       }
       addComment(comment.selection.selectedEndRow, comment);
     } else if (comment.kind === 'passage') {
-      for (const line of comment.passageLines) {
-        addRow(rows, line.row, line.text, line.endRow);
+      for (const line of comment.passageLines) { // all of it is what the user picked out
+        addRow(rows, line.row, line.text, line.endRow, DEFAULT_MAX_SELECTION_SOURCE_CHARS);
       }
       const selectionMarkers = comment.passageLines
         .map((line) => ({
@@ -445,15 +444,15 @@ function formatTerminalCommentHeading(comments) {
   return `My ${pluralize(selectionCount, 'selection')} and ${commentLabel} on terminal output:`;
 }
 
-// What waits, in one message: the comments on output, and after them those on web
-// pages, which wait with them.
+// The lines of one selection, marked, for a message that says more about them.
+function selectionLines(comment) {
+  const { rows, selectionMarkersByRow } = buildStreamModel([comment]);
+  applyCommonLeadingTrim(rows, selectionMarkersByRow);
+  return [...rows.keys()].sort((a, b) => a - b).map((row) => markSelectionsInText(rows.get(row).text, selectionMarkersByRow.get(row) || []));
+}
+
 function buildTerminalCommentBatchMessage(comments) {
   const list = Array.isArray(comments) ? comments : [];
-  const onPages = list.filter((comment) => comment && comment.page);
-  if (onPages.length) {
-    const onOutput = list.filter((comment) => !(comment && comment.page));
-    return [...(onOutput.length ? [buildTerminalCommentBatchMessage(onOutput)] : []), pageCommentMessage(onPages)].join('\n\n');
-  }
   const { rows, selectionMarkersByRow, commentsByRow } = buildStreamModel(list);
   applyCommonLeadingTrim(rows, selectionMarkersByRow);
   const sortedRows = Array.from(rows.keys()).sort((a, b) => a - b);
@@ -499,5 +498,6 @@ module.exports = {
   DEFAULT_SELECTION_CONTEXT_LINES,
   buildTerminalCommentBatchMessage,
   buildTerminalCommentMessage,
+  selectionLines,
   normalizeOutputLine,
 };

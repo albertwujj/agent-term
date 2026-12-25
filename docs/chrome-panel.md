@@ -10,7 +10,7 @@ The session itself stays in AgentTerm, so keep its window open. The terminal goe
 
 ## Comment on the page
 
-Select text on the page and you can comment on it to your agent, as you do on terminal output. The agent gets your comment with the words you selected, some of the text around them, and the page's address. In a code review, that can be a line of the change, a colleague's comment, or a draft your agent saved for you. The comment goes only to your agent: nothing is posted on the site, and the site does not see what you write.
+Select text on the page and you can comment on it to your agent, as you do on terminal output. The agent gets your comment with the words you selected, the line they are in, and the page's address. In a code review, that can be a line of the change, a colleague's comment, or a draft your agent saved for you. The comment goes only to your agent: nothing is posted on the site, and the site does not see what you write.
 
 A comment you do not send at once waits with those on terminal output, and they go together. All this is there while the terminal is in the panel. With the panel closed, nothing appears on your pages.
 

@@ -8,7 +8,7 @@
 // page's text (`page`) in place of a row and a mark, here and wherever they go.
 
 const { createComposer, toPromptAction, isPasteCommentShortcut } = require('./comment-ui');
-const { buildTerminalCommentBatchMessage, buildTerminalCommentMessage } = require('./terminal-annotations');
+const { commentsMessage } = require('./page-comment');
 const { createTerminalMarks } = require('./terminal-marks');
 const { describePassage, findPassage, readBuffer } = require('./terminal-passage');
 const { getSelectionEndColumn, getSelectionEndRow, passageCommentContext, selectionCommentContext } = require('./terminal-selection');
@@ -657,7 +657,6 @@ function createTerminalComments(host) {
 
   // ---- sending ----
 
-  const messageOf = (comments) => buildTerminalCommentBatchMessage(comments);
 
   // refused(why): says so where it was sent from.
   async function submit({ toPrompt = false, refused = host.toast } = {}) {
@@ -666,7 +665,7 @@ function createTerminalComments(host) {
     // Called from the composer's Enter (which already disabled its own button) and
     // not from a footer button anymore, so there's nothing here to toggle.
     try {
-      const result = await host.send(messageOf(comments), { toPrompt });
+      const result = await host.send(commentsMessage(comments), { toPrompt });
       if (!result || !result.success) {
         refused((result && result.error) || 'Could not send comments');
         return;
@@ -858,7 +857,7 @@ function createTerminalComments(host) {
         return;
       }
       try {
-        const result = await host.send(buildTerminalCommentMessage({ ...about, comment: text }), { toPrompt });
+        const result = await host.send(commentsMessage([{ ...about, comment: text }]), { toPrompt });
         if (!result || !result.success) {
           host.toast((result && result.error) || 'Could not send comment');
           notSent();
@@ -969,7 +968,7 @@ function createTerminalComments(host) {
     reachable,
     pending,
     writeElsewhere,
-    messageOf,
+    messageOf: commentsMessage,
     say,
     give,
     accept,
