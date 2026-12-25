@@ -105,7 +105,7 @@ try {
   await panel.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
   await panel.mouse.down();
   await panel.waitForTimeout(250);
-  await panel.mouse.up();
+  await panel.mouse.up().catch(() => {}); // the click closes the panel, which may be before this is answered
   await closed;
   for (let i = 0; ; i += 1) { // Chrome is loading it again
     try { panel = await open(); break; } catch (error) { if (i > 15) throw error; await new Promise((r) => setTimeout(r, 300)); }
