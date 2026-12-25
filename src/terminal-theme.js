@@ -37,4 +37,11 @@ const TERMINAL_THEME = {
   brightWhite: '#f2f2f2',
 };
 
-module.exports = { TERMINAL_FONT, TERMINAL_THEME };
+// Beside a light page the terminal is light: its surface turned over, by a
+// filter, so every colour a CLI names keeps its hue and trades light for dark,
+// the ones it gives as numbers too. The wash goes over that, multiplied, and
+// brings the neutral near-white to a cool one, a step under the page.
+const TURNED = 'invert(1) hue-rotate(180deg) brightness(1.03)';
+const TURNED_WASH = '#f4f8fe';
+
+module.exports = { TERMINAL_FONT, TERMINAL_THEME, TURNED, TURNED_WASH };

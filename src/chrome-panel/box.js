@@ -10,6 +10,13 @@ const refusal = document.createElement('div'); // why it was not sent
 refusal.id = 'refusal';
 refusal.setAttribute('role', 'alert');
 
+let composer = null;
+let dark = true; // as the panel is (theme.js)
+function look() {
+  document.documentElement.classList.toggle('light', !dark);
+  if (composer) composer.root.classList.toggle('cu-dark', dark);
+}
+
 function open(others) {
   const send = (toPrompt) => {
     if (!others && !composer.textarea.value.trim()) return;
@@ -18,7 +25,7 @@ function open(others) {
     port.postMessage({ type: 'send', toPrompt });
   };
   const composer = createComposer({
-    theme: 'dark',
+    theme: dark ? 'dark' : 'light',
     placeholder: 'Comment...',
     rows: 3,
     onCancel: () => port.postMessage({ type: 'drop' }),
@@ -35,8 +42,8 @@ function open(others) {
   return composer;
 }
 
-let composer = null;
-port.onMessage.addListener(({ type, others, why }) => {
+port.onMessage.addListener(({ type, others, why, ...now }) => {
+  if (type === 'open' || type === 'look') { dark = now.dark; look(); }
   if (type === 'open' && !composer) composer = open(others);
   else if (type === 'unsent' && composer) {
     composer.primaryButton.disabled = false;

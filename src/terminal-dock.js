@@ -25,8 +25,7 @@
 // none of the terminal's own layers.
 //
 // Beside a page the terminal is light, as the page is: its surface is the
-// terminal's own, turned over (a filter, so every colour a CLI names keeps
-// its hue and trades light for dark, the ones it gives as numbers too). A
+// terminal's own, turned over (TURNED in src/terminal-theme.js). A
 // dark terminal either side of a white page is the hardest edge a screen
 // can show, twice.
 //
@@ -64,6 +63,7 @@
 // each get what they hold.
 
 const { paletteOf, rowsHtml } = require('./terminal-rows');
+const { TURNED, TURNED_WASH } = require('./terminal-theme');
 
 const STYLE_ID = 'at-terminal-dock-style';
 // A measure prose reads at; a CLI's tables and diffs still fit most of it.
@@ -163,8 +163,8 @@ function ensureStyles() {
       --at-under: calc(${FRAME_UNDER}px + var(--at-cell-h, 19px));
       /* What turns the terminal's surface over, and the grey it is in
          while the sides are quiet (below). */
-      --at-turn: invert(1) hue-rotate(180deg) brightness(1.03) grayscale(0);
-      --at-turn-quiet: invert(1) hue-rotate(180deg) brightness(1.03) grayscale(1);
+      --at-turn: ${TURNED} grayscale(0);
+      --at-turn-quiet: ${TURNED} grayscale(1);
     }
     .at-terminal-side.left { --at-under: calc(${FRAME_UNDER}px + ${LEFT_SHORT + 1} * var(--at-cell-h, 19px)); }
     /* Under a table or the column: the one side, across the view's whole
@@ -254,7 +254,7 @@ function ensureStyles() {
     .at-terminal-side .at-terminal-strip { color: #a3aab6; }
     .at-terminal-side .at-terminal-strip-name { color: #9aa1ad; }
     .at-terminal-side.awake .at-terminal-body { filter: var(--at-turn); transition-duration: ${QUIET_IN_MS}ms; }
-    .at-terminal-side.awake::after { background: #f4f8fe; transition-duration: ${QUIET_IN_MS}ms; }
+    .at-terminal-side.awake::after { background: ${TURNED_WASH}; transition-duration: ${QUIET_IN_MS}ms; }
     .at-terminal-side.awake .at-terminal-body > *, .at-terminal-side.awake > .at-terminal-carry {
       opacity: 1; transition-duration: ${QUIET_IN_MS}ms;
     }
@@ -267,7 +267,7 @@ function ensureStyles() {
        that came and went at a different pace than the ink would show the
        old rows bright for the length of the fade. */
     .at-terminal-side.lit:not(.awake) .at-terminal-body { filter: var(--at-turn); transition: none; }
-    .at-terminal-side.lit:not(.awake)::after { background: #f4f8fe; transition: none; }
+    .at-terminal-side.lit:not(.awake)::after { background: ${TURNED_WASH}; transition: none; }
     .at-terminal-side.lit:not(.awake) .at-terminal-body > * { opacity: 1; transition: none; }
     .at-terminal-side.unlit, .at-terminal-side.unlit *, .at-terminal-side.unlit::after { transition: none !important; }
     .at-terminal-veil {

@@ -12,7 +12,7 @@ const NO_TEXT = new Set(['script', 'style', 'noscript', 'template', 'svg', 'text
 const LINE = /^(?:text|search|url|tel|email)$/; // the inputs that say what is picked out in them
 
 // Chrome refuses to look into an icon's elements.
-const treeIn = (element) => (element instanceof HTMLElement ? chrome.dom.openOrClosedShadowRoot(element) : null);
+export const treeIn = (element) => (element instanceof HTMLElement ? chrome.dom.openOrClosedShadowRoot(element) : null);
 
 function* treesIn(root) {
   for (const element of root.querySelectorAll('*')) {

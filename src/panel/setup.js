@@ -19,7 +19,7 @@ const { writeFileAtomicSync } = require('../atomic-file');
 
 const HOST_NAME = 'com.agentterm.panel';
 const WRITTEN_FILES = ['manifest.json', 'panel.html', 'background.js', 'typing.js', 'box.html'];
-const BUILT_FILES = ['panel.js', 'panel.css', 'page.js', 'box.js'];
+const BUILT_FILES = ['panel.js', 'panel.css', 'page.js', 'box.js', 'ground.js'];
 const ICONS = ['16.png', '32.png', '48.png', '128.png'];
 
 // Chrome's own rule: the first half of the key's SHA-256, its hex digits
@@ -75,7 +75,7 @@ function setUpPanel({
   const helper = fs.readFileSync(path.join(built, 'host.js'), 'utf8');
   const manifest = JSON.parse(files['manifest.json']);
   const icons = ICONS.map((name) => [name, fs.readFileSync(path.join(written, 'icons', name))]);
-  const page = buildOf([files['panel.html'], files['panel.js'], files['panel.css'], files['page.js'], files['box.html'], files['box.js'], helper]);
+  const page = buildOf([files['panel.html'], files['panel.js'], files['panel.css'], files['page.js'], files['box.html'], files['box.js'], files['ground.js'], helper]);
   manifest.version_name = `${manifest.version} (${buildOf([files['manifest.json'], files['background.js'], files['typing.js'], ...icons.map(([, image]) => image)])})`;
   files['manifest.json'] = JSON.stringify(manifest, null, 2) + '\n';
   files['panel.html'] = files['panel.html'].replace('<meta name="build" content="">', `<meta name="build" content="${page}">`);
@@ -85,7 +85,7 @@ function setUpPanel({
   fs.mkdirSync(path.join(extension, 'icons'), { recursive: true });
   for (const [name, image] of icons) put(path.join(extension, 'icons', name), image);
   // The page last: a panel that finds it changed loads the rest again with it.
-  for (const name of ['background.js', 'typing.js', 'page.js', 'box.js', 'box.html', 'manifest.json', 'panel.css', 'panel.js', 'panel.html']) put(path.join(extension, name), files[name]);
+  for (const name of ['background.js', 'typing.js', 'page.js', 'box.js', 'ground.js', 'box.html', 'manifest.json', 'panel.css', 'panel.js', 'panel.html']) put(path.join(extension, name), files[name]);
   const command = path.join(dir, platform === 'win32' ? 'host.bat' : 'host.sh');
   put(command, launcher({ platform, electron, script }), 0o755);
 

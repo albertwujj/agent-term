@@ -9,11 +9,12 @@
 // that is not of its page is another panel's.
 //
 // left(tab): the box in that tab is gone. used(): the user is at it. sent(url):
-// a comment on that page went to the CLI.
+// a comment on that page went to the CLI. dark: how the panel looks at first,
+// which the button and the box go by, and lookIs(dark) says of a change.
 
 const LEAST = { width: 240, height: 160 }; // a frame of the page with less has no room for the box
 
-export function createPageComments({ comments, isLive, used, sent, left }) {
+export function createPageComments({ comments, dark, isLive, used, sent, left }) {
   const pages = new Map(); // the documents that have a button, by Chrome's id: { tabId, tell, end }
   const looking = new Map(); // by tab, the last look into it
   let open = null; // the box: { key, page, url, comment, port }
@@ -46,6 +47,7 @@ export function createPageComments({ comments, isLive, used, sent, left }) {
       if (pages.get(documentId) === page) pages.delete(documentId);
       if (open && open.page === page) open.comment.leave(); // what was written waits
     });
+    page.tell({ type: 'look', dark });
     page.tell({ type: 'marks', keys: JSON.parse(told) });
   }
 
@@ -82,7 +84,7 @@ export function createPageComments({ comments, isLive, used, sent, left }) {
       }
     });
     port.onDisconnect.addListener(() => { if (open === box) box.comment.leave(); }); // the page took it away
-    port.postMessage({ type: 'open', others: box.comment.others });
+    port.postMessage({ type: 'open', others: box.comment.others, dark });
   });
 
   return {
@@ -100,6 +102,11 @@ export function createPageComments({ comments, isLive, used, sent, left }) {
       if (keys === told) return;
       told = keys;
       for (const { tell } of pages.values()) tell({ type: 'marks', keys: JSON.parse(keys) });
+    },
+    lookIs(now) {
+      dark = now;
+      for (const { tell } of pages.values()) tell({ type: 'look', dark });
+      if (open && open.port) open.port.postMessage({ type: 'look', dark });
     },
     isWriting: (tabId) => !!open && open.page.tabId === tabId,
     // The terminal is gone from here.

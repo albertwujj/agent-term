@@ -46,10 +46,11 @@ test('removes all stale artifacts before rebuilding every runtime bundle', () =>
     path.join(distDir, 'chrome-panel', 'panel.js'),
     path.join(distDir, 'chrome-panel', 'page.js'),
     path.join(distDir, 'chrome-panel', 'box.js'),
+    path.join(distDir, 'chrome-panel', 'ground.js'),
     path.join(distDir, 'chrome-panel', 'host.js'),
   ]);
   assert.deepStrictEqual(events.map((event) => event[0]), [
-    'mkdir', ...Array(7).fill('remove'), ...Array(7).fill('build'),
+    'mkdir', ...Array(8).fill('remove'), ...Array(8).fill('build'),
   ]);
 
   const builds = events.filter((event) => event[0] === 'build').map((event) => event[1]);

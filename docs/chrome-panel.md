@@ -38,6 +38,6 @@ Chrome lets only you open a side panel, so you press that key once in each Chrom
 
 The extension updates along with AgentTerm. It can see the addresses of your open tabs, which is how it finds a page you already have open.
 
-Adding it gives it access to read and change every site you visit, and Chrome does not ask you about that. It uses the access to let you comment on a page, and to refresh one your agent changed, after a check that you are not in the middle of writing there. What you write in the page stays in it. If you turn the access off under the extension's **Details** in Chrome, everything else in the panel works; you cannot comment on pages then, and you refresh them yourself.
+Adding it gives it access to read and change every site you visit, and Chrome does not ask you about that. It uses the access to let you comment on a page, to refresh one your agent changed, after a check that you are not in the middle of writing there, and to see whether a page is light or dark, which the panel then matches. What you write in the page stays in it. If you turn the access off under the extension's **Details** in Chrome, everything else in the panel works; you cannot comment on pages then, and you refresh them yourself.
 
 To leave Chrome alone altogether, add `"chromePanel": false` to `~/.agent-term/config.json`. On Windows that file is in your WSL home.

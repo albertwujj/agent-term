@@ -27,6 +27,7 @@ import { createPageComments } from './page-comments';
 import { createRefresh } from './refresh';
 import { createRow } from './row';
 import { createSurface } from './surface';
+import { createTheme } from './theme';
 
 const HOST = 'com.agentterm.panel';
 const FONT_SIZE = 13; // some forty columns in the narrowest panel Chrome allows
@@ -49,10 +50,11 @@ const terminal = new Terminal({
   fontSize: FONT_SIZE,
   fontFamily: TERMINAL_FONT,
   scrollback: 10000,
+  overviewRuler: { width: 10 }, // the scrollbar, square and unlike Chrome's own beside it, with a tick for a comment that waits
   allowProposedApi: true,
   // surface.js opens links. This is for a program that has the mouse.
   linkHandler: { activate: (event, url) => { if (event.button === 0) pressLink(url); } },
-  theme: TERMINAL_THEME,
+  theme: { ...TERMINAL_THEME, overviewRulerBorder: 'rgba(0, 0, 0, 0)' }, // no rule beside it: the panel's edge is there
 });
 const fit = new FitAddon();
 terminal.loadAddon(fit);
@@ -213,6 +215,7 @@ let besideTold = ''; // the page and session last said to go together
 const declined = new Set(); // pages whose offer was closed
 const tabSessions = new Map(); // by tab, the session ({ id, session }) at each page it was on, the last one last
 const whose = createRow(byId('whose'));
+const theme = createTheme({ changed: (dark) => pageComments.lookIs(dark) });
 
 const keyOf = (url) => (pageOf(url) || {}).key || null;
 function withTab(tab, win, key = keyOf(inFront.url)) {
@@ -234,6 +237,7 @@ function askWhose() {
   clearTimeout(following);
   if (keyOf(inFront.url)) following = setTimeout(() => send({ type: 'list', why: 'follow', url: inFront.url }), FOLLOW_MS);
 }
+const lookAtPage = (tab) => { theme.look(tab); pageComments.look(tab); };
 async function follow() {
   const was = inFront;
   inFront = await tabInFront();
@@ -241,7 +245,7 @@ async function follow() {
   besideTold = '';
   whose.hide();
   askWhose();
-  pageComments.look(inFront.tab);
+  lookAtPage(inFront.tab);
 }
 function showWhose(windows, url) {
   const key = keyOf(url);
@@ -285,9 +289,9 @@ chrome.windows.getCurrent().then(({ id: mine }) => {
   chrome.tabs.onUpdated.addListener((id, { url, status }, tab) => {
     if (!tab.active || tab.windowId !== mine) return;
     if (url) follow();
-    if (status) pageComments.look(id); // it loads, or has
+    if (status) lookAtPage(id); // it loads, or has
   });
-  chrome.permissions.onAdded.addListener(() => pageComments.look(inFront.tab));
+  chrome.permissions.onAdded.addListener(() => lookAtPage(inFront.tab));
   // Of several Chrome windows with a panel, a link goes to the one used last.
   chrome.windows.onFocusChanged.addListener((id) => {
     if (id !== mine) return;
@@ -763,9 +767,10 @@ const surface = createSurface({
 });
 const pageComments = createPageComments({
   comments: surface.comments,
+  dark: theme.isDark(),
   isLive: () => live,
   used,
   sent: (url) => beside(true, url),
   left: (tab) => refresh.left(tab),
 });
-tabInFront().then((now) => { inFront = now; }, () => {}).then(list);
+tabInFront().then((now) => { inFront = now; theme.look(now.tab); }, () => {}).then(list);

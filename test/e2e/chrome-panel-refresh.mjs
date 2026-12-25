@@ -110,6 +110,7 @@ try {
     win.show = () => {};
     win.focus = () => {};
     electron.focus = () => {};
+    win.setSize(1200, 700); // no taller than the panel, on any screen: in a lower panel the text moves
   });
   await sleep(1200);
   await page.keyboard.press('Escape');

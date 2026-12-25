@@ -56,6 +56,14 @@ While the terminal is in the panel, the page in front has a button by the text t
 
 Google Docs draws its text, and Chrome's PDF viewer and its own pages let no extension in, so there is no button there.
 
+## Light or dark
+
+The panel is light beside a light page and dark beside a dark one. A script in the page in front (`src/chrome-panel/ground.js`) reads the ground under 49 points of what the page shows, and tells the panel which it is, again when the page or the system switches. What a page declares would not do: Gerrit's `color-scheme` is the same in both of its themes. A page has its say a moment after it loaded, since one that builds itself can be white until then, and the panel stays as it was meanwhile. Tried on 2026-12-24 with twelve public sites, in Chrome's light and dark setting: right for all of them.
+
+A page Chrome lets no extension into goes by Chrome's own setting, as does every page while the access is taken away.
+
+The panel has one set of colours, the dark ones, and is turned over as a whole by a filter (`theme.js`), with the values the terminal has beside a document. So whatever is added to it, the window's own parts too, needs no light colours. The button and the box on the page are not in the panel, and have both looks.
+
 ## How it works
 
 `src/panel/` is AgentTerm's side and `src/chrome-panel/` the extension. Chrome starts a helper (`host.js`, native messaging) for each open panel, which connects to the local sockets (`server.js`) of the windows whose terminals the panel has. The window's own terminal goes on reading all the output, on the panel's grid, and the panel is a copy of it fed the same output (`page.js`). A click on the session's name at the panel's top (**Give back**, under the pointer) returns the terminal and brings its window forward. When the panel closes or Chrome quits, the helper ends, and the window has its terminal back where it is, without coming forward.
@@ -72,4 +80,4 @@ What stands in front of the terminal between sessions is the window's own code t
 
 A serialized terminal has no link addresses, so they go with the copy (`links.js`). Neither system lets an app put itself in front of the one in use. On macOS the helper brings Chrome forward; on Windows AgentTerm, in front at the click, lets Chrome come forward, and takes the front back at **Give back** (`win-foreground.js`).
 
-`test/e2e/chrome-panel.mjs`, `chrome-panel-links.mjs`, `chrome-panel-refresh.mjs`, `chrome-panel-text.mjs`, `chrome-panel-comments.mjs`, `chrome-panel-page-comments.mjs` and `chrome-panel-picker.mjs` run the app, the helper and the extension with the installed Chrome, on a profile of its own. They run without windows, so Chrome coming to the front is not covered, and they open the panel's page as a tab, but for three that use Chrome's real side panel: `chrome-panel-surface.mjs`, taller than the terminal, `chrome-panel-follow.mjs`, over several tabs and with two windows, and `chrome-panel-page-comments.mjs`. None of them covers Windows; what it still has to show is in [stable-pending.md](stable-pending.md).
+`test/e2e/chrome-panel.mjs`, `chrome-panel-links.mjs`, `chrome-panel-refresh.mjs`, `chrome-panel-text.mjs`, `chrome-panel-comments.mjs`, `chrome-panel-page-comments.mjs` and `chrome-panel-picker.mjs` run the app, the helper and the extension with the installed Chrome, on a profile of its own. They run without windows, so Chrome coming to the front is not covered, and they open the panel's page as a tab, but for four that use Chrome's real side panel: `chrome-panel-surface.mjs`, taller than the terminal, `chrome-panel-follow.mjs`, over several tabs and with two windows, `chrome-panel-page-comments.mjs`, and `chrome-panel-theme.mjs`. None of them covers Windows; what it still has to show is in [stable-pending.md](stable-pending.md).

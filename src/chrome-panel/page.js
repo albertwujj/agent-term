@@ -25,12 +25,19 @@ const STYLE = `
   #grip::before { content: ''; width: 26px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.22); }
   #grip:hover::before { background: rgba(255, 255, 255, 0.42); }
   iframe { display: block; width: 100%; height: 100px; border: 0; }
+  .light button { background: #ffffff; color: #1f2328; border-color: rgba(9, 105, 218, 0.5); box-shadow: 0 4px 14px rgba(15, 23, 42, 0.18); }
+  .light button:hover { background: #eef1f4; }
+  .light small { color: #59636e; }
+  .light #box { background: #ffffff; border-color: rgba(15, 23, 42, 0.18); box-shadow: 0 12px 32px rgba(15, 23, 42, 0.24); }
+  .light #grip::before { background: rgba(15, 23, 42, 0.22); }
+  .light #grip:hover::before { background: rgba(15, 23, 42, 0.42); }
 `;
 
 // By the comment's key, where it is on, for as long as the page is. The one put
 // here before this, when the terminal was here last, ends and hands them on.
 const passages = globalThis.agentTermPage ? globalThis.agentTermPage() : new Map();
 let port = null; // to the panel
+let dark = true; // as it is (theme.js)
 
 const sheetOf = (text) => { const sheet = new CSSStyleSheet(); sheet.replaceSync(text); return sheet; };
 const markStyle = sheetOf(`::highlight(${MARK}) { background-color: rgba(250, 204, 21, 0.4); }`);
@@ -42,12 +49,17 @@ function over(owner, content) {
   host.style.cssText = 'all: initial !important; position: fixed !important; inset: auto !important; margin: 0 !important;';
   const tree = host.attachShadow({ mode: 'closed' });
   tree.adoptedStyleSheets = [sheetOf(STYLE)];
-  tree.append(content);
+  const inside = document.createElement('div');
+  const look = () => { inside.className = dark ? '' : 'light'; };
+  look();
+  inside.append(content);
+  tree.append(inside);
   for (const type of ['mousedown', 'mouseup', 'click', 'dblclick', 'pointerdown', 'pointerup']) tree.addEventListener(type, (event) => event.stopPropagation());
   (dialogOf(owner) || document.documentElement).append(host);
   host.showPopover();
   return {
     host,
+    look,
     // Under the passage's end, or over it where the window ends before that.
     put(at, { gap, from }) {
       const { width, height } = host.getBoundingClientRect();
@@ -214,8 +226,12 @@ function start(to) {
   port = to;
   for (const [type, listener] of listeners) addEventListener(type, listener, { capture: true, passive: type === 'scroll' });
   to.onDisconnect.addListener(() => { if (port === to) stop(); });
-  to.onMessage.addListener(({ type, key, keys, height }) => {
+  to.onMessage.addListener(({ type, key, keys, height, ...now }) => {
     if (type === 'marks') mark(keys);
+    else if (type === 'look') {
+      dark = now.dark;
+      for (const layer of [button, box && box.layer]) if (layer) layer.look();
+    }
     else if (type === 'open') { if (asked && asked.key === key) openBox(asked); asked = null; }
     else if (!box || box.key !== key) return;
     else if (type === 'close') closeBox();
