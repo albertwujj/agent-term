@@ -86,9 +86,9 @@ You can comment wherever you see terminal output, even [with a document open in 
 
 ### Your terminal follows you into Chrome
 
-With the [AgentTerm side panel](docs/chrome-panel.md) open in Chrome, click a pull request link in your terminal. The same session moves beside the pull request in the browser where you’re already signed in.
+Install the [AgentTerm extension](docs/chrome-panel.md) in Chrome and open its side panel. When you click a pull request link in your terminal, the pull request opens in a tab and your terminal moves into the panel.
 
-Select a reviewer’s question and ask your agent, “Do we have a test for this?” Your agent gets the quote and a link to the page. Nothing is posted to the pull request.
+Select a reviewer’s question and ask your agent, “Do we have a test for this?” AgentTerm includes the quote, the surrounding text and the page URL so your agent knows what “this” refers to.
 
 <a href="docs/assets/chrome-pull-request-6917ebb5e00b.png"><img src="docs/assets/chrome-pull-request-6917ebb5e00b.png" width="984" alt="A sample pull request in Chrome. A reviewer asks whether reconnecting resets the request count. The selected question has a private prompt to check for a test, with the ongoing AgentTerm session alongside."></a>
 
@@ -106,7 +106,7 @@ Working on two pull requests in different sessions? Switch tabs and the panel br
 
 ### Review changes with context
 
-Ask your agent for a [curated review](docs/review.md) with `@produce-review.md`. The agent selects the changes that need your attention, explains them beside the code and flags decisions for you to confirm. You can ask for the full diff at any time.
+After your agent changes the code, send `@produce-review.md` to see a [curated review](docs/review.md) of its work in the same AgentTerm window. The agent selects the changes that need your attention, explains them beside the code and flags decisions for you to confirm. You can ask for the full diff at any time.
 
 Comment on a line of code or the agent’s explanation, then check the fix in place. You can keep the terminal beside the review, as in the [spec example](#combined-view).
 
