@@ -100,6 +100,14 @@ async function main() {
       spacers: document.querySelectorAll('.md-runbook-notice-spacer').length,
     };
   });
+  // A Send while the choices are up puts its own in their place, as soon as it
+  // has looked for the guide, which takes longer on some machines.
+  const askedAgain = async (again) => {
+    await page.evaluate(() => { document.querySelector('.md-runbook-notice').dataset.before = ''; });
+    await again();
+    await waitFor(() => page.evaluate(() => !!document.querySelector('.md-runbook-notice:not([data-before])')));
+    return notice();
+  };
   const press = (label) => page.locator('.md-runbook-notice .cu-btn', { hasText: label }).click();
   const word = (needle) => page.evaluate((needle) => {
     for (const pane of document.querySelectorAll('.md-spread-pane')) {
@@ -172,9 +180,7 @@ async function main() {
     check('the choices are offered', !!n && JSON.stringify(n.buttons) === CHOICES, n);
     check('under the comment, where they can be seen', !!n && n.seen && n.about && n.pages && /md-queued-comment-mark/.test(n.under), n);
     check('nothing is sent yet', pointers() === 0);
-    await chord();
-    await sleep(400);
-    n = await notice();
+    n = await askedAgain(chord);
     check('a second Send asks once', !!n && n.count === 1 && n.spacers <= 1, n);
     await press('Cancel');
     await sleep(200);
@@ -210,8 +216,7 @@ async function main() {
     await press('Ask the agent to clone it into ai/');
     const waits = () => page.evaluate(() => { const all = [...document.querySelectorAll('.md-runbook-notice')]; return all.length === 1 && /^Waiting for the agent to clone it\./.test(all[0].textContent); });
     check('the clone is asked for, and the send waits', !!(await waitFor(waits)) && !!(await waitFor(() => clones() === 1)), clones());
-    await send.click();
-    await sleep(500);
+    await askedAgain(() => send.click());
     check('a Send meanwhile goes on waiting, and does not ask again', await waits() && clones() === 1 && pointers() === 0, { clones: clones(), pointers: pointers() });
     const runbook = path.join(proj, 'ai', 'agent-threads', 'md', 'user-intent.md');
     fs.mkdirSync(path.dirname(runbook), { recursive: true });
