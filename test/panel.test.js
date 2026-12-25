@@ -2,7 +2,7 @@
 // terminal, and the old copy a change of width leaves.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 const fs = require('fs');
 const net = require('net');
 const os = require('os');
@@ -191,6 +191,25 @@ test('what stands in front of the terminal goes with it, and what happens there'
   await until(() => events.length === 9);
   assert.deepEqual(events.slice(7), [['return', 'closed'], ['missed', 'show-picker', 2]]);
 }));
+
+test('a start takes away what windows that crashed left, and nothing of those that run', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atp-'));
+  const gone = spawnSync(process.execPath, ['-e', '']).pid;
+  fs.mkdirSync(path.join(dir, 'windows'));
+  for (const pid of [gone, process.ppid]) {
+    fs.writeFileSync(path.join(dir, 'windows', `${pid}.json`), '{}');
+    fs.writeFileSync(path.join(dir, `${pid}.sock`), '');
+  }
+  const server = createPanelServer({ dir, describe: () => ({}), onTake() {}, onInput() {}, onComment() {}, onReturn() {} });
+  try {
+    await server.listen();
+    assert.deepEqual(fs.readdirSync(path.join(dir, 'windows')).sort(), [`${process.pid}.json`, `${process.ppid}.json`].sort());
+    assert.ok(!fs.existsSync(path.join(dir, `${gone}.sock`)) && fs.existsSync(path.join(dir, `${process.ppid}.sock`)));
+  } finally {
+    server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test('a link goes to the panel that had the terminal, or else to the one used last', () => withServer(async ({ server, events, join, until }) => {
   assert.equal(await server.open('https://example.com/none'), false, 'no panel');

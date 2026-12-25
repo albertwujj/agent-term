@@ -3,10 +3,12 @@
 // page is loaded by itself. A newer manifest or background script is asked for,
 // since loading it closes the panel.
 //
-// No window of the app is needed: the folder is written as a start writes it.
+// No window of the app is needed: the folder is written as a start writes it, and
+// the one window that crashes is its panel server in a process of its own.
 // Run after npm run build: node test/e2e/chrome-panel-update.mjs
 
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -33,6 +35,7 @@ const start = () => setUpPanel({
 });
 
 let context;
+let crashing;
 try {
   const { extension } = start();
   context = await chromium.launchPersistentContext(profile, {
@@ -72,6 +75,19 @@ try {
   assert.notEqual(await build(panel), first.build);
   assert.equal(await version(panel), first.version, 'the extension itself is as it was');
 
+  // A window that has its terminal here crashes, and leaves its file behind.
+  crashing = spawn(process.execPath, ['-e', `
+    const server = require(${JSON.stringify(path.join(repo, 'src/panel/server.js'))}).createPanelServer({
+      dir: ${JSON.stringify(path.join(tmp, 'panel'))},
+      describe: () => ({ title: 'crashes', cwd: '/a', cli: '' }), onInput() {}, onReturn() {},
+      onTake({ id, cols }) { server.copy({ id, cols, rows: 20, after: 0, data: 'its terminal', links: [], comments: [] }); },
+    });
+    server.listen();
+  `], { stdio: 'inherit' });
+  await panel.waitForFunction(() => document.querySelector('.xterm-rows').textContent.includes('its terminal'), null, { timeout: 8000 });
+  crashing.kill('SIGKILL');
+  await panel.waitForSelector('text=No AgentTerm window is open.');
+
   // Newer code in the background script, and a permission more in the manifest.
   fs.appendFileSync(path.join(code, 'src/chrome-panel/background.js'), '\n// newer\n');
   const manifestFile = path.join(code, 'src/chrome-panel/manifest.json');
@@ -80,9 +96,16 @@ try {
   fs.writeFileSync(manifestFile, JSON.stringify(manifest));
   start();
   const closed = panel.waitForEvent('close', { timeout: 15_000 });
-  await panel.waitForSelector('text=Load it', { timeout: 8000 });
+  const load = await panel.waitForSelector('button:has-text("Load it")', { timeout: 8000 });
   if (process.env.AGENT_TERM_SHOTS) await panel.screenshot({ path: path.join(process.env.AGENT_TERM_SHOTS, 'panel-update.png') });
-  await panel.click('text=Load it');
+  // As slow as a hand: the button under the press is the one under the release.
+  await panel.waitForTimeout(600);
+  assert.ok(await load.evaluate((button) => button.isConnected), 'the button stays');
+  const at = await load.boundingBox();
+  await panel.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await panel.mouse.down();
+  await panel.waitForTimeout(250);
+  await panel.mouse.up();
   await closed;
   for (let i = 0; ; i += 1) { // Chrome is loading it again
     try { panel = await open(); break; } catch (error) { if (i > 15) throw error; await new Promise((r) => setTimeout(r, 300)); }
@@ -93,5 +116,6 @@ try {
   console.log(`PASS chrome panel update: page ${first.build} -> ${await build(panel)}, extension ${first.version} -> ${await version(panel)}`);
 } finally {
   if (context) await context.close().catch(() => {});
+  if (crashing) crashing.kill('SIGKILL');
   fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
 }

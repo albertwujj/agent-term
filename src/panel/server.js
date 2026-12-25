@@ -162,8 +162,22 @@ function createPanelServer({
   });
   server.on('error', (err) => log(`[panel] socket failed: ${err && err.message}`));
 
+  // What windows that crashed left behind, which every panel would go on trying.
+  function sweep() {
+    for (const name of fs.readdirSync(windowsDir)) {
+      const other = Number((name.match(/^(\d+)\.json$/) || [])[1]);
+      if (!other) continue;
+      try { process.kill(other, 0); } catch ({ code }) {
+        if (code !== 'ESRCH') continue; // it runs, and is not ours to ask
+        fs.rmSync(path.join(windowsDir, name), { force: true });
+        fs.rmSync(path.join(dir, `${other}.sock`), { force: true });
+      }
+    }
+  }
+
   function listen() {
     fs.mkdirSync(windowsDir, { recursive: true, mode: 0o700 });
+    try { sweep(); } catch (err) { log(`[panel] files left behind: ${err.message}`); }
     if (platform !== 'win32') {
       fs.chmodSync(dir, 0o700);
       fs.rmSync(address, { force: true }); // left by a process that had this pid and crashed

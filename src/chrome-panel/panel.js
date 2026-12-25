@@ -609,6 +609,7 @@ function heard(message) {
       press(el, 'Another terminal', '', list);
     });
   } else if (message.type === 'gone') {
+    shown = null; // one that crashed is said to be gone at each list, which must not ask for the next
     list();
   }
 }
