@@ -92,7 +92,7 @@ Select a reviewer’s question and ask your agent, “Do we have a test for this
 
 <a href="docs/assets/chrome-pull-request-6917ebb5e00b.png"><img src="docs/assets/chrome-pull-request-6917ebb5e00b.png" width="984" alt="A sample pull request in Chrome. A reviewer asks whether reconnecting resets the request count. The selected question has a private prompt to check for a test, with the ongoing AgentTerm session alongside."></a>
 
-Working on two pull requests in different sessions? Switch tabs and the panel brings back the conversation for each one.
+*When you click **Send**, your message goes to your agent. Nothing is posted to the pull request.*
 
 [Set up the optional Chrome extension and check its permissions](docs/chrome-panel.md#add-the-extension-to-chrome)
 
