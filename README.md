@@ -14,7 +14,7 @@ Open a design spec and it comes to your terminal. Open a pull request and your t
 
 Each active session has its own window and a Dock tile or taskbar button for quick switching. The built-in picker lets you return to a background session or resume one you’ve stopped.
 
-[Quick start](#quick-start) · [Sessions](#find-a-session-by-prompt-or-title) · [Terminal comments](#comment-on-terminal-output) · [Chrome](#your-terminal-follows-you-into-chrome) · [Code reviews](#review-changes-with-context) · [47-second demo](#demo)
+[Quick start](#quick-start) · [Sessions](#find-a-session-by-prompt-or-title) · [Terminal comments](#comment-on-terminal-output) · [Chrome](#your-terminal-follows-you-into-chrome) · [Code reviews](#review-your-agents-changes) · [47-second demo](#demo)
 
 <a name="combined-view"></a>
 
@@ -104,7 +104,9 @@ Working on two pull requests in different sessions? Switch tabs and the panel br
 
 [How to get a draft ready for review](docs/plan.md) · [Why the document and terminal share a window](https://yunxin.github.io/rethink-terminal/files-in-terminal/)
 
-### Review changes with context
+<a name="review-changes-with-context"></a>
+
+### Review your agent’s changes
 
 After your agent changes the code, send `@produce-review.md` to see a [curated review](docs/review.md) of its work in the same AgentTerm window. The agent selects the changes that need your attention, explains them beside the code and flags decisions for you to confirm. You can ask for the full diff at any time.
 
