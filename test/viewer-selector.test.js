@@ -84,7 +84,7 @@ await test('filter matches any part of the key and highlights it', () => {
 
 await test('space is AND: "read .md" narrows to README.md', () => {
   const selector = createViewerSelector({
-    entries: [...ENTRIES, { kind: 'md', key: '/Users/yunxin/agent-term/README.md' }],
+    entries: [...ENTRIES, { kind: 'md', key: '/Users/developer/agent-term/README.md' }],
     onPick: () => {},
   });
   const el = document.querySelector('.at-vsel-input');
@@ -93,7 +93,7 @@ await test('space is AND: "read .md" narrows to README.md', () => {
 
   assert.deepStrictEqual(
     selector._state().visibleRows.map(e => e.key),
-    ['/Users/yunxin/agent-term/README.md']
+    ['/Users/developer/agent-term/README.md']
   );
 
   selector.destroy();

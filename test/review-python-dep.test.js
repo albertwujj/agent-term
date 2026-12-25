@@ -1,10 +1,10 @@
 // A review that cannot render for want of markdown-it-py offers to have the
 // agent install it, and opens once the import works.
 //
-// The prompt asks for the setup guide's own step for reviews (docs/setup.md,
-// "Install the terminal") and the import review.py makes, for the exact
+// The prompt asks for the package of the import review.py makes, for the exact
 // interpreter main found; if they drift, the agent installs something the
-// renderer never imports. The offer (review-dep-offer.js) is driven here in a
+// renderer never imports. (That the setup guide names it too is
+// test/docs.test.js.) The offer (review-dep-offer.js) is driven here in a
 // DOM: the ask, the wait, the open, and the ways out.
 
 const assert = require('assert');
@@ -66,14 +66,7 @@ function harness({ install = { ok: true }, installedAfter = Infinity, canOpen = 
   return { offer, calls, strip, text, button, click };
 }
 
-const norm = (s) => s.replace(/\s+/g, ' ').trim();
-
-test("the prompt asks for the package setup installs for reviews, and the import review.py makes", () => {
-  const setup = fs.readFileSync(path.join(__dirname, '..', 'docs', 'setup.md'), 'utf8');
-  const at = setup.indexOf('### Install the terminal');
-  assert.ok(at !== -1, 'docs/setup.md no longer has its "Install the terminal" step');
-  const step = norm(setup.slice(at, setup.indexOf('\n### ', at + 1)));
-  assert.ok(step.includes(`\`${REVIEW_PYTHON_PACKAGE}\``), 'the setup step no longer installs the package the prompt names');
+test('the prompt asks for the package of the import review.py makes', () => {
   const review = fs.readFileSync(path.join(__dirname, '..', 'src', 'tools', 'review.py'), 'utf8');
   assert.ok(review.includes(`from ${REVIEW_PYTHON_MODULE} import MarkdownIt`), 'review.py no longer imports the module the probe checks');
   assert.ok(review.includes(`pip install ${REVIEW_PYTHON_PACKAGE}`), 'review.py no longer names the package the prompt installs');

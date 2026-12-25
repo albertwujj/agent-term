@@ -188,23 +188,23 @@ test('renders fenced code as an anchored pre block', () => {
 test('rewrites relative image srcs against the doc directory with a version query', () => {
   const doc = renderMarkdownDocument(
     '![chart](images/chart.png)',
-    { rootUrl: 'file://', docDir: '/home/andy/proj', version: 1234 },
+    { rootUrl: 'file://', docDir: '/home/developer/proj', version: 1234 },
   );
 
   assert(
-    doc.html.includes('src="file:///home/andy/proj/images/chart.png?v=1234"'),
+    doc.html.includes('src="file:///home/developer/proj/images/chart.png?v=1234"'),
     `expected rewritten src, got: ${doc.html}`,
   );
 });
 
 test('rewrites absolute image srcs against the platform root URL', () => {
   const doc = renderMarkdownDocument(
-    '![chart](/home/andy/out/chart.png)',
-    { rootUrl: 'file://wsl.localhost/Ubuntu', docDir: '/home/andy/proj' },
+    '![chart](/home/developer/out/chart.png)',
+    { rootUrl: 'file://wsl.localhost/Ubuntu', docDir: '/home/developer/proj' },
   );
 
   assert(
-    doc.html.includes('src="file://wsl.localhost/Ubuntu/home/andy/out/chart.png"'),
+    doc.html.includes('src="file://wsl.localhost/Ubuntu/home/developer/out/chart.png"'),
     `expected UNC file URL, got: ${doc.html}`,
   );
 });
@@ -212,11 +212,11 @@ test('rewrites absolute image srcs against the platform root URL', () => {
 test('normalizes dot segments in image paths', () => {
   const doc = renderMarkdownDocument(
     '![chart](../assets/./chart.png)',
-    { rootUrl: 'file://', docDir: '/home/andy/proj/docs' },
+    { rootUrl: 'file://', docDir: '/home/developer/proj/docs' },
   );
 
   assert(
-    doc.html.includes('src="file:///home/andy/proj/assets/chart.png"'),
+    doc.html.includes('src="file:///home/developer/proj/assets/chart.png"'),
     `expected normalized path, got: ${doc.html}`,
   );
 });
@@ -224,7 +224,7 @@ test('normalizes dot segments in image paths', () => {
 test('leaves remote image srcs untouched', () => {
   const doc = renderMarkdownDocument(
     '![remote](https://example.com/pic.png)',
-    { rootUrl: 'file://', docDir: '/home/andy', version: 99 },
+    { rootUrl: 'file://', docDir: '/home/developer', version: 99 },
   );
 
   assert(
@@ -246,11 +246,11 @@ test('leaves image srcs untouched without image options', () => {
 test('does not double-encode pre-encoded image paths', () => {
   const doc = renderMarkdownDocument(
     '![shot](<my shot.png>)',
-    { rootUrl: 'file://', docDir: '/home/andy' },
+    { rootUrl: 'file://', docDir: '/home/developer' },
   );
 
   assert(
-    doc.html.includes('src="file:///home/andy/my%20shot.png"'),
+    doc.html.includes('src="file:///home/developer/my%20shot.png"'),
     `expected single-encoded src, got: ${doc.html}`,
   );
 });
@@ -259,17 +259,17 @@ test('collects resolved local image paths, decoded and deduped, remote excluded'
   const doc = renderMarkdownDocument(
     [
       '![a](images/chart.png)',
-      '![b](/home/andy/out/pic.png)',
+      '![b](/home/developer/out/pic.png)',
       '![c](<my shot.png>)',
       '![dupe](images/chart.png)',
       '![remote](https://example.com/pic.png)',
     ].join('\n\n'),
-    { rootUrl: 'file://', docDir: '/home/andy/proj' },
+    { rootUrl: 'file://', docDir: '/home/developer/proj' },
   );
 
   assertEqual(
     doc.imagePaths,
-    ['/home/andy/proj/images/chart.png', '/home/andy/out/pic.png', '/home/andy/proj/my shot.png'],
+    ['/home/developer/proj/images/chart.png', '/home/developer/out/pic.png', '/home/developer/proj/my shot.png'],
     'expected local paths only, decoded, deduped',
   );
 });
@@ -284,18 +284,18 @@ test('an image file mtime in versionByPath overrides the doc version', () => {
     '![a](images/chart.png)\n\n![b](images/other.png)',
     {
       rootUrl: 'file://',
-      docDir: '/home/andy/proj',
+      docDir: '/home/developer/proj',
       version: 1234,
-      versionByPath: new Map([['/home/andy/proj/images/chart.png', 5678]]),
+      versionByPath: new Map([['/home/developer/proj/images/chart.png', 5678]]),
     },
   );
 
   assert(
-    doc.html.includes('src="file:///home/andy/proj/images/chart.png?v=5678"'),
+    doc.html.includes('src="file:///home/developer/proj/images/chart.png?v=5678"'),
     `expected per-image version, got: ${doc.html}`,
   );
   assert(
-    doc.html.includes('src="file:///home/andy/proj/images/other.png?v=1234"'),
+    doc.html.includes('src="file:///home/developer/proj/images/other.png?v=1234"'),
     `unmapped image should keep the doc version, got: ${doc.html}`,
   );
 });

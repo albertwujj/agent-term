@@ -957,7 +957,7 @@ test('extractDroppedPaths falls back to text/uri-list for Windows file URIs', ()
       files: [],
       getData: (type) => {
         if (type === 'text/uri-list') {
-          return 'file:///C:/Users/yunxin/notes.txt\r\n# comment';
+          return 'file:///C:/Users/developer/notes.txt\r\n# comment';
         }
         return '';
       },
@@ -966,20 +966,20 @@ test('extractDroppedPaths falls back to text/uri-list for Windows file URIs', ()
     platform: 'win32',
   });
 
-  assertEqual(droppedPaths, ['C:\\Users\\yunxin\\notes.txt']);
+  assertEqual(droppedPaths, ['C:\\Users\\developer\\notes.txt']);
 });
 
 test('extractDroppedPaths falls back to path-like text/plain payloads', () => {
   const droppedPaths = extractDroppedPaths({
     dataTransfer: {
       files: [],
-      getData: (type) => (type === 'text/plain' ? 'C:\\Users\\yunxin\\notes.txt' : ''),
+      getData: (type) => (type === 'text/plain' ? 'C:\\Users\\developer\\notes.txt' : ''),
     },
     getPathForFile: () => '',
     platform: 'win32',
   });
 
-  assertEqual(droppedPaths, ['C:\\Users\\yunxin\\notes.txt']);
+  assertEqual(droppedPaths, ['C:\\Users\\developer\\notes.txt']);
 });
 
 test('extractDroppedPaths ignores plain text that is not a filesystem path', () => {

@@ -20,6 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchElectron } from './electron.mjs';
+import { helpPageShown } from './help-page.mjs';
 
 const require = createRequire(import.meta.url);
 const { reviewDepInstallPrompt } = require('../../src/review-python-dep.js');
@@ -145,11 +146,7 @@ try {
 
   console.log('the setup page');
   await page.click('.at-notice-standalone .at-notice-link');
-  check("it opens at the step, from AgentTerm's own checkout", !!(await waitFor(() => page.evaluate(() => {
-    const el = [...document.querySelectorAll('.md-viewer-body h3')].find((h) => h.textContent.trim() === 'Install the terminal' && h.getClientRects().length);
-    const top = el && el.getBoundingClientRect().top;
-    return !!el && top >= 0 && top < innerHeight / 2;
-  }))));
+  check("it opens at the step, from AgentTerm's own checkout", !!(await waitFor(() => helpPageShown(page, 'setupTerminal'))));
   await sleep(600);
   await page.screenshot({ path: path.join(SHOT_DIR, 'review-dep-setup-page.png') });
   check('the offer stays', (await strip()) !== null);

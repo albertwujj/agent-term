@@ -109,7 +109,7 @@ test('bare workflow references use the target, including old joined capture', ()
 
 test('Deep unix path → filename stem', () => {
   assert.strictEqual(
-    truncatePathsForTaskbar('Edit /home/yunxin/agent-term/src/main.js'),
+    truncatePathsForTaskbar('Edit /home/developer/agent-term/src/main.js'),
     'Edit main'
   );
 });
@@ -151,14 +151,14 @@ test('Directory with trailing slash keeps basename and slash', () => {
 
 test('Path at start of string is shortened', () => {
   assert.strictEqual(
-    truncatePathsForTaskbar('/home/yunxin/agent-term/file.txt'),
+    truncatePathsForTaskbar('/home/developer/agent-term/file.txt'),
     'file'
   );
 });
 
 test('Filename without extension still preserved', () => {
   assert.strictEqual(
-    truncatePathsForTaskbar('chmod /home/yunxin/scripts/Makefile'),
+    truncatePathsForTaskbar('chmod /home/developer/scripts/Makefile'),
     'chmod Makefile'
   );
 });

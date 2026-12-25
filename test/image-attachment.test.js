@@ -97,9 +97,9 @@ const P = ' '.repeat(11); // path column for "  › [image]"
 
 // The exact split from the field report: path broken mid-name, size pinned to
 // row 1, remainder hanging under the path on row 2.
-const head1 = '  › [image]/private/tmp/claude-502/-Users-yunxin-agent-term/1ad84b74-4a72-4235-a79d-0c3ce03b4ae1/scratchpad/shot-recap-01-fi (422KB)';
+const head1 = '  › [image]/private/tmp/claude-502/-Users-developer-agent-term/1ad84b74-4a72-4235-a79d-0c3ce03b4ae1/scratchpad/shot-recap-01-fi (422KB)';
 const cont1 = P + 'rst.png';
-const head2 = '  › [image]/private/tmp/claude-502/-Users-yunxin-agent-term/1ad84b74-4a72-4235-a79d-0c3ce03b4ae1/scratchpad/shot-recap-03-la (331KB)';
+const head2 = '  › [image]/private/tmp/claude-502/-Users-developer-agent-term/1ad84b74-4a72-4235-a79d-0c3ce03b4ae1/scratchpad/shot-recap-03-la (331KB)';
 const cont2 = P + 'st.png';
 const buf = makeBuffer([head1, cont1, head2, cont2]);
 
@@ -148,9 +148,9 @@ check('a fragment indented left of the [image] marker is not absorbed',
 // (else it reads as an interior space and rejects the row), and the split must
 // still stitch. This is the exact "first goes to ide route" field report.
 const spaced = makeBuffer([
-  '  › [image] /private/tmp/claude-502/-Users-yunxin-agent-term/1ad84b74/scratchpad/shot-live-2.p (398.4KB)',
+  '  › [image] /private/tmp/claude-502/-Users-developer-agent-term/1ad84b74/scratchpad/shot-live-2.p (398.4KB)',
   ' '.repeat(12) + 'ng',                       // hangs under '/', one past ']'+space
-  '  › [image] /private/tmp/claude-502/-Users-yunxin-agent-term/1ad84b74/scratchpad/shot-live-1.png (422KB)',
+  '  › [image] /private/tmp/claude-502/-Users-developer-agent-term/1ad84b74/scratchpad/shot-live-1.png (422KB)',
 ]);
 const sp1 = analyzeImageAttachment(spaced, 0);
 check('spaced marker: pathCol lands on the path, not the space', sp1 && sp1.pathCol === 12, sp1 && sp1.pathCol);
@@ -176,9 +176,9 @@ check('over-indented continuation still stitches', ov && ov.fullPath.endsWith('s
 // every plausible hang column (10, 11, 12, 13) still stitches.
 for (const indent of [10, 11, 12, 13]) {
   const b = makeBuffer([
-    '  › [image] /private/tmp/claude-502/-Users-yunxin-agent-term/1ad84b74/scratchpad/shot-live-2.p (398.4KB)',
+    '  › [image] /private/tmp/claude-502/-Users-developer-agent-term/1ad84b74/scratchpad/shot-live-2.p (398.4KB)',
     ' '.repeat(indent) + 'ng',
-    '(base) yunxin@host agent-term %',            // shell prompt right below — must NOT be absorbed
+    '(base) developer@host agent-term %',            // shell prompt right below — must NOT be absorbed
   ]);
   const r = analyzeImageAttachment(b, 0);
   check(`hang indent ${indent} (left of pathCol) still stitches to .png`,
@@ -190,7 +190,7 @@ for (const indent of [10, 11, 12, 13]) {
 
 // A flush-left line below a truncated head is NOT a continuation (guards the
 // shell prompt / next output from being swallowed).
-const truncated = makeBuffer(['  › [image] /tmp/scratch/shot-live-2.p (398.4KB)', '(base) yunxin@host %']);
+const truncated = makeBuffer(['  › [image] /tmp/scratch/shot-live-2.p (398.4KB)', '(base) developer@host %']);
 check('flush-left line below is not absorbed', analyzeImageAttachment(truncated, 0) === null);
 
 // Size-annotation shapes.

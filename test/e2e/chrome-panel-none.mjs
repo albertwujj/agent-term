@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { launchElectron, followMainLog, CHECKOUT_DIR } from './electron.mjs';
+import { helpPageShown } from './help-page.mjs';
 
 const require = createRequire(import.meta.url);
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'at-none-')));
@@ -41,7 +42,10 @@ try {
   const first = await openWindow();
   await first.evaluate((url) => window.pty.openURL(url), link);
   await first.locator('.nav-feedback-setup a').click();
-  await first.waitForFunction(() => [...document.querySelectorAll('.md-viewer-body h1')].some((one) => one.textContent.trim() === 'Keep the terminal beside a web page'), null, { timeout: 15_000 });
+  for (const by = Date.now() + 15_000; !(await helpPageShown(first, 'chromePanel'));) {
+    assert.ok(Date.now() < by, 'the page did not open');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
   assert.equal(await first.locator('.nav-feedback-setup').count(), 0);
   assert.deepEqual(await app.evaluate(() => globalThis.handed), [link], 'the page is not the browser\'s');
   await app.close();

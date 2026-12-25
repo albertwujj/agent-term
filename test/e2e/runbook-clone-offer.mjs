@@ -13,6 +13,7 @@
 // by a recorder only to prove it is never shown on this surface.
 
 import { launchElectron } from './electron.mjs';
+import { helpPageShown } from './help-page.mjs';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -264,12 +265,7 @@ async function main() {
     await clickSend();
     check('the strip is back', !!(await waitFor(notice)));
     await page.click('.md-runbook-notice a');
-    const heading = () => page.evaluate(() => {
-      const el = [...document.querySelectorAll('.md-viewer-body h3')].find((h) => h.textContent.trim() === 'Add the local components' && h.getClientRects().length);
-      const top = el && el.getBoundingClientRect().top;
-      return el && top >= 0 && top < innerHeight / 2 ? top : null;
-    });
-    check("it opens at the step, from AgentTerm's own checkout", !!(await waitFor(heading)));
+    check("it opens at the step, from AgentTerm's own checkout", !!(await waitFor(() => helpPageShown(page, 'setupComponents'))));
     await sleep(600);
     await page.screenshot({ path: path.join(SHOT_DIR, 'runbook-setup-page.png') });
     check('and nothing was sent', pointerLines().length === told && (await notice()) === null);

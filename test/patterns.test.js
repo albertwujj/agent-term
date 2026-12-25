@@ -1722,31 +1722,31 @@ test('resource_file takes precedence over plain_file', () => {
 console.log('\n--- wsl_unc_path pattern ---\n');
 
 test('UNC wsl.localhost path is claimed as one span', () => {
-  const text = String.raw`\\wsl.localhost\Ubuntu-22.04\home\albert\latency_debug_repeats.xlsx`;
+  const text = String.raw`\\wsl.localhost\Ubuntu-22.04\home\developer\latency_debug_repeats.xlsx`;
   const matches = parseRow(text);
   assertEqual(matches.map((m) => m.patternName), ['wsl_unc_path']);
   assertEqual(matches[0].text, text);
 });
 
 test('legacy wsl$ prefix is matched', () => {
-  const text = String.raw`\\wsl$\Ubuntu-22.04\home\albert\report.pdf`;
+  const text = String.raw`\\wsl$\Ubuntu-22.04\home\developer\report.pdf`;
   const matches = parseRow(text);
   assertEqual(matches.map((m) => m.patternName), ['wsl_unc_path']);
   assertEqual(matches[0].text, text);
 });
 
 test('UNC path to source file suppresses fragment matches', () => {
-  const text = String.raw`\\wsl.localhost\Ubuntu-22.04\home\albert\proj\my_script.py`;
+  const text = String.raw`\\wsl.localhost\Ubuntu-22.04\home\developer\proj\my_script.py`;
   const matches = parseRow(text);
   assertEqual(matches.map((m) => m.patternName), ['wsl_unc_path']);
   assertEqual(matches[0].text, text);
 });
 
 test('UNC path embedded in prose', () => {
-  const text = String.raw`saved to \\wsl.localhost\Ubuntu-22.04\home\albert\data.csv for review`;
+  const text = String.raw`saved to \\wsl.localhost\Ubuntu-22.04\home\developer\data.csv for review`;
   const matches = parseRow(text);
   const unc = matches.filter((m) => m.patternName === 'wsl_unc_path');
-  assertEqual(unc.map((m) => m.text), [String.raw`\\wsl.localhost\Ubuntu-22.04\home\albert\data.csv`]);
+  assertEqual(unc.map((m) => m.text), [String.raw`\\wsl.localhost\Ubuntu-22.04\home\developer\data.csv`]);
 });
 
 test('non-wsl UNC path keeps today\'s filename-only behavior', () => {
@@ -1756,7 +1756,7 @@ test('non-wsl UNC path keeps today\'s filename-only behavior', () => {
 });
 
 test('drive-letter path is not claimed by the UNC pattern', () => {
-  const matches = parseRow(String.raw`C:\Users\albert\photo.png`);
+  const matches = parseRow(String.raw`C:\Users\developer\photo.png`);
   const unc = matches.filter((m) => m.patternName === 'wsl_unc_path');
   assertEqual(unc, []);
 });
@@ -1769,14 +1769,14 @@ test('bare distro share root without a file component is not matched', () => {
 
 test('wslUncToPosix strips prefix and flips separators', () => {
   assertEqual(
-    wslUncToPosix(String.raw`\\wsl.localhost\Ubuntu-22.04\home\albert\latency_debug_repeats.xlsx`),
-    '/home/albert/latency_debug_repeats.xlsx');
+    wslUncToPosix(String.raw`\\wsl.localhost\Ubuntu-22.04\home\developer\latency_debug_repeats.xlsx`),
+    '/home/developer/latency_debug_repeats.xlsx');
 });
 
 test('wslUncToPosix handles legacy wsl$ prefix', () => {
   assertEqual(
-    wslUncToPosix(String.raw`\\wsl$\Ubuntu-22.04\home\albert\report.pdf`),
-    '/home/albert/report.pdf');
+    wslUncToPosix(String.raw`\\wsl$\Ubuntu-22.04\home\developer\report.pdf`),
+    '/home/developer/report.pdf');
 });
 
 // =============================================================================
@@ -1807,7 +1807,7 @@ test('folder path in prose stops at the space', () => {
 });
 
 test('drive path to a resource outranks the filename-only match', () => {
-  const text = String.raw`C:\Users\albert\photo.png`;
+  const text = String.raw`C:\Users\developer\photo.png`;
   const matches = parseRow(text);
   assertEqual(matches.map((m) => m.patternName), ['windows_drive_path']);
   assertEqual(matches[0].text, text);
@@ -1833,7 +1833,7 @@ test('a multi-letter prefix before the colon is not a drive', () => {
 });
 
 test('a POSIX path after a labelled colon is not a drive', () => {
-  const matches = parseRow('note: /home/albert/report.txt');
+  const matches = parseRow('note: /home/developer/report.txt');
   const drive = matches.filter((m) => m.patternName === 'windows_drive_path');
   assertEqual(drive, []);
 });

@@ -44,7 +44,7 @@ const SAMPLE_TITLES = [
   'Investigate the flaky login test',
   'Refactor auth middleware',
   'Fix WebSocket race condition',
-  'Update CLAUDE.md',
+  'Update AGENTS.md',
   'Add release script flags',
   'Debug taskbar icon rendering',
   'Migrate database schema',

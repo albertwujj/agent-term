@@ -15,6 +15,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { chromium } from 'playwright-core';
 import { launchElectron, followMainLog, CHECKOUT_DIR } from './electron.mjs';
+import { helpPageShown } from './help-page.mjs';
 
 const require = createRequire(import.meta.url);
 const CHROME = process.env.AGENT_TERM_CHROME || {
@@ -254,7 +255,7 @@ try {
   await panel.waitForSelector('#said button:text-is("docs/ide.md")', { timeout: 8000 });
   if (shots) await panel.screenshot({ path: path.join(shots, 'text-no-ide.png') });
   await panel.click('#said button:text-is("docs/ide.md")');
-  await until('the page in the window', () => page.evaluate(() => [...document.querySelectorAll('.md-viewer-body h1')].some((one) => one.textContent.trim() === 'Confirm with your IDE')));
+  await until('the page in the window', () => helpPageShown(page, 'ide'));
   assert.equal(await forward(), 2, 'which comes forward');
   assert.equal(context.pages().length, pages, 'and no tab opens');
   assert.equal(await panel.evaluate(() => document.getElementById('said').hidden), true);

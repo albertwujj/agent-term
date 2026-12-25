@@ -36,10 +36,10 @@ const storeFor = (dir, id = CHAT) => `/home/u/.cursor/chats/${md5(dir)}/${id}/st
   await check('a held chat resumes from the cwd its meta.json names', () => {
     // Real probe output for a session on 2026-11-06 that had moved to this
     // chat with the CLI's own /resume.
-    const out = line('/home/yunxwu/.cursor/chats/2352974df244488b1a5f720ef4f06b48/' + CHAT + '/store.db',
-      '/home/yunxwu/primary',
-      '{"schemaVersion":1,"createdAtMs":1793979798199,"hasConversation":true,"updatedAtMs":1793980976981,"cwd":"/home/yunxwu/primary"}') + '\n';
-    assert.deepStrictEqual(readCursorChat(out, md5), { id: CHAT, dir: '/home/yunxwu/primary' });
+    const out = line('/home/developer/.cursor/chats/d0ba9f16d111d9e97fd03955430d5cde/' + CHAT + '/store.db',
+      '/home/developer/primary',
+      '{"schemaVersion":1,"createdAtMs":1793979798199,"hasConversation":true,"updatedAtMs":1793980976981,"cwd":"/home/developer/primary"}') + '\n';
+    assert.deepStrictEqual(readCursorChat(out, md5), { id: CHAT, dir: '/home/developer/primary' });
   });
 
   await check('only a directory whose md5 names the bucket is taken', () => {
@@ -86,10 +86,10 @@ const storeFor = (dir, id = CHAT) => `/home/u/.cursor/chats/${md5(dir)}/${id}/st
 
   await check('a Claude record names the session on screen and the directory it runs in', () => {
     // Real record (trimmed) of a Claude Code 2.1.319 session on 2026-11-06.
-    const rec = '{"pid":3503872,"sessionId":"0cf37dde-178d-4396-9d8a-06aa40218778","cwd":"/home/yunxwu/agent-term-debug",'
+    const rec = '{"pid":3503872,"sessionId":"0cf37dde-178d-4396-9d8a-06aa40218778","cwd":"/home/developer/agent-term-debug",'
       + '"startedAt":1793985107291,"version":"2.1.319","kind":"interactive","entrypoint":"cli","status":"busy"}';
     assert.deepStrictEqual(readClaudeRecord(`Welcome to Ubuntu\nclaude\t${rec}\n`),
-      { id: '0cf37dde-178d-4396-9d8a-06aa40218778', dir: '/home/yunxwu/agent-term-debug' });
+      { id: '0cf37dde-178d-4396-9d8a-06aa40218778', dir: '/home/developer/agent-term-debug' });
   });
 
   await check('Claude: only interactive sessions count, and two of them cannot be told apart', () => {
