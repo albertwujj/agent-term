@@ -63,6 +63,9 @@ const MARKDOWN_REFRESH_PULSE_MS = 9000;
 const MARKDOWN_CHANGE_HIGHLIGHT_MAX_AGE = 2;
 const MARKDOWN_CHANGE_FLASH_MS = 9300;
 const HELD_REFRESH_NOTE = 'agent updated · reconciles on send';
+// What rests on the page until a Send takes it, besides an edited block: a
+// comment, the note on an edit, a reply, and words whose place is gone.
+const WAITING_AT_REST = '.md-queued-comment-mark, .md-pending-note-mark, .md-thread-draft-mark, .md-draft-unplaced';
 
 function findMarkdownSearchRanges(text, query) {
   const haystack = String(text == null ? '' : text);
@@ -795,6 +798,7 @@ function ensureStyles() {
     }
     .md-runbook-notice .md-runbook-text { margin-bottom: 6px; }
     .md-runbook-notice .cu-actions { margin: 0; }
+    .md-runbook-notice-spacer { margin: 6px 0 2px; }
     .md-comment-card {
       margin: 8px 0 12px;
       padding: 9px 10px;
@@ -8516,22 +8520,32 @@ function createMarkdownViewer({
   // recedes then to show it: the one move a Send's path still makes.
   // Resolves to { runbook }, 'send', or 'cancel'. `clonePrompt` is the one
   // main sends for this checkout (its stable pointer, if it follows one).
+  let runbookAsk = null; // the one on the page
   function askRunbookDecision(host, doc, clonePrompt) {
     return new Promise((resolve) => {
-      // Sent from a keyboard path with no composer in hand: the viewer's last
-      // composer is the one the user is in, and with none on screen (a
-      // page-wide send straight from the editor), the strip sits under the
-      // last edit awaiting the send.
+      // Sent with no composer in hand (a chord, the bar's Send): the viewer's
+      // last composer is the one the user is in, and with none on screen the
+      // strip sits under the last of what waits for the send, an edit first.
       // The last one on a page that is shown: the three columns show the
       // left page alone, and a strip under the right page's copy of a block
-      // would wait where nobody sees it.
+      // would wait where nobody sees it. One on the screen comes before one
+      // that is scrolled off it, which the pages go to by its left copy.
+      const onScreen = (el) => [state.primaryPane, state.secondaryPane]
+        .some((pane) => pane && pane.contains(el) && elementIsShown(el, pane.getBoundingClientRect()));
       const lastShown = (selector) => {
         const all = state.shell ? Array.from(state.shell.querySelectorAll(selector)) : [];
-        return all.filter((el) => el.getClientRects().length).pop() || all.pop();
+        const laidOut = all.filter((el) => el.getClientRects().length);
+        const left = (els) => els.filter((el) => state.primaryPane && state.primaryPane.contains(el));
+        return laidOut.filter(onScreen).pop() || left(laidOut).pop() || laidOut.pop() || left(all).pop();
       };
-      let anchor = host && host.isConnected
-        ? host
-        : (lastShown('.cu-composer') || lastShown('.md-pending-block'));
+      const composer = host && host.isConnected ? host : lastShown('.cu-composer');
+      // A reply waiting in a folded thread has no row: then what is being read.
+      let anchor = composer || lastShown('.md-pending-block') || lastShown(WAITING_AT_REST)
+        || (state.article && Array.from(state.article.querySelectorAll('[data-md-anchor-id]')).find(onScreen));
+      // What waits on a cell lies in the table, or behind its cell's mark:
+      // the strip goes under the table.
+      const cell = !composer && noteCell(anchor);
+      if (cell) anchor = getArticleAnchorById(anchor.closest('.md-viewer-body'), cell.anchorId) || anchor;
       // Full screen shows one table: under a block that is not on screen the
       // choice would wait unseen, so there it sits under the table.
       if (state.tableFocus && !(anchor && anchor.getClientRects().length)) anchor = focusedTable();
@@ -8547,7 +8561,33 @@ function createMarkdownViewer({
       const actions = document.createElement('div');
       actions.className = 'cu-actions';
       notice.append(text, actions);
+      // One choice at a time: a Send pressed again asks here, and goes on
+      // waiting for a clone that was already asked for.
+      const asked = runbookAsk;
+      if (asked) asked.finish('cancel');
       anchor.insertAdjacentElement('afterend', notice);
+      // Under what waits, the strip is part of the page: the other page's copy
+      // keeps its height clear, and the pages go to it.
+      const other = composer ? null : pageCopyOf(anchor);
+      const spacer = other && !fullViewState() ? document.createElement('div') : null;
+      if (spacer) {
+        spacer.className = 'md-runbook-notice-spacer';
+        spacer.setAttribute('aria-hidden', 'true');
+        other.insertAdjacentElement('afterend', spacer);
+      }
+      const fitPages = () => {
+        if (composer) return;
+        if (spacer) spacer.style.height = `${notice.offsetHeight}px`;
+        const above = Math.min(anchor.offsetHeight, 60) + 6; // what it is about, or its end
+        if (state.columnFocus) {
+          const box = notice.getBoundingClientRect();
+          revealInFullView({ left: box.left, right: box.right, top: box.top - above, bottom: box.bottom, height: box.height + above });
+        }
+        if (fullViewState()) return;
+        updateBottomSpacer();
+        const top = getProjectedOffsetTop(notice);
+        fitSpanOnPane(top - above, top + notice.offsetHeight, isInSecondaryPane(notice) ? 'right' : 'left');
+      };
       // The composer's row gives way to the strip's (an inline display beats
       // the row's own flex, where the hidden attribute would not).
       const composerActions = anchor.querySelector('.cu-actions');
@@ -8564,7 +8604,10 @@ function createMarkdownViewer({
         if (done) return;
         done = true;
         if (polling) clearInterval(polling);
+        if (runbookAsk === ask) runbookAsk = null;
         notice.remove();
+        if (spacer) spacer.remove();
+        if (!composer && !fullViewState()) syncSecondaryPane();
         if (composerActions) composerActions.style.display = rowDisplay;
         fitReply();
         resolve(value);
@@ -8599,20 +8642,28 @@ function createMarkdownViewer({
           actions.appendChild(b);
         }
         fitReply();
+        fitPages();
       };
+      const token = state.openToken;
       const waitForClone = () => {
+        ask.waiting = true;
         render('Waiting for the agent to clone it. The send goes ahead when it lands.', [
           ['Send anyway', false, () => finish('send')],
           ['Cancel', false, () => finish('cancel')],
         ]);
         band.recede();
         polling = setInterval(async () => {
+          // The document was left, and what waited in it is kept there.
+          if (state.openToken !== token) { finish('cancel'); return; }
           try {
             const pf = await preflightMarkdownRunbook({ docPath: doc });
             if (pf && pf.runbook) finish({ runbook: pf.runbook });
           } catch {}
         }, 1000);
       };
+      const ask = { finish, waiting: false };
+      runbookAsk = ask;
+      if (asked && asked.waiting) { waitForClone(); return; }
       // The button carries the prompt it sends as its tooltip.
       render('agent-threads is not installed.', [
         ['Ask the agent to clone it into ai/', true, async () => {
@@ -8627,6 +8678,18 @@ function createMarkdownViewer({
         ['Cancel', false, () => finish('cancel')],
       ], { link: { label: 'setup', page: 'setupComponents' } });
     });
+  }
+
+  // The same element on the other of the spread's two pages, which hold the
+  // document twice.
+  function pageCopyOf(el) {
+    const article = el.closest('.md-viewer-body');
+    const other = article === state.article ? state.secondaryArticle : state.article;
+    if (!article || !other) return null;
+    const id = el.getAttribute('data-md-anchor-id');
+    if (id) return getArticleAnchorById(other, id);
+    const at = Array.from(article.querySelectorAll(WAITING_AT_REST)).indexOf(el);
+    return at < 0 ? null : other.querySelectorAll(WAITING_AT_REST)[at] || null;
   }
 
   // New threads and standalone replies share the same choice before any send.
