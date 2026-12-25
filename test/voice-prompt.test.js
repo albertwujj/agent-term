@@ -2,10 +2,13 @@ const assert = require('assert');
 const {
   BARE_REFERENCE,
   DICTATION_CLAUSE,
-  GUIDE_MISSING_FIRST,
   GUIDE_MISSING_AGAIN,
+  guideMissingFirst,
   voicePromptPrefix,
 } = require('../src/voice-prompt');
+
+const ROOT = '/home/me/agent-term';
+const GUIDE_MISSING_FIRST = guideMissingFirst(ROOT);
 
 let testsPassed = 0, testsFailed = 0;
 
@@ -37,8 +40,9 @@ test('a resolved guide stays quiet even after an earlier warning', () => {
 });
 
 test('the first miss warns at length and still sends the reference', () => {
-  const { prefix, warned } = voicePromptPrefix({ resolvedPath: null, warned: false });
+  const { prefix, warned } = voicePromptPrefix({ resolvedPath: null, warned: false, root: ROOT });
   assert.strictEqual(prefix, `${GUIDE_MISSING_FIRST}\n${BARE_REFERENCE}`);
+  assert.ok(prefix.includes(`in ${ROOT}/docs/setup.md`), prefix);
   assert.strictEqual(warned, true);
 });
 
@@ -54,7 +58,7 @@ test('the repeat carries the operative clause and drops the meta', () => {
   assert.ok(/dictated speech/.test(GUIDE_MISSING_AGAIN), 'what the text is');
   assert.ok(/repair it/.test(GUIDE_MISSING_AGAIN), 'what to do with it');
   assert.ok(/ask rather than guess/.test(GUIDE_MISSING_AGAIN), 'when not to act');
-  assert.ok(!/github\.com/.test(GUIDE_MISSING_AGAIN), 'no URL on the repeat');
+  assert.ok(!/setup\.md/.test(GUIDE_MISSING_AGAIN), 'no way to fix it on the repeat');
   assert.ok(!/home directory/.test(GUIDE_MISSING_AGAIN), 'no where-we-looked on the repeat');
   assert.ok(GUIDE_MISSING_AGAIN.length < GUIDE_MISSING_FIRST.length / 2, 'less than half as long');
 });
@@ -74,7 +78,7 @@ test('the transcript is never part of the prefix', () => {
   // The guide defines the text after the reference as the transcript, so the
   // reference has to be the last line the host contributes.
   for (const warned of [false, true]) {
-    const { prefix } = voicePromptPrefix({ resolvedPath: null, warned });
+    const { prefix } = voicePromptPrefix({ resolvedPath: null, warned, root: ROOT });
     assert.ok(prefix.endsWith(BARE_REFERENCE), 'reference sits last');
   }
   const { prefix } = voicePromptPrefix({ resolvedPath: '/a/voice-to-agent/interpret.md' });

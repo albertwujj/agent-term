@@ -43,7 +43,7 @@ const OPEN_MS = 2000; // a panel that has not opened the page by then will not
 
 function createPanelServer({
   dir, platform = process.platform, pid = process.pid, describe, onTake, onInput, onComment, onReturn,
-  onFront = () => {}, onMissed = () => {}, onUse = () => {}, onOver = () => {}, onPress = () => {}, onImage = () => false,
+  onFront = () => {}, onMissed = () => {}, onUse = () => {}, onOver = () => {}, onPress = () => {}, onHelp = () => {}, onImage = () => false,
   sessionId = () => null, browser = () => '', log = () => {},
 }) {
   const pages = createPages({ dir: path.join(dir, 'pages'), sessionId, log });
@@ -130,6 +130,7 @@ function createPanelServer({
     else if (message.type === 'over') { if (mine) onOver({ n: message.n, spot: message.spot, keys: keysOf(message) }); }
     else if (message.type === 'press') { if (mine) onPress({ spot: message.spot, ms: message.ms, keys: keysOf(message) }); }
     else if (message.type === 'press-off') { if (mine) onPress(null); }
+    else if (message.type === 'help') { if (mine) onHelp(message.name); }
     else if (message.type === 'image') {
       if (mine && typeof message.data === 'string' && !onImage(message.data)) send(socket, { type: 'said', text: 'This image could not be pasted' });
     }

@@ -16,7 +16,6 @@
 const { showNotice } = require('./notice-strip');
 const { REVIEW_PYTHON_PACKAGE } = require('./review-python-dep');
 
-const REVIEW_DEP_SETUP_URL = 'https://github.com/albertwujj/agent-term/blob/main/docs/setup.md#install-the-terminal';
 const REVIEW_DEP_ASK_LABEL = 'Ask the agent to install it';
 const REVIEW_DEP_POLL_MS = 1000;
 
@@ -34,7 +33,7 @@ function offerReviewDepInstall({
   onInstalled,
   canOpen = () => true,
   recede = () => {},
-  openLink = () => {},
+  openHelp = () => {},
   onError = () => {},
   pollMs = REVIEW_DEP_POLL_MS,
 }) {
@@ -48,7 +47,7 @@ function offerReviewDepInstall({
   };
   const el = showNotice(`Reviews need ${REVIEW_PYTHON_PACKAGE}, which is not installed for ${python}.`, {
     top,
-    link: { label: 'setup', onClick: () => openLink(REVIEW_DEP_SETUP_URL) },
+    link: { label: 'setup', onClick: () => openHelp('setupTerminal') },
     action: { label: REVIEW_DEP_ASK_LABEL, title: prompt, onClick: (button) => ask(button) },
     onClose: stop,
   });
@@ -97,7 +96,6 @@ function offerReviewDepInstall({
 
 module.exports = {
   offerReviewDepInstall,
-  REVIEW_DEP_SETUP_URL,
   REVIEW_DEP_ASK_LABEL,
   REVIEW_DEP_POLL_MS,
 };

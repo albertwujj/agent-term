@@ -15,7 +15,7 @@ const {
   REVIEW_PYTHON_PACKAGE, REVIEW_PYTHON_MODULE, reviewDepInstallPrompt,
 } = require('../src/review-python-dep');
 const {
-  offerReviewDepInstall, REVIEW_DEP_SETUP_URL, REVIEW_DEP_ASK_LABEL,
+  offerReviewDepInstall, REVIEW_DEP_ASK_LABEL,
 } = require('../src/review-dep-offer');
 
 let testsPassed = 0, testsFailed = 0;
@@ -55,7 +55,7 @@ function harness({ install = { ok: true }, installedAfter = Infinity, canOpen = 
     onInstalled: () => { calls.opened++; },
     canOpen,
     recede: () => { calls.receded++; },
-    openLink: (url) => calls.links.push(url),
+    openHelp: (name) => calls.links.push(name),
     onError: (message) => calls.errors.push(message),
     pollMs: 5,
   });
@@ -74,7 +74,6 @@ test("the prompt asks for the package setup installs for reviews, and the import
   assert.ok(at !== -1, 'docs/setup.md no longer has its "Install the terminal" step');
   const step = norm(setup.slice(at, setup.indexOf('\n### ', at + 1)));
   assert.ok(step.includes(`\`${REVIEW_PYTHON_PACKAGE}\``), 'the setup step no longer installs the package the prompt names');
-  assert.ok(REVIEW_DEP_SETUP_URL.endsWith('docs/setup.md#install-the-terminal'), REVIEW_DEP_SETUP_URL);
   const review = fs.readFileSync(path.join(__dirname, '..', 'src', 'tools', 'review.py'), 'utf8');
   assert.ok(review.includes(`from ${REVIEW_PYTHON_MODULE} import MarkdownIt`), 'review.py no longer imports the module the probe checks');
   assert.ok(review.includes(`pip install ${REVIEW_PYTHON_PACKAGE}`), 'review.py no longer names the package the prompt installs');
@@ -97,7 +96,7 @@ test('the offer names the interpreter, links the setup step, and carries the pro
   const link = h.strip().querySelector('.at-notice-link');
   assert.strictEqual(link.textContent, 'setup');
   h.click(link);
-  assert.deepStrictEqual(h.calls.links, [REVIEW_DEP_SETUP_URL]);
+  assert.deepStrictEqual(h.calls.links, ['setupTerminal']);
   assert.strictEqual(h.button().textContent, REVIEW_DEP_ASK_LABEL);
   assert.strictEqual(h.button().title, reviewDepInstallPrompt('/usr/bin/python3'));
   await sleep(30);

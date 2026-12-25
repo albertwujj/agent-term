@@ -31,7 +31,9 @@ function run() {
 
   // The destination's fragment/query belong to that doc, not to its file name.
   assert.deepStrictEqual(classifyMarkdownLink('./other.md#section', DOC),
-    { kind: 'path', path: '/home/andy/notes/guide/other.md' });
+    { kind: 'path', path: '/home/andy/notes/guide/other.md', fragment: 'section' });
+  assert.deepStrictEqual(classifyMarkdownLink('/etc/x.md?v=2#a', DOC), { kind: 'path', path: '/etc/x.md', fragment: 'a' });
+  assert.deepStrictEqual(classifyMarkdownLink('./other.md#', DOC), { kind: 'path', path: '/home/andy/notes/guide/other.md' });
   assert.deepStrictEqual(classifyMarkdownLink('./other.md?v=2', DOC),
     { kind: 'path', path: '/home/andy/notes/guide/other.md' });
 

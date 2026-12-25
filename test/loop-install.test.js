@@ -8,7 +8,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const { AGENT_THREADS_CLONE_PROMPT, agentThreadsClonePrompt } = require('../src/loop-install');
+const { agentThreadsClonePrompt } = require('../src/loop-install');
 const { checkoutPointer } = require('../src/checkout-pointer');
 
 let testsPassed = 0, testsFailed = 0;
@@ -25,6 +25,8 @@ function test(name, fn) {
   }
 }
 
+const ROOT = '/home/me/agent-term';
+const PROMPT = agentThreadsClonePrompt(ROOT);
 const norm = (s) => s.replace(/\s+/g, ' ').trim();
 
 console.log('loop-install');
@@ -34,25 +36,26 @@ test("the prompt asks for the setup guide's step: the same clone, into ai/agent-
   const at = setup.indexOf('### Add the local components');
   assert.ok(at !== -1, 'docs/setup.md no longer has its "Add the local components" step');
   const step = norm(setup.slice(at, setup.indexOf('\n### ', at + 1)));
-  const [, url, dest] = AGENT_THREADS_CLONE_PROMPT.match(/^Clone (\S+) into (\S+) /) || [];
-  assert.ok(url, AGENT_THREADS_CLONE_PROMPT);
+  const [, repo, dest] = PROMPT.match(/^Clone (\S+) into (\S+) /) || [];
   // The prompt names the clone's own folder: asked for "ai/" alone, an agent
   // makes ai/ the clone, and the runbook lookup under ai/agent-threads misses it.
-  assert.strictEqual(dest, `ai/${url.split('/').pop()}`, AGENT_THREADS_CLONE_PROMPT);
-  assert.ok(step.includes(`git clone -b stable/mac ${url} ${dest}`),
+  assert.strictEqual(dest, `ai/${repo}`, PROMPT);
+  // Whichever host the page names, which is the page's to say.
+  assert.match(step, new RegExp(`git clone -b stable/mac \\S+/${repo} ${dest} `),
     'the setup step no longer clones agent-threads where the prompt asks, at the stable pointer');
+  assert.ok(PROMPT.includes(`"Add the local components" in ${ROOT}/docs/setup.md`), PROMPT);
   assert.ok(step.includes('`stable/windows`'), 'the setup step no longer names the Windows pointer');
   assert.ok(/out of `\.gitignore`/.test(step), 'the setup step no longer keeps ai/ out of .gitignore');
 });
 
 test('a checkout on a stable pointer asks for agent-threads at the same one', () => {
   for (const pointer of ['stable/mac', 'stable/windows']) {
-    const prompt = agentThreadsClonePrompt(pointer);
-    assert.ok(prompt.startsWith(AGENT_THREADS_CLONE_PROMPT.split(' in this project')[0]), prompt);
+    const prompt = agentThreadsClonePrompt(ROOT, pointer);
+    assert.ok(prompt.startsWith(PROMPT.split(' in this project')[0]), prompt);
     assert.ok(prompt.includes(`on its ${pointer} branch`), prompt);
     assert.ok(prompt.includes('.gitignore') && !/\n/.test(prompt), prompt);
   }
-  assert.strictEqual(agentThreadsClonePrompt(null), AGENT_THREADS_CLONE_PROMPT);
+  assert.ok(!/branch/.test(PROMPT), PROMPT);
 });
 
 test("the pointer is read from the checkout's .git/HEAD", () => {
@@ -64,14 +67,12 @@ test("the pointer is read from the checkout's .git/HEAD", () => {
   assert.strictEqual(checkoutPointer('/x', { readFileSync: () => { throw new Error('ENOENT'); } }), null);
 });
 
-test('the prompt names the repo, the folder, and the .gitignore rule', () => {
-  assert.ok(AGENT_THREADS_CLONE_PROMPT.includes('https://github.com/albertwujj/agent-threads'));
-  assert.ok(AGENT_THREADS_CLONE_PROMPT.includes('into ai/agent-threads '));
-  assert.ok(AGENT_THREADS_CLONE_PROMPT.includes('.gitignore'));
+test('the prompt keeps the folder out of .gitignore', () => {
+  assert.ok(PROMPT.includes('leave ai/ out of .gitignore'), PROMPT);
 });
 
 test('the prompt is one line, since it is pasted and submitted as one', () => {
-  assert.ok(!/\n/.test(AGENT_THREADS_CLONE_PROMPT));
+  assert.ok(!/\n/.test(PROMPT));
 });
 
 console.log(`\n${testsPassed} passed, ${testsFailed} failed`);

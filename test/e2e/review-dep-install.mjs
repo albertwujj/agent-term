@@ -143,6 +143,17 @@ try {
   fs.mkdirSync(SHOT_DIR, { recursive: true });
   await page.screenshot({ path: path.join(SHOT_DIR, 'review-dep-offer.png') });
 
+  console.log('the setup page');
+  await page.click('.at-notice-standalone .at-notice-link');
+  check("it opens at the step, from AgentTerm's own checkout", !!(await waitFor(() => page.evaluate(() => {
+    const el = [...document.querySelectorAll('.md-viewer-body h3')].find((h) => h.textContent.trim() === 'Install the terminal' && h.getClientRects().length);
+    const top = el && el.getBoundingClientRect().top;
+    return !!el && top >= 0 && top < innerHeight / 2;
+  }))));
+  await sleep(600);
+  await page.screenshot({ path: path.join(SHOT_DIR, 'review-dep-setup-page.png') });
+  check('the offer stays', (await strip()) !== null);
+
   console.log('the ✕ ends it');
   await page.click('.at-notice-standalone .at-notice-close');
   check('the strip is gone', (await strip()) === null);

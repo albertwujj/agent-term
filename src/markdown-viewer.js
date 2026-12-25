@@ -27,7 +27,6 @@ const { PAGE_LEAST } = require('./terminal-dock');
 const { createViewerBand } = require('./viewer-band');
 const { createUnseenTracker, elementIsShown } = require('./viewer-updates');
 const { createComposer, toPromptAction, shiftModEnterLabel, modKeyLabel, isModKey, isMac, isPasteCommentShortcut } = require('./comment-ui');
-const { AGENT_THREADS_CLONE_PROMPT } = require('./loop-install');
 const { threadAwaitsAgent, threadIsAnswered, threadHasBeenAnswered, passageToCome } = require('./agent-journal');
 const { createReplyShownClock, unseenReplies } = require('./unseen-replies');
 const { sentView, draftsOf } = require('./thread-drafts');
@@ -1578,6 +1577,7 @@ function createMarkdownViewer({
   showToast: showAppToast,
   openURL,
   openDocPath,
+  openHelp,
   getTerminalMetrics,
   focusTerminal,
   // The shell's terminal, shown beside the document's column (src/terminal-dock.js).
@@ -8516,7 +8516,7 @@ function createMarkdownViewer({
   // recedes then to show it: the one move a Send's path still makes.
   // Resolves to { runbook }, 'send', or 'cancel'. `clonePrompt` is the one
   // main sends for this checkout (its stable pointer, if it follows one).
-  function askRunbookDecision(host, doc, clonePrompt = AGENT_THREADS_CLONE_PROMPT) {
+  function askRunbookDecision(host, doc, clonePrompt) {
     return new Promise((resolve) => {
       // Sent from a keyboard path with no composer in hand: the viewer's last
       // composer is the one the user is in, and with none on screen (a
@@ -8574,11 +8574,14 @@ function createMarkdownViewer({
         if (link) {
           // The setup guide's step this prompt asks the agent to take.
           const a = document.createElement('a');
-          a.href = link.url;
+          a.href = '#';
           a.textContent = link.label;
           a.addEventListener('click', (event) => {
             event.preventDefault();
-            if (typeof openURL === 'function') openURL(link.url);
+            // The page takes this document's place, so the send is off, and
+            // what was to be sent waits here (leaveDrafts).
+            finish('cancel');
+            openHelp(link.page);
           });
           text.appendChild(a);
         }
@@ -8622,7 +8625,7 @@ function createMarkdownViewer({
         }, clonePrompt],
         ['Send anyway', false, () => finish('send')],
         ['Cancel', false, () => finish('cancel')],
-      ], { link: { label: 'setup', url: 'https://github.com/albertwujj/agent-term/blob/main/docs/setup.md#add-the-local-components' } });
+      ], { link: { label: 'setup', page: 'setupComponents' } });
     });
   }
 
@@ -8633,7 +8636,7 @@ function createMarkdownViewer({
       const pf = await preflightMarkdownRunbook({ docPath: doc });
       if (!pf || pf.canceled) return null;
       if (!pf.runbook) {
-        const choice = await askRunbookDecision(host, doc, pf.clonePrompt || undefined);
+        const choice = await askRunbookDecision(host, doc, pf.clonePrompt);
         if (choice === 'cancel') return null;
         allowMissingRunbook = choice === 'send';
       }
@@ -10193,7 +10196,7 @@ function createMarkdownViewer({
   // next one has loaded, so a link to a file that is not there costs a toast,
   // never the doc being read. A cold open has nothing to keep: the band shows
   // the load and, on a miss, the error.
-  async function open({ filePath, line, endLine, matchText, landingKind, view, thread, keepKeyboard = false } = {}) {
+  async function open({ filePath, line, endLine, matchText, landingKind, view, thread, fragment, keepKeyboard = false } = {}) {
     if (!filePath || typeof readMarkdownFile !== 'function') return false;
     const request = ++state.openRequest;
     const replacing = isOpen() && !!state.doc;
@@ -10259,6 +10262,7 @@ function createMarkdownViewer({
       }
       startMarkdownAutoRefresh(token);
       landAt({ line, endLine, matchText, landingKind, view, keepKeyboard });
+      if (fragment) followFragment(fragment);
       readPolledThreadStore(token).then((update) => {
         if (update) adoptPolledThreadStore(update);
         // Opened from a thread's reference: on that thread, once its store is read.
@@ -10349,7 +10353,7 @@ function createMarkdownViewer({
 
   // Where a clicked link goes. A web URL leaves for the browser; a path opens the
   // file it names, which for another .md is this same viewer showing that doc;
-  // a #fragment goes to the heading it names in this doc. Everything else is
+  // a #fragment goes to the heading it names, in this doc or that one. Everything else is
   // swallowed — the app shell must never navigate.
   function followLink(link) {
     const target = classifyMarkdownLink(link.getAttribute('href') || '', state.resolvedPath || state.filePath);
@@ -10364,7 +10368,7 @@ function createMarkdownViewer({
     if (target.kind !== 'path' || typeof openDocPath !== 'function') return;
     // What waits here unsent stays in this doc's store (leaveDrafts), so the
     // link is followed whatever waits.
-    openDocPath(target.path);
+    openDocPath(target.path, target.fragment);
   }
 
   // A link to a heading of this doc (#where-this-stands, GitHub's id for

@@ -7,7 +7,6 @@
 // nagged for a feature they did not ask for. So a plain click says it once
 // per window, with the page that sets it up, and a Ctrl/Cmd-click, which is
 // a deliberate jump, says it every time.
-const IDE_DOC_URL = 'https://github.com/albertwujj/agent-term/blob/main/docs/ide.md';
 
 // `result` is the navigation result from main: an unreachable IDE carries
 // `unreachable: true` and the port, and no `status`. `state` is the window's
@@ -21,8 +20,8 @@ function ideUnreachableNotice(result, { explicit = false, state } = {}) {
   return {
     text: `No IDE is listening on port ${result.port}. Set up the IDE jump:`,
     linkLabel: 'docs/ide.md',
-    url: IDE_DOC_URL,
+    page: 'ide', // help-pages.js
   };
 }
 
-module.exports = { IDE_DOC_URL, ideUnreachableNotice };
+module.exports = { ideUnreachableNotice };

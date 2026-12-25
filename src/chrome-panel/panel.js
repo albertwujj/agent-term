@@ -464,7 +464,8 @@ function pressOff() {
 for (const kind of ['keydown', 'wheel']) window.addEventListener(kind, pressOff, { capture: true, passive: true });
 const saidRow = createRow(byId('said'));
 function said({ text, page }) {
-  if (page) saidRow.show(text, { buttons: [[page.label, () => { saidRow.hide(); pressLink(page.url); }]] });
+  // The page is one of AgentTerm's own, which its window shows.
+  if (page) saidRow.show(text, { buttons: [[page.label, () => { saidRow.hide(); post({ type: 'help', name: page.name }); }]] });
   else toast(text, { dwell: SAID_MS });
 }
 

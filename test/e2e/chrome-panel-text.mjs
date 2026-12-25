@@ -1,7 +1,8 @@
 // What the text in the Chrome panel does beyond web links, which the window
 // knows: a file's path opens in the window, which comes forward; a line of code
 // goes to the IDE after the wait for a second click; what could not be opened is
-// said in the panel. An image pasted in the panel gives the CLI the path of a
+// said in the panel, and a page of AgentTerm's own that this links to opens in the
+// window too. An image pasted in the panel gives the CLI the path of a
 // file with it. Find looks in the panel's text.
 //
 // Chrome and the panel are run as in chrome-panel.mjs, the panel's page as a tab.
@@ -241,6 +242,23 @@ try {
   assert.equal((await went()).length, 1, 'a key calls the click off');
   await until('the key for the CLI', () => heard() === 'x');
   assert.equal(await forward(), 1, 'none of it is the window\'s to show');
+
+  // ---- no IDE: the page that sets it up is the window's to show ----
+
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('navigate-to-file');
+    ipcMain.handle('navigate-to-file', () => ({ success: false, unreachable: true, port: 8765, error: 'no IDE' }));
+  });
+  const pages = context.pages().length;
+  await press('engine.js:2');
+  await panel.waitForSelector('#said button:text-is("docs/ide.md")', { timeout: 8000 });
+  if (shots) await panel.screenshot({ path: path.join(shots, 'text-no-ide.png') });
+  await panel.click('#said button:text-is("docs/ide.md")');
+  await until('the page in the window', () => page.evaluate(() => [...document.querySelectorAll('.md-viewer-body h1')].some((one) => one.textContent.trim() === 'Confirm with your IDE')));
+  assert.equal(await forward(), 2, 'which comes forward');
+  assert.equal(context.pages().length, pages, 'and no tab opens');
+  assert.equal(await panel.evaluate(() => document.getElementById('said').hidden), true);
+  assert.equal(await page.locator('.nav-feedback-setup').count(), 0, 'said and followed, it is gone from the window');
 
   // ---- an image ----
 

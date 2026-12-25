@@ -159,7 +159,7 @@ try {
   // Which tells of the panel, until told not to.
   const offer = page.locator('.nav-feedback-setup[data-kind="panel"]');
   await offer.waitFor({ timeout: 5000 });
-  assert.match(await offer.locator('a').getAttribute('href'), /docs\/chrome-panel\.md$/);
+  assert.equal(await offer.locator('a').textContent(), 'docs/chrome-panel.md');
   if (shots) await page.screenshot({ path: path.join(shots, 'panel-offer.png') });
   const panelDir = path.join(userData, 'chrome-panel');
   assert.equal(fs.existsSync(path.join(panelDir, 'offer-closed')), false);

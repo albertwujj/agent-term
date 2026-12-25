@@ -93,6 +93,7 @@ let focusTerminalCalls = 0;
 let preflightResult = { runbook: '/fake/agent-threads/md/user-intent.md' };
 let lastAllowMissingRunbook = null;
 let cloneRequests = 0;
+const helped = [];
 const writes = [];
 let threadSeq = 0;
 // Mutable disk: the test simulates agent writes by mutating these directly.
@@ -124,6 +125,7 @@ const viewer = createMarkdownViewer({
   },
   preflightMarkdownRunbook: async () => preflightResult,
   requestRunbookClone: async () => { cloneRequests++; return { ok: true }; },
+  openHelp: (name) => helped.push(name),
   readMarkdownThreads: async () => ({ success: true, data: store }),
   addMarkdownThreadMessage: async () => ({ success: true, data: store }),
   writeMarkdownFile: async ({ content }) => {
@@ -850,7 +852,8 @@ async function run() {
 
     // Missing: the strip appears with the three choices, under the edit that
     // was sent from the keyboard with no composer on screen; nothing is sent.
-    preflightResult = { runbook: null };
+    const clonePrompt = 'Clone agent-threads into ai/agent-threads';
+    preflightResult = { runbook: null, clonePrompt };
     key({ key: 'Enter', metaKey: true });
     await sleep(30);
     check('a missing runbook puts the choice in the page',
@@ -859,15 +862,22 @@ async function run() {
       && strip().previousElementSibling.classList.contains('md-pending-block'));
     check('the strip names what is missing and links the setup step',
       !!strip() && strip().textContent.startsWith('agent-threads is not installed.')
-        && /docs\/setup\.md#add-the-local-components$/.test((strip().querySelector('a') && strip().querySelector('a').getAttribute('href')) || ''));
+        && strip().querySelector('a').textContent === 'setup');
     check("the clone button's tooltip is the prompt it sends",
-      !!stripButton('Ask the agent to clone it into ai/') && /agent-threads into ai\//.test(stripButton('Ask the agent to clone it into ai/').title));
+      !!stripButton('Ask the agent to clone it into ai/') && stripButton('Ask the agent to clone it into ai/').title === clonePrompt);
     check('and nothing is sent yet', sentBatches.length === sentBefore);
     // Cancel on the strip: it goes and the edit stays pending.
     stripButton('Cancel').click();
     await sleep(10);
     check('cancel on the strip keeps the edit pending and sends nothing',
       !strip() && !!primary().querySelector('p.md-pending-block') && sentBatches.length === sentBefore);
+    // The setup page takes the document's place, so the send is off as well.
+    key({ key: 'Enter', metaKey: true });
+    await sleep(30);
+    strip().querySelector('a').click();
+    await sleep(10);
+    check('the setup link opens the page by its name, and calls the send off',
+      helped.join() === 'setupComponents' && !strip() && !!primary().querySelector('p.md-pending-block') && sentBatches.length === sentBefore);
 
     // The clone path: the prompt goes out once, the strip waits, and the send
     // goes ahead on its own when the poll finds the runbook.

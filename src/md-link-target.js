@@ -40,15 +40,18 @@ function classifyMarkdownLink(href, docPath) {
   if (SCHEME.test(raw)) return { kind: 'unsupported', href: raw };
 
   // A path. Its own #fragment / ?query belong to the destination doc, not to the
-  // file name, so they come off before resolving.
-  const bare = decodePart(raw.split('#')[0].split('?')[0]);
+  // file name, so they come off before resolving. The fragment goes along: it
+  // names a heading there.
+  const [file, ...rest] = raw.split('#');
+  const bare = decodePart(file.split('?')[0]);
   if (!bare) return { kind: 'none' };
-  if (bare.startsWith('/')) return { kind: 'path', path: normalizeSegments(bare) };
+  const there = rest.length && rest[0] ? { fragment: rest.join('#') } : {};
+  if (bare.startsWith('/')) return { kind: 'path', path: normalizeSegments(bare), ...there };
 
   const doc = typeof docPath === 'string' ? docPath : '';
   const slash = doc.lastIndexOf('/');
   if (slash < 0) return { kind: 'none' }; // no directory to resolve against
-  return { kind: 'path', path: normalizeSegments(doc.slice(0, slash + 1) + bare) };
+  return { kind: 'path', path: normalizeSegments(doc.slice(0, slash + 1) + bare), ...there };
 }
 
 module.exports = { classifyMarkdownLink };

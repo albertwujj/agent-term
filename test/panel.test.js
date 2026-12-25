@@ -689,7 +689,7 @@ test('after a web link the panel is offered, or said to be closed to who has it,
   try {
     const inWindow = () => createPanelOffer({ dir });
     const first = inWindow();
-    assert.match(first.afterLink().url, /docs\/chrome-panel\.md$/);
+    assert.equal(first.afterLink().page, 'chromePanel');
     assert.equal(first.afterLink(), null, 'once in a window');
     const second = inWindow();
     assert.ok(second.afterLink(), 'left alone, once more in the next');

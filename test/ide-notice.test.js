@@ -1,7 +1,7 @@
 // Tests for src/ide-notice.js: when a failed IDE jump says so, and what.
 
 const assert = require('assert');
-const { ideUnreachableNotice, IDE_DOC_URL } = require('../src/ide-notice');
+const { ideUnreachableNotice } = require('../src/ide-notice');
 
 let testsPassed = 0, testsFailed = 0;
 
@@ -48,8 +48,7 @@ test('the notice names the port and links the IDE doc', () => {
   const n = ideUnreachableNotice(unreachable, { state: { shown: false } });
   assert.strictEqual(n.text, 'No IDE is listening on port 8765. Set up the IDE jump:');
   assert.strictEqual(n.linkLabel, 'docs/ide.md');
-  assert.strictEqual(n.url, IDE_DOC_URL);
-  assert.ok(/\/docs\/ide\.md$/.test(n.url));
+  assert.strictEqual(n.page, 'ide');
   assert.ok(!/pycharm/i.test(n.text + unreachable.error));
 });
 

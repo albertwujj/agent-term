@@ -17,8 +17,7 @@ const fs = require('fs');
 const path = require('path');
 const { SEEN_FILE } = require('./wire');
 
-const DOC_URL = 'https://github.com/albertwujj/agent-term/blob/main/docs/chrome-panel.md';
-const LINK = { linkLabel: 'docs/chrome-panel.md', url: DOC_URL };
+const LINK = { linkLabel: 'docs/chrome-panel.md', page: 'chromePanel' }; // help-pages.js
 
 // `dir` is the panel's folder. `chrome`: whether there is a Chrome here.
 function createPanelOffer({ dir, chrome = true, platform = process.platform }) {
@@ -56,4 +55,4 @@ function createPanelOffer({ dir, chrome = true, platform = process.platform }) {
   };
 }
 
-module.exports = { createPanelOffer, DOC_URL };
+module.exports = { createPanelOffer };

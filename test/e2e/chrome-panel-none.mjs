@@ -1,5 +1,6 @@
 // Someone without Chrome: a link goes to the default browser at once, a notice
-// says what Chrome would add, and nothing is set up for a Chrome. And with one,
+// says what Chrome would add, with the page on it, and nothing is set up for a
+// Chrome. Followed, it is told again in the next window; closed, it is not. And with one,
 // a window that cannot write what Chrome loads is there for the panel anyway.
 //
 // Run after npm run build: node test/e2e/chrome-panel-none.mjs
@@ -20,7 +21,7 @@ const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.con
 delete env.AGENT_TERM_CHROME_HOSTS_DIR;
 
 let app;
-try {
+async function openWindow() {
   app = await launchElectron({
     executablePath: require('electron'), args: ['--no-sandbox', `--user-data-dir=${userData}`, CHECKOUT_DIR], env, timeout: 45_000,
   });
@@ -33,7 +34,19 @@ try {
   await page.waitForSelector('.at-picker-overlay');
   await page.keyboard.press('Escape'); // the session picker
   await page.waitForSelector('.at-picker-overlay', { state: 'detached' });
+  return page;
+}
+try {
   const link = 'https://example.com/c/build/+/12345';
+  const first = await openWindow();
+  await first.evaluate((url) => window.pty.openURL(url), link);
+  await first.locator('.nav-feedback-setup a').click();
+  await first.waitForFunction(() => [...document.querySelectorAll('.md-viewer-body h1')].some((one) => one.textContent.trim() === 'Keep the terminal beside a web page'), null, { timeout: 15_000 });
+  assert.equal(await first.locator('.nav-feedback-setup').count(), 0);
+  assert.deepEqual(await app.evaluate(() => globalThis.handed), [link], 'the page is not the browser\'s');
+  await app.close();
+
+  const page = await openWindow();
   await page.evaluate((url) => window.pty.openURL(url), link);
   assert.deepEqual(await app.evaluate(() => globalThis.handed), [link]);
   const notice = page.locator('.nav-feedback-setup[data-kind="panel"]');

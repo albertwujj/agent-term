@@ -50,6 +50,9 @@ contextBridge.exposeInMainWorld('pty', {
   pageMentioned: (url) => ipcRenderer.send('page-mentioned', url),
   // The agent printed that it changed this web page (page-updates.js).
   pageUpdated: (url) => ipcRenderer.send('page-updated', url),
+  // One of AgentTerm's own pages, by name (help-pages.js).
+  helpPage: (name) => ipcRenderer.invoke('help-page', name),
+  onHelpPage: (callback) => ipcRenderer.on('help-page', (_event, name) => callback(name)),
   onPanelOffer: (callback) => ipcRenderer.on('panel-offer', (_event, notice) => callback(notice)),
   panelOfferClosed: () => ipcRenderer.send('panel-offer-closed'),
   onExit: (callback) => ipcRenderer.on('pty-exit', (event, code) => callback(code)),

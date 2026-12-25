@@ -58,6 +58,7 @@ const { VOICE_RUNBOOK, voicePromptPrefix } = require('./voice-prompt');
 const { agentThreadsClonePrompt } = require('./loop-install');
 const { REVIEW_PYTHON_MODULE, reviewDepInstallPrompt } = require('./review-python-dep');
 const { checkoutPointer } = require('./checkout-pointer');
+const { helpPage, isHelpPage } = require('./help-pages');
 const { CHECK_COMMAND, createNewCode, readCheck } = require('./new-code');
 const net = require('net');
 const pty = require('node-pty');
@@ -2255,6 +2256,15 @@ function setHidden(hidden, over = null) {
   refreshActivityTimestamps();
 }
 
+// The checkout as the shell and the agents have it: on Windows it is in WSL.
+let shellCheckout = null;
+async function checkoutInShell() {
+  if (process.platform !== 'win32') return checkoutRoot;
+  if (!shellCheckout) shellCheckout = await wslExec(['wslpath', '-u', checkoutRoot.replace(/\\/g, '/')]);
+  return shellCheckout;
+}
+ipcMain.handle('help-page', async (_event, name) => (isHelpPage(name) ? helpPage(name, await checkoutInShell()) : null));
+
 // ---- New code (src/new-code.js) ----
 //
 // A window that has its session in front of the user says so once AgentTerm's
@@ -2268,8 +2278,7 @@ function watchNewCode() {
     startedAt: PROCESS_STARTED_AT,
     changedAt: latestCheckoutChange,
     read: async () => {
-      const root = process.platform === 'win32' ? await wslExec(['wslpath', '-u', checkoutRoot.replace(/\\/g, '/')]) : checkoutRoot;
-      const { code, stdout } = await posixSh(`cd ${shellEscape(root)} && ${CHECK_COMMAND}`);
+      const { code, stdout } = await posixSh(`cd ${shellEscape(await checkoutInShell())} && ${CHECK_COMMAND}`);
       return code === 0 ? readCheck(stdout) : null;
     },
   });
@@ -3432,6 +3441,11 @@ function startChromePanel() {
       onInput: (data) => sendHint('panel-input', data),
       onOver: (over) => sendHint('panel-over', over),
       onPress: (press) => sendHint(press ? 'panel-press' : 'panel-press-off', press),
+      onHelp: (name) => {
+        if (!isHelpPage(name)) return;
+        comeFromChrome();
+        sendHint('help-page', name);
+      },
       onImage: (data) => {
         const imagePath = saveImageToPaste(nativeImage.createFromBuffer(Buffer.from(data, 'base64')));
         if (imagePath) sendHint('panel-image', imagePath);
@@ -6893,6 +6907,7 @@ async function voicePromptLead() {
   const { prefix, warned } = voicePromptPrefix({
     resolvedPath: resolved,
     warned: voiceGuideWarned,
+    root: await checkoutInShell().catch(() => checkoutRoot),
   });
   voiceGuideWarned = warned;
   return prefix;
@@ -6935,21 +6950,21 @@ ipcMain.handle('md-runbook-preflight', async (_event, { docPath } = {}) => {
   const doc = String(docPath || '');
   if (!doc.startsWith('/') || !isMarkdownFilePath(doc)) return { canceled: true };
   const runbook = await resolveMdRunbook(doc);
-  return runbook ? { runbook } : { runbook: null, clonePrompt: clonePromptHere() };
+  return runbook ? { runbook } : { runbook: null, clonePrompt: await clonePromptHere() };
 });
 
 // The clone asked for is at the stable pointer this checkout follows, since
 // agent-threads changes in step with AgentTerm; on main it is the plain clone.
-function clonePromptHere() {
-  return agentThreadsClonePrompt(checkoutPointer(checkoutRoot));
+async function clonePromptHere() {
+  return agentThreadsClonePrompt(await checkoutInShell(), checkoutPointer(checkoutRoot));
 }
 
 // The card's clone choice: the setup guide's own step, pasted into the agent's
 // composer and submitted. The click was the user's acknowledgement, and a
 // Send already pastes and submits, so a second Enter would confirm the same
 // thing twice.
-ipcMain.handle('md-runbook-clone', () => (
-  pasteAgentPing(clonePromptHere())
+ipcMain.handle('md-runbook-clone', async () => (
+  pasteAgentPing(await clonePromptHere())
     ? { ok: true }
     : { ok: false, error: 'No active terminal process' }
 ));

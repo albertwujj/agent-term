@@ -491,7 +491,7 @@ function offerReviewDep(reviewUrl, pkgPath, { python, prompt } = {}) {
         try { if (viewer && viewer.isOpen() && viewer.recede) viewer.recede(); } catch {}
       }
     },
-    openLink: (url) => openHttpUrl(url, 'review-dep'),
+    openHelp: openHelpPage,
     onError: (message) => showToast(message, { variant: 'error' }),
     onInstalled: () => {
       if (reviewDepOffer === offer) reviewDepOffer = null;
@@ -3587,7 +3587,8 @@ function getMarkdownViewer() {
       writeMarkdownFile: (payload) => window.pty.mdWriteFile(payload),
       showToast,
       openURL: (url) => window.pty.openURL(url),
-      openDocPath: (filePath) => openMarkdownDocLink(filePath),
+      openDocPath: (filePath, fragment) => openMarkdownDocLink(filePath, fragment),
+      openHelp: openHelpPage,
       openSearchBar: (scope) => openSearchBar(scope),
       closeSearchBar: () => {
         if (searchState.scope === 'markdown') closeSearchBar();
@@ -3619,9 +3620,9 @@ function getMarkdownViewer() {
 // against the doc's own directory, so it is already absolute and unambiguous.
 // Recording it as a viewer entry makes the selector the way back to the doc you
 // followed the link from.
-async function openMarkdownDocLink(filePath) {
+async function openMarkdownDocLink(filePath, fragment) {
   if (isMarkdownDocumentPath(filePath)) {
-    const opened = await getMarkdownViewer().open({ filePath });
+    const opened = await getMarkdownViewer().open({ filePath, fragment });
     if (opened) recordViewer('md', filePath);
     return;
   }
@@ -3635,6 +3636,16 @@ async function openMarkdownDocLink(filePath) {
   if (!osOpen || (!osOpen.success && !osOpen.dismissed)) showToast(`Couldn't open ${filePath}`);
 }
 
+// One of AgentTerm's own pages (src/help-pages.js), as a link in a document is
+// followed. The notice that linked to it is done.
+async function openHelpPage(name) {
+  const page = await window.pty.helpPage(name).catch(() => null);
+  if (!page) { showToast('The page could not be opened', { variant: 'warn' }); return; }
+  document.querySelectorAll('.nav-feedback-setup').forEach((n) => { if (n.dataset.page === name) n.remove(); });
+  await openMarkdownDocLink(page.path, page.section);
+}
+window.pty.onHelpPage(openHelpPage); // pressed in the Chrome panel
+
 // No IDE listening: said once per window on a plain click, every time on a
 // Ctrl/Cmd-click (src/ide-notice.js). The notice stays until dismissed, so
 // the link can be followed, and it is not red: for someone without an IDE it
@@ -3647,10 +3658,11 @@ function dropSetupNotice(kind) {
 }
 function showSetupNotice(notice, kind, onClose = () => {}) {
   document.querySelectorAll('.nav-feedback-setup').forEach((n) => n.remove());
-  tellPanel(notice.text, { url: notice.url, label: notice.linkLabel });
+  tellPanel(notice.text, { name: notice.page, label: notice.linkLabel });
   const el = document.createElement('div');
   el.className = 'nav-feedback nav-feedback-setup';
   el.dataset.kind = kind;
+  el.dataset.page = notice.page;
   el.addEventListener('mousedown', (event) => event.preventDefault()); // typing stays where it was
   el.style.cssText = `
     position: fixed; top: calc(var(--at-overlay-bottom, 0px) + 10px); right: 10px; z-index: 9999;
@@ -3661,12 +3673,12 @@ function showSetupNotice(notice, kind, onClose = () => {}) {
   const text = document.createElement('span');
   text.textContent = notice.text + ' ';
   const link = document.createElement('a');
-  link.href = notice.url;
+  link.href = '#';
   link.textContent = notice.linkLabel;
   link.style.cssText = 'color: inherit; text-decoration: underline; cursor: pointer;';
   link.addEventListener('click', (event) => {
     event.preventDefault();
-    try { window.pty.openURL(notice.url); } catch {}
+    openHelpPage(notice.page);
   });
   text.appendChild(link);
   const close = document.createElement('button');

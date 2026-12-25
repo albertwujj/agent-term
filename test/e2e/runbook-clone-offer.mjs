@@ -25,7 +25,7 @@ const { checkoutPointer } = require('../../src/checkout-pointer.js');
 
 const APP_DIR = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..', '..');
 // The prompt this checkout sends: at its stable pointer, or the plain clone on main.
-const AGENT_THREADS_CLONE_PROMPT = agentThreadsClonePrompt(checkoutPointer(APP_DIR));
+const AGENT_THREADS_CLONE_PROMPT = agentThreadsClonePrompt(APP_DIR, checkoutPointer(APP_DIR));
 const ELECTRON_BIN = process.platform === 'darwin'
   ? path.join(APP_DIR, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron')
   : path.join(APP_DIR, 'node_modules/electron/dist/electron');
@@ -101,7 +101,7 @@ async function main() {
     if (!n) return null;
     return {
       text: n.querySelector('.md-runbook-text').textContent,
-      link: n.querySelector('a') ? n.querySelector('a').getAttribute('href') : null,
+      link: n.querySelector('a') ? n.querySelector('a').textContent : null,
       buttons: Array.from(n.querySelectorAll('.cu-btn')).map((b) => b.textContent),
       primaryTitle: n.querySelector('.cu-primary') ? n.querySelector('.cu-primary').title : null,
       composerActionsHidden: !!n.previousElementSibling && getComputedStyle(n.previousElementSibling.querySelector('.cu-actions')).display === 'none',
@@ -164,7 +164,7 @@ async function main() {
     const shown = await waitFor(notice);
     check('the strip appears below the composer, in place of its actions', !!shown && shown.composerActionsHidden, shown);
     check('it says what is missing and links the setup step', !!shown && shown.text.startsWith('agent-threads is not installed.')
-      && /docs\/setup\.md#add-the-local-components$/.test(shown.link || ''), shown);
+      && shown.link === 'setup', shown);
     check('with the clone first, then send anyway, then cancel', !!shown
       && JSON.stringify(shown.buttons) === JSON.stringify(['Ask the agent to clone it into ai/', 'Send anyway', 'Cancel']), shown && shown.buttons);
     check("and the clone button's tooltip is the prompt it sends", !!shown && shown.primaryTitle === AGENT_THREADS_CLONE_PROMPT, shown && shown.primaryTitle);
@@ -258,6 +258,29 @@ async function main() {
       && threads().find((t) => t.id === threadId).messages[1].body === 'Use the shorter wording.' && threads().length === 3);
     check('the sent reply closes its composer and notice', !!(await waitFor(async () =>
       (await notice()) === null && await page.locator('.md-thread-reply').count() === 0)));
+    console.log('the setup page, in the same viewer');
+    const told = pointerLines().length;
+    check('one more comment', await composeComment('plan', 'Fifth.'));
+    await clickSend();
+    check('the strip is back', !!(await waitFor(notice)));
+    await page.click('.md-runbook-notice a');
+    const heading = () => page.evaluate(() => {
+      const el = [...document.querySelectorAll('.md-viewer-body h3')].find((h) => h.textContent.trim() === 'Add the local components' && h.getClientRects().length);
+      const top = el && el.getBoundingClientRect().top;
+      return el && top >= 0 && top < innerHeight / 2 ? top : null;
+    });
+    check("it opens at the step, from AgentTerm's own checkout", !!(await waitFor(heading)));
+    await sleep(600);
+    await page.screenshot({ path: path.join(SHOT_DIR, 'runbook-setup-page.png') });
+    check('and nothing was sent', pointerLines().length === told && (await notice()) === null);
+    await page.locator('.xterm-helper-textarea').focus();
+    await page.keyboard.type(`echo ${doc}`);
+    await page.keyboard.press('Enter');
+    await sleep(700);
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('open-recent-viewer-url'));
+    check('the comment waits with its document', !!(await waitFor(() => page.evaluate(() =>
+      [...document.querySelectorAll('.vb-shell.vb-md textarea')].some((ta) => ta.value === 'Fifth.') || /Fifth\./.test(document.querySelector('.vb-shell.vb-md').textContent)))));
+
     check('no native dialog was shown at any point', (await nativeDialogs()) === 0, await nativeDialogs());
   } finally {
     await app.close().catch(() => {});
