@@ -8,9 +8,13 @@
 
 # AgentTerm
 
-AgentTerm is a terminal for Claude Code, Codex and other CLI agents. Each active session has its own window and a Dock tile or taskbar button for quick switching. The built-in picker lets you return to a background session or resume one you’ve stopped. You can comment on terminal output and suggest edits anywhere in a document opened in the same window.
+AgentTerm is both a full terminal and a versatile desktop app. Designed for focus, it keeps your conversation with Claude Code, Codex or another CLI agent right there beside what you’re working on.
 
-[Quick start](#quick-start) · [Sessions](#find-a-session-by-prompt-or-title) · [Terminal comments](#comment-on-terminal-output) · [Code reviews](#review-changes-with-context) · [47-second demo](#demo)
+Open a design spec and it comes to your terminal. Open a pull request and your terminal can follow you into Chrome. Comment on any text you select to discuss it with your agent. In a Markdown document, you can also type a few rough words over any passage to show your agent what to change and how.
+
+Each active session has its own window and a Dock tile or taskbar button for quick switching. The built-in picker lets you return to a background session or resume one you’ve stopped.
+
+[Quick start](#quick-start) · [Sessions](#find-a-session-by-prompt-or-title) · [Terminal comments](#comment-on-terminal-output) · [Chrome](#your-terminal-follows-you-into-chrome) · [Code reviews](#review-changes-with-context) · [47-second demo](#demo)
 
 <a name="combined-view"></a>
 
@@ -80,11 +84,23 @@ Closing a window leaves its agent running in the background. When you’re done 
 
 You can comment wherever you see terminal output, even [with a document open in the same window](#combined-view).
 
+### Your terminal follows you into Chrome
+
+With the [AgentTerm side panel](docs/chrome-panel.md) open in Chrome, click a pull request link in your terminal. The same session moves beside the pull request in the browser where you’re already signed in.
+
+Select a reviewer’s question and ask your agent, “Do we have a test for this?” Your agent gets the quote and a link to the page. Nothing is posted to the pull request.
+
+<a href="docs/assets/chrome-pull-request-6917ebb5e00b.png"><img src="docs/assets/chrome-pull-request-6917ebb5e00b.png" width="984" alt="A sample pull request in Chrome. A reviewer asks whether reconnecting resets the request count. The selected question has a private prompt to check for a test, with the ongoing AgentTerm session alongside."></a>
+
+Working on two pull requests in different sessions? Switch tabs and the panel brings back the conversation for each one.
+
+[Set up the optional Chrome extension and check its permissions](docs/chrome-panel.md#add-the-extension-to-chrome)
+
 <a name="plan-draft-and-revise-in-place"></a>
 
 ### Suggest edits in any Markdown document
 
-Type over a sentence in a README or blog post to show your intent. Your agent revises the file.
+**Type directly over a sentence** without worrying about typos or formatting. Even a few rough words can convey your intent. Your agent revises the file to match.
 
 [How to get a draft ready for review](docs/plan.md) · [Why the document and terminal share a window](https://yunxin.github.io/rethink-terminal/files-in-terminal/)
 
@@ -93,6 +109,15 @@ Type over a sentence in a README or blog post to show your intent. Your agent re
 Ask your agent for a [curated review](docs/review.md) with `@produce-review.md`. The agent selects the changes that need your attention, explains them beside the code and flags decisions for you to confirm. You can ask for the full diff at any time.
 
 Comment on a line of code or the agent’s explanation, then check the fix in place. You can keep the terminal beside the review, as in the [spec example](#combined-view).
+
+<a name="make-it-fit"></a>
+<a name="extend-it-further"></a>
+
+### Improve AgentTerm as you use it
+
+You can keep working in AgentTerm while your agent adds a feature you need. The next window you open picks up the change automatically. Once the change is committed, a banner lets you restart your current session with the new feature in one click.
+
+[Why I run AgentTerm from source](https://yunxin.github.io/rethink-terminal/run-from-source/)
 
 ## Demo
 
@@ -118,7 +143,6 @@ To set this up yourself, clone [agent-term](https://github.com/albertwujj/agent-
 
 - [Open files](docs/viewer.md#find-and-open-a-file) with `Ctrl/Cmd+Shift+U`, including files the agent hasn’t mentioned.
 - [Copy into other apps](docs/copy.md) with smart formatting.
-- [Keep the terminal beside a web page](docs/chrome-panel.md), such as a pull request, in your own Chrome.
 - [Jump to a line in your JetBrains IDE](docs/ide.md) from a reference in the terminal.
 - The [full setup](docs/setup.md#recommended-setup) adds guides for [sharing a checkout](docs/lock.md), [long jobs](docs/jobs.md) and interpreting [voice input from your phone](docs/phone.md#reply-from-the-same-terminal).
 
@@ -143,12 +167,6 @@ AgentTerm runs your CLI in your shell using Electron, xterm.js and node-pty. It 
 [Agent-threads](https://github.com/albertwujj/agent-threads) gives agents a shared way to read feedback and record replies in files. The same guides work across CLIs. [How the text interface works](https://yunxin.github.io/rethink-terminal/plain-text-interface/)
 
 [Component layers](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/agentterm-capabilities.svg?v=b8ddfd59a51c) · [System architecture](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/architecture.svg?v=7dcf7402781f) · [What AgentTerm reads, writes and connects to](SECURITY.md#what-agentterm-touches) · [Design notes](https://yunxin.github.io/rethink-terminal/)
-
-<a name="make-it-fit"></a>
-
-### Extend it further
-
-You can ask the agent running in AgentTerm to change AgentTerm itself. Every new window picks up the changes. To try them in your current session, exit the CLI and resume from the session picker. [Why I run AgentTerm from source](https://yunxin.github.io/rethink-terminal/run-from-source/)
 
 ## Contributing
 
