@@ -22,8 +22,8 @@ const { createWheelTurns, wheelDeltaPx } = require('./wheel-turns');
 const { copyImageToClipboard } = require('./image-clipboard');
 const { createFullscreenViewer } = require('./fullscreen-viewer');
 const { openImageInspector } = require('./image-inspector');
-const { createFullView, signViewButton } = require('./full-view');
-const { PAGE_LEAST } = require('./terminal-dock');
+const { COLUMN_VIEW_CLASSES, createFullView, ensureViewStyles, signViewButton } = require('./full-view');
+const { PAGE_LEAST, columnRoom } = require('./terminal-dock');
 const { createViewerBand } = require('./viewer-band');
 const { createUnseenTracker, elementIsShown } = require('./viewer-updates');
 const { createComposer, toPromptAction, shiftModEnterLabel, modKeyLabel, isModKey, isMac, isPasteCommentShortcut } = require('./comment-ui');
@@ -1557,6 +1557,27 @@ function ensureStyles() {
     }
   `;
   document.head.appendChild(style);
+}
+
+// What a document in the three columns needs across, with none open to measure:
+// a review beside the terminal takes as much, so the terminal is as wide
+// beside either (web-column-view.js). Measured on a column with nothing in it,
+// put in the page out of sight and taken out again, under the rules a
+// document's own is under: its serif is the system's, and so is its width.
+function documentColumnRoom() {
+  ensureStyles();
+  ensureViewStyles();
+  const outer = document.createElement('div');
+  outer.className = 'vb-md';
+  outer.style.cssText = 'position: fixed; inset: 0; visibility: hidden; pointer-events: none;';
+  outer.innerHTML = `<div class="md-viewer-scroll ${COLUMN_VIEW_CLASSES}"><div class="md-spread-layout">`
+    + '<div class="md-spread-pane primary"><div class="md-page-viewport"><div class="md-viewer-body"></div></div></div></div></div>';
+  document.body.appendChild(outer);
+  try {
+    return columnRoom(outer.querySelector('.md-viewer-body'));
+  } finally {
+    outer.remove();
+  }
 }
 
 function createMarkdownViewer({
@@ -13092,6 +13113,7 @@ function createMarkdownViewer({
 
 module.exports = {
   createMarkdownViewer,
+  documentColumnRoom,
   findMarkdownSearchRanges,
   isPlainCommentKey,
 };

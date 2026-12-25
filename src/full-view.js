@@ -895,4 +895,6 @@ module.exports = {
   bindViewBar, viewBarHint,
   // For the web viewer's own view in the same frame (web-column-view.js).
   ensureViewStyles: ensureStyles, FRAME, FRAME_OVER, FRAME_UNDER,
+  // For a column measured with no document open (markdown-viewer.js).
+  COLUMN_VIEW_CLASSES: `${VIEW_CLASS} ${COLUMN_CLASS}`,
 };

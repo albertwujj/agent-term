@@ -38,7 +38,7 @@ const ELECTRON_BIN = process.platform === 'darwin'
   ? path.join(APP_DIR, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron')
   : path.join(APP_DIR, 'node_modules/electron/dist/electron');
 const DOC = path.join(APP_DIR, 'test/fixtures/md-viewer-test.md');
-const { MIN_COLS, PAGE_LEAST, PAGE_WIDTH, UNDER_COLUMN } = createRequire(import.meta.url)(path.join(APP_DIR, 'src/terminal-dock.js'));
+const { MIN_COLS, PAGE_LEAST, UNDER_COLUMN, planSides } = createRequire(import.meta.url)(path.join(APP_DIR, 'src/terminal-dock.js'));
 const SHOTS = process.env.AT_SHOTS || '';
 
 const para = (i) => `Paragraph ${i} of the plan, with enough words in it to wrap onto a second and a third line of the page at this measure, so that a block has some height to be put in the middle of a screen.`;
@@ -62,7 +62,7 @@ const sourceWith = ({ lead = [], edit = {} } = {}) => [
   'The end.',
 ].join('\n');
 
-const app = await launchElectron({ executablePath: ELECTRON_BIN, args: ['--no-sandbox', APP_DIR], timeout: 45_000 });
+const app = await launchElectron({ executablePath: ELECTRON_BIN, args: ['--no-sandbox', '--disable-gpu', APP_DIR], timeout: 45_000 }); // --disable-gpu: the rows as text (electron.mjs)
 try {
   const page = await app.firstWindow();
   const errors = [];
@@ -268,6 +268,10 @@ try {
       paneInner: document.querySelector('.primary .md-page-viewport').clientWidth,
       article: rect(document.querySelector('.primary .md-viewer-body')),
       margin: parseFloat(getComputedStyle(document.querySelector('.primary .md-viewer-body')).paddingLeft),
+      // The column's measure, which is its serif's and so the system's (680
+      // on macOS), and with its scrollbar's strips what it takes across.
+      measure: parseFloat(getComputedStyle(document.querySelector('.primary .md-viewer-body')).maxWidth),
+      strips: document.querySelector('.primary .md-page-viewport').offsetWidth - document.querySelector('.primary .md-page-viewport').clientWidth,
       // From the terminal's last letter to its scrollbar.
       gap: (() => {
         const bar = document.querySelector('#terminal .xterm-scrollable-element > .scrollbar.vertical');
@@ -320,7 +324,9 @@ try {
   // the terminal's own at its bottom and the drawn ones over them, the left
   // two rows fewer, drawn, with the right's first line again under its sheet.
   const plain = (text) => String(text || '').replace(/\u00a0/g, ' ').replace(/\s+$/, '');
+  let column = 0; // what the document's column takes across, once one is up
   const laidOut = (v, cell, rows, label) => {
+    column = Math.ceil(v.measure) + v.strips;
     const each = Math.floor((v.right.body.height - PAD) / cell);
     const shown = v.rows.height / cell;
     assert.ok(Math.abs(shown - Math.round(shown)) < 0.06, `${label}: the terminal shows whole rows: ${shown}`);
@@ -356,7 +362,7 @@ try {
     for (const side of [v.left, v.right]) if (side) assert.equal(side.over, 'none', `${label}: nothing is laid over the ${side.name} rows`);
     assert.deepEqual(v.edges, ['none', 'none'], `${label}: nor over the document's words at its sheet's edges`);
     assert.ok(v.rows.left >= v.right.box.left && v.rows.right <= v.right.box.right + 0.5, `${label}: within it: ${JSON.stringify(v.rows)}`);
-    assert.ok(Math.abs(v.article.width - Math.min(680, v.paneInner)) <= 1.5 && v.article.left >= v.pane.left && v.article.right <= v.pane.right,
+    assert.ok(Math.abs(v.article.width - Math.min(v.measure, v.paneInner)) <= 1.5 && v.article.left >= v.pane.left && v.article.right <= v.pane.right,
       `${label}: the column at its measure, or all the room it is given under it: ${JSON.stringify([v.article, v.paneInner])}`);
     assert.ok(Math.abs(v.margin - Math.min(48, v.article.width * 0.0706)) <= 0.6, `${label}: its margins its own share of it: ${v.margin}`);
     assert.ok(v.gap >= 7.5 && v.gap <= 9.5, `${label}: air between the terminal's letters and its scrollbar: ${v.gap}`);
@@ -376,9 +382,9 @@ try {
       const first = v.right.rows ? v.right.lines[0] : v.shown[0];
       assert.equal(plain(carry.text), plain(first), `${label}: and it is the right's first line`);
       assert.ok(Math.abs((v.article.left + v.article.right) / 2 - v.width / 2) <= 1.5, `${label}: the column is in the middle of the screen`);
-      assert.ok(v.pane.width >= Math.ceil(PAGE_WIDTH * PAGE_LEAST) - 1, `${label}: narrowed no further than its least: ${v.pane.width}`);
+      assert.ok(v.pane.width >= Math.ceil((v.measure + v.strips) * PAGE_LEAST) - 1, `${label}: narrowed no further than its least: ${v.pane.width}`);
     } else {
-      const empty = Math.max(0, v.width - v.right.box.width - PAGE_WIDTH);
+      const empty = Math.max(0, v.width - v.right.box.width - Math.ceil(v.measure) - v.strips);
       assert.ok(Math.abs(v.pane.left - empty) <= 1, `${label}: the document as near the middle as the terminal leaves it: ${v.pane.left} / ${empty}`);
     }
   };
@@ -742,10 +748,13 @@ try {
   d = await dock();
   assert.equal(d.keyboard, 'terminal', 'and the press gives the terminal the keyboard');
   assert.ok(d.column, 'and the view stays');
-  await page.keyboard.press(`${MOD}+c`);
-  await page.waitForTimeout(300);
-  assert.equal(await page.evaluate(() => window.__copied), 'line', 'the terminal\'s copy chord takes it');
-  assert.equal(await pickedOut(), '', 'and it is let go, as a copy lets go of one in the terminal\'s own rows');
+  // (The terminal has one on macOS and Windows: src/terminal-keyboard.js.)
+  if (process.platform !== 'linux') {
+    await page.keyboard.press(`${MOD}+c`);
+    await page.waitForTimeout(300);
+    assert.equal(await page.evaluate(() => window.__copied), 'line', 'the terminal\'s copy chord takes it');
+    assert.equal(await pickedOut(), '', 'and it is let go, as a copy lets go of one in the terminal\'s own rows');
+  }
   await page.evaluate(() => { Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: window.__writeText }); });
 
   // A press on a side is a press on the terminal, in the air over its rows
@@ -982,15 +991,21 @@ try {
   // text size, a laptop's own, a display at a larger text size, and a
   // display. The sides are counted in the terminal's
   // cells against the screen, and each screen is given the terminal back at
-  // the size it had.
+  // the size it had. Which of them a screen holds is by the column's measure
+  // and the cell, both the platform's: here is macOS's, and elsewhere it is
+  // counted (planSides, whose own test is test/terminal-dock.test.js).
   await toggleChord();
   await page.waitForFunction(() => !document.querySelector('.vb-shell.vb-md.open'));
-  for (const [width, height, sides] of [[940, 700, 'under'], [1180, 720, 1], [1280, 720, 1], [1366, 768, 1], [1440, 900, 2], [1600, 900, 2], [1920, 1080, 2]]) {
+  for (const [width, height, onMac] of [[940, 700, 'under'], [1180, 720, 1], [1280, 720, 1], [1366, 768, 1], [1440, 900, 2], [1600, 900, 2], [1920, 1080, 2]]) {
     const label = `${width}x${height}`;
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(1000);
     await page.locator('.xterm-helper-textarea').focus();
     const sized = await sttySize();
+    const cellWidth = await page.evaluate(() => document.querySelector('.xterm-screen').getBoundingClientRect().width) / sized.cols;
+    const counted = planSides({ width, page: column, cellWidth, chrome: 45 }); // 45: what a side spends that is not cells
+    const sides = counted ? counted.sides : 'under';
+    if (process.platform === 'darwin') assert.equal(sides, onMac, `${label}: the sides it holds`);
     settled = (await allResizes()).length;
     await toggleChord();
     await page.waitForSelector('.vb-shell.vb-md.open');
@@ -1013,7 +1028,7 @@ try {
       assert.ok(Math.abs(w.right.box.height / (over + w.right.box.height) - UNDER_COLUMN / (1 + UNDER_COLUMN)) <= 0.01,
         `${label}: the golden split's minor share of the height: ${w.right.box.height} under ${over}`);
       assert.ok(w.pane.bottom <= w.right.box.top + 0.5 && Math.abs(w.pane.width - width) <= 1, `${label}: the column over it, the screen's width: ${JSON.stringify(w.pane)}`);
-      assert.ok(Math.abs(w.article.width - 680) <= 1.5 && Math.abs(w.article.left + w.article.width / 2 - width / 2) <= 12,
+      assert.ok(Math.abs(w.article.width - w.measure) <= 1.5 && Math.abs(w.article.left + w.article.width / 2 - width / 2) <= 12,
         `${label}: the document at its measure, in the middle: ${JSON.stringify(w.article)}`);
       const shown = w.rows.height / cell;
       assert.ok(Math.abs(shown - Math.round(shown)) < 0.06 && w.right.rows + Math.round(shown) === Math.floor((w.right.body.height - PAD) / cell),

@@ -122,7 +122,8 @@ async function waitFor(fn, message, timeout = 20_000) {
 
 const app = await launchElectron({
   executablePath: require('electron'),
-  args: ['--no-sandbox', `--user-data-dir=${path.join(tmp, 'userdata')}`, APP_DIR],
+  // --disable-gpu: the terminal's rows as text (electron.mjs).
+  args: ['--no-sandbox', '--disable-gpu', `--user-data-dir=${path.join(tmp, 'userdata')}`, APP_DIR],
   env: { ...process.env, AGENT_TERM_START_CWD: repo, AGENT_STREAM_HUB_URL: '/', TMUX: '', STY: '', ZELLIJ: '' },
   timeout: 45_000,
 });

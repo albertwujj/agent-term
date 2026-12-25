@@ -5908,9 +5908,11 @@ terminal.onScroll(() => {
   search.altScreenChanged();
 });
 
-// Handle resize: clear and reprocess
-window.addEventListener('resize', () => {
-  comments.scheduleHint();
+window.addEventListener('resize', () => comments.scheduleHint());
+
+// The rows have another width, whatever gave it to them (the window, a view the
+// terminal stands beside, Chrome's panel): the marks are made anew.
+terminal.onResize(() => {
   clearAllDecorations();
   altBufferDirty = isAlternateBufferActive();
   scheduleDecorationProcessing();

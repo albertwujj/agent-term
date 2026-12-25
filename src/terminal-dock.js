@@ -87,8 +87,18 @@ const UNDER_COLUMN = 0.618;
 // rule of type (66 is Bringhurst's ideal for a printed page, a convention).
 const PAGE_LEAST = 0.87;
 // The document's column with its scrollbar's strips, where it cannot be
-// measured.
+// measured. (It is as wide as its serif has it, and that is the system's.)
 const PAGE_WIDTH = 702;
+
+// What a document needs across: its column at its full measure, and the
+// strips its scrollbar keeps either side of it.
+function columnRoom(column) {
+  const measure = parseFloat(window.getComputedStyle(column).maxWidth);
+  const own = measure > 0 ? measure : column.getBoundingClientRect().width;
+  const scroller = column.parentElement;
+  const strips = scroller ? Math.max(0, scroller.offsetWidth - scroller.clientWidth) : 0;
+  return own > 0 ? Math.ceil(own) + strips : PAGE_WIDTH;
+}
 // Around a side's rows, on its sheet: air between them and the sheet's
 // edges, so the rows are a block of text on it as the document's are on
 // its page, and not a wall of it from edge to edge. What is left over of
@@ -449,18 +459,11 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
   const strip = () => GAP + gutter();
   const chrome = () => PAD_LEFT + strip() + PAD_RIGHT + BORDER;
 
-  // What the document needs across: its column at its full measure, and the
-  // strips its scrollbar keeps either side of it. A view whose page is not
-  // an element of this document (a review's, in a <webview>) says the number.
+  // What the page in the middle needs across. A view whose page is not an
+  // element of this document (a review's, in a <webview>) says the number.
   const pageRoom = () => {
     if (pageGiven > 0) return pageGiven;
-    const column = beside && beside.isConnected ? beside : null;
-    if (!column) return PAGE_WIDTH;
-    const measureOf = parseFloat(window.getComputedStyle(column).maxWidth);
-    const own = measureOf > 0 ? measureOf : column.getBoundingClientRect().width;
-    const scroller = column.parentElement;
-    const strips = scroller ? Math.max(0, scroller.offsetWidth - scroller.clientWidth) : 0;
-    return own > 0 ? Math.ceil(own) + strips : PAGE_WIDTH;
+    return beside && beside.isConnected ? columnRoom(beside) : PAGE_WIDTH;
   };
 
   // The terminal's place in a view `width` wide: beside the document's
@@ -1205,5 +1208,5 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
 }
 
 module.exports = {
-  createTerminalDock, planSides, planUnder, emptyRowsBelow, MAX_COLS, MIN_COLS, PAGE_LEAST, PAGE_WIDTH, UNDER_COLUMN,
+  createTerminalDock, columnRoom, planSides, planUnder, emptyRowsBelow, MAX_COLS, MIN_COLS, PAGE_LEAST, PAGE_WIDTH, UNDER_COLUMN,
 };

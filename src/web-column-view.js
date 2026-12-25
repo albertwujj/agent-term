@@ -26,14 +26,10 @@ const {
   bindViewBar, viewBarHint,
 } = require('./full-view');
 const { raiseAll } = require('./top-layer');
+const { documentColumnRoom } = require('./markdown-viewer');
 const { PAGE_LEAST, PAGE_WIDTH } = require('./terminal-dock');
 
 const CLASS = 'web-column-view';
-// What the page needs across: what a document's column does with its
-// scrollbar's strips, so the terminal is as wide beside a review as beside
-// a document, and going from one to the other costs it no change of width
-// (test/e2e/review-column.mjs holds the two to each other).
-const PAGE = PAGE_WIDTH;
 // A view left for another that may follow (a document opened from the
 // terminal beside the review) keeps the terminal's width that long.
 const FOLLOWING_VIEW_MS = 1200;
@@ -244,8 +240,12 @@ function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalSta
     clearTimeout(releaseTimer);
     // The terminal keeps the grid it has until it is shown in the view, and
     // its room is there from the start, so the page is given its width once.
+    // As much as a document's, so the terminal is as wide beside a review as
+    // beside a document, and going from one to the other costs it no change
+    // of width (test/e2e/review-column.mjs holds the two to each other).
+    const page = documentColumnRoom();
     terminal.hold();
-    terminal.reserve(slot, { page: PAGE });
+    terminal.reserve(slot, { page });
     try {
       host.setAttribute('popover', 'manual');
       host.showPopover();
@@ -262,7 +262,7 @@ function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalSta
     }
     current = entry;
     raiseAll(); // what was on the window before the view is over it still
-    terminal.dock(slot, { page: PAGE });
+    terminal.dock(slot, { page });
     groundGuest(entry);
     sync();
     return true;
@@ -352,4 +352,4 @@ function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalSta
   };
 }
 
-module.exports = { createWebColumnView, PAGE };
+module.exports = { createWebColumnView };

@@ -79,6 +79,8 @@ async function waitFor(fn, message) {
   throw new Error(`${message}: ${last instanceof Error ? last.message : JSON.stringify(last)}`);
 }
 
+const { REVIEW_POLL_MS } = require('../../src/review-sync');
+
 const app = await launchElectron({
   executablePath: require('electron'),
   args: ['--no-sandbox', `--user-data-dir=${path.join(tmp, 'userdata')}`, APP_DIR],
@@ -188,7 +190,9 @@ try {
   await click('wait', '.rv-msg.rv-agent');
   assert.equal(await folded('wait'), true, 'the fresh answer did not fold');
   fs.appendFileSync(journalPath, JSON.stringify({ thread: 'wait', body: 'And it logs the drop.', ts: Date.now(), turn }) + '\n');
-  await sleep(1500);
+  // Past the app's next look at the journal. A folded card does not hold its
+  // words, so that this one had come is seen once it is open.
+  await sleep(REVIEW_POLL_MS + 1500);
   assert.equal(await folded('wait'), true, 'a second word in the same round opened a folded answer');
   await click('wait', '.rv-resolved-head');
   assert.match(await inReview(`document.querySelector('.rv-thread[data-rv-tid="wait"]').textContent`), /logs the drop/,
