@@ -135,8 +135,8 @@ function createPanelServer({
     }
     else if (message.type === 'comment') {
       if (!mine || typeof message.text !== 'string') return;
-      const { ok, error } = onComment(message.text, { toPrompt: message.toPrompt === true });
-      send(socket, { type: 'commented', ok, error });
+      Promise.resolve(onComment(message.text, { toPrompt: message.toPrompt === true }))
+        .then(({ ok, error }) => send(socket, { type: 'commented', ok, error }));
     }
     else if (message.type === 'waiting') { if (mine && Array.isArray(message.comments)) waiting = message.comments; }
     else if (message.type === 'front') { if (mine && message.state) inFront = message.state; }

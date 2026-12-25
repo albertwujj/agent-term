@@ -4,7 +4,7 @@
   "version": "0.1",
   "description": "An AgentTerm terminal beside the page.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtZw2cFTag/43TfniSMRuOlgCJBOw7VnfXtksBTu+Q9JMDyKG4CsSm4OFqWTGjE7snvtPBGpNwJ2XXNC2P/sW3oe+kiLqHV0xBHf/1axA9LJiQTjFBhtUo59nXIo3Z32cssfyejSsUl3PzgxOvaOXbUP3n1Y4sT8bqmWsS9/4cHv/6NYZpBBcyY21+8LtwZ5WDqgaqCrVnG+TO/c/DxaznHkWKzRAxeEUo6mEss98oLhyfATpU2KbbfsQx7B/GsXHBAsTCV1C2xgwRlPlpnvjGtJkUpBPnRFqminodaF1qkI75r1C5uK+R1/xc+mO+7UzCD/HfM2slZVsmWTt2DHXhQIDAQAB",
-  "minimum_chrome_version": "116",
+  "minimum_chrome_version": "137",
   "permissions": [
     "sidePanel",
     "nativeMessaging",
@@ -27,6 +27,18 @@
       ],
       "run_at": "document_start",
       "all_frames": true
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "box.html"
+      ],
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "use_dynamic_url": true
     }
   ],
   "side_panel": {

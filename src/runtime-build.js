@@ -47,6 +47,16 @@ function runtimeBundleSpecs(srcDir, distDir) {
         format: 'iife',
       },
     },
+    ...['page.js', 'box.js'].map((file) => ({
+      name: `Chrome panel ${file}`,
+      options: {
+        entryPoints: [path.join(srcDir, 'chrome-panel', file)],
+        bundle: true,
+        outfile: path.join(distDir, 'chrome-panel', file),
+        platform: 'browser',
+        format: 'iife',
+      },
+    })),
     {
       name: 'Chrome panel helper',
       options: {

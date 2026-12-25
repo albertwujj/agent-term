@@ -8,13 +8,21 @@ With several sessions, the panel follows the tab you are on. Go to a page, and t
 
 The session itself stays in AgentTerm, so keep its window open. The terminal goes back there when you close the panel or click the session's name at its top.
 
+## Comment on the page
+
+Select text on the page and you can comment on it to your agent, as you do on terminal output. The agent gets your comment with the words you selected, some of the text around them, and the page's address. In a code review, that can be a line of the change, a colleague's comment, or a draft your agent saved for you. The comment goes only to your agent: nothing is posted on the site, and the site does not see what you write.
+
+A comment you do not send at once waits with those on terminal output, and they go together. All this is there while the terminal is in the panel. With the panel closed, nothing appears on your pages.
+
+A few pages have no text to select this way, such as Google Docs and PDF files.
+
 ## See what your agent posted
 
 When your agent comments on the review beside it, the page can refresh by itself so you see the comment. Your agent has to say that it changed the page. Add this to the instructions it reads for that work, such as your guide for posting review comments:
 
 > After you change a web page I may have open, such as posting a comment or a draft comment on a review, print `Page updated: <url>` on a line of its own, with the page's full address.
 
-A page where you have written something and not sent it is left for you to refresh.
+A page where you have written something and not sent it is left for you to refresh. While you are writing a comment to your agent on a page, its refresh waits.
 
 ## Add the extension to Chrome
 
@@ -30,6 +38,6 @@ Chrome lets only you open a side panel, so you press that key once in each Chrom
 
 The extension updates along with AgentTerm. It can see the addresses of your open tabs, which is how it finds a page you already have open.
 
-Adding it gives it access to read and change every site you visit, and Chrome does not ask you about that. It uses the access to refresh a page your agent changed, after a check that you are not in the middle of writing there. What you write stays in the page. If you turn the access off under the extension's **Details** in Chrome, everything else in the panel works, and you refresh those pages yourself.
+Adding it gives it access to read and change every site you visit, and Chrome does not ask you about that. It uses the access to let you comment on a page, and to refresh one your agent changed, after a check that you are not in the middle of writing there. What you write in the page stays in it. If you turn the access off under the extension's **Details** in Chrome, everything else in the panel works; you cannot comment on pages then, and you refresh them yourself.
 
 To leave Chrome alone altogether, add `"chromePanel": false` to `~/.agent-term/config.json`. On Windows that file is in your WSL home.

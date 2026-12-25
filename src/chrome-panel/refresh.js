@@ -4,7 +4,8 @@
 // Loading a page again loses what is being written in it, so a look into the
 // page comes first (typing.js), and one with unsent text is left to the user,
 // with a row of the panel to say that it was updated. The browser's own refresh
-// is all it takes then. One that was loaded again is said in passing (say): it
+// is all it takes then. One with a comment being written in it (page-comments.js)
+// waits until that is done. One that was loaded again is said in passing (say): it
 // changes under the user's eyes, or behind another tab.
 //
 // The look takes access to the site. Chrome gives it for every site when the
@@ -19,8 +20,11 @@ const CLOSED = 'access-closed'; // the user has read that the access is missing
 // A pattern takes no port, and one without it covers them all.
 const siteOf = (url) => { const { protocol, hostname } = new URL(url); return `${protocol}//${hostname}/*`; };
 
-export function createRefresh({ row, accessRow, say }) {
+// isWriting(tab): a comment is being written there. What createRefresh gives:
+// updated(url), and left(tab) once none is.
+export function createRefresh({ row, accessRow, say, isWriting }) {
   const waiting = new Map(); // a tab's id to the timer of its refresh
+  const later = new Set(); // the tabs to refresh once a comment there is done
   const loading = new Map(); // a tab loaded again here, to its title from before: a site may set it late
   let shown = null; // the tab the row is about
 
@@ -40,8 +44,8 @@ export function createRefresh({ row, accessRow, say }) {
       localStorage.removeItem(CLOSED);
       accessRow.hide();
     } else if (!localStorage.getItem(CLOSED)) {
-      accessRow.show('Pages cannot refresh by themselves', {
-        note: 'Chrome does not give AgentTerm access to all sites. It checks for text you have not sent before it refreshes one.',
+      accessRow.show('No comments on pages, and no refresh', {
+        note: 'Chrome does not give AgentTerm access to all sites. It takes that to comment on a page, and to refresh one your agent changed.',
         buttons: [allow()],
         onClose: () => localStorage.setItem(CLOSED, '1'),
       });
@@ -57,6 +61,7 @@ export function createRefresh({ row, accessRow, say }) {
   }
 
   async function refresh(tabId) {
+    if (isWriting(tabId)) { later.add(tabId); return; }
     const tab = await chrome.tabs.get(tabId);
     if (tab.discarded) return; // loaded when it is next shown
     if (!await chrome.permissions.contains({ origins: [siteOf(tab.url)] })) {
@@ -65,6 +70,7 @@ export function createRefresh({ row, accessRow, say }) {
       return;
     }
     const unsent = await hasUnsent(tabId).catch(() => null);
+    if (isWriting(tabId)) { later.add(tabId); return; }
     if (unsent !== false) {
       show(tab, unsent ? 'Not refreshed: you have text there that is not sent.' : 'Not refreshed: AgentTerm cannot look into this page.');
       return;
@@ -75,24 +81,30 @@ export function createRefresh({ row, accessRow, say }) {
   }
 
   chrome.tabs.onUpdated.addListener((id, { status }) => {
+    if (status === 'loading') later.delete(id);
     if (id === shown && status === 'loading') hide();
     if (status !== 'complete' || !loading.has(id)) return;
     say(`Page refreshed: ${loading.get(id)}`);
     loading.delete(id);
   });
-  chrome.tabs.onRemoved.addListener((id) => { loading.delete(id); if (id === shown) hide(); });
+  chrome.tabs.onRemoved.addListener((id) => { loading.delete(id); later.delete(id); if (id === shown) hide(); });
   const accessChanged = () => { sayAccess().catch((error) => console.warn('[refresh]', error)); };
   chrome.permissions.onAdded.addListener(accessChanged);
   chrome.permissions.onRemoved.addListener(accessChanged);
   accessChanged();
 
-  return async function updated(url) {
-    const tab = tabFor(url, await chrome.tabs.query({ currentWindow: true }));
-    if (!tab) return;
-    clearTimeout(waiting.get(tab.id));
-    waiting.set(tab.id, setTimeout(() => {
-      waiting.delete(tab.id);
-      refresh(tab.id).catch((error) => console.warn('[refresh]', error));
+  function soon(tabId) {
+    clearTimeout(waiting.get(tabId));
+    waiting.set(tabId, setTimeout(() => {
+      waiting.delete(tabId);
+      refresh(tabId).catch((error) => console.warn('[refresh]', error));
     }, BURST_MS));
+  }
+  return {
+    async updated(url) {
+      const tab = tabFor(url, await chrome.tabs.query({ currentWindow: true }));
+      if (tab) soon(tab.id);
+    },
+    left(tabId) { if (later.delete(tabId)) soon(tabId); },
   };
 }

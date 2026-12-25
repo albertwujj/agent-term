@@ -6,19 +6,20 @@ What each `stable/` pointer's next moves wait for, under the rules in [developme
 
 How the agents there work through this list and report is in [mac-windows-collab.md](mac-windows-collab.md).
 
-- A question, which does not hold the pointer: can an extension read what the user selects in a Gerrit draft comment? Comments on web pages, sent to the agent from the panel, are to be built on it. The Gerrit the user is signed in to on that machine can answer it; the public one shows no drafts.
+- Comments on the web page beside the panel ([chrome-panel.md](chrome-panel.md#comments-on-the-page)). By the agent, in a Chrome of its own, with an agent CLI running in the panel's terminal:
 
-  With the user, who picks the change and agrees to the draft before it is saved:
+  1. `npm test`.
+  2. A panel that has the extension from before asks for it to be loaded again, and works after that press.
+  3. Text selected on a page beside the panel gets a button. A comment written there and sent reaches the CLI, with the selected text marked, the page's title and its address. `Ctrl+Alt+M` opens the box too.
+  4. One left by a click elsewhere on the page waits in the panel's bar, together with one on terminal output, and both go in one message. **Give back** brings what waits to the AgentTerm window.
+  5. With the panel closed, and in a Chrome window that has none, selecting text shows nothing.
+  6. With the CLI exited and the shell at its prompt, sending says that no agent is running, and the shell gets nothing.
 
-  1. Save a draft of a few lines through Gerrit's API, as the user's agent does, and reload the page.
-  2. The user selects part of a line in the draft, then text over several lines. An extension's script should get exactly that text, the rest of the draft, and where the selection is on the screen.
-  3. The same with the draft open for editing, in its text box.
-  4. Note whether selecting makes Gerrit do something of its own, such as open the draft for editing or show a button there.
-  5. Delete the draft. It is never published.
+  With the user, on the Gerrit they are signed in to, in a change they pick and with their word before a draft is saved:
 
-  On the public server this worked for a published comment and for code: `chrome.dom.openOrClosedShadowRoot` finds the shadow roots, and `getSelection().getComposedRanges({ shadowRoots })` gives the range in them. Use a small extension of your own for it, not AgentTerm's.
+  7. The agent saves a draft of a few lines, and the user loads the page. They select part of the draft and ask for a change to it, in the box on the page. The CLI in the panel changes the draft, prints `Page updated:`, and the page shows the new draft. The letters typed in the box do nothing in Gerrit. The draft is deleted after, never published.
 
-  The report is public. Say what worked, Gerrit's version and the names of its page elements, and nothing else from that Gerrit: no address, project, code, comment text or person.
+  The report is public: nothing of that Gerrit goes into it but its version and what worked.
 
 ## stable/mac
 

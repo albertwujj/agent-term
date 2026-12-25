@@ -214,7 +214,7 @@ try {
   await access('ON_CLICK');
   await panel.bringToFront();
   await warning.waitFor({ timeout: 8000 });
-  assert.match(await warning.innerText(), /cannot refresh by themselves/);
+  assert.match(await warning.innerText(), /No comments on pages, and no refresh/);
   if (shots) await panel.screenshot({ path: path.join(shots, 'panel-access.png') });
   await warning.getByText('Allow').click();
   assert.deepEqual(await panel.evaluate(() => window.wanted), everySite);

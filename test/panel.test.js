@@ -726,7 +726,7 @@ test('the extension is written whole, and has another build when Chrome has to l
   const dist = path.join(dir, 'dist/chrome-panel');
   fs.cpSync(path.join(__dirname, '../src/chrome-panel'), path.join(src, 'chrome-panel'), { recursive: true });
   fs.mkdirSync(dist, { recursive: true });
-  for (const name of ['panel.js', 'panel.css', 'host.js']) fs.writeFileSync(path.join(dist, name), '');
+  for (const name of ['panel.js', 'panel.css', 'page.js', 'box.js', 'host.js']) fs.writeFileSync(path.join(dist, name), '');
   const set = () => {
     const { extension } = setUpPanel({ dir: path.join(dir, 'panel'), srcDir: src, distDir: path.join(dir, 'dist'), electron: process.execPath, registerIn: path.join(dir, 'hosts') });
     const manifest = JSON.parse(fs.readFileSync(path.join(extension, 'manifest.json'), 'utf8'));

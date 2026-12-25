@@ -1,4 +1,5 @@
 const { selectionLabel, commentOnSelectionLabel, markSelectionsInText } = require('./comment-format');
+const { pageCommentMessage } = require('./page-comment');
 
 const DEFAULT_SELECTION_CONTEXT_LINES = 0;
 const DEFAULT_MAX_LINE_CHARS = 500;
@@ -444,8 +445,15 @@ function formatTerminalCommentHeading(comments) {
   return `My ${pluralize(selectionCount, 'selection')} and ${commentLabel} on terminal output:`;
 }
 
+// What waits, in one message: the comments on output, and after them those on web
+// pages, which wait with them.
 function buildTerminalCommentBatchMessage(comments) {
   const list = Array.isArray(comments) ? comments : [];
+  const onPages = list.filter((comment) => comment && comment.page);
+  if (onPages.length) {
+    const onOutput = list.filter((comment) => !(comment && comment.page));
+    return [...(onOutput.length ? [buildTerminalCommentBatchMessage(onOutput)] : []), pageCommentMessage(onPages)].join('\n\n');
+  }
   const { rows, selectionMarkersByRow, commentsByRow } = buildStreamModel(list);
   applyCommonLeadingTrim(rows, selectionMarkersByRow);
   const sortedRows = Array.from(rows.keys()).sort((a, b) => a - b);

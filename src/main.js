@@ -47,6 +47,7 @@ if (!app.isPackaged) {
 
 const { commentHeader } = require('./comment-format');
 const { threadSendWords, terminalCommentWords } = require('./sent-words');
+const { quotesPage } = require('./page-comment');
 const { mdStorePosixPath, uncFromPosix } = require('./md-thread-store');
 const { threadRefDir, readThreadRef, keepThreadRefs, numberThreads } = require('./thread-ref-index');
 const {
@@ -3436,8 +3437,8 @@ function startChromePanel() {
         if (imagePath) sendHint('panel-image', imagePath);
         return !!imagePath;
       },
-      onComment: (text, options) => {
-        const { success, error } = submitInlineComment(text, options);
+      onComment: async (text, options) => {
+        const { success, error } = await submitInlineComment(text, options);
         return { ok: success, error };
       },
       onReturn: (reason, comments, front) => {
@@ -3805,15 +3806,26 @@ ipcMain.on('pty-input', (event, data, promptSnapshot) => {
   }
 });
 
-function submitInlineComment(body, { toPrompt = false } = {}) {
+// A comment on a web page quotes the site's text, and a shell at its prompt would
+// run what it is sent. So that goes to a program in front, or, where the probe
+// cannot tell, to a CLI that was seen there. The error, or '' where it can go.
+async function whyNotSent(text) {
+  if (!quotesPage(text)) return '';
+  const idle = await shellAtPrompt();
+  return idle || (idle === null && !detectedCli) ? 'No agent is running here to read it' : '';
+}
+
+async function submitInlineComment(body, { toPrompt = false } = {}) {
   const text = normalizeInlineCommentSubmission(body);
   if (!text) return { success: false, error: 'Empty comment' };
+  const error = await whyNotSent(text);
+  if (error) return { success: false, error };
 
   const ok = pasteAgentPing(text, { toPrompt, words: terminalCommentWords(text) });
   if (!ok) return { success: false, error: 'No active terminal process' };
   return { success: true };
 }
-ipcMain.handle('submit-inline-comment', async (_event, body, options) => submitInlineComment(body, options));
+ipcMain.handle('submit-inline-comment', (_event, body, options) => submitInlineComment(body, options));
 
 ipcMain.on('pty-resize', (event, { cols, rows }) => {
   if (ptyProcess) {
@@ -6670,6 +6682,8 @@ ipcMain.handle('rv-clipboard-text', () => clipboard.readText());
 ipcMain.handle('rv-send-to-agent', async (event, { commentsUrl, toPrompt = false, lead = '' } = {}) => {
   const p = commentsPathFromUrl(commentsUrl);
   if (!validCommentsPath(p)) return { success: false, error: 'not a comments store' };
+  const refused = await whyNotSent(lead);
+  if (refused) return { success: false, error: refused };
   const agentPath = agentPathFromCommentsUrl(commentsUrl);
   // Lead with "My comment(s) on review://<package>" to match the md ("My comments
   // on markdown document:") and terminal ("My comment on terminal output:") leads.
@@ -7055,6 +7069,8 @@ ipcMain.handle('md-add-threads', async (event, { docPath, threads, followUps, ba
     .map((f) => ({ threadId: String((f && f.threadId) || ''), body: String((f && f.body) || '').trim(), unseen: f && f.unseen }))
     .filter((f) => f.threadId && f.body);
   if (!items.length && !replies.length) return { success: false, error: 'Empty comment batch' };
+  const refused = await whyNotSent(lead);
+  if (refused) return { success: false, error: refused };
   const runbook = await resolveMdRunbook(doc);
   if (!runbook && !allowMissingRunbook) {
     return { success: false, error: runbookMissingError(MD_THREADS_RUNBOOK, 'document') };

@@ -235,6 +235,7 @@ export function createSurface({ terminal, room, cellSize, isLive, darwin, openLi
   }
 
   return {
+    comments,
     letGo,
     engaged,
     // What is found, picked out or has a comment, for the rows drawn above xterm's.

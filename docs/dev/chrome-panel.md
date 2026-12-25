@@ -2,7 +2,7 @@
 
 An AgentTerm window's terminal can move into a side panel of Chrome, beside a page in your own profile with its logins, and back. The shell and the session stay in the AgentTerm window, which has to stay open; the panel is its screen and keyboard meanwhile. [The user's page](../chrome-panel.md) says what it is for and how the extension is loaded.
 
-It is on for whoever has Chrome, and mentioned to who has not (`src/panel/offer.js`), unless `"chromePanel": false` is in `~/.agent-term/config.json`. It does what the terminal does in the window: scrollback, copy and paste, images too, links, paths and thread references, select and comment, search, and the session picker.
+It is on for whoever has Chrome, and mentioned to who has not (`src/panel/offer.js`), unless `"chromePanel": false` is in `~/.agent-term/config.json`. It does what the terminal does in the window: scrollback, copy and paste, images too, links, paths and thread references, select and comment, search, and the session picker. On top of that, the page beside it can be commented on.
 
 AgentTerm writes the extension's folder and registers its helper at each start, so a relaunch brings the extension along with the app: a panel takes the new code the next time it opens, or, if it is open, the next time it looks for a window. A change to the manifest or the background script needs the extension loaded again, which closes the panel; the panel says so and has the button for it. End-to-end tests run with the panel off (`test/e2e/electron.mjs`), so that they register nothing with your Chrome; those for the panel bring a profile of their own.
 
@@ -13,7 +13,7 @@ Every web page that leaves the app goes one way (`openWebPage` in `src/main.js`)
 - **In the panel**, the extension opens it (`src/chrome-panel/surface.js`).
 - **In the AgentTerm window**, a panel opens it, and the terminal goes there. There can be one in every Chrome window: it is the panel that had this terminal last, or else the one whose Chrome window was used last. With no panel open, the default browser gets the link, and a panel opened within two minutes takes the terminal the link was clicked in. The window then says that the link could have opened beside it: that this takes Chrome, how to add the extension if it was never seen, or else that the panel is closed. It says each once in a window, until it is closed in one.
 
-The extension has the `tabs` permission for this: it reads the addresses of the open tabs, and none of what is in them.
+The extension has the `tabs` permission for this: it reads the addresses of the open tabs.
 
 ## What else the text is
 
@@ -44,6 +44,18 @@ The window reads the line from its terminal's rows (`src/page-updates.js`), wher
 
 The panel finds the tab in its own Chrome window (`src/chrome-panel/refresh.js`). Loading a page loses text that is being written in it, so it first looks for some (`typing.js`), by what the user typed since the page loaded and is still in its box. A page with some is left to the user, and a row over the terminal says that it was updated; the browser's own refresh does the rest. A page that was loaded again is said in passing, by its title from before. The look takes access to the site. The manifest asks for every site, and Chrome gives an unpacked extension that without a question, when it is added and when a newer manifest is loaded (tried in Chrome 159), so the user's page has to say it. A user can take the access away in Chrome: then the panel says so, once for each time it is taken, with a press that asks Chrome for it back.
 
+## Comments on the page
+
+While the terminal is in the panel, the page in front has a button by the text that is selected in it, and a comment written there is one of the terminal's: it waits with those on the output, goes where the terminal goes, and is sent in the one message (`writeElsewhere` in `src/terminal-comments.js`). A site must not notice, nor lose a key of its own, when the panel is not used, so the panel puts the script for it into a page (`src/chrome-panel/page.js`, from `page-comments.js`) only once it has a terminal and the page is in front, and all of it ends with the connection between the two: at **Give back**, at a change of session, and when the panel closes.
+
+- **The box** is a frame with the extension's own page (`box.js`) in a closed tree over the site's, in the top layer. The site's scripts see neither the text nor the keys, and its shortcuts do not act on them (Gerrit's `c` starts a comment of its own). The frame tells the panel each change straight, so the text is kept if the page goes. It is `credentialless`, or a page that isolates itself by COEP would refuse it. That takes Chrome 137, which the manifest asks for.
+- **What is selected** is read through every shadow tree, closed ones too (`page-text.js`); Gerrit's diff and comments are in dozens. The text around it is read in the order the page shows it, 400 characters on either side, without what cannot be selected, such as line numbers. A site's own text box counts as well, so a saved draft that is open for editing can be commented on.
+- **What the agent gets** has the page's title, its address and the passage, each line behind a bar (`src/page-comment.js`). The text is the site's, and could be written to look like the user's; the bar says which is which, since no line of a page can start without one. A shell at its prompt would run what it is sent, so the main process refuses to send it such a message (`whyNotSent`).
+- **A mark** on the passage stays while the comment waits and the page is not loaded again. Without it, the comment is opened with its passage quoted, in the panel or in the window.
+- **A refresh** of a page that is being commented on waits until the box is closed.
+
+Google Docs draws its text, and Chrome's PDF viewer and its own pages let no extension in, so there is no button there.
+
 ## How it works
 
 `src/panel/` is AgentTerm's side and `src/chrome-panel/` the extension. Chrome starts a helper (`host.js`, native messaging) for each open panel, which connects to the local sockets (`server.js`) of the windows whose terminals the panel has. The window's own terminal goes on reading all the output, on the panel's grid, and the panel is a copy of it fed the same output (`page.js`). A click on the session's name at the panel's top (**Give back**, under the pointer) returns the terminal and brings its window forward. When the panel closes or Chrome quits, the helper ends, and the window has its terminal back where it is, without coming forward.
@@ -60,4 +72,4 @@ What stands in front of the terminal between sessions is the window's own code t
 
 A serialized terminal has no link addresses, so they go with the copy (`links.js`). Neither system lets an app put itself in front of the one in use. On macOS the helper brings Chrome forward; on Windows AgentTerm, in front at the click, lets Chrome come forward, and takes the front back at **Give back** (`win-foreground.js`).
 
-`test/e2e/chrome-panel.mjs`, `chrome-panel-links.mjs`, `chrome-panel-refresh.mjs`, `chrome-panel-text.mjs`, `chrome-panel-comments.mjs` and `chrome-panel-picker.mjs` run the app, the helper and the extension with the installed Chrome, on a profile of its own. They run without windows, so Chrome coming to the front is not covered, and they open the panel's page as a tab. `chrome-panel-surface.mjs` uses Chrome's real side panel, taller than the terminal, and `chrome-panel-follow.mjs` uses it over several tabs, with two windows. None of them covers Windows; what it still has to show is in [stable-pending.md](stable-pending.md).
+`test/e2e/chrome-panel.mjs`, `chrome-panel-links.mjs`, `chrome-panel-refresh.mjs`, `chrome-panel-text.mjs`, `chrome-panel-comments.mjs`, `chrome-panel-page-comments.mjs` and `chrome-panel-picker.mjs` run the app, the helper and the extension with the installed Chrome, on a profile of its own. They run without windows, so Chrome coming to the front is not covered, and they open the panel's page as a tab, but for three that use Chrome's real side panel: `chrome-panel-surface.mjs`, taller than the terminal, `chrome-panel-follow.mjs`, over several tabs and with two windows, and `chrome-panel-page-comments.mjs`. None of them covers Windows; what it still has to show is in [stable-pending.md](stable-pending.md).

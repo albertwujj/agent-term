@@ -3,6 +3,9 @@
 // message. For the window's terminal (renderer.js) and the Chrome panel's
 // (chrome-panel/surface.js), which bring what differs: where a row is, how
 // output is held, and the way to the CLI.
+//
+// A comment on the web page beside the panel waits and goes with them. It has the
+// page's text (`page`) in place of a row and a mark, here and wherever they go.
 
 const { createComposer, toPromptAction, isPasteCommentShortcut } = require('./comment-ui');
 const { buildTerminalCommentBatchMessage, buildTerminalCommentMessage } = require('./terminal-annotations');
@@ -234,7 +237,9 @@ function createTerminalComments(host) {
   const { terminal } = host;
   const marks = createTerminalMarks({ terminal, changed: () => host.marksChanged() });
   const queued = [];
-  let writing = null; // the comment being written
+  // The comment being written: text() is what is written so far, end() takes away
+  // what it is written in, place() puts that where its passage is now.
+  let writing = null;
   let openToken = 0;
   let ids = 0;
   let bar = null;
@@ -406,7 +411,7 @@ function createTerminalComments(host) {
 
   // ---- what waits ----
 
-  const writtenText = () => (writing ? writing.textarea.value.trim() : '');
+  const writtenText = () => (writing ? writing.text().trim() : '');
 
   // `was`: the comment it is an edit of.
   function record(context, comment, highlight, was) {
@@ -475,7 +480,7 @@ function createTerminalComments(host) {
     lastRevealed = target.id;
     // Centred, like a search hit: the comment is usually about the lines around
     // its anchor, so landing it at the viewport edge would hide the context.
-    if (!target.lost && !(host.drawsMore() && host.rowBox(target.targetRow))) {
+    if (!target.lost && !target.page && !(host.drawsMore() && host.rowBox(target.targetRow))) {
       terminal.scrollToLine(Math.max(0, target.targetRow - Math.floor(terminal.rows / 2)));
     }
     edit(target);
@@ -486,6 +491,7 @@ function createTerminalComments(host) {
   // Its place in the text. Kept from when it was first asked for, but for `now`,
   // which has it from where its mark is: more may have been said below since.
   function placeOf(about, highlight, read, now) {
+    if (about.page) return;
     const marked = highlight ? highlight.row() : -1;
     if (!about.place || (now && marked >= 0)) {
       about.place = describePassage(terminal, { text: about.selectedText, row: marked >= 0 ? marked : about.targetRow }, read());
@@ -494,7 +500,7 @@ function createTerminalComments(host) {
   // The buffer is read once, and only if it has to be.
   const reading = () => { let read = null; return () => (read = read || readBuffer(terminal.buffer.active)); };
 
-  const told = ({ comment, selectedText, place }) => ({ comment, selectedText, place });
+  const told = ({ comment, selectedText, place, page }) => ({ comment, selectedText, ...(page ? { page } : { place }) });
   const byAge = (a, b) => a.createdAt - b.createdAt;
 
   // What waits, to be told to another process.
@@ -525,6 +531,9 @@ function createTerminalComments(host) {
     };
   }
 
+  // After all that have a row.
+  const aboutPage = ({ selectedText, page }) => ({ kind: 'page', selectedText, page, targetRow: 1e9, visualRange: null });
+
   // All that waits goes to another terminal, but what is too long to be sent.
   function give(most = 100000) {
     if (!setAside()) close({ focus: false, restore: true });
@@ -547,7 +556,7 @@ function createTerminalComments(host) {
     const read = reading();
     for (const one of Array.isArray(list) ? list : []) {
       if (!one || typeof one.comment !== 'string' || !one.comment.trim() || typeof one.selectedText !== 'string') continue;
-      const context = aboutPlace(one, read);
+      const context = one.page ? aboutPage(one) : aboutPlace(one, read);
       queued.push(record(context, one.comment, marks.highlight(context.visualRange, { ruler: true })));
     }
     syncBar();
@@ -559,12 +568,13 @@ function createTerminalComments(host) {
     const all = writing ? [...queued, writing] : queued;
     for (const one of all) {
       const about = one === writing ? one.context : one;
+      if (about.page) continue;
       if (!done) { placeOf(about, one.highlight, read, true); dispose(one); continue; }
       const context = aboutPlace(about, read);
       if (one === writing) one.context = context; else Object.assign(one, context);
       one.highlight = marks.highlight(context.visualRange, { ruler: true });
     }
-    if (done && writing) placeBubble(writing.bubble, ...anchorOf(writing.context));
+    if (done && writing) writing.place();
   }
 
   function clear() {
@@ -649,7 +659,8 @@ function createTerminalComments(host) {
 
   const messageOf = (comments) => buildTerminalCommentBatchMessage(comments);
 
-  async function submit({ toPrompt = false } = {}) {
+  // refused(why): says so where it was sent from.
+  async function submit({ toPrompt = false, refused = host.toast } = {}) {
     const comments = pending();
     if (comments.length === 0) return;
     // Called from the composer's Enter (which already disabled its own button) and
@@ -657,7 +668,7 @@ function createTerminalComments(host) {
     try {
       const result = await host.send(messageOf(comments), { toPrompt });
       if (!result || !result.success) {
-        host.toast((result && result.error) || 'Could not send comments');
+        refused((result && result.error) || 'Could not send comments');
         return;
       }
       finish(comments);
@@ -666,7 +677,7 @@ function createTerminalComments(host) {
         : (comments.length === 1 ? 'Comment sent' : `${comments.length} comments sent`));
       focusTerminal();
     } catch (error) {
-      host.toast(error && error.message ? error.message : 'Could not send comments');
+      refused(error && error.message ? error.message : 'Could not send comments');
     }
   }
 
@@ -725,12 +736,9 @@ function createTerminalComments(host) {
       was.highlight = null;
       enqueue(was.was, was.queueIndex);
     }
-    was.bubble.remove();
+    was.end();
     dispose(was);
-    document.removeEventListener('focusout', was.onPageFocus, true);
-    document.removeEventListener('pointerdown', was.onOutside, true);
-    document.removeEventListener('keydown', was.onKey, true);
-    clearSelection();
+    if (!was.elsewhere) clearSelection();
     if (focus) focusTerminal();
     syncBar();
     host.engaged(); // comment closed — re-arm the idle thaw if still bare-frozen
@@ -759,7 +767,8 @@ function createTerminalComments(host) {
     // only the textarea + buttons come from the shared piece.
     const composer = createComposer({
       theme: 'dark',
-      quote: context.lost ? context.selectedText : '', // no mark to show what it is on
+      quote: context.lost || context.page ? context.selectedText : '', // no mark to show what it is on
+      anchorLabel: context.page ? context.page.title : '',
       placeholder: 'Comment...',
       seed: comment,
       seedFrom,
@@ -804,7 +813,17 @@ function createTerminalComments(host) {
       e.preventDefault();
       cancel();
     };
-    writing = { bubble, highlight, context, textarea: composer.textarea, onOutside, onPageFocus, onKey, queueMode, queueIndex, was };
+    writing = {
+      highlight, context, queueMode, queueIndex, was,
+      text: () => composer.textarea.value,
+      place: () => placeBubble(bubble, ...anchorOf(writing.context)),
+      end() {
+        bubble.remove();
+        document.removeEventListener('focusout', onPageFocus, true);
+        document.removeEventListener('pointerdown', onOutside, true);
+        document.removeEventListener('keydown', onKey, true);
+      },
+    };
     host.engaged(); // a comment is now open — disarm the idle auto-thaw
     document.body.appendChild(bubble);
     host.raise(bubble);
@@ -915,15 +934,41 @@ function createTerminalComments(host) {
     });
   }
 
+  // A comment on a web page's text, in a box that is in the page. It is written,
+  // left and sent as one on output is; end() takes the box away.
+  function writeElsewhere({ selectedText, page }, end) {
+    if (!setAside()) close({ focus: false, restore: true });
+    let said = '';
+    const own = {
+      highlight: null, context: aboutPage({ selectedText, page }), queueMode: queued.length > 0, queueIndex: null, was: null,
+      text: () => said,
+      place() {},
+      end,
+      elsewhere: true,
+    };
+    writing = own;
+    syncBar();
+    const isHere = () => writing === own;
+    return {
+      others: queued.length,
+      typed(text) { if (isHere()) { said = text; syncBar(); } },
+      leave() { if (isHere() && !setAside()) close({ focus: false }); },
+      drop() { if (isHere()) close({ focus: false }); },
+      async send(options) { if (isHere()) await submit(options); },
+    };
+  }
+
   return {
     marks,
-    isWriting: () => !!writing,
+    // Of the comments on output, which hold it. One on a page does not.
+    isWriting: () => !!writing && !writing.elsewhere,
     isArmed: () => !!hint,
     armedSelection,
-    waiting: () => queued.length,
+    waiting: () => queued.filter((comment) => !comment.page).length,
     pendingCount,
     reachable,
     pending,
+    writeElsewhere,
     messageOf,
     say,
     give,

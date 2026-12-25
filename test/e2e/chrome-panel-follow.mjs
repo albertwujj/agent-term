@@ -158,7 +158,7 @@ try {
   const isLive = () => inPanel(`!document.body.classList.contains('sheet')`);
   const text = () => inPanel(`(() => { const b = agentTermPanel.terminal.buffer.active; return Array.from({ length: b.length }, (_, y) => b.getLine(y).translateToString(true)).join('\\n'); })()`);
   const press = (label) => until(`a button: ${label}`, () => inPanel(`(() => {
-    const button = [...document.querySelectorAll('#sheet button, .row:not([hidden]) button, #others')].find((one) => one.textContent.startsWith(${JSON.stringify(label)}));
+    const button = [...document.querySelectorAll('#sheet button, .row:not([hidden]) button, #others, .terminal-comment-footer button')].find((one) => one.textContent.startsWith(${JSON.stringify(label)}));
     if (button) button.click();
     return !!button;
   })()`));
@@ -248,6 +248,29 @@ try {
   await go('mail');
   await sleep(1200);
   assert.equal(await title(), 'alpha');
+
+  // A comment being written on a page as the tab changes waits with the session it
+  // was for, and the other has none of it.
+  const waiting = () => inPanel(`(document.querySelector('.terminal-comment-footer-count') || { textContent: '' }).textContent`);
+  const over = (tab) => tab.evaluate(() => { const el = document.querySelector('[popover="manual"]'); return el && el.getBoundingClientRect().toJSON(); });
+  await go('alpha');
+  await tabs.alpha.evaluate(() => getSelection().selectAllChildren(document.getElementById('on')));
+  const button = await until('the button', () => over(tabs.alpha));
+  await tabs.alpha.mouse.click(button.x + button.width / 2, button.y + button.height / 2);
+  await until('the box', async () => { const at = await over(tabs.alpha); return at && at.width > 300 && at.height > 110; });
+  await sleep(300);
+  await tabs.alpha.keyboard.type('for alpha alone');
+  await go('beta');
+  await until('beta', () => shows('beta'));
+  assert.equal(await waiting(), '');
+  await until('no box left behind', async () => !(await over(tabs.alpha)));
+  await go('alpha');
+  await until('alpha', () => shows('alpha'));
+  await until('its comment', async () => (await waiting()) === '1 comment');
+  await until('marked', () => tabs.alpha.evaluate(() => CSS.highlights.has('agent-term-comment')));
+  await press('Send');
+  await until('sent to it', () => read('alpha', 'typed').includes('for alpha alone'));
+  assert.ok(!read('beta', 'typed').includes('for alpha alone'));
 
   // A page in the conversation of the session that is not shown.
   say('beta', `I read ${url.named}`);

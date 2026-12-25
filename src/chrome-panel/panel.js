@@ -23,6 +23,7 @@ import { piecer } from '../panel/wire';
 import { createSearch } from '../search';
 import { isFindShortcut } from '../search-shortcut';
 import { createSessionFront } from '../session-front';
+import { createPageComments } from './page-comments';
 import { createRefresh } from './refresh';
 import { createRow } from './row';
 import { createSurface } from './surface';
@@ -240,6 +241,7 @@ async function follow() {
   besideTold = '';
   whose.hide();
   askWhose();
+  pageComments.look(inFront.tab);
 }
 function showWhose(windows, url) {
   const key = keyOf(url);
@@ -280,7 +282,12 @@ function choose(win) {
 }
 chrome.windows.getCurrent().then(({ id: mine }) => {
   chrome.tabs.onActivated.addListener(({ windowId }) => { if (windowId === mine) follow(); });
-  chrome.tabs.onUpdated.addListener((_id, { url }, tab) => { if (url && tab.active && tab.windowId === mine) follow(); });
+  chrome.tabs.onUpdated.addListener((id, { url, status }, tab) => {
+    if (!tab.active || tab.windowId !== mine) return;
+    if (url) follow();
+    if (status) pageComments.look(id); // it loads, or has
+  });
+  chrome.permissions.onAdded.addListener(() => pageComments.look(inFront.tab));
   // Of several Chrome windows with a panel, a link goes to the one used last.
   chrome.windows.onFocusChanged.addListener((id) => {
     if (id !== mine) return;
@@ -331,10 +338,11 @@ async function openFor(url, id) {
   if (!live || shown.id !== id) take(known.get(id) || { id });
 }
 
-const pageUpdated = createRefresh({
+const refresh = createRefresh({
   row: createRow(byId('updated')),
   accessRow: createRow(byId('access')),
   say: (text) => toast(text, { dwell: SAID_MS }),
+  isWriting: (tab) => pageComments.isWriting(tab),
 });
 
 // ---- the helper ----
@@ -373,6 +381,7 @@ function dropped() {
   if (search.state.isOpen) search.close({ restoreFocus: false });
   saidRow.hide();
   surface.drop();
+  pageComments.off();
   front.clear();
 }
 const known = new Map(); // the windows whose terminals are here or were, by id
@@ -414,6 +423,7 @@ function release() {
 let toldWaiting = '';
 function waitingChanged(say) {
   if (!live) return;
+  pageComments.changed();
   const comments = say();
   const now = JSON.stringify(comments);
   if (now === toldWaiting) return;
@@ -509,19 +519,18 @@ document.addEventListener('keydown', (event) => {
 }, true);
 // The window is in use while its terminal is, and is not put away.
 let usedAt = 0;
-for (const name of ['keydown', 'pointerdown', 'wheel']) {
-  document.addEventListener(name, () => {
-    if (!live || Date.now() - usedAt < USED_MS) return;
-    usedAt = Date.now();
-    post({ type: 'used' });
-  }, { capture: true, passive: true });
+function used() {
+  if (!live || Date.now() - usedAt < USED_MS) return;
+  usedAt = Date.now();
+  post({ type: 'used' });
 }
+for (const name of ['keydown', 'pointerdown', 'wheel']) document.addEventListener(name, used, { capture: true, passive: true });
 
 // From a window whose terminal is not the one shown.
 function heardAside(message) {
   const { type, from } = message;
   if (type === 'open') openFor(message.url, from);
-  else if (type === 'updated') pageUpdated(message.url);
+  else if (type === 'updated') refresh.updated(message.url);
   else if (type === 'gone') known.delete(from);
   else if (type === 'returned') noteReturned(from, message.reason);
   else if (type === 'description') known.set(from, { ...known.get(from), title: message.title, cli: message.cli, cwd: message.cwd, session: message.session });
@@ -577,7 +586,7 @@ function heard(message) {
   else if (message.type === 'links') {
     terminal.write('', () => { try { putLinks(terminal, message.links); } catch {} });
   } else if (message.type === 'open') openFor(message.url, shown.id);
-  else if (message.type === 'updated') pageUpdated(message.url);
+  else if (message.type === 'updated') refresh.updated(message.url);
   else if (message.type === 'copied') {
     terminal.write('', () => {
       const here = live; // copied anew: what waits is here, and newer than what came
@@ -588,6 +597,7 @@ function heard(message) {
       if (here) { surface.renewed(true); search.textMoved(); return; } // the keyboard is where it was
       if (!quietly) terminal.focus();
       surface.accept(arriving);
+      pageComments.look(inFront.tab);
     });
   } else if (message.type === 'returned') {
     sheet((el) => {
@@ -748,5 +758,12 @@ const surface = createSurface({
   pressOff,
   more: search.marks,
   send: sendComment,
+});
+const pageComments = createPageComments({
+  comments: surface.comments,
+  isLive: () => live,
+  used,
+  sent: (url) => beside(true, url),
+  left: (tab) => refresh.left(tab),
 });
 tabInFront().then((now) => { inFront = now; }, () => {}).then(list);
