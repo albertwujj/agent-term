@@ -3,7 +3,8 @@
 // Chromium paints a block caret (caret-shape: block) under the backgrounds
 // of the inline boxes on its line, so on a code span's grey the native block
 // cannot be seen: a click on a space inside `npm run build` left no caret
-// at all. There the block is drawn over the character instead
+// at all, and one on the space after the span only the caret's corners.
+// There the block is drawn over the character instead
 // (markGapCaret in src/edit-marks.js). jsdom has no painting, so this is
 // checked on the window's own pixels.
 import assert from 'node:assert/strict';
@@ -92,20 +93,21 @@ try {
       },
     };
   });
-  // The most caret-amber pixels around a spot over a second of frames: the
-  // caret blinks.
+  // How much of a character's box the caret's amber covers, at most, over a
+  // second of frames: the caret blinks.
   const amberAround = (box) => app.evaluate(async ({ BrowserWindow }, box) => {
     const wc = BrowserWindow.getAllWindows()[0].webContents;
     const rect = { x: Math.round(box.left - 4), y: Math.round(box.top - 4), width: Math.round(box.width + 8), height: Math.round(box.height + 8) };
     let most = 0;
     for (let i = 0; i < 10; i++) {
       const bmp = (await wc.capturePage(rect)).toBitmap(); // BGRA
+      const whole = (box.width * box.height * bmp.length) / (4 * rect.width * rect.height);
       let n = 0;
       for (let p = 0; p < bmp.length; p += 4) {
         const b = bmp[p]; const g = bmp[p + 1]; const r = bmp[p + 2];
         if (r > 120 && r - g > 50 && g - b > 20) n++;
       }
-      most = Math.max(most, n);
+      most = Math.max(most, n / whole);
       await new Promise((resolve) => setTimeout(resolve, 120));
     }
     return most;
@@ -118,7 +120,7 @@ try {
   await page.waitForTimeout(300);
   const inCode = await caret();
   assert.ok(inCode && inCode.focused, 'a click on a space in a code span opens the edit there');
-  assert.ok(await amberAround(space) > 20, 'the caret shows on the screen');
+  assert.ok(await amberAround(space) > 0.6, 'the caret shows on the screen');
   assert.deepEqual([inCode.block, inCode.drawn, inCode.native], [true, true, 'rgba(0, 0, 0, 0)'],
     'the gap caret over the code\'s grey is drawn, the native one hidden');
   assert.ok(inCode.after, 'the drawn block is there');
@@ -135,13 +137,27 @@ try {
   await page.keyboard.press('Escape');
   await page.waitForTimeout(250);
 
+  // On the space just after the span too: the native one starts under it.
+  const next = await charBox(' before', 0);
+  await page.mouse.click(next.x, next.y);
+  await page.waitForTimeout(300);
+  const after = await caret();
+  assert.deepEqual([after.block, after.drawn], [true, true], 'just after the code span the block is drawn');
+  for (const side of ['left', 'top', 'width', 'height']) {
+    assert.ok(Math.abs(after.after[side] - next[side]) <= 1, `over the space there (${side}: ${after.after[side]} vs ${next[side]})`);
+  }
+  assert.ok(await amberAround(next) > 0.6, 'and it shows on the screen');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(250);
+  console.log('PASS so does one on the space just after the code span');
+
   // On the page's own space the native block stays.
-  const plain = await charBox(' before', 0);
+  const plain = await charBox(' push', 0);
   await page.mouse.click(plain.x, plain.y);
   await page.waitForTimeout(300);
   const onPage = await caret();
   assert.deepEqual([onPage.block, onPage.drawn], [true, false], 'on a plain space the block is the native one');
-  assert.ok(await amberAround(plain) > 20, 'and it shows on the screen');
+  assert.ok(await amberAround(plain) > 0.6, 'and it shows on the screen');
   await page.keyboard.press('Escape');
   console.log('PASS on the page\'s own space the block caret is the native one');
 

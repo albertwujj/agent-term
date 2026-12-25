@@ -136,20 +136,21 @@ try {
       },
     };
   })()`);
-  // The most caret-amber pixels around a spot of the window over a second
-  // of frames: the caret blinks.
+  // How much of a character's box the caret's amber covers, at most, over a
+  // second of frames: the caret blinks.
   const amberAround = (box) => app.evaluate(async ({ BrowserWindow }, box) => {
     const wc = BrowserWindow.getAllWindows()[0].webContents;
     const rect = { x: Math.round(box.win.left - 4), y: Math.round(box.win.top - 4), width: Math.round(box.width + 8), height: Math.round(box.height + 8) };
     let most = 0;
     for (let i = 0; i < 10; i++) {
       const bmp = (await wc.capturePage(rect)).toBitmap(); // BGRA
+      const whole = (box.width * box.height * bmp.length) / (4 * rect.width * rect.height);
       let n = 0;
       for (let p = 0; p < bmp.length; p += 4) {
         const b = bmp[p]; const g = bmp[p + 1]; const r = bmp[p + 2];
         if (r > 120 && r - g > 50 && g - b > 20) n++;
       }
-      most = Math.max(most, n);
+      most = Math.max(most, n / whole);
       await new Promise((resolve) => setTimeout(resolve, 120));
     }
     return most;
@@ -159,7 +160,7 @@ try {
   const space = await charBox('npm run', 3);
   await press(space);
   const inCode = await waitFor(() => caret(), 'a click on a space in the card\'s code span did not open the editor');
-  assert.ok(await amberAround(space) > 20, 'the caret shows on the screen');
+  assert.ok(await amberAround(space) > 0.6, 'the caret shows on the screen');
   assert.deepEqual([inCode.block, inCode.drawn, inCode.native], [true, true, 'rgba(0, 0, 0, 0)'],
     'the gap caret over the code\'s grey is drawn, the native one hidden');
   assert.ok(inCode.after, 'the drawn block is there');
@@ -168,6 +169,15 @@ try {
       `the drawn block covers the space (${side}: ${inCode.after[side]} vs ${space[side]})`);
   }
   console.log('PASS a click on a space in a review card\'s code span shows the block caret over the code\'s grey');
+
+  // On the space just after the span too: the native one starts under it.
+  const next = await charBox(' before', 0);
+  await press(next);
+  const after = await waitFor(async () => { const c = await caret(); return c && c.after && Math.abs(c.after.left - next.left) <= 1 ? c : null; },
+    'a click just after the code span did not draw the caret there');
+  assert.deepEqual([after.block, after.drawn], [true, true], 'just after the code span the block is drawn');
+  assert.ok(await amberAround(next) > 0.6, 'and it shows on the screen');
+  console.log('PASS so does one on the space just after the code span');
 
   assert.deepEqual(errors, [], 'no renderer errors');
 } finally {

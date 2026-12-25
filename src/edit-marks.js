@@ -842,9 +842,10 @@ function emptyCellAtPoint(block, x, y) {
 //
 // Chromium paints a block caret under the backgrounds of the inline boxes on
 // its line (a bar it paints over them), so over a code span's grey the
-// native block cannot be seen. There too the native caret hides, and the
-// ::after draws the block over the character it covers, at a spot measured
-// here (CSS .md-gap-caret-drawn).
+// native block cannot be seen, nor just after the span, where it starts at
+// the span's last letter and lies under its padding. There too the native
+// caret hides, and the ::after draws the block over the character it covers,
+// at a spot measured here (CSS .md-gap-caret-drawn).
 function markGapCaret(block, atEnd, cell = null) {
   const glyph = (node, k) => {
     const r = document.createRange();
@@ -853,7 +854,9 @@ function markGapCaret(block, atEnd, cell = null) {
     return typeof r.getBoundingClientRect === 'function' ? r.getBoundingClientRect() : { width: 0, height: 0 }; // no layout: the CSS fallbacks
   };
   const covered = atEnd ? null : charAfterCaret(block);
-  const hidden = covered && underInlineBackground(covered.node, block) ? glyph(covered.node, covered.index) : null;
+  const under = covered && [covered.node, covered.index === 0 ? textBefore(covered.node, block) : null]
+    .some((node) => node && underInlineBackground(node, block));
+  const hidden = under ? glyph(covered.node, covered.index) : null;
   const drawn = !!(hidden && hidden.height > 0 && typeof block.getBoundingClientRect === 'function');
   block.classList.add('md-gap-caret');
   block.classList.toggle('md-gap-caret-end', !!atEnd);
@@ -926,6 +929,12 @@ function charAfterCaret(block) {
     }
   }
   return null;
+}
+
+// The text just before `node` in the block, or null.
+function textBefore(node, block) {
+  const nodes = textNodesOf(block).filter((n) => n.data.length && !isBetweenCells(n));
+  return nodes[nodes.indexOf(node) - 1] || null;
 }
 
 // Whether an inline box around `node`, inside its line's block, paints a

@@ -437,6 +437,17 @@ function caretIn(cell, offset) {
     check('a caret just before a code span covers its first letter, and is drawn', el.classList.contains('md-gap-caret-drawn'), el.className);
     unmarkGapCaret(el);
 
+    at(el, el.querySelector('code').firstChild, 7); // before the space just after the code span
+    markGapCaret(el, false);
+    check('a caret just after a code span is drawn, over the space there',
+      el.classList.contains('md-gap-caret-drawn') && el.style.getPropertyValue('--md-caret-x') === '20px', el.className);
+    unmarkGapCaret(el);
+
+    at(el, el.lastChild, 0); // the same place, from the text after it
+    markGapCaret(el, false);
+    check('from either side of the span\'s end', el.classList.contains('md-gap-caret-drawn'), el.className);
+    unmarkGapCaret(el);
+
     const clear = block('a <strong style="background-color: rgba(0, 0, 0, 0)">bold words</strong> b');
     at(clear, clear.querySelector('strong').firstChild, 4);
     markGapCaret(clear, false);

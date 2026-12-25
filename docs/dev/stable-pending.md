@@ -13,6 +13,8 @@ How the agents there work through this list and report is in [mac-windows-collab
   3. A page switched between its own light and dark theme takes the panel with it, and so does Windows' setting on a page that goes by it. A new tab goes by Chrome's setting.
   4. A dark page loaded again, or left for another dark one, does not flash the panel light.
 
+- In a document or a review being edited, the block caret on the space just after a code span is drawn over that space, where only its corners showed. By the agent: `npm test`, and `md-code-caret.mjs` and `review-code-caret.mjs` from `test/e2e/`, which now measure how much of the space the caret covers.
+
 ## stable/mac
 
 No entries.
