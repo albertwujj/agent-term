@@ -9,9 +9,9 @@
 // with one exception: the CLI's own frame (its prompt box and status line) is
 // drawn differently for each width, so where both copies run the same until
 // their last few rows, those last rows go too. So do a few rows between two parts
-// that match: a CLI cuts a tool's output to a few rows of each width, and says how
-// much it left out. Text laid out anew (a table that became a list) does not
-// match, and stays.
+// that match, where one of the copies has the … of a cut: a CLI cuts a tool's
+// output to a few rows of each width, and says how much it left out. Text laid out
+// anew (a table that became a list) does not match, and stays.
 //
 // What is printed again may begin inside a row of the old copy. That row is kept
 // up to there: a word left in both would be where the next search, for the next
@@ -25,7 +25,7 @@ const LOOK_BACK = 1200; // rows of scrollback the old copy is looked for in
 const LEAST_TEXT = 24; // less than this in common is chance, but for shortCopy
 const LEAST_ABOVE = 120; // the same where nothing below bears it out
 const FRAME_ROWS = 9;
-const CUT_ROWS = 10; // a tool's command and output, as far as they are shown
+const CUT_ROWS = 10; // a tool's command and output, as far as they are shown, before the terminal wraps them
 const HEAD_ROWS = 10; // of a banner
 const HEAD_SIGN = 6;
 // Output that says one thing over and over has a place to weigh at every step.
@@ -33,23 +33,35 @@ const HEAD_SIGN = 6;
 const MOST_WORK = 2e7;
 
 const BLANK = /[\s\u2500-\u257f]/;
+const CUT = '\u2026';
 
-// The text of rows [from, to) with where each character came from.
+// The text of rows [from, to) with where each character came from, and which rows
+// the terminal wrapped from the one above.
 function textOf(buffer, from, to) {
   let text = '';
   const rowOf = [];
   const starts = new Map(); // a row to where its text starts
+  const wrapped = new Set();
   for (let y = from; y < to; y += 1) {
     const line = buffer.getLine(y);
     if (!line) continue;
     starts.set(y, text.length);
+    if (line.isWrapped) wrapped.add(y);
     for (const ch of line.translateToString(true)) {
       if (BLANK.test(ch)) continue;
       for (let i = 0; i < ch.length; i += 1) rowOf.push(y);
       text += ch;
     }
   }
-  return { text, rowOf, starts };
+  return { text, rowOf, starts, wrapped };
+}
+
+// The first row that is more than CUT_ROWS below `row`. A wide row of a tool's
+// output is several here once the terminal is narrow, and counts as one.
+function beyondCut({ wrapped }, row) {
+  let at = row + 1;
+  for (let count = 0; count < CUT_ROWS || wrapped.has(at); at += 1) if (!wrapped.has(at)) count += 1;
+  return at;
 }
 
 // For each place in `text`, how much of `head` it repeats (the Z function).
@@ -104,14 +116,15 @@ function runsOut(old, fresh, oldEnds, freshEnds, start) {
 // Tells whether the old copy ends inside the block it parts in at `oldEnds`, since
 // the screen began there. The text from `at` on up to there was printed twice, and
 // is all there is to go by, so it is to be more, and no less than the rest.
-function endsInside(old, at, oldEnds, start) {
+function endsInside(old, fresh, at, oldEnds, freshEnds, start) {
   const first = old.rowOf[oldEnds];
-  if (start - first > CUT_ROWS || oldEnds - at < Math.max(LEAST_ABOVE, old.text.length - oldEnds)) return false;
+  if (start >= beyondCut(old, first) || oldEnds - at < Math.max(LEAST_ABOVE, old.text.length - oldEnds)) return false;
   for (let row = first; row < start; row += 1) {
     const next = row + 1 < start ? old.starts.get(row + 1) : old.text.length;
     if (old.starts.get(row) === next) return false; // a blank row: another block is below it
   }
-  return true;
+  const below = fresh.starts.get(beyondCut(fresh, fresh.rowOf[freshEnds]));
+  return `${old.text.slice(old.starts.get(first))}${fresh.text.slice(fresh.starts.get(fresh.rowOf[freshEnds]), below)}`.includes(CUT);
 }
 
 // Tells whether two copies that are the same from `at` on and part at `oldEnds`
@@ -120,10 +133,11 @@ function endsInside(old, at, oldEnds, start) {
 function goesOnBelow(old, fresh, before, at, oldEnds, freshEnds, start, work) {
   // Where the next rows start, down to the first one below a blank row: what is
   // cut for a width is one block, and another is not to go with it.
-  const rowsFrom = ({ text, rowOf, starts }, at) => {
+  const rowsFrom = (copy, at) => {
+    const { text, rowOf, starts } = copy;
     const places = [];
     const first = rowOf[at];
-    for (let row = first; row <= first + CUT_ROWS; row += 1) {
+    for (let row = first, end = beyondCut(copy, first); row < end; row += 1) {
       const place = starts.get(row);
       if (place === undefined || place >= text.length) break;
       if (place < at || place === starts.get(row + 1)) continue; // it began above, or is blank
@@ -132,21 +146,39 @@ function goesOnBelow(old, fresh, before, at, oldEnds, freshEnds, start, work) {
     }
     return places;
   };
+  // And the rows of the block just read: a few of another width that were left
+  // below it in the old copy have its last ones once more.
+  const rowsBack = ({ text, rowOf, starts }, at) => {
+    const places = [];
+    const last = rowOf[at - 1];
+    for (let row = last; row > last - CUT_ROWS; row -= 1) {
+      const place = starts.get(row);
+      if (place === undefined || place === starts.get(row + 1)) break; // blank
+      places.push(place);
+    }
+    return places;
+  };
+  // Counting the row above, which says what the rows below it were left out of.
+  const isCut = (copy, from, to) => copy.text.slice(copy.starts.get(copy.rowOf[from - 1]), to).includes(CUT);
   while (work.left > 0) {
     if (runsOut(old, fresh, oldEnds, freshEnds, start)) return true;
     if (freshEnds >= fresh.text.length) return false;
     let next = null;
-    const [olds, news] = [rowsFrom(old, oldEnds), rowsFrom(fresh, freshEnds)];
-    for (let sum = 0; !next && sum < olds.length + news.length - 1; sum += 1) { // the closest first
-      for (let i = Math.max(0, sum - news.length + 1); !next && i <= Math.min(sum, olds.length - 1); i += 1) {
-        const [from, to] = [olds[i], news[sum - i]];
-        let length = 0;
-        while (from + length < old.text.length && old.text[from + length] === fresh.text[to + length]) length += 1;
-        work.left -= length + 1;
-        if (length >= LEAST_TEXT || (length && from + length === old.text.length)) next = { from, to, length };
-      }
+    const news = [
+      ...rowsFrom(fresh, freshEnds).map((to, far) => ({ to, far })),
+      ...rowsBack(fresh, freshEnds).map((to, far) => ({ to, far: far + 1 })),
+    ];
+    const pairs = rowsFrom(old, oldEnds).flatMap((from, i) => news.map(({ to, far }) => ({ from, to, far: i + far })));
+    for (const { from, to } of pairs.sort((a, b) => a.far - b.far)) { // the closest first
+      let length = 0;
+      while (from + length < old.text.length && old.text[from + length] === fresh.text[to + length]) length += 1;
+      work.left -= length + 1;
+      if (length < LEAST_TEXT && (!length || from + length < old.text.length)) continue;
+      if (!isCut(old, oldEnds, from) && !isCut(fresh, freshEnds, to)) continue;
+      next = { from, to, length };
+      break;
     }
-    if (!next) return endsInside(old, at, oldEnds, start);
+    if (!next) return endsInside(old, fresh, at, oldEnds, freshEnds, start);
     const { from, to, length } = next;
     const head = fresh.text.slice(to);
     work.left -= old.text.length + before.length;

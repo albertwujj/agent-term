@@ -9,9 +9,11 @@ const { dropStale, putBack, remember } = require('./repaint');
 // A CLI answers a change of width within some 100 ms, and later on a machine
 // that is busy. The old copy is looked for every LOOK_MS while output comes. A
 // panel waits for that START_MS where no output comes at all, and DONE_MS at
-// most. The search goes on to LATE_MS, also after a find, and a panel is given a
-// new copy if that changes what it has: on Windows ConPTY prints the screen
-// again too, before the CLI does and from another row. SETTLE_MS is for the
+// most. Each time the screen is printed again leaves one old copy at most, so a
+// find ends the search until the next: what comes after it may well say something
+// again that was said above. That next one is waited for to LATE_MS, and a panel
+// is given a new copy if it changes what it has: on Windows ConPTY prints the
+// screen again too, before the CLI does and from another row. SETTLE_MS is for the
 // second one.
 const LOOK_MS = 80;
 const START_MS = 350;
@@ -45,8 +47,8 @@ function createRegrid({ terminal, moving = () => {}, rowsMoved = () => {} }) {
     const { cols } = terminal;
     let done = next;
     // While an old copy is still looked for, what was there before that one
-    // came is what counts.
-    const kept = repaint && repaint.before && !repaint.before.base.isDisposed ? repaint.before : null;
+    // came is what counts. Once it is out, what is there now does.
+    const kept = repaint && !repaint.isClean() && repaint.before && !repaint.before.base.isDisposed ? repaint.before : null;
     const before = kept || remember(terminal);
     changing = true;
     try { apply(); } finally { changing = false; }
@@ -69,6 +71,7 @@ function createRegrid({ terminal, moving = () => {}, rowsMoved = () => {} }) {
     let given = 0; // and how many the panel's copy is without
     let waiting = true; // done is still to be called
     const much = (drops) => drops.reduce((sum, { lines, cut }) => sum + lines.length + (cut ? 1 : 0), 0);
+    let clean = false; // the old copy that print left is out
     let homed = false; // it has gone to the screen's first row, to print it again
     let mark = null; // the row it prints from: the screen's first
     const markScreen = () => {
@@ -77,11 +80,12 @@ function createRegrid({ terminal, moving = () => {}, rowsMoved = () => {} }) {
     };
     const look = () => {
       news = false;
-      if (!mark || mark.isDisposed) return false;
+      if (clean || !mark || mark.isDisposed) return false;
       try {
         const atEnd = isAtEnd();
         const drop = dropStale(terminal, mark.line, before, homed, () => moving(false));
         if (!drop) return false;
+        clean = true;
         if (atEnd) terminal.scrollToBottom();
         out = [drop, ...out];
         gone += much([drop]);
@@ -113,6 +117,7 @@ function createRegrid({ terminal, moving = () => {}, rowsMoved = () => {} }) {
         if (owed) done = () => { owed(); nextDone(); }; else nextDone();
       },
       owed: () => (waiting ? done : null),
+      isClean: () => clean,
       heard() { heard = true; news = true; },
       // It has gone to the screen's first row, to print from there. What it
       // printed before that, still for the old width, has moved the screen on.
@@ -127,6 +132,7 @@ function createRegrid({ terminal, moving = () => {}, rowsMoved = () => {} }) {
           moved();
         }
         out = []; // or their copy has left the screen, and is safe
+        clean = false;
         homed = true;
         markScreen();
       },

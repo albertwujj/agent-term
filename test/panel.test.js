@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { execFileSync, spawnSync } = require('child_process');
+const { EventEmitter } = require('events');
 const fs = require('fs');
 const net = require('net');
 const os = require('os');
@@ -645,29 +646,34 @@ test('an answer below tool output that is cut for each width is there once', asy
   }
 });
 
-// Recorded on Windows (#58): the screen began inside such a block, so the old copy
-// ends in rows that the new one leaves out.
-test('an old copy that ends inside cut tool output goes too', async () => {
-  const { size, cursor, rows, events } = require('./fixtures/tool-output-cut.json');
-  const terminal = new Terminal({ cols: size[0], rows: size[1], scrollback: 1000, allowProposedApi: true });
-  const regrid = createRegrid({ terminal });
-  const print = (data) => new Promise((resolve) => terminal.write(data, () => { regrid.heard(); resolve(); }));
-  const messages = () => Array.from({ length: terminal.buffer.active.length }, (_, y) => terminal.buffer.active.getLine(y).translateToString(true))
-    .filter((row) => /^❯ My (edits|comments) on/.test(row)).length;
-  await print(rows.map(([text], i) => (i && !rows[i][1] ? '\r\n' : '') + text).join('') + `\x1b[${cursor[0] + 1};${cursor[1] + 1}H`);
-  assert.equal(messages(), 3);
-  const began = Date.now();
-  for (const { ms, type, to, data } of events) {
-    await new Promise((resolve) => setTimeout(resolve, began + ms - Date.now()));
-    if (type === 'resize') terminal.resize(...to); else await print(data);
-  }
-  assert.equal(messages(), 3);
+// Recorded on Windows (#58). In the first the screen began inside such a block, so
+// the old copy ends in rows that the new one leaves out. In the others the output
+// is of long rows, which are many once the terminal has wrapped them. The last one
+// has turns twice from before, and in the old copy some rows of another width.
+test('an old copy that parts from the new one in cut tool output goes too', async () => {
+  await Promise.all(require('./fixtures/tool-output-cut.json').map(async ({ size, cursor, rows, events }) => {
+    const terminal = new Terminal({ cols: size[0], rows: size[1], scrollback: 1000, allowProposedApi: true });
+    const regrid = createRegrid({ terminal });
+    const print = (data) => new Promise((resolve) => terminal.write(data, () => { regrid.heard(); resolve(); }));
+    const messages = () => Array.from({ length: terminal.buffer.active.length }, (_, y) => terminal.buffer.active.getLine(y).translateToString(true))
+      .map((row) => (row.match(/^❯ (My \w+ on|Step \d+)/) || [])[1]).filter(Boolean);
+    await print(rows.map(([text], i) => (i && !rows[i][1] ? '\r\n' : '') + text).join('') + `\x1b[${cursor[0] + 1};${cursor[1] + 1}H`);
+    const before = messages();
+    assert.ok(before.length >= 3);
+    const began = Date.now();
+    for (const { ms, type, to, data } of events) {
+      await new Promise((resolve) => setTimeout(resolve, began + ms - Date.now()));
+      if (type === 'resize') terminal.resize(...to); else await print(data);
+    }
+    assert.deepEqual(messages(), before, `${size.join(' by ')}, then ${events[0].to.join(' by ')}`);
+  }));
 });
 
-// Claude Code 2.1.358 with four turns that ran two commands each. In the first
+// Claude Code 2.1.358 with four turns that ran two or three commands each. In the first
 // recording a few rows of an overlap were left for the wide terminal, and kept the
 // next copy in; in the second a later row of the screen was like one in another
-// message, which was cut short.
+// message, which was cut short; in the third, with output of long rows, the end of a
+// block was left below the whole of it, laid out for the other width.
 test('turns with tool output are there once, at one width after another', async () => {
   await Promise.all(require('./fixtures/tool-output-widths.json').map(async ({ size, cursor, rows, steps }) => {
     const terminal = new Terminal({ cols: size[0], rows: size[1], scrollback: 1000, allowProposedApi: true });
@@ -690,6 +696,36 @@ test('turns with tool output are there once, at one width after another', async 
     }
   }));
 });
+
+// The CLI goes on printing after a change of width, lines with words in common with
+// some further up, as a log has. An old copy went on being looked for among them.
+// Which lines meet is a matter of timing, so it prints at several speeds.
+test('nothing is taken out for lines that come after the screen was printed again', () => Promise.all([17, 20, 23, 25, 25, 28, 31, 35].map(async (everyMs) => {
+  const terminal = new Terminal({ cols: 165, rows: 34, scrollback: 1000, allowProposedApi: true });
+  const regrid = createRegrid({ terminal });
+  const stdout = Object.assign(new EventEmitter(), {
+    columns: 165, rows: 34, write: (data) => terminal.write(data, () => regrid.heard()),
+  });
+  const stdin = Object.assign(new EventEmitter(), { setRawMode() {}, setEncoding() {} });
+  let printing = null;
+  const cli = fs.readFileSync(path.join(__dirname, 'fixtures', 'inline-cli.js'), 'utf8');
+  new Function('require', 'process', 'setInterval', cli)(require, { argv: ['', '', '', everyMs], stdout, stdin }, (print, ms) => { printing = setInterval(print, ms); });
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const width = (cols) => { terminal.resize(cols, 34); stdout.columns = cols; stdout.emit('resize'); };
+  await wait(1500);
+  for (let i = 0; i < 6; i += 1) {
+    width(46);
+    await wait(500 + 37 * i);
+    width(165);
+    await wait(170 + 23 * i);
+  }
+  clearInterval(printing);
+  await wait(300);
+  const seen = Array.from({ length: terminal.buffer.active.length }, (_, y) => terminal.buffer.active.getLine(y).translateToString(true))
+    .map((row) => (row.match(/^L(\d{5})/) || [])[1]).filter(Boolean).map(Number);
+  assert.deepEqual(seen, seen.map((_, i) => i + 1), `a line every ${everyMs} ms`);
+  assert.ok(seen.length > 100);
+})));
 
 test('the helper is started from any folder name, and for this extension only', () => {
   assert.match(launcher({ platform: 'darwin', electron: "/A b/it's", script: '/s' }), /exec '\/A b\/it'\\''s' '\/s'\n$/);
