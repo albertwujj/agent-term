@@ -21,7 +21,7 @@ How the agents there work through this list and report is in [mac-windows-collab
 
 - A command that Claude Code left running in the background is not stopped without a word (`underway` in `src/main.js`, [auto-hide.md](auto-hide.md#work-under-way)). By the agent:
 
-  1. `npm test`, and from `test/e2e/` `restart-on-current-code.mjs`, `unhide-older-code.mjs` and `live-cap-underway.mjs`.
+  1. `npm test`, and from `test/e2e/` `restart-on-current-code.mjs`, `unhide-older-code.mjs`, `live-cap-underway.mjs` and `quit-before-shell.mjs` (a window closed right after it opened starts no shell; one started then crashed the app).
   2. On Windows, a window with Claude Code that started `sleep 600` in the background and is idle. With a commit to `src` made since the window started, in a clone of the agent's own, **Restart on the new code** says that a restart stops the command and asks once more, and the command goes on until that is pressed. Another such session, its window closed and then picked: its window comes back as it was, with the command running.
 
 ## stable/mac

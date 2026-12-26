@@ -3474,7 +3474,7 @@ function createPty(cols, rows) {
   ptyProcess.onExit(({ exitCode }) => {
    try {
     // A shell ended to stop a spinning wsl.exe is replaced, not mourned.
-    if (spinHeal && spinHeal.pty === spawned) {
+    if (spinHeal && spinHeal.pty === spawned && !quitting) {
       restartHealedShell();
       return;
     }
@@ -3938,8 +3938,11 @@ ipcMain.on('pty-resize', (event, { cols, rows }) => {
   }
 });
 
+// A window closed right after it opened is quitting by the time its page asks.
+// The quit waits only for a shell it knew of (before-quit), and node-pty aborts
+// the process when a shell ends while Node is being torn down.
 ipcMain.on('pty-start', (event, { cols, rows }) => {
-  createPty(cols, rows);
+  if (!quitting) createPty(cols, rows);
 });
 
 ipcMain.on('set-title', (event, title) => {
