@@ -1,6 +1,7 @@
 const assert = require('assert');
 const path = require('path');
-const { MD_STORE_DIR, mdStorePosixPath, uncFromPosix } = require('../src/md-thread-store');
+const { MD_STORE_DIR, mdStorePosixPath, windowsFromPosix } = require('../src/md-thread-store');
+const { fileUrl, posixFromFileUrl } = require('../src/wsl-unc');
 
 let passed = 0;
 function check(name, fn) {
@@ -43,13 +44,24 @@ check('a document at the filesystem root still resolves', () => {
 
 check('a store path converts to the WSL UNC form Windows can open', () => {
   assert.strictEqual(
-    uncFromPosix('/home/y/docs/.agent-threads/launch-plan-comments.json', 'Ubuntu'),
+    windowsFromPosix('/home/y/docs/.agent-threads/launch-plan-comments.json', 'Ubuntu'),
     '\\\\wsl.localhost\\Ubuntu\\home\\y\\docs\\.agent-threads\\launch-plan-comments.json',
   );
 });
 
+check('a store on a Windows drive goes by the drive, and its URL leads back', () => {
+  assert.strictEqual(windowsFromPosix(mdStorePosixPath('/mnt/c/work/plan.md'), 'Ubuntu'), 'C:\\work\\.agent-threads\\plan-comments.json');
+  assert.strictEqual(windowsFromPosix('/mnt/d', 'Ubuntu'), 'D:\\');
+  assert.strictEqual(windowsFromPosix('/mnt/data/plan.md', 'Ubuntu'), '\\\\wsl.localhost\\Ubuntu\\mnt\\data\\plan.md');
+  for (const posix of ['/mnt/c/work/main%20one.html', '/home/y/main.html']) {
+    assert.strictEqual(posixFromFileUrl(fileUrl('file://wsl.localhost/Ubuntu', posix)), decodeURIComponent(posix));
+  }
+  assert.strictEqual(fileUrl('file://', '/mnt/c/work/plan.md'), 'file:///mnt/c/work/plan.md');
+  assert.strictEqual(posixFromFileUrl('file:///home/y/main.html'), null);
+});
+
 check('the folder to create is the UNC parent, nesting and all', () => {
-  const unc = uncFromPosix(mdStorePosixPath('/home/y/docs/launch-plan.md'), 'Ubuntu');
+  const unc = windowsFromPosix(mdStorePosixPath('/home/y/docs/launch-plan.md'), 'Ubuntu');
   assert.strictEqual(
     path.win32.dirname(unc),
     '\\\\wsl.localhost\\Ubuntu\\home\\y\\docs\\.agent-threads',
@@ -66,10 +78,10 @@ check('the folder is exactly one level below a directory that already exists', (
   assert.strictEqual(storeDir, '/home/y/docs/' + MD_STORE_DIR);
   assert.strictEqual(path.posix.dirname(storeDir), path.posix.dirname(doc));
 
-  const uncStoreDir = path.win32.dirname(uncFromPosix(mdStorePosixPath(doc), 'Ubuntu'));
+  const uncStoreDir = path.win32.dirname(windowsFromPosix(mdStorePosixPath(doc), 'Ubuntu'));
   assert.strictEqual(
     path.win32.dirname(uncStoreDir),
-    path.win32.dirname(uncFromPosix(doc, 'Ubuntu')),
+    path.win32.dirname(windowsFromPosix(doc, 'Ubuntu')),
   );
 });
 
@@ -82,7 +94,7 @@ check('a UNC share root is a fixed point, so an upward walk cannot pass it', () 
 
 check('a distro name with a dot or dash survives', () => {
   assert.strictEqual(
-    path.win32.dirname(uncFromPosix(mdStorePosixPath('/w/a.md'), 'Ubuntu-22.04')),
+    path.win32.dirname(windowsFromPosix(mdStorePosixPath('/w/a.md'), 'Ubuntu-22.04')),
     '\\\\wsl.localhost\\Ubuntu-22.04\\w\\.agent-threads',
   );
 });

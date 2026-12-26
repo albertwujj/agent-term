@@ -209,6 +209,11 @@ test('rewrites absolute image srcs against the platform root URL', () => {
   );
 });
 
+test('an image on a Windows drive goes by the drive, which Windows refuses through the distro', () => {
+  const doc = renderMarkdownDocument('![chart](out/chart.png)', { rootUrl: 'file://wsl.localhost/Ubuntu', docDir: '/mnt/c/proj' });
+  assert(doc.html.includes('src="file:///C:/proj/out/chart.png"'), `expected the drive, got: ${doc.html}`);
+});
+
 test('normalizes dot segments in image paths', () => {
   const doc = renderMarkdownDocument(
     '![chart](../assets/./chart.png)',

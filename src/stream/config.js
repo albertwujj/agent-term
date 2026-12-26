@@ -20,7 +20,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { uncFromPosix } = require('../wsl-unc');
+const { windowsFromPosix } = require('../wsl-unc');
 
 // Default = empty (= streaming disabled). To enable, set hubUrl in
 // ~/.agent-term/config.json or the AGENT_STREAM_HUB_URL env var.
@@ -35,7 +35,7 @@ function userConfigPath({ platform = process.platform, env = process.env, homedi
   const distro = env.AGENT_TERM_DISTRO || env.WSL_DISTRO_NAME || '';
   const home = env.AGENT_TERM_WSL_HOME || '';
   if (!distro || !home) return null;
-  return uncFromPosix(`${home.replace(/\/+$/, '')}/.agent-term/config.json`, distro);
+  return windowsFromPosix(`${home.replace(/\/+$/, '')}/.agent-term/config.json`, distro);
 }
 const USER_CONFIG_PATH = userConfigPath();
 

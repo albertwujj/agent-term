@@ -203,6 +203,7 @@ test('file URL paths map local and WSL-hosted documents to POSIX paths', () => {
     viewerFileUrlToPath('file://wsl.localhost/Ubuntu/home/me/report.html'),
     '/home/me/report.html'
   );
+  assert.strictEqual(viewerFileUrlToPath('file:///C:/work/my%20report.html?v=2'), '/mnt/c/work/my report.html');
 });
 
 test('extracts line-anchored and WSL UNC markdown paths', () => {

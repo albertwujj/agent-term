@@ -1,4 +1,5 @@
 const MarkdownIt = require('markdown-it');
+const { fileUrl } = require('./wsl-unc');
 
 const ANCHORABLE_BLOCK_TYPES = new Set([
   'heading_open',
@@ -104,7 +105,7 @@ function resolveImageSrc(src, { rootUrl, docDir, version, versionByPath }) {
   const own = versionByPath ? versionByPath.get(path) : undefined;
   const v = Number.isFinite(own) ? own : version;
   const query = Number.isFinite(v) ? `?v=${v}` : '';
-  return { url: `${rootUrl}${segments.map(encodeURIComponent).join('/')}${query}`, path };
+  return { url: `${fileUrl(rootUrl, segments.map(encodeURIComponent).join('/'))}${query}`, path };
 }
 
 // Raw HTML is never parsed (html: false above): parsing it would hand an

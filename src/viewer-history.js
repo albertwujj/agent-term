@@ -1,3 +1,4 @@
+const { posixFromFileUrl } = require('./wsl-unc');
 const { BAND_VIEWABLE_KINDS } = require('./band-viewable');
 const { FILE_EXTENSION_NAMES } = require('./file-extensions');
 const { gitDiffSidePath } = require('./git-diff-header');
@@ -110,13 +111,8 @@ function sameViewer(a, b) {
 
 function viewerFileUrlToPath(url) {
   try {
-    const value = String(url);
-    const host = (/^file:\/\/([^/]*)/i.exec(value) || [])[1] || '';
-    let path = decodeURIComponent(value.replace(/^file:\/\/[^/]*/i, '').replace(/[?#].*$/, ''));
-    // The POSIX seam already runs inside this WSL distro, so discard the UNC
-    // share's distro segment before asking it to stat the path.
-    if (/^wsl(?:\.localhost|\$)$/i.test(host)) path = path.replace(/^\/[^/]+/, '');
-    return path;
+    const value = String(url).replace(/[?#].*$/, '');
+    return posixFromFileUrl(value) || decodeURIComponent(value.replace(/^file:\/\/[^/]*/i, ''));
   } catch {
     return '';
   }

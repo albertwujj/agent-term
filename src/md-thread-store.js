@@ -13,7 +13,7 @@
 //
 // The agent-facing contract is ~/agent-threads/contract.md + md/user-intent.md.
 
-const { uncFromPosix } = require('./wsl-unc');
+const { windowsFromPosix } = require('./wsl-unc');
 
 const MD_STORE_DIR = '.agent-threads';
 
@@ -35,5 +35,5 @@ function mdStorePosixPath(docPath) {
 module.exports = {
   MD_STORE_DIR,
   mdStorePosixPath,
-  uncFromPosix,
+  windowsFromPosix,
 };

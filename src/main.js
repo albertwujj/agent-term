@@ -48,7 +48,8 @@ if (!app.isPackaged) {
 const { commentHeader } = require('./comment-format');
 const { threadSendWords, terminalCommentWords } = require('./sent-words');
 const { quotesPage } = require('./page-comment');
-const { mdStorePosixPath, uncFromPosix } = require('./md-thread-store');
+const { mdStorePosixPath, windowsFromPosix } = require('./md-thread-store');
+const { fileUrl, posixFromFileUrl } = require('./wsl-unc');
 const { threadRefDir, readThreadRef, keepThreadRefs, numberThreads } = require('./thread-ref-index');
 const {
   threadRetractError, unseenRepliesField, addDraftThread, reviseDraftThread,
@@ -6398,10 +6399,8 @@ ipcMain.handle('resolve-file-url', async (event, filePath, context) => {
     // which is what the old first-match find did.
     const abs = resolved.path || resolved.choices[0];
     if (process.platform === 'win32') {
-      let distro = process.env.WSL_DISTRO_NAME || '';
-      if (!distro) { try { distro = String(await wslExec(['sh', '-lc', 'printf %s "$WSL_DISTRO_NAME"'])).trim(); } catch {} }
       const enc = abs.split('/').map((s) => encodeURIComponent(s)).join('/');
-      return { success: true, url: distro ? `file://wsl.localhost/${distro}${enc}` : `file://${enc}` };
+      return { success: true, url: fileUrl(await getFileUrlRoot(), enc) };
     }
     return { success: true, url: require('url').pathToFileURL(abs).href };
   } catch (e) {
@@ -6498,7 +6497,7 @@ function withCommentsLock(p, fn) {
   return run;
 }
 
-// file:// URL -> on-disk path for IO (UNC \\wsl.localhost\... on Windows, which
+// file:// URL -> on-disk path for IO (Windows' own on Windows, UNC or a drive's, which
 // Node fs reads/writes fine; POSIX path on mac/linux).
 function commentsPathFromUrl(fileUrl) {
   const { fileURLToPath } = require('url');
@@ -6510,9 +6509,7 @@ function commentsPathFromUrl(fileUrl) {
 // file:// URL -> the path the *agent* (running inside the WSL shell) should read:
 // the WSL POSIX path, not the Windows UNC form.
 function agentPathFromCommentsUrl(fileUrl) {
-  const m = /^file:\/\/wsl\.localhost\/[^/]+(\/.*)$/i.exec(String(fileUrl || ''));
-  if (m) return decodeURIComponent(m[1]);
-  return commentsPathFromUrl(fileUrl);
+  return posixFromFileUrl(fileUrl) || commentsPathFromUrl(fileUrl);
 }
 
 async function loadCommentStore(p) {
@@ -6816,11 +6813,11 @@ ipcMain.handle('rv-send-to-agent', async (event, { commentsUrl, toPrompt = false
 // contract is ~/agent-threads/contract.md + md/user-intent.md) ---
 
 // Absolute POSIX path → a path Node fs can open: unchanged on mac/linux, the
-// \\wsl.localhost UNC form on Windows (the docs live inside WSL).
+// Windows' own on Windows (wsl-unc.js).
 async function fsPathFromPosix(posixPath) {
   const root = await getFileUrlRoot();
   if (!root.startsWith('file://wsl.localhost/')) return posixPath;
-  return uncFromPosix(posixPath, root.slice('file://wsl.localhost/'.length));
+  return windowsFromPosix(posixPath, root.slice('file://wsl.localhost/'.length));
 }
 
 // The git work tree a folder sits in, or null. A folder inside .git (review
