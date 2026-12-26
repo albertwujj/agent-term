@@ -645,6 +645,52 @@ test('an answer below tool output that is cut for each width is there once', asy
   }
 });
 
+// Recorded on Windows (#58): the screen began inside such a block, so the old copy
+// ends in rows that the new one leaves out.
+test('an old copy that ends inside cut tool output goes too', async () => {
+  const { size, cursor, rows, events } = require('./fixtures/tool-output-cut.json');
+  const terminal = new Terminal({ cols: size[0], rows: size[1], scrollback: 1000, allowProposedApi: true });
+  const regrid = createRegrid({ terminal });
+  const print = (data) => new Promise((resolve) => terminal.write(data, () => { regrid.heard(); resolve(); }));
+  const messages = () => Array.from({ length: terminal.buffer.active.length }, (_, y) => terminal.buffer.active.getLine(y).translateToString(true))
+    .filter((row) => /^❯ My (edits|comments) on/.test(row)).length;
+  await print(rows.map(([text], i) => (i && !rows[i][1] ? '\r\n' : '') + text).join('') + `\x1b[${cursor[0] + 1};${cursor[1] + 1}H`);
+  assert.equal(messages(), 3);
+  const began = Date.now();
+  for (const { ms, type, to, data } of events) {
+    await new Promise((resolve) => setTimeout(resolve, began + ms - Date.now()));
+    if (type === 'resize') terminal.resize(...to); else await print(data);
+  }
+  assert.equal(messages(), 3);
+});
+
+// Claude Code 2.1.358 with four turns that ran two commands each. In the first
+// recording a few rows of an overlap were left for the wide terminal, and kept the
+// next copy in; in the second a later row of the screen was like one in another
+// message, which was cut short.
+test('turns with tool output are there once, at one width after another', async () => {
+  await Promise.all(require('./fixtures/tool-output-widths.json').map(async ({ size, cursor, rows, steps }) => {
+    const terminal = new Terminal({ cols: size[0], rows: size[1], scrollback: 1000, allowProposedApi: true });
+    const regrid = createRegrid({ terminal });
+    const print = (data) => new Promise((resolve) => terminal.write(data, () => { regrid.heard(); resolve(); }));
+    const said = () => {
+      const all = Array.from({ length: terminal.buffer.active.length }, (_, y) => terminal.buffer.active.getLine(y).translateToString(true));
+      return [1, 2, 3, 4].map((n) => [`❯ ASK${n}:`, `⏺ DONE${n}`].map((text) => all.filter((row) => row.startsWith(text)).length).join());
+    };
+    await print(rows.map(([text, wrapped], i) => (i && !wrapped ? '\r\n' : '') + text).join('') + `\x1b[${cursor[0] + 1};${cursor[1] + 1}H`);
+    for (const { to, events } of steps) {
+      const began = Date.now();
+      terminal.resize(...to);
+      for (const [ms, data] of events) {
+        await new Promise((resolve) => setTimeout(resolve, began + ms - Date.now()));
+        await print(data);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      assert.deepEqual(said(), ['1,1', '1,1', '1,1', '1,1'], `${size.join(' by ')}, then ${to.join(' by ')}`);
+    }
+  }));
+});
+
 test('the helper is started from any folder name, and for this extension only', () => {
   assert.match(launcher({ platform: 'darwin', electron: "/A b/it's", script: '/s' }), /exec '\/A b\/it'\\''s' '\/s'\n$/);
   const { key } = require('../src/chrome-panel/manifest.json');

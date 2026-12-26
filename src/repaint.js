@@ -23,6 +23,7 @@
 
 const LOOK_BACK = 1200; // rows of scrollback the old copy is looked for in
 const LEAST_TEXT = 24; // less than this in common is chance, but for shortCopy
+const LEAST_ABOVE = 120; // the same where nothing below bears it out
 const FRAME_ROWS = 9;
 const CUT_ROWS = 10; // a tool's command and output, as far as they are shown
 const HEAD_ROWS = 10; // of a banner
@@ -100,9 +101,23 @@ function runsOut(old, fresh, oldEnds, freshEnds, start) {
     && (freshEnds === fresh.text.length || last - fresh.rowOf[freshEnds] < FRAME_ROWS);
 }
 
-// Tells whether two copies that part at `oldEnds` and `freshEnds` are the same
-// again from a row close below, and so on to the end of what is old.
-function goesOnBelow(old, fresh, before, oldEnds, freshEnds, start, work) {
+// Tells whether the old copy ends inside the block it parts in at `oldEnds`, since
+// the screen began there. The text from `at` on up to there was printed twice, and
+// is all there is to go by, so it is to be more, and no less than the rest.
+function endsInside(old, at, oldEnds, start) {
+  const first = old.rowOf[oldEnds];
+  if (start - first > CUT_ROWS || oldEnds - at < Math.max(LEAST_ABOVE, old.text.length - oldEnds)) return false;
+  for (let row = first; row < start; row += 1) {
+    const next = row + 1 < start ? old.starts.get(row + 1) : old.text.length;
+    if (old.starts.get(row) === next) return false; // a blank row: another block is below it
+  }
+  return true;
+}
+
+// Tells whether two copies that are the same from `at` on and part at `oldEnds`
+// and `freshEnds` are so again from a row close below, and so on to the end of
+// what is old.
+function goesOnBelow(old, fresh, before, at, oldEnds, freshEnds, start, work) {
   // Where the next rows start, down to the first one below a blank row: what is
   // cut for a width is one block, and another is not to go with it.
   const rowsFrom = ({ text, rowOf, starts }, at) => {
@@ -131,7 +146,7 @@ function goesOnBelow(old, fresh, before, oldEnds, freshEnds, start, work) {
         if (length >= LEAST_TEXT || (length && from + length === old.text.length)) next = { from, to, length };
       }
     }
-    if (!next) return false;
+    if (!next) return endsInside(old, at, oldEnds, start);
     const { from, to, length } = next;
     const head = fresh.text.slice(to);
     work.left -= old.text.length + before.length;
@@ -160,7 +175,7 @@ function matchFrom(old, fresh, before, skip, start, work, parted) {
     if (length < LEAST_TEXT) continue;
     // Where it does not go on, it is the first copy of a text that was said twice.
     const goesOn = runsOut(old, fresh, at + length, begins + length, start)
-      || (parted && goesOnBelow(old, fresh, before, at + length, begins + length, start, work));
+      || (parted && goesOnBelow(old, fresh, before, at, at + length, begins + length, start, work));
     if (!goesOn || !saidTwice(at, length)) continue;
     const row = old.rowOf[at];
     const own = at - old.starts.get(row);
@@ -170,7 +185,8 @@ function matchFrom(old, fresh, before, skip, start, work, parted) {
 }
 
 // A copy with less text than that: of a list of numbers, a few rows. Rows are
-// compared whole.
+// compared whole. What is printed again may begin inside a block that is cut for
+// each width, and so be the same from the next one on.
 function shortCopy(buffer, old, fresh, before, start, work) {
   const rowsOf = (from, to) => {
     const rows = [];
@@ -183,13 +199,19 @@ function shortCopy(buffer, old, fresh, before, start, work) {
   };
   const above = rowsOf(Math.max(0, start - (buffer.length - start)), start); // a copy is of a screen at most
   const below = rowsOf(start, buffer.length);
-  const saidTwice = weigh(old, fresh, fresh.text, before, repeats(fresh.text, old.text), work);
-  for (let count = Math.min(above.length, below.length); count > 0; count -= 1) {
-    const from = above.length - count;
-    if (!above.slice(from).every(({ text }, i) => text === below[i].text)) continue;
-    const row = above[from].y;
-    const at = old.starts.get(row);
-    if (at < old.text.length && saidTwice(at, old.text.length - at)) return { from: row, to: start, keep: 0 };
+  const opens = (rows, i) => i === 0 || rows[i].y > rows[i - 1].y + 1; // below a blank row
+  const next = below.findIndex((row, i) => i > 0 && opens(below, i));
+  for (const skip of next > 0 && next <= CUT_ROWS ? [0, next] : [0]) {
+    const head = fresh.text.slice(fresh.starts.get(below[skip] && below[skip].y));
+    const saidTwice = weigh(old, fresh, head, before, repeats(head, old.text), work);
+    for (let count = Math.min(above.length, below.length - skip); count > 0; count -= 1) {
+      const from = above.length - count;
+      if (skip && !opens(above, from)) continue;
+      if (!above.slice(from).every(({ text }, i) => text === below[skip + i].text)) continue;
+      const row = above[from].y;
+      const at = old.starts.get(row);
+      if (at < old.text.length && saidTwice(at, old.text.length - at)) return { from: row, to: start, keep: 0 };
+    }
   }
   return null;
 }
@@ -208,14 +230,21 @@ function staleRows(buffer, { start, base, before, again }) {
   const old = textOf(buffer, base, start);
   const fresh = textOf(buffer, start, buffer.length);
   const work = { left: MOST_WORK };
-  return longCopy(old, fresh, before, start, work)
-    || (again ? longCopy(old, fresh, before, start, work, true) || shortCopy(buffer, old, fresh, before, start, work) : null);
+  return longCopy(old, fresh, before, start, work, again)
+    || (again ? shortCopy(buffer, old, fresh, before, start, work) : null);
 }
 
-function longCopy(old, fresh, before, start, work, parted = false) {
+function longCopy(old, fresh, before, start, work, again) {
   if (old.text.length < LEAST_TEXT || fresh.text.length < LEAST_TEXT) return null;
+  // The copy with the most of it counts: from a later row on, a line that is like
+  // one further up is found too.
   for (let skip = 0; skip <= HEAD_ROWS && work.left > 0; skip += 1) {
-    const match = matchFrom(old, fresh, before, start + skip, start, work, parted);
+    let parted = false;
+    let match = matchFrom(old, fresh, before, start + skip, start, work, false);
+    if (!match && again) {
+      parted = true;
+      match = matchFrom(old, fresh, before, start + skip, start, work, true);
+    }
     if (!match) continue;
     let { from, keep } = match;
     if (skip && !parted) {
