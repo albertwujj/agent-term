@@ -10,7 +10,8 @@ const path = require('path');
 const { Terminal } = require('@xterm/xterm');
 const { SEEN_FILE, line, lineReader, nativeFrame, nativeFrames, nativeReader, parts, piecer } = require('../src/panel/wire');
 const { createPanelServer } = require('../src/panel/server');
-const { dropStale, putBack, remember } = require('../src/panel/repaint');
+const { dropStale, putBack, remember } = require('../src/repaint');
+const { createRegrid } = require('../src/regrid');
 const { createPanelHold, endsMidSequence } = require('../src/panel/page');
 const { linksIn, linkAt, putLinks } = require('../src/panel/links');
 const { createForeground } = require('../src/win-foreground');
@@ -336,7 +337,7 @@ test('the old copy a change of width leaves is taken out, and nothing else', asy
 // that fit its screen again at each change of width, from the first row down.
 async function roundTrips(said, { times = 4, home = '\x1b[H' } = {}) {
   const terminal = new Terminal({ cols: 120, rows: 14, scrollback: 1000, allowProposedApi: true });
-  const hold = createPanelHold({ terminal, send: () => {}, beforeTake: () => {}, onChange: () => {}, refit: () => {}, box: () => 'same', again: () => {} });
+  const hold = createPanelHold({ terminal, regrid: createRegrid({ terminal }), send: () => {}, beforeTake: () => {}, onChange: () => {}, refit: () => {}, box: () => 'same', again: () => {} });
   const print = (data) => new Promise((resolve) => { const read = hold.wrote(data); terminal.write(data, () => { read(); resolve(); }); });
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const box = (cols) => `${'─'.repeat(cols)}\r\n> \r\n${'─'.repeat(cols)}\r\n  ${cols} columns wide`;
@@ -392,7 +393,7 @@ async function conptyTrips(said, gap) {
 async function trips(rows, first, answer) {
   const terminal = new Terminal({ cols: 120, rows, scrollback: 1000, allowProposedApi: true });
   let id = 1;
-  const hold = createPanelHold({ terminal, send: () => {}, beforeTake: () => {}, onChange: () => {}, refit: () => {}, box: () => 'same', again: () => { id += 1; hold.take({ id, cols: 45 }); } });
+  const hold = createPanelHold({ terminal, regrid: createRegrid({ terminal }), send: () => {}, beforeTake: () => {}, onChange: () => {}, refit: () => {}, box: () => 'same', again: () => { id += 1; hold.take({ id, cols: 45 }); } });
   const print = (data) => new Promise((resolve) => { const read = hold.wrote(data); terminal.write(data, () => { read(); resolve(); }); });
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const clear = `\x1b[H${'\x1b[2K\x1b[1B'.repeat(rows)}\x1b[H`;
@@ -503,12 +504,33 @@ test('a banner drawn anew for each width goes with the old copy under it', async
   }
 });
 
+test('the comments are back whatever changes the width right after the terminal is', async () => {
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const waiting = [{ comment: 'why this?', selectedText: 'a line' }];
+  for (const cols of [[90], [90, 100], [120], []]) {
+    const terminal = new Terminal({ cols: 120, rows: 14, scrollback: 1000, allowProposedApi: true });
+    const accepted = [];
+    const hold = createPanelHold({
+      terminal, regrid: createRegrid({ terminal }), send: () => {}, beforeTake: () => waiting, accept: (list) => accepted.push(list),
+      onChange: () => {}, refit: () => {}, box: () => 'same', again: () => {},
+    });
+    await new Promise((resolve) => terminal.write('a line\r\n> ', resolve));
+    hold.take({ id: 1, cols: 45 });
+    await wait(500);
+    hold.returned();
+    for (const width of cols) { await wait(60); terminal.resize(width, 14); }
+    await wait(900);
+    assert.deepEqual(accepted, [waiting], `${cols}`);
+  }
+});
+
 test('a CLI slow to answer a change of width leaves no old copy either', async () => {
   const terminal = new Terminal({ cols: 120, rows: 12, scrollback: 1000, allowProposedApi: true });
   const copies = [];
   let id = 1;
   const hold = createPanelHold({
     terminal,
+    regrid: createRegrid({ terminal }),
     send: (copy) => copies.push(copy),
     beforeTake: () => {},
     onChange: () => {},
@@ -533,6 +555,54 @@ test('a CLI slow to answer a change of width leaves no old copy either', async (
   hold.returned();
   await wait(20);
   assert.equal(terminal.cols, 120);
+});
+
+// A window whose terminal changes width with no panel in it: beside a view, or
+// with the window itself.
+async function widths(said, cols, { read = null, screen = 14 } = {}) {
+  const terminal = new Terminal({ cols: 120, rows: screen, scrollback: 1000, allowProposedApi: true });
+  const told = [];
+  const regrid = createRegrid({ terminal, moving: (done) => told.push(done), rowsMoved: () => told.push('rows') });
+  const print = (data) => new Promise((resolve) => terminal.write(data, () => { regrid.heard(); resolve(); }));
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await print(said.join('\r\n'));
+  if (read !== null) terminal.scrollToLine(read);
+  const rowRead = () => terminal.buffer.active.getLine(terminal.buffer.active.viewportY).translateToString(true);
+  const was = rowRead();
+  for (const width of cols) {
+    terminal.resize(width, screen);
+    await wait(20);
+    const fits = said.slice(-Math.floor(screen / Math.ceil(said[0].length / width)));
+    await print(`\x1b[H${'\x1b[2K\x1b[1B'.repeat(screen)}\x1b[H${fits.join('\r\n')}`);
+    await wait(120);
+  }
+  const flat = Array.from({ length: terminal.buffer.active.length }, (_, y) => terminal.buffer.active.getLine(y).translateToString(true)).join('');
+  return { told, was, now: rowRead(), often: said.map((text) => flat.replace(/\s/g, '').split(text.replace(/\s/g, '')).length - 1), terminal };
+}
+
+test('output that says one thing over and over does not hold the window up', async () => {
+  const terminal = new Terminal({ cols: 200, rows: 60, scrollback: 5000, allowProposedApi: true });
+  const print = (data) => new Promise((resolve) => terminal.write(data, resolve));
+  const row = '.'.repeat(195);
+  await print(Array.from({ length: 1500 }, () => row).join('\r\n'));
+  const before = remember(terminal);
+  terminal.resize(90, 60);
+  await print(`\x1b[H${'\x1b[2K\x1b[1B'.repeat(60)}\x1b[H${Array.from({ length: 19 }, () => row).join('\r\n')}`);
+  const began = performance.now();
+  dropStale(terminal, terminal.buffer.active.baseY, before, true);
+  assert.ok(performance.now() - began < 2000, `${Math.round(performance.now() - began)} ms`); // some 60 ms, and minutes without a limit
+});
+
+test('a change of width that is not the panel\'s leaves no old copy either', async () => {
+  const said = Array.from({ length: 40 }, (_, i) => `Line ${String(i + 1).padStart(2, '0')} of the answer has a sentence of its own, that a narrow terminal wraps.`);
+  const { often, told, terminal } = await widths(said, [45, 70, 120]);
+  assert.deepEqual(often, said.map(() => 1));
+  assert.deepEqual(told.slice(0, 3), [false, true, 'rows'], 'what is kept by a row hears of it before and after');
+  assert.equal(terminal.buffer.active.viewportY, terminal.buffer.active.baseY);
+  // What is read further up stays where it is.
+  const short = said.map((text) => text.slice(0, 40));
+  const up = await widths(short, [60], { read: 3 });
+  assert.equal(up.now, up.was);
 });
 
 test('the helper is started from any folder name, and for this extension only', () => {

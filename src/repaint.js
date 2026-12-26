@@ -24,6 +24,9 @@ const LEAST_TEXT = 24; // less than this in common is chance, but for shortCopy
 const FRAME_ROWS = 9;
 const HEAD_ROWS = 10; // of a banner
 const HEAD_SIGN = 6;
+// Output that says one thing over and over has a place to weigh at every step.
+// After this many characters read for it, some 20 ms, it is left as it is.
+const MOST_WORK = 2e7;
 
 const BLANK = /[\s\u2500-\u257f]/;
 
@@ -57,29 +60,45 @@ function repeats(head, text) {
   return z.subarray(head.length + 1);
 }
 
-// How often `text` says `part`, the times that overlap included.
-function timesIn(part, text) {
-  let times = 0;
-  for (const same of repeats(part, text)) if (same >= part.length) times += 1;
-  return times;
-}
-
-// Whether what `old` says from `at` to `ends` was printed twice: with its rows
-// gone, from `at` on, it is still said as often as in `before`.
-function saidTwice(old, fresh, before, at, ends) {
-  const part = old.text.slice(at, ends);
-  return !!part && timesIn(part, old.text.slice(0, at) + fresh.text) >= timesIn(part, before);
+// Tells whether `length` characters of `old` from `at` on were printed twice: with
+// the rows from there on gone, they are still said as often as in `before`, the
+// times that overlap included. They are the first ones of `head`, which `fresh`
+// ends with, and `same` is repeats(head, old.text), so how often a text says them
+// is read off one pass over it.
+function weigh(old, fresh, head, before, same, work) {
+  let counts = null;
+  const timesIn = (z) => { // by length
+    const times = new Int32Array(head.length + 1);
+    for (const length of z) times[length] += 1;
+    for (let length = head.length - 1; length >= 0; length -= 1) times[length] += times[length + 1];
+    return times;
+  };
+  return (at, length) => {
+    counts = counts || { before: timesIn(repeats(head, before)), fresh: timesIn(repeats(head, fresh.text)), goesOn: repeats(fresh.text, head) };
+    let more = counts.before[length] - counts.fresh[length];
+    if (more <= 0) return true;
+    work.left -= at;
+    if (work.left < 0) return false;
+    for (let from = at - 1; from >= 0; from -= 1) {
+      const own = at - from; // the rest would be read on in what was printed again
+      if (own >= length ? same[from] >= length : same[from] >= own && counts.goesOn[own] >= length - own) more -= 1;
+      if (!more) return true;
+    }
+    return false;
+  };
 }
 
 // Where in `old` the text of `fresh` from its row `skip` on begins, given that it
 // runs to the end of what is old: the first row that is the old copy's alone, and
 // how much of the row above it is kept, where it begins inside that one. null
 // where it is not there.
-function matchFrom(old, fresh, before, skip, start) {
+function matchFrom(old, fresh, before, skip, start, work) {
   const begins = fresh.starts.get(skip);
   if (begins === undefined || fresh.text.length - begins < LEAST_TEXT) return null;
   const head = fresh.text.slice(begins);
+  if (!old.text.includes(head.slice(0, LEAST_TEXT))) return null;
   const same = repeats(head, old.text);
+  const saidTwice = weigh(old, fresh, head, before, same, work);
   const freshEnd = fresh.rowOf[fresh.rowOf.length - 1];
   for (let at = 0; at < old.text.length; at += 1) {
     const length = same[at];
@@ -89,7 +108,7 @@ function matchFrom(old, fresh, before, skip, start) {
     const inFrame = !whole && start - old.rowOf[oldEnds] <= FRAME_ROWS
       && (length === head.length || freshEnd - fresh.rowOf[begins + length] < FRAME_ROWS);
     if (!whole && !inFrame) continue; // the first copy of a text that was said twice
-    if (!saidTwice(old, fresh, before, at, oldEnds)) continue;
+    if (!saidTwice(at, length)) continue;
     const row = old.rowOf[at];
     const own = at - old.starts.get(row);
     return own ? { from: row + 1, keep: own } : { from: row, keep: 0 };
@@ -99,7 +118,7 @@ function matchFrom(old, fresh, before, skip, start) {
 
 // A copy with less text than that: of a list of numbers, a few rows. Rows are
 // compared whole.
-function shortCopy(buffer, old, fresh, before, start) {
+function shortCopy(buffer, old, fresh, before, start, work) {
   const rowsOf = (from, to) => {
     const rows = [];
     for (let y = from; y < to; y += 1) {
@@ -111,11 +130,13 @@ function shortCopy(buffer, old, fresh, before, start) {
   };
   const above = rowsOf(Math.max(0, start - (buffer.length - start)), start); // a copy is of a screen at most
   const below = rowsOf(start, buffer.length);
+  const saidTwice = weigh(old, fresh, fresh.text, before, repeats(fresh.text, old.text), work);
   for (let count = Math.min(above.length, below.length); count > 0; count -= 1) {
     const from = above.length - count;
     if (!above.slice(from).every(({ text }, i) => text === below[i].text)) continue;
     const row = above[from].y;
-    if (saidTwice(old, fresh, before, old.starts.get(row), old.text.length)) return { from: row, to: start, keep: 0 };
+    const at = old.starts.get(row);
+    if (at < old.text.length && saidTwice(at, old.text.length - at)) return { from: row, to: start, keep: 0 };
   }
   return null;
 }
@@ -133,13 +154,14 @@ function shortCopy(buffer, old, fresh, before, start) {
 function staleRows(buffer, { start, base, before, again }) {
   const old = textOf(buffer, base, start);
   const fresh = textOf(buffer, start, buffer.length);
-  return longCopy(old, fresh, before, start) || (again ? shortCopy(buffer, old, fresh, before, start) : null);
+  const work = { left: MOST_WORK };
+  return longCopy(old, fresh, before, start, work) || (again ? shortCopy(buffer, old, fresh, before, start, work) : null);
 }
 
-function longCopy(old, fresh, before, start) {
+function longCopy(old, fresh, before, start, work) {
   if (old.text.length < LEAST_TEXT || fresh.text.length < LEAST_TEXT) return null;
-  for (let skip = 0; skip <= HEAD_ROWS; skip += 1) {
-    const match = matchFrom(old, fresh, before, start + skip, start);
+  for (let skip = 0; skip <= HEAD_ROWS && work.left > 0; skip += 1) {
+    const match = matchFrom(old, fresh, before, start + skip, start, work);
     if (!match) continue;
     let { from, keep } = match;
     if (skip) {
@@ -192,7 +214,8 @@ function dropRows(terminal, { from, to, keep }) {
   const lines = Array.from({ length: count }, (_, i) => buffer.lines.get(from + i));
   if (count) buffer.lines.splice(from, count);
   buffer.ybase -= count;
-  buffer.ydisp = Math.max(0, Math.min(buffer.ybase, buffer.ydisp - (buffer.ydisp >= from ? count : 0)));
+  if (buffer.ydisp > from) buffer.ydisp = Math.max(from, buffer.ydisp - count); // what is read stays where it is
+  buffer.ydisp = Math.max(0, Math.min(buffer.ybase, buffer.ydisp));
   tellScrollbar(terminal);
   return { lines, cut };
 }
@@ -228,11 +251,13 @@ function remember(terminal) {
 }
 
 // Takes out the old copy of what is printed from row `start` on, and gives it,
-// for putBack, or null. `before` is from remember.
-function dropStale(terminal, start, before, again = false) {
+// for putBack, or null. `before` is from remember. found(): there is one, and it
+// goes now.
+function dropStale(terminal, start, before, again = false, found = () => {}) {
   const buffer = terminal.buffer.active;
   if (buffer.type !== 'normal' || !before || before.base.isDisposed) return null;
   const rows = staleRows(buffer, { start, base: before.base.line, before: before.text, again });
+  if (rows) found();
   const drop = rows && dropRows(terminal, rows);
   if (drop && before.base.isDisposed) before.base = markRow(terminal, rows.from) || before.base; // it began at the first of them
   return drop;

@@ -70,6 +70,7 @@ const { createRefLineWatch } = require('./ref-line-watch');
 const { raise } = require('./top-layer');
 const { TERMINAL_FONT, TERMINAL_THEME } = require('./terminal-theme');
 const { createPanelHold } = require('./panel/page');
+const { createRegrid } = require('./regrid');
 const { rowOfSpot } = require('./panel/spot');
 const { createPanelCover } = require('./panel/cover');
 
@@ -1181,6 +1182,17 @@ if (window.pty.platform !== 'darwin') {
   }
 }
 
+// Every change of the grid's width from here on, whatever makes it, has the
+// CLI's old copy of its screen taken out after it.
+const regrid = createRegrid({
+  terminal,
+  moving: (done) => {
+    if (!done) comments.disarm();
+    comments.moving(done);
+  },
+  rowsMoved: () => { markRowsAnew(); terminalDock.repaint(); },
+});
+
 // Fit terminal to container
 fitAddon.fit();
 
@@ -1273,6 +1285,7 @@ const panelCover = createPanelCover({
 const panelHold = createPanelHold({
   front,
   terminal,
+  regrid,
   send: (copy) => window.pty.panelCopy(copy),
   beforeTake: () => {
     unfreezeTerminalOutput('panel');
@@ -5924,13 +5937,17 @@ terminal.onScroll(() => {
 window.addEventListener('resize', () => comments.scheduleHint());
 
 // The rows have another width, whatever gave it to them (the window, a view the
-// terminal stands beside, Chrome's panel): the marks are made anew.
-terminal.onResize(() => {
+// terminal stands beside, Chrome's panel), or some were taken out from among
+// them (regrid.js): the marks are made anew. They are kept by the row's
+// number, and a row that comes to stand where one with the same text was marked
+// would pass for that one.
+function markRowsAnew() {
   clearAllDecorations();
   altBufferDirty = isAlternateBufferActive();
   scheduleDecorationProcessing();
   search.textMoved();
-});
+}
+terminal.onResize(markRowsAnew);
 
 // A viewer band opening, rolling up, or resizing sweeps its bottom edge across
 // terminal rows, so every overlay anchored to a row has to re-decide whether its

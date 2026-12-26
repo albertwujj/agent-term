@@ -13,6 +13,14 @@ How the agents there work through this list and report is in [mac-windows-collab
   3. A path that names no file is said to be missing in the panel, and the window stays where it was.
   4. In the panel, a long address in a code block of Codex's, and one in its prose: each row of it is underlined from any other, and a press on the last row opens the whole address.
 
+- What a CLI says is in the terminal once, whatever changed the width: the window, a document or a review beside it, or the Chrome panel (`src/regrid.js`, `src/repaint.js`; #52). The underlines are made anew when rows are taken out (#51). By the agent:
+
+  1. `npm test`, and `width-copies.mjs`, `column-widths.mjs`, `review-resize-repaint.mjs` and `md-column-terminal.mjs` from `test/e2e/`.
+  2. The case of #52, with a document and with a review, in 1920 px and in one side at 175%: no line of the answer twice while the view is open, nor after it closes. Then the window made narrower and wider by its edge, with Claude Code idle and while it writes: no line twice, and none missing.
+  3. The case of #51, two trips: each underline is under its link.
+  4. A shell with no CLI, where ConPTY prints the screen again by itself: after `seq 200`, a document opened and closed, and the window made narrower and wider, leave every number once.
+  5. A comment that waits on a line of the answer stays on that line when a document opens and closes. One that comes back from Chrome is there also when a document is opened right after **Take back**.
+
 ## stable/mac
 
 No entries.

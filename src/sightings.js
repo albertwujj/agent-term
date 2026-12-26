@@ -19,8 +19,8 @@
 //
 // That one can add a copy. The CLI repaints its screen while the terminal
 // re-wraps the rows above, and where the two disagree a stale copy of part of
-// the screen stays in the scrollback (terminal-dock.js; md-editing-design.md has
-// the measurements). The three columns and the Chrome panel change the width on
+// the screen is in the scrollback (terminal-dock.js; md-editing-design.md has
+// the measurements), until it is found and taken out (regrid.js). The three columns and the Chrome panel change the width on
 // the way in and out. So for REPAINT_MS from a change of size what is found is
 // recorded and not told, with a survey of its own at the end of that. The CLI
 // answers in about a tenth of it. The cost is a line printed in just that time,

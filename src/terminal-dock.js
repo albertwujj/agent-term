@@ -40,7 +40,8 @@
 // What it costs is a change of the grid's size, and a CLI that draws inline
 // answers one by repainting its screen while the terminal re-wraps what is
 // above it. Where the two disagree, a stale copy of part of the screen is
-// left in the scrollback. Measured with Claude Code's inline renderer
+// left in the scrollback. One that a change of width leaves is taken out again
+// (regrid.js). Measured with Claude Code's inline renderer
 // (2026-12-06; the method and the numbers are in
 // docs/dev/maintainer/md-editing-design.md): growing taller leaves every row
 // the taller screen uncovers, a change of width leaves a few rows when the
