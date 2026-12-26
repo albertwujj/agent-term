@@ -748,6 +748,21 @@ function writeAsBracketedPasteToPrompt(body, landed = () => {}) {
   });
   return true;
 }
+// Calls next once the CLI has drawn what it was just given: it has printed
+// something and stopped, or DRAWN_MOST_MS has gone by, since one at work goes on
+// printing.
+const DRAWN_QUIET_MS = 200;
+const DRAWN_MOST_MS = 1000;
+function onceDrawn(next) {
+  const from = Date.now();
+  const timer = setInterval(() => {
+    const now = Date.now();
+    const drawn = lastPtyOutputTime > from && now - lastPtyOutputTime >= DRAWN_QUIET_MS;
+    if (!drawn && now - from < DRAWN_MOST_MS) return;
+    clearInterval(timer);
+    next();
+  }, 30);
+}
 function tellToPrompt() {
   try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('to-prompt'); } catch {}
 }
@@ -787,13 +802,17 @@ function setViewerAutoOpenArmed(armed) {
 // worked through its documents and reviews is named for what the user said.
 //
 // Sent from this window while its terminal is in Chrome, the user goes on here:
-// the terminal comes back, once the CLI has the message, since the change of
-// width would have it print its screen in the middle of one. inPanel: sent there.
+// the terminal comes back, once the CLI has drawn the message. Before that, the
+// change of width has it clear the screen and print only its last rows, the
+// message among them, and the rows that pushed off are nowhere. inPanel: sent there.
 function pasteAgentPing(body, { toPrompt = false, words = '', inPanel = false } = {}) {
   const landed = () => {
     if (inPanel || !keptInChrome()) return;
-    chromePanel.giveBack('sent');
-    if (toPrompt) tellToPrompt(); // the keyboard is the terminal's to have only now
+    onceDrawn(() => {
+      if (!keptInChrome()) return;
+      chromePanel.giveBack('sent');
+      if (toPrompt) tellToPrompt(); // the keyboard is the terminal's to have only now
+    });
   };
   if (!pasteCommentMessage(body, { toPrompt, landed })) return false;
   if (words && promptCapture) promptCapture.handleSend(words, { submit: !toPrompt });

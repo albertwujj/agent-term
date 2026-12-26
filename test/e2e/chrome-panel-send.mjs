@@ -74,11 +74,28 @@ const told = () => fs.readFileSync(toldFile, 'utf8').split('\n').filter(Boolean)
 fs.writeFileSync(path.join(bin, 'claude'), `#!${process.execPath}
 const note = (what) => require('fs').appendFileSync(${JSON.stringify(toldFile)}, JSON.stringify(what) + '\\n');
 process.stdout.write('\\x1b]0;✳ Claude Code\\x07\\x1b[?2004h');
-for (let i = 1; i <= 60; i += 1) console.log('line ' + i + ' of the talk');
-console.log('Wrote docs/plan.md'); console.log('review://${review}'); console.log('See ${LINK}');
+// Drawn inline, as Claude Code is: a message it is sent shows a moment later, and
+// pushes rows off the screen; for a new width it clears the screen and prints the
+// last rows of all it has by then.
+const said = Array.from({ length: 60 }, (_, i) => 'line ' + (i + 1) + ' of the talk');
+said.push('Wrote docs/plan.md', 'review://${review}', 'See ${LINK}');
+let drawn = 0;
+const draw = () => { process.stdout.write(said.slice(drawn).map((row) => row + '\\r\\n').join('')); drawn = said.length; };
+draw();
 process.stdin.setRawMode(true);
-process.stdin.on('data', (data) => { note(['told', String(data)]); process.stdout.write('.'); });
-process.stdout.on('resize', () => note(['size', process.stdout.columns]));
+process.stdin.on('data', (data) => {
+  note(['told', String(data)]);
+  process.stdout.write('.\\b');
+  if (!String(data).endsWith('\\r')) return;
+  said.push(...Array.from({ length: 9 }, (_, i) => 'message row ' + (i + 1)));
+  setTimeout(draw, 150);
+});
+process.stdout.on('resize', () => {
+  note(['size', process.stdout.columns]);
+  process.stdout.write('\\x1b[2J\\x1b[H');
+  drawn = Math.max(0, said.length - process.stdout.rows);
+  draw();
+});
 `, { mode: 0o755 });
 
 let app;
@@ -178,6 +195,15 @@ try {
     await page.keyboard.type(words);
     await page.waitForSelector('.md-comment-card textarea');
   };
+  // Every line of the talk, read off the copy the panel has.
+  const allThere = async (when) => {
+    const rows = await panel.evaluate(() => {
+      const buffer = window.agentTermPanel.terminal.buffer.active;
+      return Array.from({ length: buffer.length }, (_, y) => buffer.getLine(y).translateToString(true));
+    });
+    const missing = Array.from({ length: 60 }, (_, i) => `line ${i + 1} of the talk`).filter((line) => !rows.includes(line));
+    assert.deepEqual(missing, [], when);
+  };
   const card = (label) => page.locator('.md-comment-card').getByRole('button', { name: label }).click();
 
   let from = await away('Take back');
@@ -193,6 +219,7 @@ try {
 
   // One that waits: written, and left for another paragraph.
   from = await away('Take back');
+  await allThere('no line went with the message');
   await comment('Say why.', 'The second');
   await page.mouse.click(...await page.evaluate(() => {
     const box = document.querySelector('.primary .md-viewer-body h1').getBoundingClientRect();
@@ -227,6 +254,8 @@ try {
   message = await back('sent on a review', from);
   assert.match(message, /review:\/\//);
   assert.ok(message.endsWith('\r'));
+  await away('Take back');
+  await allThere('nor with the review\'s');
 
   assert.deepEqual(errors, []);
   console.log('PASS chrome panel send: what is sent in the window brings the terminal back to it');
