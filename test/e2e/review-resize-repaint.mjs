@@ -133,7 +133,9 @@ async function run() {
     };
 
     await page.locator('.xterm-helper-textarea').focus();
-    await page.keyboard.type(`python3 ${cli} 'review://${pkg}' ${repaints} ${again}`);
+    // Not typed, or its echo is what is seen first, before Enter arms the opening.
+    fs.writeFileSync(`${pkg}.link`, `review://${pkg}`);
+    await page.keyboard.type(`python3 ${cli} "$(cat '${pkg}.link')" ${repaints} ${again}`);
     await page.keyboard.press('Enter');
 
     await page.waitForSelector('.vb-shell.vb-web.open', { timeout: 15_000 });

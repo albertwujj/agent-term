@@ -21,6 +21,8 @@ A path, a line of code, a symbol or a thread reference in the panel does what it
 
 What opens in the window's own viewers is read there: the window comes forward and has its terminal back, beside the document, and the panel offers to take it again (`goOnHere` in `renderer.js`). The terminal goes once the view is up, so the CLI answers one change of width. A choice between several files brings the window forward for it, and the terminal follows if one is chosen. What goes to the IDE or the system leaves the window where it is, and what the window has to say about it is said in the panel too.
 
+What the user sends from the window brings the terminal back to it: a comment on a document or a review, sent or put in the prompt, since they go on there (`pasteAgentPing` in `main.js`). It comes once the CLI has all of the message, so the change of width does not fall into it. After a Send the document keeps the keyboard, and after **To prompt** the terminal has it. A comment that waits changes nothing. While the terminal is away it is inert in the window, so no key pressed there reaches the CLI unseen.
+
 An image pasted in the panel goes to the window, which saves it and types its path, as for one pasted there. Search is the window's own code (`src/search.js`), over the panel's copy of the text.
 
 ## The session of the page in front

@@ -54,7 +54,7 @@ function modesLeftOut(terminal) {
 // at once (session-front.js). It goes and comes while the panel has the grid: the
 // strip that starts a CLI has rows of the window's, and a change of height on
 // the way would have the CLI print its screen once more.
-// onChange(taken): the page shows whose the terminal is. refit: the grid may
+// onChange(taken, quiet): the page shows whose the terminal is. refit: the grid may
 // be its container's again. box: the container's size, as a string. again():
 // has the terminal taken anew, for a new copy.
 function createPanelHold({ terminal, regrid, send, beforeTake, accept = () => {}, front = null, onChange, refit, box, again }) {
@@ -119,8 +119,9 @@ function createPanelHold({ terminal, regrid, send, beforeTake, accept = () => {}
       });
     },
     // comments and what stands in front: what the panel had last, or null where it
-    // never got them. picker: what a picker shows now, if one is open.
-    returned({ comments = null, front: stands = null, picker = null } = {}) {
+    // never got them. picker: what a picker shows now, if one is open. quiet: it
+    // comes back beside what the user is at, which keeps the keyboard.
+    returned({ comments = null, front: stands = null, picker = null, quiet = false } = {}) {
       if (!taken) return;
       if (comments) lent = comments;
       if (front) front.accept(stands || stood, picker);
@@ -141,7 +142,7 @@ function createPanelHold({ terminal, regrid, send, beforeTake, accept = () => {}
           accept(list);
         });
       });
-      onChange(false);
+      onChange(false, quiet);
     },
   };
 }

@@ -566,7 +566,7 @@ function heardAside(message) {
 }
 // Given back by the user, it is not taken again for a page: only for a press.
 function noteReturned(id, reason) {
-  if (reason === 'yield' || reason === 'taken-back') away.add(id);
+  if (reason !== 'elsewhere') away.add(id);
 }
 
 function heard(message) {

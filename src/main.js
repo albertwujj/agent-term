@@ -720,7 +720,7 @@ function readPromptTarget() {
 // viewer up and focus the terminal: the user is about to type there. Text
 // already in the composer gets a newline first, so the message does not run on
 // from it; an empty composer takes the message as it is.
-function writeAsBracketedPasteToPrompt(body) {
+function writeAsBracketedPasteToPrompt(body, landed = () => {}) {
   const text = normalizeInlineCommentSubmission(body);
   if (!text || !ptyProcess) return false;
   readPromptTarget().then(({ cliInFront, holdsInput }) => {
@@ -728,7 +728,10 @@ function writeAsBracketedPasteToPrompt(body) {
     // echoed the last: claude drops the whole paste when LFs share its chunk,
     // and a LF inside the bracket vanishes into a [Pasted text] chip. Same
     // echo-then-finish pattern as a submission, with LFs instead of the CR.
-    const writePaste = () => writeBodyThenSubmit(`\x1b[200~${text}\x1b[201~`, '\n\n');
+    const writePaste = () => writeBodyThenSubmit(`\x1b[200~${text}\x1b[201~`, () => {
+      ptyProcess.write('\n\n');
+      landed();
+    });
     const lfSafe = cliInFront && LF_INSERTS_NEWLINE_CLIS.has(detectedCli);
     const ok = lfSafe
       ? (holdsInput ? writeBodyThenSubmit('\n', writePaste) : writePaste())
@@ -739,14 +742,20 @@ function writeAsBracketedPasteToPrompt(body) {
           }
         })();
     if (!ok) return;
-    try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('to-prompt'); } catch {}
+    if (!lfSafe) landed();
+    tellToPrompt();
   });
   return true;
 }
+function tellToPrompt() {
+  try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('to-prompt'); } catch {}
+}
 
-// One writer for every comment send: submit, or hand to the prompt.
-function pasteCommentMessage(body, { toPrompt = false } = {}) {
-  return toPrompt ? writeAsBracketedPasteToPrompt(body) : writeAsBracketedPasteSubmission(body);
+// One writer for every comment send: submit, or hand to the prompt. landed: all
+// of it has been written.
+function pasteCommentMessage(body, { toPrompt = false, landed = () => {} } = {}) {
+  if (toPrompt) return writeAsBracketedPasteToPrompt(body, landed);
+  return writeAsBracketedPasteSubmission(body, () => { ptyProcess.write('\r'); landed(); });
 }
 
 // The renderer auto-opens an agent's handoff (a review:// link, a conversation
@@ -775,8 +784,17 @@ function setViewerAutoOpenArmed(armed) {
 // host notice's CR submits it. `words` are the user's own in a comment send
 // (sent-words.js): the prompt capture takes them for the pointer, so a session
 // worked through its documents and reviews is named for what the user said.
-function pasteAgentPing(body, { toPrompt = false, words = '' } = {}) {
-  if (!pasteCommentMessage(body, { toPrompt })) return false;
+//
+// Sent from this window while its terminal is in Chrome, the user goes on here:
+// the terminal comes back, once the CLI has the message, since the change of
+// width would have it print its screen in the middle of one. inPanel: sent there.
+function pasteAgentPing(body, { toPrompt = false, words = '', inPanel = false } = {}) {
+  const landed = () => {
+    if (inPanel || !keptInChrome()) return;
+    chromePanel.giveBack('sent');
+    if (toPrompt) tellToPrompt(); // the keyboard is the terminal's to have only now
+  };
+  if (!pasteCommentMessage(body, { toPrompt, landed })) return false;
   if (words && promptCapture) promptCapture.handleSend(words, { submit: !toPrompt });
   setViewerAutoOpenArmed(true);
   pendingResumeIntercept = false;
@@ -3463,7 +3481,7 @@ function startChromePanel() {
         return !!imagePath;
       },
       onComment: async (text, options) => {
-        const { success, error } = await submitInlineComment(text, options);
+        const { success, error } = await submitInlineComment(text, { ...options, inPanel: true });
         return { ok: success, error };
       },
       onReturn: (reason, comments, front) => {
@@ -3472,7 +3490,7 @@ function startChromePanel() {
           closeOnceLeft = false;
           if (reason === 'closed' && sessionIndex === null && !iconLocked) { app.quit(); return; }
         }
-        sendHint('panel-returned', { comments, front, picker: pickerOpen ? pickerPayload() : null });
+        sendHint('panel-returned', { comments, front, picker: pickerOpen ? pickerPayload() : null, quiet: reason === 'sent' });
         // Given back is to go on with here. A panel closed is not: the reader
         // is still with the page.
         if (reason === 'yield') comeFromChrome();
@@ -3840,17 +3858,17 @@ async function whyNotSent(text) {
   return idle || (idle === null && !detectedCli) ? 'No agent is running here to read it' : '';
 }
 
-async function submitInlineComment(body, { toPrompt = false } = {}) {
+async function submitInlineComment(body, { toPrompt = false, inPanel = false } = {}) {
   const text = normalizeInlineCommentSubmission(body);
   if (!text) return { success: false, error: 'Empty comment' };
   const error = await whyNotSent(text);
   if (error) return { success: false, error };
 
-  const ok = pasteAgentPing(text, { toPrompt, words: terminalCommentWords(text) });
+  const ok = pasteAgentPing(text, { toPrompt, inPanel, words: terminalCommentWords(text) });
   if (!ok) return { success: false, error: 'No active terminal process' };
   return { success: true };
 }
-ipcMain.handle('submit-inline-comment', (_event, body, options) => submitInlineComment(body, options));
+ipcMain.handle('submit-inline-comment', (_event, body, { toPrompt } = {}) => submitInlineComment(body, { toPrompt }));
 
 ipcMain.on('pty-resize', (event, { cols, rows }) => {
   if (ptyProcess) {

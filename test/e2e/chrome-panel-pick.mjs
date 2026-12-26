@@ -113,7 +113,8 @@ const pick = (win, { id }) => win.page.click(`.at-picker-row[data-id="${id}"]`);
 
 let context;
 try {
-  const [alpha, beta] = await Promise.all([openSession('the alpha task'), sleep(300).then(() => openSession('the beta task'))]);
+  const alpha = await openSession('the alpha task'); // one by one: each window that starts builds the code
+  const beta = await openSession('the beta task');
 
   context = await chromium.launchPersistentContext(profile, {
     executablePath: CHROME, headless: !process.env.AGENT_TERM_E2E_WINDOW, viewport: null,

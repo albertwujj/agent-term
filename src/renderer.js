@@ -1292,7 +1292,11 @@ const panelHold = createPanelHold({
     return comments.give();
   },
   accept: (list) => comments.accept(list),
-  onChange: (taken) => {
+  onChange: (taken, quiet) => {
+    // No key or press reaches a terminal that is not in sight, whatever gives it
+    // the keyboard meanwhile.
+    if (taken) terminal.blur();
+    terminal.element.inert = taken;
     const seen = panelCover.look();
     panelCover.show(taken);
     terminalDock.cover();
@@ -1300,7 +1304,7 @@ const panelHold = createPanelHold({
     if (taken) dropSetupNotice('panel');
     // Under a view that covers it the terminal is back out of sight, and the
     // keyboard stays with the view.
-    if (seen) { try { terminal.focus(); } catch {} }
+    if (seen && !quiet) { try { terminal.focus(); } catch {} }
   },
   refit: () => { fitTerminal(); terminalDock.rearrange(); },
   // Beside a view the terminal has the view's size, not its container's.
