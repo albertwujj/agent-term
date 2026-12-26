@@ -146,7 +146,7 @@ try {
   shown = await until('the picker goes back with it', () => picker(one.page));
   assert.equal(shown.text, 'abcd');
   assert.equal(await picker(panel), null);
-  await panel.click('text=Bring it here');
+  await panel.click('text=Take back');
   await until('and comes again', async () => ((await picker(panel)) || {}).text === 'abcd');
   await panel.fill('.at-picker-input', '');
   await shot('empty');

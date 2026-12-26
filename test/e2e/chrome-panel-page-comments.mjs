@@ -332,7 +332,7 @@ try {
   assert.equal(await win.inputValue('.terminal-comment-bubble textarea'), 'half of it');
   await win.keyboard.press('Escape');
 
-  await press('Bring it here');
+  await press('Take back');
   await until('the terminal in the panel again', isLive);
   await until('both again', async () => (await waiting()) === '2 comments');
   await until('the one on this page is marked again', async () => (await marked()) === 1);

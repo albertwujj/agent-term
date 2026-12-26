@@ -607,7 +607,7 @@ function heard(message) {
   } else if (message.type === 'returned') {
     sheet((el) => {
       words(el, message.reason === 'elsewhere' ? 'This terminal is in another panel.' : 'This terminal is in AgentTerm.');
-      press(el, 'Bring it here', '', () => {
+      press(el, 'Take back', '', () => {
         kept.set('next', shown.id); // for the page that is loaded in this one's place, if it is
         list();
       });

@@ -1,5 +1,6 @@
 // What the text in the Chrome panel does beyond web links, which the window
-// knows: a file's path opens in the window, which comes forward; a line of code
+// knows: a document's path opens in the window, which comes forward and has its
+// terminal back; a line of code
 // goes to the IDE after the wait for a second click; what could not be opened is
 // said in the panel, and a page of AgentTerm's own that this links to opens in the
 // window too. An image pasted in the panel gives the CLI the path of a
@@ -44,17 +45,28 @@ fs.mkdirSync(path.join(project, 'docs/a/folder/deep/enough/to/wrap'), { recursiv
 const doc = 'docs/a/folder/deep/enough/to/wrap/in-a-panel.md';
 fs.writeFileSync(path.join(project, doc), '# The document\n\nIts text.\n');
 fs.writeFileSync(path.join(project, 'docs/setup.md'), '# Set up\n');
+fs.mkdirSync(path.join(project, 'docs/broken/by-the-cli/over-three'), { recursive: true });
+fs.writeFileSync(path.join(project, 'docs/broken/by-the-cli/over-three/rows-of-its-own.md'), '# Broken\n');
+fs.mkdirSync(path.join(project, 'other'));
+for (const name of ['docs', 'other']) fs.writeFileSync(path.join(project, name, 'twice.md'), `# In ${name}\n`);
 fs.mkdirSync(path.join(project, 'src'));
 fs.writeFileSync(path.join(project, 'src/engine.js'), 'one();\ntwo();\nthree();\n');
 const heardFile = path.join(tmp, 'heard');
 fs.writeFileSync(heardFile, '');
 const heard = () => fs.readFileSync(heardFile, 'utf8');
+const sizesFile = path.join(tmp, 'sizes'); // each one the CLI is told of
+fs.writeFileSync(sizesFile, '');
+const sizes = () => fs.readFileSync(sizesFile, 'utf8').trim().split(' ').filter(Boolean);
 const cli = path.join(tmp, 'cli.js');
 fs.writeFileSync(cli, `
 for (let i = 1; i <= 60; i += 1) console.log('line ' + i + (i % 20 ? ' of the talk' : ' has the needle'));
 console.log('Wrote ${doc} today');
 console.log('See src/engine.js:2 there');
 console.log('Lost no-such-note.md there');
+console.log('Read twice.md there');
+console.log('It is in ./docs/broken/by-the-cli/');
+console.log('  over-three/');
+console.log('  rows-of-its-own.md as said');
 console.log('nothing to press');
 process.stdin.setRawMode(true);
 process.stdin.on('data', (data) => { // an address marked as Claude Code does, to the end of its row, and a file's name
@@ -63,6 +75,7 @@ process.stdin.on('data', (data) => { // an address marked as Claude Code does, t
   process.stdout.write('\\r\\n  \\x1b]8;id=a;' + address + '\\x07' + address + '\\x1b]8;;\\x07\\r\\n  docs/setup.md\\r\\n');
 });
 process.stdin.on('data', (data) => require('fs').appendFileSync(${JSON.stringify(heardFile)}, data));
+process.stdout.on('resize', () => require('fs').appendFileSync(${JSON.stringify(sizesFile)}, process.stdout.columns + 'x' + process.stdout.rows + ' '));
 `);
 
 let app;
@@ -124,6 +137,22 @@ try {
     return false;
   });
 
+  const isHere = () => panel.evaluate(() => !document.body.classList.contains('sheet'));
+  const takeBack = async () => {
+    await panel.click('#sheet button:text-is("Take back")');
+    await until('the terminal in the panel again', isHere);
+    await sleep(500);
+  };
+  // What a press here opened in the window: that comes forward and has its
+  // terminal back, beside the document, and the panel says so.
+  const wentWith = async (what) => {
+    await until(`the terminal in the window with ${what}`, async () => !(await isHere()));
+    await panel.waitForSelector('#sheet button:text-is("Take back")');
+    await until('no words on where the terminal is', () => page.evaluate(() => ![...document.querySelectorAll('.at-panel-words')].some((el) => el.checkVisibility())));
+    await until('the terminal beside it', () => page.evaluate(() => !!document.querySelector('.at-terminal-side.right .xterm, .at-terminal-side.right')
+      && document.querySelector('.xterm-screen').checkVisibility()));
+  };
+
   // The middle of a text on the panel, in its drawn rows or the terminal's own.
   const find = (text) => panel.evaluate((wanted) => {
     const cell = document.querySelector('.xterm-screen').getBoundingClientRect().width / window.agentTermPanel.terminal.cols;
@@ -157,18 +186,55 @@ try {
   await until('both rows of the path underlined', async () => (await picked()) === 2);
   if (shots) await panel.screenshot({ path: path.join(shots, 'text-path.png') });
   assert.equal(await forward(), 0);
+  // One that the CLI broke: every row of it, from any of them.
+  for (const piece of ['docs/broken/', 'over-three/', 'its-own.md as']) {
+    await over('nothing to press');
+    await until('nothing underlined', async () => (await picked()) === 0);
+    await over(piece);
+    await until(`all three rows of the broken path underlined, from ${piece}`, async () => (await picked()) === 3);
+  }
+  if (shots) await panel.screenshot({ path: path.join(shots, 'text-broken-path.png') });
+
+  // ---- one that is not there: said here, and nothing moves ----
+
+  await press('no-such-note.md');
+  await until('that it was not found', () => panel.evaluate(() => [...document.querySelectorAll('.cu-toast')].some((one) => /Couldn't locate/.test(one.textContent))));
+  assert.equal(await forward(), 0);
+  assert.ok(await isHere());
+
+  // ---- a document: the window comes forward with it and has its terminal back ----
+
+  const told = sizes().length;
   await press('el.md today'.slice(0, 5));
   await page.waitForSelector('.vb-shell.vb-md.open', { timeout: 15_000 });
   await page.waitForSelector('.md-viewer-body h1');
+  await wentWith('the document');
   assert.equal(await forward(), 1, 'the window comes forward for it');
-  assert.equal(await panel.evaluate(() => document.body.classList.contains('sheet')), false, 'the terminal stays in the panel');
-  assert.equal(await page.locator('.at-panel-cover').count(), 1);
-  // Beside the document too, the window says where its terminal is.
-  await page.waitForSelector('.at-terminal-side.right .at-panel-words button', { timeout: 8000 });
+  await sleep(1200);
+  assert.equal(sizes().length - told, 1, `with one change of size for the CLI: ${sizes().slice(told)}`);
   if (shots) {
-    await sleep(600);
     await page.screenshot({ path: path.join(shots, 'text-window.png') });
+    await panel.screenshot({ path: path.join(shots, 'text-panel-after.png') });
   }
+  await takeBack();
+  // Taken again, the window beside its document says where the terminal is.
+  await page.waitForSelector('.at-terminal-side.right .at-panel-words button', { timeout: 8000 });
+
+  // ---- one of two files: the choice is the window's to show ----
+
+  await press('twice.md');
+  await page.waitForSelector('.at-modal-overlay');
+  assert.equal(await forward(), 2);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.at-modal-overlay', { state: 'detached' });
+  await sleep(400);
+  assert.ok(await isHere(), 'none chosen, the terminal stays');
+  await press('twice.md');
+  await page.waitForSelector('.at-modal-overlay');
+  await page.keyboard.press('Enter');
+  await wentWith('the one chosen');
+  assert.equal(await forward(), 4);
+  await takeBack();
 
   // ---- a line of code: after the wait, and not for the first of two ----
 
@@ -188,7 +254,7 @@ try {
   await sleep(900);
   assert.equal((await went()).length, 1, 'a key calls the click off');
   await until('the key for the CLI', () => heard() === 'x');
-  assert.equal(await forward(), 1, 'none of it is the window\'s to show');
+  assert.equal(await forward(), 4, 'none of it is the window\'s to show');
 
   // ---- no IDE: the page that sets it up is the window's to show ----
 
@@ -202,10 +268,12 @@ try {
   if (shots) await panel.screenshot({ path: path.join(shots, 'text-no-ide.png') });
   await panel.click('#said button:text-is("docs/ide.md")');
   await until('the page in the window', () => helpPageShown(page, 'ide'));
-  assert.equal(await forward(), 2, 'which comes forward');
+  await wentWith('the page');
+  assert.equal(await forward(), 5, 'which comes forward');
   assert.equal(context.pages().length, pages, 'and no tab opens');
   assert.equal(await panel.evaluate(() => document.getElementById('said').hidden), true);
   assert.equal(await page.locator('.nav-feedback-setup').count(), 0, 'said and followed, it is gone from the window');
+  await takeBack();
 
   // ---- an image ----
 
@@ -238,6 +306,8 @@ try {
   await press('setup.md');
   await until('the file opened, and not the address with its name', () => page.evaluate(() => [...document.querySelectorAll('.md-viewer-body h1')].some((one) => one.textContent.trim() === 'Set up')));
   assert.equal(context.pages().length, tabs);
+  await wentWith('the file');
+  await takeBack();
 
   // ---- find ----
 

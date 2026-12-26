@@ -9,7 +9,9 @@
 //   message sent) or two (the prompt being written), and moves an address that
 //   fits a row to a row of its own.
 // - Codex 0.179 (a code block) breaks after a slash or a hyphen, so its rows end
-//   short by less than the next piece needs.
+//   short by less than the next piece needs. 0.180 (2026-12-26, at 40 to 72
+//   columns) also breaks after a question mark, and not between a slash and a
+//   digit.
 
 const TOKEN = String.raw`[^\s<>"'\x60]`;
 const BOX = '[│┃|▎]';
@@ -20,6 +22,7 @@ const LIST_ITEM_RE = new RegExp(String.raw`^[ \t]*(?:${BOX}[ \t]*)?(?:\d{1,3}[.)
 const MIDDLE_ROW_RE = new RegExp(String.raw`^(?:[ \t]{2,}|[ \t]*${BOX}[ \t]*)${TOKEN}+(?:[ \t]+${BOX})?[ \t]*$`);
 const ADDRESS_RE = new RegExp(String.raw`^https?:\/\/${TOKEN}+[^\s<>"'\x60.,;:!?)\]}]`, 'i');
 const SENTENCE_END_RE = /[.,;:!?)\]}]+$/;
+const PIECE_RE = /^(?:[^/?-]|\/(?=\d))*[/?-]?/; // up to where Codex would break it next
 const CUT_ROOM = 2; // the most cells a cut leaves free
 const MAX_ROWS = 16;
 
@@ -30,11 +33,14 @@ function roomAfter({ line, start, text }) {
   return box ? Math.max(0, box[1].length - 1) : rest.length;
 }
 
-function runsOn(last, next, length) {
+function runsOn(parts, next, length) {
+  const last = parts[parts.length - 1];
   const room = roomAfter(last);
   const cut = room <= CUT_ROOM;
-  const piece = /^[^/-]*[/-]?/.exec(next.text)[0];
-  if (!cut && !(/[/-]$/.test(last.text) && piece.length > room - CUT_ROOM)) return false;
+  const piece = PIECE_RE.exec(next.text)[0];
+  // A question mark ends a sentence too: the address goes on only with what is asked.
+  const broken = /[/-]$/.test(last.text) || (/\?$/.test(last.text) && /^[^\s/=]+=/.test(next.text));
+  if (!cut && !(broken && piece.length > room - CUT_ROOM)) return false;
   // More than a word: what an address has in it and prose seldom does.
   if (/[/\d.#?=&%_+~]/.test(next.text.replace(SENTENCE_END_RE, ''))) return true;
   if (SENTENCE_END_RE.test(last.text)) return false;
@@ -44,9 +50,10 @@ function runsOn(last, next, length) {
   // the row to the cell.
   if (next.alone || /-$/.test(last.text)) return true;
   // A word, with prose after it: the address's own only if that is too long for
-  // a row, or it would have been moved to one and not cut.
+  // a row, or it would have been moved to one and not cut, and if its rows all
+  // end in the same column, where the cut is.
   const row = last.line.rows[last.line.rows.length - 1].text.length;
-  return cut && next.start + length + next.text.length > row - room;
+  return cut && next.start + length + next.text.length > row - room && parts.every((part) => roomAfter(part) === room);
 }
 
 // `head` is a logical line of the buffer ({ text, rows }, the text with its
@@ -66,7 +73,7 @@ function brokenAddress(head, lineAfter, markAt = () => null) {
     const found = line && !LIST_ITEM_RE.test(line.text) && CONTINUATION_RE.exec(line.text);
     if (!found) break;
     const next = { line, start: found[1].length, text: found[2], alone: MIDDLE_ROW_RE.test(line.text) };
-    if (!runsOn(last, next, whole.length)) break;
+    if (!runsOn(parts, next, whole.length)) break;
     if (mark === undefined) mark = markAt(head, opening.index);
     if (markAt(line, next.start) !== mark) break;
     parts.push(next);

@@ -6,11 +6,12 @@ What each `stable/` pointer's next moves wait for, under the rules in [developme
 
 How the agents there work through this list and report is in [mac-windows-collab.md](mac-windows-collab.md).
 
-- While the Chrome panel has the terminal, every view of the window says so, with **Take back** ([chrome-panel.md](chrome-panel.md#how-it-works)): on the side the terminal has beside or under a page, where it still showed the terminal; below a document over a part of the window, where the words were behind the document; and in the session's bar where a view leaves no room for them. By the agent, with a Chrome profile of its own:
+- A document, a review or another page of the window's own, pressed in the Chrome panel, opens in the window with the terminal beside it, and the panel is left with **Take back** ([chrome-panel.md](chrome-panel.md#what-else-the-text-is)). A path or a web address that a CLI broke over rows is underlined on all of its rows and opens whole from any of them, also as Codex 0.180 marks and breaks them (`src/broken-address.js`, `src/panel/links.js`). By the agent, with a Chrome profile of its own:
 
-  1. `npm test`, and `chrome-panel-views.mjs`, `chrome-panel-text.mjs`, `chrome-panel-picker.mjs` and `chrome-panel.mjs` from `test/e2e/` where a Chrome is there for them.
-  2. On Windows, with a CLI in the terminal: a web link pressed in the three columns, of a document and of a review, leaves the page where it is and covers both sides of the terminal. **Take back** there brings the terminal back at the width it had, and the CLI prints no screen twice.
-  3. With a document's pages over the whole window, the words and the button are in the session's bar, clear of the window's own buttons at 100% and 175% scaling, and a press on the button takes the terminal back and does not drag the window.
+  1. `npm test`, and `chrome-panel-text.mjs`, `chrome-panel-views.mjs` and `md-column-terminal.mjs` from `test/e2e/` where a Chrome is there for them.
+  2. On Windows, with Claude Code and then Codex in the panel, started from AgentTerm's start line: a press on a document's path brings the window forward with the document and the terminal beside it, and a press on a `review://` link does so once the review is rendered. The CLI prints no line twice for it, and typing goes to the terminal. **Take back** in the panel has the terminal there again.
+  3. A path that names no file is said to be missing in the panel, and the window stays where it was.
+  4. In the panel, a long address in a code block of Codex's, and one in its prose: each row of it is underlined from any other, and a press on the last row opens the whole address.
 
 ## stable/mac
 

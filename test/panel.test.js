@@ -646,6 +646,35 @@ test('a link is found from any row it is on', async () => {
   assert.equal(linkAt(terminal, 4, 6), null);
 });
 
+test('a link marked row by row, and drawn again in part, is one link', async () => {
+  const uri = 'https://example.com/search/results?query=terminal&tab=comments&page=12#result-44';
+  const mark = (text, to = uri) => `\x1b]8;;${to}\x07${text}\x1b]8;;\x07`;
+  const shown = async (...rows) => {
+    const terminal = new Terminal({ cols: 36, rows: 10, scrollback: 50, allowProposedApi: true });
+    await new Promise((resolve) => terminal.write(rows.join(''), resolve));
+    return (row, col) => { const link = linkAt(terminal, row, col); return link && link.cells.map((run) => `${run.row}:${run.from}-${run.to}`).join(' '); };
+  };
+  // As Codex 0.180 writes one: two rows in one go, the third by itself, and then
+  // a part of the second again.
+  const at = await shown(
+    '\x1b[1;3HFind it at',
+    `\x1b[2;3H\x1b]8;;${uri}\x07https://example.com/search/results\x1b[3;3H?query=terminal&tab=comments&page=\x1b]8;;\x07`,
+    `\x1b[4;3H${mark('12#result-44')} now`, `\x1b[3;18H${mark('&tab=comments&page=')}`,
+  );
+  const whole = '1:2-36 2:2-36 3:2-14';
+  for (const [row, col] of [[1, 4], [2, 5], [2, 30], [3, 4]]) assert.equal(at(row, col), whole, `from ${row}, ${col}`);
+  assert.equal(at(3, 15), null);
+  // Words that lead there, over two rows, and the address below, spelled out.
+  const words = await shown(`Read ${mark('how the search')}\r\n  ${mark('works')} first\r\n${mark(uri.slice(0, 36))}`);
+  assert.equal(words(0, 7), '0:5-19 1:2-7');
+  assert.equal(words(1, 3), '0:5-19 1:2-7');
+  assert.equal(words(2, 3), '2:0-36');
+  // In a table, with another column after it.
+  const table = await shown(`\u2502 ${mark('how the')} \u2502 one  \u2502\r\n\u2502 ${mark('search is')} \u2502 two \u2502\r\n\u2502 ${mark('other', 'https://example.com/')} \u2502`);
+  assert.equal(table(1, 4), '0:2-9 1:2-11');
+  assert.equal(table(2, 4), '2:2-7');
+});
+
 test('a file name below a marked address is not part of it', async () => {
   const terminal = new Terminal({ cols: 44, rows: 8, scrollback: 50, allowProposedApi: true });
   const uri = 'https://gerrit.example.com/c/build/+/101';

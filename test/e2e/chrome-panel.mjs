@@ -117,7 +117,7 @@ try {
     await until('given back', async () => !(await inPanel()));
     await until('the window\'s width again', async () => (await homeCols()) === wide);
     await sleep(60 + 23 * i);
-    await panel.click('text=Bring it here');
+    await panel.click('text=Take back');
     await until('taken again', inPanel);
   }
 
@@ -139,7 +139,7 @@ try {
   await page.mouse.wheel(0, -100);
   await sleep(400);
   assert.notDeepEqual(await rowsOf(page), atEnd, 'the window scrolls at once');
-  await panel.click('text=Bring it here');
+  await panel.click('text=Take back');
   await until('taken again', inPanel);
   await sleep(400);
   const given = await linesOf();

@@ -61,6 +61,12 @@ function putLinks(terminal, links) {
 // The web link at a cell of the buffer, { uri, cells: [{ row, from, to }] }, or
 // null: one the CLI marked, on every row it runs over, or an address in the
 // text, whole or broken over rows by the terminal or the CLI.
+//
+// Claude Code marks all the rows of a link as one. Codex (0.180) marks each row
+// by itself, and part of a row that it draws again once more, so what one mark
+// covers is any part of the link. It goes on in the next row where the same
+// address is marked with nothing else between, or in the same column (a table),
+// and is not spelled out from its start again.
 const ADDRESS = /https?:\/\/[^\s<>"'`]+[^\s<>"'`.,;:!?)\]}]/gi;
 function linkAt(terminal, row, col) {
   const buffer = terminal.buffer.active;
@@ -76,22 +82,36 @@ function linkAt(terminal, row, col) {
   const marked = id && service.getLinkData(id);
   if (marked) {
     if (!/^https?:\/\//i.test(marked.uri)) return null;
-    const cells = [];
-    const collect = (y) => {
-      const before = cells.length;
+    // The runs of this address on a row, in order.
+    const runsOn = (y) => {
+      const runs = [];
       for (let x = 0; x < terminal.cols; x += 1) {
-        if (idAt(y, x) !== id) continue;
-        const run = cells[cells.length - 1];
-        if (run && run.row === y && run.to === x) run.to = x + 1;
-        else cells.push({ row: y, from: x, to: x + 1 });
+        const its = idAt(y, x);
+        if (!its || (its !== id && (service.getLinkData(its) || {}).uri !== marked.uri)) continue;
+        const run = runs[runs.length - 1];
+        if (run && run.to === x) { run.to = x + 1; run.ids.add(its); }
+        else runs.push({ ids: new Set([its]), row: y, from: x, to: x + 1 });
       }
-      return cells.length > before;
+      return runs;
     };
-    let first = row;
-    while (first > 0 && collect(first - 1)) first -= 1;
-    cells.length = 0;
-    for (let y = first; y < buffer.length && collect(y); y += 1);
-    return { uri: marked.uri, cells };
+    const text = (y, from, to) => buffer.getLine(y).translateToString(false, from, to);
+    const goesOn = (above, below) => [...below.ids].some((its) => above.ids.has(its))
+      || (!/^https?:\/\//i.test(text(below.row, below.from, below.to))
+        && (above.from === below.from
+          || (/^[\s│]*$/.test(text(above.row, above.to)) && /^[\s│]*$/.test(text(below.row, 0, below.from)))));
+    const here = runsOn(row).find((run) => run.from <= col && col < run.to);
+    const cells = [here];
+    for (let y = row - 1; y >= 0; y -= 1) {
+      const above = runsOn(y).filter((run) => goesOn(run, cells[0]));
+      if (!above.length) break;
+      cells.unshift(...above);
+    }
+    for (let y = row + 1; y < buffer.length; y += 1) {
+      const below = runsOn(y).filter((run) => goesOn(cells[cells.length - 1], run));
+      if (!below.length) break;
+      cells.push(...below);
+    }
+    return { uri: marked.uri, cells: cells.map(({ row: y, from, to }) => ({ row: y, from, to })) };
   }
   for (const { entry, segments } of rendererWrappedTargetsAt(buffer, bufferLogicalLineStart(buffer, row), (y, x) => markedUri(terminal, y, x))) {
     if (entry.kind !== 'url' || !/^https?:/i.test(entry.key)) continue;

@@ -1,4 +1,5 @@
-// The rows are what Claude Code 2.1 and Codex 0.179 printed on 2026-12-23.
+// The rows are what Claude Code 2.1 and Codex 0.179 printed on 2026-12-23, and
+// Codex 0.180 on 2026-12-26.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Terminal } = require('@xterm/xterm');
@@ -34,6 +35,12 @@ const BROKEN = {
     '  https://gerrit.example.com/c/platform/', '  build/+/123456/7/src/main/java/com/', '  example/platform/service/implementation/', '  Foo.java']],
   'a wide code block in Codex': [100, FOO, [
     '  https://gerrit.example.com/c/platform/build/+/123456/7/src/main/java/com/example/platform/service/', '  implementation/Foo.java']],
+  'a code block in Codex 0.180, broken after a question mark': [46, 'https://example.com/search/results?query=terminal&tab=comments&page=12&sort=updated_at&direction=descending#result-44', [
+    '  https://example.com/search/results?', '  query=terminal&tab=comments&page=12&sort=upd', '  ated_at&direction=descending#result-44']],
+  'and early, since it keeps a slash and a digit together': [46, 'https://ci.example.com/job/build_and_test/1234567/artifact/reports/test-results/index.html?tab=failures', [
+    '  https://ci.example.com/job/', '  build_and_test/1234567/artifact/reports/', '  test-results/index.html?tab=failures']],
+  'with a line of its own kind below, after rows of two lengths': [66, FOO, [
+    '  GET https://gerrit.example.com/c/platform/build/+/123456/7/src/', '  main/java/com/example/platform/service/implementation/Foo.java', '  GET one']],
   'the prompt being written in Codex': [44, 'https://gerrit.example.com/c/platform/plat/1', [
     '› https://gerrit.example.com/c/platform/    ', '  plat/1                                    ']],
   'a box': [44, 'https://gerrit.example.com/c/platform/build/+/123456', [
@@ -66,6 +73,7 @@ const WHOLE = {
   'prose that did not fit after a slash': [44, ['  See https://docs.example.com/guide/', '  implementation notes for it']],
   'prose after one that ends with the row': [44, ['  All of it is on https://example.com/a/page', '  then come back']],
   'a sentence that ends with the row': [44, ['  https://example.com/a/long/page/of/words.', '  Then come back']],
+  'a question that ends with one': [44, ['  Did you see https://example.com/a/page?', '  documentation/setup.md says so too']],
   'a list of addresses': [44, ['  https://gerrit.example.com/c/platform/buil', '  https://gerrit.example.com/c/platform/buil']],
   'a numbered list': [44, ['  https://gerrit.example.com/c/platform/buil', '  2. The next one']],
   'a line that starts at the edge': [44, ['  https://gerrit.example.com/c/platform/buil', 'src/main/Foo.java']],

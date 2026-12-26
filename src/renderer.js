@@ -313,7 +313,8 @@ function anyViewerOpen() {
 
 // `external` is the click site's verdict (urlClickWantsExternal: a web URL leaves
 // for the system browser unless Ctrl/Cmd/Alt asks for the band; a local page is
-// the reverse). Returns true when the embed handled it.
+// the reverse). Returns true when the embed handled it; for a review, a promise
+// of that.
 function openUrlFromTerminal(rawUrl, source, external, { recordHistory = true } = {}) {
   // One canonical form before anything keys off the URL — a `review://` printed
   // with a space ahead of its path is the same link as one printed without.
@@ -323,9 +324,9 @@ function openUrlFromTerminal(rawUrl, source, external, { recordHistory = true } 
   if (/^review:\/\//i.test(url)) {
     leaveColumnsForReview();
     closeMarkdownViewer();
-    renderAndOpenReview(url);
+    const shown = renderAndOpenReview(url);
     if (recordHistory) recordViewer('review', url);
-    return true;
+    return shown;
   }
   // A host already known to be device-gated (Entra CA) can't pass in the webview — skip the
   // band entirely and go straight to the system browser. No viewer, no cache.
@@ -1289,7 +1290,8 @@ const panelHold = createPanelHold({
     if (seen) { try { terminal.focus(); } catch {} }
   },
   refit: () => { fitTerminal(); terminalDock.rearrange(); },
-  box: () => `${container.clientWidth}x${container.clientHeight}`,
+  // Beside a view the terminal has the view's size, not its container's.
+  box: () => `${container.clientWidth}x${container.clientHeight}${terminalDock.isDocked() ? ' beside a view' : ''}`,
   again: () => window.pty.panelAgain(),
 });
 window.pty.onPanelTake((take) => panelHold.take(take));
@@ -2488,25 +2490,24 @@ function matchAtSpot({ spot, keys }) {
 }
 window.pty.onPanelOver((over) => {
   const { bufferRow, match } = matchAtSpot(over);
-  const cells = [];
-  // The rows of the line it is in, as { by, start, end }: by rows below the one asked of.
-  for (let row = match ? match.bufferRow : 0; match && row < terminal.buffer.active.length; row += 1) {
-    if (row > match.bufferRow && !terminal.buffer.active.getLine(row).isWrapped) break;
-    const on = matchCellsOnRow(match, row);
-    if (on) cells.push({ by: row - bufferRow, ...on });
-  }
+  // by: rows below the one asked of.
+  const cells = match ? matchCells(match).map(({ row, start, end }) => ({ by: row - bufferRow, start, end })) : [];
   window.pty.panelSay({ type: 'pressable', n: over.n, cells });
 });
+// What a press in the panel opened in a view of this window is read here: the
+// window comes forward, and the terminal comes back to stand beside it. It does
+// so once the view is up, so the CLI answers one change of width and not two.
+function goOnHere(opened) {
+  if (opened !== true || !panelHold.isTaken()) return;
+  window.pty.panelShowWindow();
+  window.pty.panelTakeBack();
+}
 window.pty.onPanelPress((press) => {
   const { match } = matchAtSpot(press);
   const event = { button: 0, clientX: 0, clientY: 0, detail: 1, ...press.keys };
   const delayed = navigationNeedsDelay(match, event);
   if (delayed && press.ms >= TERMINAL_FREEZE_HOLD_MS) return; // held to read, as decorationPress has it
-  // What opens here is to be read here.
-  const shown = match && opensImmediately(match) && !/^https?:/i.test(match.viewerTarget || match.text)
-    ? { ...match, action: (...args) => { window.pty.panelShowWindow(); return match.action(...args); } }
-    : match;
-  pressMatch(shown, event, delayed);
+  pressMatch(match && { ...match, action: async (...args) => goOnHere(await match.action(...args)) }, event, delayed);
   decorationPress.up({ button: 0, x: 0, y: 0 }, decorationPressOptions(event));
 });
 window.pty.onPanelPressOff(() => decorationPress.cancel());
@@ -2516,15 +2517,14 @@ window.pty.onPanelPressOff(() => decorationPress.cancel());
 // and the link under the pointer is picked out as the terminal picks out its
 // own (terminalDock.pick). Nothing is picked out while a button is down or
 // while text is picked out in those rows: the pointer is selecting then.
-let drawnLink = null; // { key, row, start, end }
+let drawnLink = null; // { key, cells: [{ row, start, end }] }
 function showDrawnLink() {
   terminalDock.pick(drawnLink
     ? { ...drawnLink, pending: !!pendingMatchMark && pendingMatchMark.key === drawnLink.key }
     : null);
 }
 function setDrawnLink(next) {
-  const same = (a, b) => (!a && !b) || (!!a && !!b && a.key === b.key && a.row === b.row && a.start === b.start && a.end === b.end);
-  if (same(drawnLink, next)) return;
+  if (JSON.stringify(drawnLink) === JSON.stringify(next)) return;
   drawnLink = next;
   showDrawnLink();
 }
@@ -2576,18 +2576,22 @@ function handleDrawnRowsPress(event) {
   document.addEventListener('mousemove', onMove, true);
   document.addEventListener('mouseup', onUp, true);
 }
-// The cells of buffer row `row` a match covers: a match on a fragment of a
-// wrapped target has its cells on its own row, any other its offsets in the
-// logical line the row is part of.
-function matchCellsOnRow(match, row) {
-  const cols = terminal.cols;
-  if (match.joinRow != null || match.patternName === 'image_attachment') {
-    return match.bufferRow === row ? { start: match.start, end: Math.min(cols, match.end) } : null;
+// The cells a match covers, as [{ row, start, end }] of the buffer: all the
+// pieces of a target the CLI broke over rows, or else the rows of the line the
+// match is in.
+function matchCells(match) {
+  const { cols } = terminal;
+  if (match.pieces) return match.pieces.map(({ row, start, end }) => ({ row, start, end: Math.min(cols, end) }));
+  const buffer = terminal.buffer.active;
+  const cells = [];
+  for (let row = match.bufferRow; row < buffer.length; row += 1) {
+    if (row > match.bufferRow && !buffer.getLine(row).isWrapped) break;
+    const offset = getLogicalLineOffset(buffer, match.bufferRow, row, 0);
+    const start = Math.max(0, match.start - offset);
+    const end = Math.min(cols, match.end - offset);
+    if (end > start) cells.push({ row, start, end });
   }
-  const offset = getLogicalLineOffset(terminal.buffer.active, match.bufferRow, row, 0);
-  const start = Math.max(0, match.start - offset);
-  const end = Math.min(cols, match.end - offset);
-  return end > start ? { start, end } : null;
+  return cells;
 }
 // On the way down: the viewer's band keeps a press inside it to itself. The
 // press controller's own cancel on a new press is on the way down too, and
@@ -2627,12 +2631,10 @@ for (const type of ['wheel', 'keydown']) {
 }
 document.addEventListener('mousemove', (event) => {
   if (!terminalDock.isDocked()) return;
-  const position = terminalDock.cellAt(event);
-  if (!position) { setDrawnLink(null); return; }
-  if (event.buttons) { setDrawnLink(null); return; }
+  // Also from the terminal's own rows: a link there can begin in the drawn ones.
+  if (event.buttons || !cellUnderPointer(event)) { setDrawnLink(null); return; }
   const match = matchForPress(getClickableMatchAtMouseEvent(event), event);
-  const cells = match ? matchCellsOnRow(match, position.row) : null;
-  setDrawnLink(cells ? { key: getMatchKey(match), row: position.row, ...cells } : null);
+  setDrawnLink(match ? { key: getMatchKey(match), cells: matchCells(match) } : null);
 });
 
 // Resolve before xterm's own mouseup link activation. Let the event continue so
@@ -2792,10 +2794,11 @@ async function openThreadRef(ref) {
       recordViewer('review', hit.reviewUrl);
     }
     viewer.showThread(hit.threadId, { keepKeyboard: true });
-    return;
+    return true;
   }
   const opened = await getMarkdownViewer().showThread({ filePath: hit.docPath, threadId: hit.threadId, keepKeyboard: true });
   if (opened) { closeWebViewer(); recordViewer('md', hit.docPath); }
+  return opened;
 }
 
 // The cell a character of a row's text is in: a wide character is two
@@ -3030,6 +3033,7 @@ function imageAttachmentSegmentMatch(analysis, seg) {
     start: seg.col,
     end: seg.col + seg.width,
     bufferRow: seg.row,
+    pieces: analysis.segments.map(({ row, col, width }) => ({ row, start: col, end: col + width })),
     style: 'default',
     priority: 'high',
     action: async (match, options = {}) => {
@@ -3038,7 +3042,7 @@ function imageAttachmentSegmentMatch(analysis, seg) {
       // the band unless a modifier asks for the OS.
       const context = clickContext(options);
       if (isBandFilePath(analysis.fullPath) && !fileWantsOsHandoff(mod)) {
-        if (await openFileInViewerBand(analysis.fullPath, context)) return;
+        if (await openFileInViewerBand(analysis.fullPath, context)) return true;
       }
       const result = await openResourceChoosing(analysis.fullPath, { forceChoose: !!mod.altKey, ...context });
       if (result && !result.success && !result.dismissed) {
@@ -3198,7 +3202,7 @@ async function openWindowsPathMatch(match, options, toPosix) {
     const mod = (options && options.modifiers) || {};
     const context = clickContext(options);
     if (isBandFilePath(posix) && !fileWantsOsHandoff(mod)) {
-      if (await openFileInViewerBand(posix, context)) return;
+      if (await openFileInViewerBand(posix, context)) return true;
     }
     const result = await openResourceChoosing(posix, { forceChoose: !!mod.altKey, ...context });
     if (result && !result.success && !result.dismissed) {
@@ -3206,7 +3210,7 @@ async function openWindowsPathMatch(match, options, toPosix) {
     }
     return;
   }
-  await navigateToFileLine(posix, null, null, options);
+  return navigateToFileLine(posix, null, null, options);
 }
 
 // Check if text looks like a file path (known extension or structured path)
@@ -3633,7 +3637,7 @@ async function openMarkdownDocLink(filePath, fragment) {
   if (isMarkdownDocumentPath(filePath)) {
     const opened = await getMarkdownViewer().open({ filePath, fragment });
     if (opened) recordViewer('md', filePath);
-    return;
+    return opened;
   }
   if (isHtmlDocumentPath(filePath)) {
     const res = await window.pty.resolveFileUrl(filePath);
@@ -3651,9 +3655,9 @@ async function openHelpPage(name) {
   const page = await window.pty.helpPage(name).catch(() => null);
   if (!page) { showToast('The page could not be opened', { variant: 'warn' }); return; }
   document.querySelectorAll('.nav-feedback-setup').forEach((n) => { if (n.dataset.page === name) n.remove(); });
-  await openMarkdownDocLink(page.path, page.section);
+  return openMarkdownDocLink(page.path, page.section);
 }
-window.pty.onHelpPage(openHelpPage); // pressed in the Chrome panel
+window.pty.onHelpPage(async (name) => goOnHere(await openHelpPage(name))); // pressed in the Chrome panel
 
 // No IDE listening: said once per window on a plain click, every time on a
 // Ctrl/Cmd-click (src/ide-notice.js). The notice stays until dismissed, so
@@ -3959,7 +3963,8 @@ function buildFileRequest(filePath, line, column, matchText) {
   return request;
 }
 
-// Helper function to navigate to a file:line
+// Helper function to navigate to a file:line. Resolves true when a view of this
+// window shows it.
 async function navigateToFileLine(filePath, line, column, { copyResponse = false, matchText, landingKind, modifiers, mentionedFolders } = {}) {
   let navigablePath = normalizeNavigablePath(filePath) || filePath;
   // Folders printed around a terminal click, for the resolvers below; a
@@ -4007,8 +4012,7 @@ async function navigateToFileLine(filePath, line, column, { copyResponse = false
     // The scheme is how the agent *announces* one; a click is the user pointing
     // at it, and the destination is the same either way.
     if (isReviewPackagePath(navigablePath)) {
-      openUrlFromTerminal(`review://${navigablePath}`, 'review-path', false);
-      return;
+      return openUrlFromTerminal(`review://${navigablePath}`, 'review-path', false);
     }
     // A click on a line of the file (a diff row, a path with its line) is a
     // reader going to that passage: it opens in the three columns, on it,
@@ -4025,7 +4029,7 @@ async function navigateToFileLine(filePath, line, column, { copyResponse = false
     if (opened) { closeWebViewer(); recordViewer('md', navigablePath); }
     // An .md path always means the viewer, never the IDE. A failed open has
     // already said so in a toast, and in the band when no doc was up.
-    return;
+    return opened;
   }
 
   // .html paths open in the embedded web viewer (not the IDE). Resolve to a
@@ -4033,7 +4037,7 @@ async function navigateToFileLine(filePath, line, column, { copyResponse = false
   if (isHtmlDocumentPath(navigablePath)) {
     const res = await window.pty.resolveFileUrl(navigablePath, clickFolders());
     if (res && res.success && res.url) {
-      openUrlFromTerminal(res.url, 'html-file', !!copyResponse);
+      return openUrlFromTerminal(res.url, 'html-file', !!copyResponse);
     } else {
       // An .html path always means the viewer, never the IDE. If we can't locate
       // the file (e.g. relative path not under the resolved cwd), say so.
@@ -4480,14 +4484,14 @@ const patterns = [
           // A deleted line resolves forward to the surviving line at the deletion
           // point; flag it 'anchor' so the viewer flashes it blue, matching how the
           // live change-diff marks a deletion.
-          await navigateToFileLine(filePath, target.lineNum, null, { ...options, matchText: target.codeText, landingKind: 'anchor' });
+          return navigateToFileLine(filePath, target.lineNum, null, { ...options, matchText: target.codeText, landingKind: 'anchor' });
         } else {
           showToast('Could not find target line for deleted code');
           return;
         }
       } else {
         // '+' → 'exact' (green, an addition); context line → 'neutral'.
-        await navigateToFileLine(filePath, lineNum, null, { ...options, matchText: codeText, landingKind: marker === '+' ? 'exact' : 'neutral' });
+        return navigateToFileLine(filePath, lineNum, null, { ...options, matchText: codeText, landingKind: marker === '+' ? 'exact' : 'neutral' });
       }
     },
   },
@@ -4528,7 +4532,7 @@ const patterns = [
         return;
       }
 
-      await navigateToFileLine(filePath, null, null, { ...options, matchText: codeText });
+      return navigateToFileLine(filePath, null, null, { ...options, matchText: codeText });
     },
   },
   {
@@ -4563,11 +4567,10 @@ const patterns = [
           showToast('Could not find a surviving line near this deletion');
           return;
         }
-        await navigateToFileLine(filePath, null, null, { ...options, matchText, landingKind: 'anchor' });
-        return;
+        return navigateToFileLine(filePath, null, null, { ...options, matchText, landingKind: 'anchor' });
       }
       const landingKind = match.diffMarker === '+' ? 'exact' : 'neutral';
-      await navigateToFileLine(filePath, null, null, { ...options, matchText: match.text.trim(), landingKind });
+      return navigateToFileLine(filePath, null, null, { ...options, matchText: match.text.trim(), landingKind });
     },
   },
   {
@@ -4586,7 +4589,7 @@ const patterns = [
         showToast('Could not determine file path');
         return;
       }
-      await navigateToFileLine(filePath, lineNum, null, options);
+      return navigateToFileLine(filePath, lineNum, null, options);
     },
     expand(fullMatch, matchIndex) {
       const prefixMatch = /^[Ll]ines?\s+/.exec(fullMatch);
@@ -4613,7 +4616,7 @@ const patterns = [
               showToast('Could not determine file path');
               return;
             }
-            await navigateToFileLine(filePath, lineNum, null, options);
+            return navigateToFileLine(filePath, lineNum, null, options);
           },
         });
         searchFrom = groupStart + group.length;
@@ -4639,7 +4642,7 @@ const patterns = [
       // A local page: the reverse. The Ctrl+Alt debug chord counts as modified
       // through the modifiers it arrives with.
       const target = match.viewerTarget || match.text;
-      openUrlFromTerminal(target, 'visible-url', urlClickWantsExternal(target, options.modifiers));
+      return openUrlFromTerminal(target, 'visible-url', urlClickWantsExternal(target, options.modifiers));
     },
   },
   {
@@ -4689,7 +4692,7 @@ const patterns = [
       const context = clickContext(options);
       const target = match.viewerTarget || match.text;
       if (isBandFilePath(target) && !fileWantsOsHandoff(mod)) {
-        if (await openFileInViewerBand(target, context)) return;
+        if (await openFileInViewerBand(target, context)) return true;
       }
       const result = await openResourceChoosing(target, { forceChoose: !!mod.altKey, ...context });
       if (result && !result.success && !result.dismissed) {
@@ -4712,7 +4715,7 @@ const patterns = [
     },
     expand: gitDiffSideMatch,
     action: async (match, options) => {
-      await navigateToFileLine(match.viewerTarget || match.text, null, null, options);
+      return navigateToFileLine(match.viewerTarget || match.text, null, null, options);
     },
   },
   {
@@ -4784,7 +4787,7 @@ const patterns = [
     action: async (match, options) => {
       const parsed = /File "([^"]+)", line (\d+)/.exec(match.text);
       if (parsed) {
-        await navigateToFileLine(parsed[1], parseInt(parsed[2], 10), null, options);
+        return navigateToFileLine(parsed[1], parseInt(parsed[2], 10), null, options);
       }
     },
   },
@@ -4797,7 +4800,7 @@ const patterns = [
       const filePath = match.text.substring(0, hashIndex);
       const lineMatch = /#L(\d+)/.exec(match.text);
       if (lineMatch) {
-        await navigateToFileLine(filePath, parseInt(lineMatch[1], 10), null, options);
+        return navigateToFileLine(filePath, parseInt(lineMatch[1], 10), null, options);
       }
     },
   },
@@ -4812,7 +4815,7 @@ const patterns = [
       const col = parseInt(parts.pop(), 10);
       const line = parseInt(parts.pop(), 10);
       const filePath = parts.join(':'); // rejoin in case path had colons
-      await navigateToFileLine(filePath, line, col, options);
+      return navigateToFileLine(filePath, line, col, options);
     },
   },
   {
@@ -4825,7 +4828,7 @@ const patterns = [
       const innerMatch = /\((\d+)(?:,\s*(\d+))?\)/.exec(match.text);
       if (innerMatch) {
         const col = innerMatch[2] ? parseInt(innerMatch[2], 10) : null;
-        await navigateToFileLine(filePath, parseInt(innerMatch[1], 10), col, options);
+        return navigateToFileLine(filePath, parseInt(innerMatch[1], 10), col, options);
       }
     },
     expand(fullMatch, matchIndex) {
@@ -4843,7 +4846,7 @@ const patterns = [
             const m = /\((\d+)(?:,\s*(\d+))?\)/.exec(match.text);
             if (m) {
               const col = m[2] ? parseInt(m[2], 10) : null;
-              await navigateToFileLine(filePath, parseInt(m[1], 10), col, options);
+              return navigateToFileLine(filePath, parseInt(m[1], 10), col, options);
             }
           },
         }];
@@ -4865,7 +4868,7 @@ const patterns = [
           end: matchIndex + groupStart + group.length,
           viewerTarget: filePath,
           action: async (_match, options) => {
-            await navigateToFileLine(filePath, line, null, options);
+            return navigateToFileLine(filePath, line, null, options);
           },
         });
         searchFrom = groupStart + group.length;
@@ -4893,7 +4896,7 @@ const patterns = [
         showToast('Could not determine file path');
         return;
       }
-      await navigateToFileLine(filePath, lineNum, null, options);
+      return navigateToFileLine(filePath, lineNum, null, options);
     },
   },
   {
@@ -4914,7 +4917,7 @@ const patterns = [
         return;
       }
 
-      await navigateToFileLine(filePath, line, null, options);
+      return navigateToFileLine(filePath, line, null, options);
     },
   },
 ];
@@ -5214,6 +5217,7 @@ function rendererWrappedTargetSegmentMatch(analysis, segment) {
     text: segment.text,
     viewerTarget: key,
     joinRow: analysis.headRow,
+    pieces: analysis.segments,
     start: segment.start,
     end: segment.end,
     bufferRow: segment.row,

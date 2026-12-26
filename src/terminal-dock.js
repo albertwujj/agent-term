@@ -847,9 +847,9 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     markLit();
   }
 
-  // The link under the pointer in the drawn rows, { row, start, end,
-  // pending }, picked out over them: an element of its own on the cells it
-  // covers, where a mark in the row would have the row drawn again, and a
+  // The link under the pointer, { cells: [{ row, start, end }], pending },
+  // picked out over the drawn rows it is in: an element on its cells in each,
+  // where a mark in the row would have the row drawn again, and a
   // row drawn again loses the text picked out in it (the page's own
   // selection: a double click on a link is the first press of one).
   let picked = null;
@@ -861,22 +861,25 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     if (!sides) return;
     for (const side of [sides.left, sides.right]) {
       if (!side) continue;
-      const index = picked ? picked.row - side.from : -1;
-      const on = !!cell && index >= 0 && index < side.lines.length;
-      side.text.style.cursor = on ? 'pointer' : '';
-      if (!on) {
-        if (side.pick) side.pick.hidden = true;
-        continue;
+      const here = !picked || !cell ? [] : picked.cells
+        .map(({ row, start, end }) => ({ index: row - side.from, start, end }))
+        .filter(({ index }) => index >= 0 && index < side.lines.length);
+      side.text.style.cursor = here.length ? 'pointer' : '';
+      if (!side.picks) side.picks = [];
+      while (side.picks.length < here.length) {
+        const el = side.body.appendChild(document.createElement('div'));
+        el.className = 'at-terminal-pick';
+        side.picks.push(el);
       }
-      if (!side.pick) {
-        side.pick = side.body.appendChild(document.createElement('div'));
-        side.pick.className = 'at-terminal-pick';
-      }
-      side.pick.hidden = false;
-      side.pick.classList.toggle('pending', !!picked.pending);
-      side.pick.style.left = `${side.text.offsetLeft + picked.start * cell.width}px`;
-      side.pick.style.top = `${side.text.offsetTop + index * cell.height}px`;
-      side.pick.style.width = `${(picked.end - picked.start) * cell.width}px`;
+      side.picks.forEach((el, i) => {
+        el.hidden = !here[i];
+        if (!here[i]) return;
+        const { index, start, end } = here[i];
+        el.classList.toggle('pending', !!picked.pending);
+        el.style.left = `${side.text.offsetLeft + start * cell.width}px`;
+        el.style.top = `${side.text.offsetTop + index * cell.height}px`;
+        el.style.width = `${(end - start) * cell.width}px`;
+      });
     }
   }
 

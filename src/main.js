@@ -3442,9 +3442,7 @@ function startChromePanel() {
       onOver: (over) => sendHint('panel-over', over),
       onPress: (press) => sendHint(press ? 'panel-press' : 'panel-press-off', press),
       onHelp: (name) => {
-        if (!isHelpPage(name)) return;
-        comeFromChrome();
-        sendHint('help-page', name);
+        if (isHelpPage(name)) sendHint('help-page', name);
       },
       onImage: (data) => {
         const imagePath = saveImageToPaste(nativeImage.createFromBuffer(Buffer.from(data, 'base64')));

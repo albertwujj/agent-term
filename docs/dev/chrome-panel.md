@@ -19,7 +19,7 @@ The extension has the `tabs` permission for this: it reads the addresses of the 
 
 A path, a line of code, a symbol or a thread reference in the panel does what it does in the window, because the window does it: it has the same text, the session's folders and the viewers. The panel asks it what is under a pointer at rest, to underline it, and passes a click on (`src/panel/spot.js` says where, by the row's place from the end and its text). So a new kind of target in `renderer.js` works in the panel as it is.
 
-What opens in the window's own viewers brings the window forward, and so does a choice between several files. The terminal stays in Chrome. What goes to the IDE or the system leaves the window where it is, and what the window has to say about it is said in the panel too.
+What opens in the window's own viewers is read there: the window comes forward and has its terminal back, beside the document, and the panel offers to take it again (`goOnHere` in `renderer.js`). The terminal goes once the view is up, so the CLI answers one change of width. A choice between several files brings the window forward for it, and the terminal follows if one is chosen. What goes to the IDE or the system leaves the window where it is, and what the window has to say about it is said in the panel too.
 
 An image pasted in the panel goes to the window, which saves it and types its path, as for one pasted there. Search is the window's own code (`src/search.js`), over the panel's copy of the text.
 

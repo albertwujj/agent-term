@@ -664,13 +664,13 @@ async function run() {
       const row = left().children[4];
       const node = row.firstChild;
       const picks = () => Array.from(wide.slot.querySelectorAll('.at-terminal-pick')).filter((el) => !el.hidden);
-      dock.pick({ row: 450, start: 4, end: 7 });
+      dock.pick({ cells: [{ row: 450, start: 4, end: 7 }] });
       check('a link picked out is an element over its cells', picks().length === 1 && picks()[0].closest('.at-terminal-side') === sideOf(wide, 'left')
         && picks()[0].style.width === '30px' && picks()[0].style.left.endsWith('40px') && picks()[0].style.top.endsWith('80px')
         && !picks()[0].classList.contains('pending'), picks().map((el) => el.getAttribute('style')));
       check('the row under it is the row it was', left().children[4] === row && row.firstChild === node && !row.querySelector('mark'));
       check('and the pointer says it can be pressed', left().style.cursor === 'pointer' && right().style.cursor === '');
-      dock.pick({ row: 450, start: 4, end: 7, pending: true });
+      dock.pick({ cells: [{ row: 450, start: 4, end: 7 }], pending: true });
       check('it shows its press waiting', picks().length === 1 && picks()[0].classList.contains('pending'));
       terminal.scrolledBack = 2;
       terminal.emit('onScroll');
@@ -679,11 +679,17 @@ async function run() {
       terminal.scrolledBack = 0;
       terminal.emit('onScroll');
       await sleep(10);
-      dock.pick({ row: 495, start: 0, end: 3 });
+      dock.pick({ cells: [{ row: 495, start: 0, end: 3 }] });
       check('one in the rows over the terminal is on the right', picks().length === 1 && picks()[0].closest('.at-terminal-side') === sideOf(wide, 'right')
         && right().style.cursor === 'pointer' && left().style.cursor === '');
-      dock.pick({ row: 520, start: 0, end: 3 });
+      dock.pick({ cells: [{ row: 520, start: 0, end: 3 }] });
       check('one on a row the terminal shows itself is the terminal\'s to mark', picks().length === 0);
+      dock.pick({ cells: [{ row: 450, start: 80, end: 88 }, { row: 451, start: 2, end: 6 }, { row: 493, start: 2, end: 5 }, { row: 520, start: 0, end: 3 }] });
+      check('one broken over rows is picked out on each of them, on either side', picks().length === 3
+        && picks().map((el) => el.style.width).join() === '80px,40px,30px' && picks()[2].closest('.at-terminal-side') === sideOf(wide, 'right')
+        && left().style.cursor === 'pointer' && right().style.cursor === 'pointer', picks().map((el) => el.getAttribute('style')));
+      dock.pick({ cells: [{ row: 450, start: 4, end: 7 }] });
+      check('and the next one on its own', picks().length === 1 && picks()[0].style.width === '30px' && right().style.cursor === '');
       dock.pick(null);
       check('and none is none', picks().length === 0 && left().style.cursor === '' && right().style.cursor === '');
     }
