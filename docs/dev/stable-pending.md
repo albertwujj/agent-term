@@ -6,10 +6,7 @@ What each `stable/` pointer's next moves wait for, under the rules in [developme
 
 How the agents there work through this list and report is in [mac-windows-collab.md](mac-windows-collab.md).
 
-- Left of the checks at 3f5095d ([the report](https://github.com/albertwujj/agent-term/issues/56)). The user decides whether `stable/windows` waits for them:
-
-  1. By the agent, where Codex reaches its service: with Codex in the panel, started from AgentTerm's start line, a press on a document's path brings the window forward with the document and the terminal beside it. A long address in a code block of Codex's, and one in its prose: each row of it is underlined from any other, and a press on the last row opens the whole address.
-  2. A shell with no CLI loses one line after `seq 200` when a document opens at 100% scaling. That is #55, older than these commits.
+- Left of the checks at 3f5095d ([the report](https://github.com/albertwujj/agent-term/issues/56)), to which `stable/windows` was moved without it, as the user decided. By the agent, where Codex reaches its service: with Codex in the panel, started from AgentTerm's start line, a press on a document's path brings the window forward with the document and the terminal beside it. A long address in a code block of Codex's, and one in its prose: each row of it is underlined from any other, and a press on the last row opens the whole address. Where Codex does not reach it, the report says so, and this stays.
 
 - A comment sent from the window while its terminal is in Chrome brings the terminal back, and keys pressed in the window meanwhile do not reach the CLI ([chrome-panel.md](chrome-panel.md#what-else-the-text-is)). By the agent, with a Chrome profile of its own:
 
