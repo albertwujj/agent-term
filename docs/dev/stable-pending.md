@@ -21,6 +21,14 @@ How the agents there work through this list and report is in [mac-windows-collab
   4. A shell with no CLI, where ConPTY prints the screen again by itself: after `seq 200`, a document opened and closed, and the window made narrower and wider, leave every number once.
   5. A comment that waits on a line of the answer stays on that line when a document opens and closes. One that comes back from Chrome is there also when a document is opened right after **Take back**.
 
+- A session picked in a window's picker comes forward where its terminal is ([chrome-panel.md](chrome-panel.md#picked-in-a-picker)). By the agent, with a Chrome profile of its own and its window on the screen:
+
+  1. `npm test`, and `chrome-panel-pick.mjs`, `chrome-panel-picker.mjs`, `chrome-panel-follow.mjs` and `auto-hide.mjs` from `test/e2e/` where they can run.
+  2. On Windows, two sessions in one panel, each beside a page of its own. Close the window of one, open another window and pick that session: Chrome comes in front of AgentTerm, not only its taskbar button flashing, on that session's tab, and the picker's window closes. The session's window has no taskbar button. The same with Chrome minimized.
+  3. Close the other session's window as well, so that a new one opens on its picker, and pick either session there: Chrome comes forward, and that window stays, on its picker.
+  4. **Give back** on a session whose window is closed: the window comes to the front with the terminal. Picked after that, the window comes forward and not Chrome. With **Take back** pressed and the window left open, Chrome does.
+  5. Close the panel with a session's window closed: the window stays away, and the picker brings it.
+
 ## stable/mac
 
 No entries.

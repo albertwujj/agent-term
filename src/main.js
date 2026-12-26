@@ -2095,6 +2095,7 @@ function heartbeat() {
     touchedClock,
     touchedAt,
     hiddenAt,
+    cameInChromeAt,
   };
   const state = sessionsLog.updateActiveFile(userDataDir, sessionIndex, beat, process.pid);
   if (state === 'merged') return;
@@ -2388,10 +2389,20 @@ function bringForward({ over = null } = {}) {
   tidyStaleWindows();
 }
 
-// A picker brings this session back ('show' control message). Hidden, idle and
-// out of date, it ends here instead, and the picker resumes it on the new code.
-// With its agent at work it comes back with the turn intact.
+// A picker brings this session back ('show' control message). In Chrome, its
+// panel comes to the front, and this window stays as it is; from a picker that is
+// in Chrome too, the panel goes there by itself (leaveFor). Hidden, idle and out
+// of date, it ends here instead, and the picker resumes it on the new code. With
+// its agent at work it comes back with the turn intact.
+let cameInChromeAt = null;
 async function comeBack(message) {
+  if (keptInChrome() && !message.over && await chromePanel.comeForward()) {
+    log('[panel] session ' + sessionIndex + ' was picked; Chrome comes forward with it');
+    cameInChromeAt = Date.now();
+    restartWindowTimer();
+    refreshActivityTimestamps();
+    return;
+  }
   if (windowHidden && await outOfDate() && windowHidden && !agentBusy()) {
     log('[auto-hide] session ' + sessionIndex + ' started before the code changed; '
       + 'closing so it resumes on the current code');
@@ -2567,16 +2578,18 @@ function startCapControlWatcher() {
 // session, which keeps running) or exited (a window with no session); hidden
 // sessions do not count as visible. A typed exit is the way out without a
 // fresh window and never comes here.
-function openFreshWindowIfNoneVisible() {
-  let noneVisible = true;
+function noSessionVisible() {
   try {
     const userDataDir = app.getPath('userData');
     sessionsLog.gcActiveFiles(userDataDir);
-    noneVisible = windowCap.shouldRelaunchAfterUserClose(windowCap.listLiveRecords(userDataDir));
+    return windowCap.shouldRelaunchAfterUserClose(windowCap.listLiveRecords(userDataDir));
   } catch (err) {
     log('[main] visible-window check failed: ' + (err && err.message));
+    return true;
   }
-  if (!noneVisible) return;
+}
+function openFreshWindowIfNoneVisible() {
+  if (!noSessionVisible()) return;
   log('[main] no visible window left; opening a fresh one');
   launchNewInstance({ announce: false });
 }
@@ -4121,11 +4134,23 @@ function leaveFor(pid) {
   closeOnceLeft = true;
   chromePanel.go(pid);
 }
-// Its window answers by coming back to the front, or by ending because it was
-// hidden and out of date (comeBack), and then the session resumes here.
+// The session picked here is in Chrome, which came to the front with it, and its
+// window may be hidden: this one stays, on its picker, if no other is in view to
+// start a session from.
+function leaveForChrome() {
+  if (sessionIndex !== null || iconLocked) return;
+  if (!noSessionVisible()) { app.quit(); return; }
+  sendFront('resume-up');
+  showSessionsPicker(pickerCwd);
+}
+// Its window answers by coming back to the front, by having Chrome come there, or
+// by ending because it was hidden and out of date (comeBack), and then the session
+// resumes here.
 function bringForwardFromPicker(id) {
   const userDataDir = app.getPath('userData');
   log('[resume] session ' + id + ' is live in another window; bringing it back');
+  foreground.allowOthers();
+  const askedAt = Date.now();
   try { windowCap.sendControl(userDataDir, id, 'show', placeOver()); } catch (err) {
     log('[resume] bring-forward failed: ' + (err && err.message));
     sendFront('resume-up');
@@ -4137,6 +4162,10 @@ function bringForwardFromPicker(id) {
     if (!sessionsLog.isSessionActive(rec)) {
       clearInterval(poll);
       resumeHere(id, { onCurrentCode: true });
+    } else if (rec.cameInChromeAt >= askedAt) {
+      clearInterval(poll);
+      log('[resume] session ' + id + ' is in Chrome, which came forward with it');
+      leaveForChrome();
     } else if (!rec.hiddenAt && !windowCap.controlPending(userDataDir, id)) {
       clearInterval(poll);
       log('[resume] session ' + id + ' is back; closing the picker window');

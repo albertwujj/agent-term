@@ -151,9 +151,21 @@ try {
     await target.mouse.up();
   };
 
+  // A press is given up when another app's window takes the focus just then, as
+  // happens beside other tests, and only then is it made again.
+  await page.evaluate(() => { window.blurs = 0; addEventListener('blur', () => { window.blurs += 1; }); });
+  const blurs = () => page.evaluate(() => window.blurs);
+  const pressToBrowser = async (text, count) => {
+    for (;;) {
+      const before = await blurs();
+      await press(page, text);
+      try { await until('handed to the browser', async () => (await handed()).length === count, 3000); return; }
+      catch (error) { if ((await blurs()) === before) throw error; }
+    }
+  };
+
   // No panel: the browser's, as without the feature.
-  await press(page, 'CHANGE-ONE');
-  await until('handed to the browser', async () => (await handed()).length === 1);
+  await pressToBrowser('CHANGE-ONE', 1);
   assert.deepEqual(await handed(), [change]);
 
   // Which tells of the panel, until told not to.
@@ -277,8 +289,7 @@ try {
   await until('the terminal back', async () => (await page.locator('.at-panel-cover').count()) === 0);
   await sleep(400);
   assert.equal(await forward(), 1, 'a panel closed leaves the reader with the page');
-  await press(page, 'FILE-HEAD');
-  await until('handed to the browser', async () => (await handed()).length === 4);
+  await pressToBrowser('FILE-HEAD', 4);
   assert.equal((await handed())[3], file);
 
   // Which tells that the panel is closed, and is answered by opening it.

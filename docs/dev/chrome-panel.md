@@ -1,6 +1,6 @@
 # The terminal in Chrome's side panel
 
-An AgentTerm window's terminal can move into a side panel of Chrome, beside a page in your own profile with its logins, and back. The shell and the session stay in the AgentTerm window, which has to stay open; the panel is its screen and keyboard meanwhile. [The user's page](../chrome-panel.md) says what it is for and how the extension is loaded.
+An AgentTerm window's terminal can move into a side panel of Chrome, beside a page in your own profile with its logins, and back. The shell and the session stay with the AgentTerm window, which can be closed meanwhile, since that hides it ([auto-hide.md](auto-hide.md)); the panel is its screen and keyboard. [The user's page](../chrome-panel.md) says what it is for and how the extension is loaded.
 
 It is on for whoever has Chrome, and mentioned to who has not (`src/panel/offer.js`), unless `"chromePanel": false` is in `~/.agent-term/config.json`. It does what the terminal does in the window: scrollback, copy and paste, images too, links, paths and thread references, select and comment, search, and the session picker. On top of that, the page beside it can be commented on.
 
@@ -35,6 +35,12 @@ A Chrome window has one panel, which stays when the tab changes, and it shows th
 The pages are kept by the session's id, in `chrome-panel/pages/` in AgentTerm's app data, so they go along when the session resumes in another window.
 
 The session that was shown stays in Chrome when the panel goes to another (`parked` in `server.js`). Its window keeps the panel's grid and goes on reading the output, and has the comments and the picker it had. So the way back is a new copy, with no change of width for the CLI to answer: some 30 ms after the wait, measured on 2026-12-23 with two Claude Code sessions. The helper holds a connection to each of these windows, which is also how a session that is not shown can open a link or have a page refreshed. For hiding idle windows it counts as any window that is not in use ([auto-hide.md](auto-hide.md)).
+
+## Picked in a picker
+
+A session is brought back where its terminal is. If a panel has it, shown or waiting, Chrome comes forward with the session, on the tab it was with that was in front last, or else one with a page of its own (`comeForward` in `server.js`, `showSession` in `panel.js`). Its window stays as it is, hidden or in view, and is not closed for newer code, which the panel tells of itself. If the panel does not answer, the window comes forward, as for a session that was given back or never left. In a picker that is in a panel itself, the panel goes to the session there.
+
+The picker's window closes, as for any session found in another window. It stays, on its picker, if no session's window is in view: a new session is started from an AgentTerm window, so one is always left. That is also why a window does not hide by itself when its terminal goes to Chrome. When the panel closes, a hidden window has its terminal back and stays hidden, since the user closed it.
 
 ## Pages the agent changed
 

@@ -59,7 +59,7 @@ function createPanelServer({
   let inFront = null; // what the panel with the terminal has there; null until it got the window's
   let takes = 0;
   let last = null; // the socket of the panel that had the terminal last
-  let asked = null; // the socket of the panel that was sent a page to open
+  let asked = null; // the socket of the panel that was last asked to come forward (ask)
   let answered = null; // called with whether it did
   let linkAt = 0; // when a link was last opened from this window
   let linkInChrome = false; // and whether Chrome got it, where no panel did
@@ -88,6 +88,22 @@ function createPanelServer({
     named = '';
     tellName();
     onTake({ id: owner.id, cols });
+  }
+
+  // A panel is to bring its Chrome forward, on a page or a session's tab:
+  // whether it did.
+  function ask(socket, message) {
+    if (answered) answered(false);
+    asked = socket;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => answered(false), OPEN_MS);
+      answered = (ok) => {
+        clearTimeout(timer);
+        answered = null;
+        resolve(ok);
+      };
+      send(socket, message);
+    });
   }
 
   function giveBack(reason) {
@@ -207,19 +223,13 @@ function createPanelServer({
     open(url) {
       linkAt = Date.now();
       pages.used(url, { chosen: true });
-      if (answered) answered(false);
-      asked = last || [...sockets].filter((one) => one.near).sort((a, b) => b.near - a.near)[0] || null;
-      linkInChrome = !asked && /chrom/i.test(browser());
-      if (!asked) return Promise.resolve(false);
-      return new Promise((resolve) => {
-        const timer = setTimeout(() => answered(false), OPEN_MS);
-        answered = (ok) => {
-          clearTimeout(timer);
-          answered = null;
-          resolve(ok);
-        };
-        send(asked, { type: 'open', url });
-      });
+      const panel = last || [...sockets].filter((one) => one.near).sort((a, b) => b.near - a.near)[0];
+      linkInChrome = !panel && /chrom/i.test(browser());
+      return panel ? ask(panel, { type: 'open', url }) : Promise.resolve(false);
+    },
+    // Whether the panel with the terminal came to the front with it.
+    comeForward() {
+      return owner ? ask(owner.socket, { type: 'come-forward', pages: pages.recent(Infinity) }) : Promise.resolve(false);
     },
     // The agent changed a page: the panel beside it, with the terminal or not,
     // has the tab loaded again.

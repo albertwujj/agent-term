@@ -302,6 +302,8 @@ function activeFilePath(userDataDir, id) {
 //   bootTime      OS boot time when this record was written (cross-boot pid reuse guard)
 //   guiSession    compositor-session stamp (macOS only; see src/gui-session.js)
 //   hiddenAt      timestamp when auto-hide hid the window, or null/missing
+//   cameInChromeAt timestamp when a picker last had Chrome come forward with the
+//                 session, whose terminal is in its panel; or null
 //   lastWorkingAt timestamp of the most recent PTY output (proxy for "AI working")
 //   touchedClock  the input clock's reading when the window's timer last
 //                 restarted (src/input-clock.js)

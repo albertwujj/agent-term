@@ -327,11 +327,13 @@ function pressLink(url) {
   beside(true, url);
   openLink(url).then((tab) => withTab(tab, win, keyOf(url))).catch((error) => console.warn('[links]', url, error));
 }
-// A link clicked in AgentTerm: the terminal comes with it.
-async function openFor(url, id) {
+// Asked for in AgentTerm: a page of the session, or the session itself. This
+// Chrome window comes to the front on its tab, with the terminal beside it.
+async function comeForward(id, toTab) {
   const answer = (ok) => send({ type: 'opened', ok, to: id });
+  const win = known.get(id) || { id };
   try {
-    withTab(await openLink(url), known.get(id) || { id }, keyOf(url));
+    await toTab(win);
     const { id: mine, state } = await chrome.windows.getCurrent();
     await chrome.windows.update(mine, { focused: true, ...(state === 'minimized' ? { state: 'normal' } : {}) });
   } catch {
@@ -339,7 +341,28 @@ async function openFor(url, id) {
     return;
   }
   answer(true);
-  if (!live || shown.id !== id) take(known.get(id) || { id });
+  if (!live || shown.id !== id) take(win);
+}
+const openFor = (url, id) => comeForward(id, async (win) => withTab(await openLink(url), win, keyOf(url)));
+
+// Of the tabs the session was with, or that have a page of its own, the one last
+// in front. None: the tab in front stays.
+async function showSession(urls, id) {
+  const own = new Set(urls.map(keyOf));
+  const keyIn = (tab) => keyOf(tab.pendingUrl || tab.url);
+  let its = null;
+  await comeForward(id, async (win) => {
+    const tabs = (await chrome.tabs.query({ currentWindow: true })).filter((tab) => {
+      const session = sessionOf(tab.id, keyIn(tab));
+      return session ? isWith(session, win) : own.has(keyIn(tab));
+    });
+    if (!tabs.length) return;
+    its = tabs.reduce((a, b) => ((b.lastAccessed || 0) > (a.lastAccessed || 0) ? b : a));
+    withTab(its.id, win, keyIn(its));
+    await chrome.tabs.update(its.id, { active: true });
+  });
+  // A page can be another session's own as well: it is this one's now.
+  if (its && own.has(keyIn(its)) && shown && shown.id === id) beside(true, its.pendingUrl || its.url);
 }
 
 const refresh = createRefresh({
@@ -535,6 +558,7 @@ for (const name of ['keydown', 'pointerdown', 'wheel']) document.addEventListene
 function heardAside(message) {
   const { type, from } = message;
   if (type === 'open') openFor(message.url, from);
+  else if (type === 'come-forward') showSession(message.pages, from);
   else if (type === 'updated') refresh.updated(message.url);
   else if (type === 'gone') known.delete(from);
   else if (type === 'returned') noteReturned(from, message.reason);
@@ -591,6 +615,7 @@ function heard(message) {
   else if (message.type === 'links') {
     terminal.write('', () => { try { putLinks(terminal, message.links); } catch {} });
   } else if (message.type === 'open') openFor(message.url, shown.id);
+  else if (message.type === 'come-forward') showSession(message.pages, shown.id);
   else if (message.type === 'updated') refresh.updated(message.url);
   else if (message.type === 'copied') {
     terminal.write('', () => {

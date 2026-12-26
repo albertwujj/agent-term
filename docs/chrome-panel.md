@@ -6,7 +6,7 @@ With the panel open, a web link you click in AgentTerm opens in that Chrome wind
 
 With several sessions, the panel follows the tab you are on. Go to a page, and the session you are discussing it in is beside it. A page belongs to the session where you clicked its link, or to the one you choose beside it, and the session stays with the tab as you follow links from there.
 
-The session itself stays in AgentTerm, so keep its window open. The terminal goes back there when you close the panel or click the session's name at its top.
+The session itself runs in AgentTerm, and you can close its window while you work in Chrome. Choose the session in the [picker](sessions.md) and Chrome comes forward, on the page you had it beside. The terminal goes back to AgentTerm when you close the panel or click the session's name at its top.
 
 ## Comment on the page
 

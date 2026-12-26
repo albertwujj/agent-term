@@ -907,6 +907,31 @@ test('a panel is told when its window has another name', () => withServer(async 
   session.title = 'one';
 }));
 
+test('a session comes forward in the panel that has its terminal, shown or not', () => withServer(async ({ server, events, join, until }) => {
+  assert.equal(await server.comeForward(), false, 'no panel');
+  const panel = join();
+  panel.say({ type: 'take', cols: 45 });
+  await until(() => events.length === 1);
+  panel.say({ type: 'beside', url: 'https://example.com/its', chosen: true });
+  panel.say({ type: 'describe' }); // answered after it
+  await until(() => panel.heard.some((m) => m.pages));
+  const asks = async (ok) => {
+    panel.heard.length = 0;
+    const came = server.comeForward();
+    await until(() => panel.heard.some((m) => m.type === 'come-forward'));
+    assert.deepEqual(panel.heard.find((m) => m.type === 'come-forward').pages, ['https://example.com/its']);
+    panel.say({ type: 'opened', ok });
+    assert.equal(await came, ok);
+  };
+  await asks(true);
+  await asks(false);
+  panel.say({ type: 'park' });
+  await asks(true);
+  panel.say({ type: 'yield' });
+  await until(() => events.length === 2);
+  assert.equal(await server.comeForward(), false, 'given back, it is in its window');
+}));
+
 test('a link clicked in the window goes to the panel that had its terminal last', () => withServer(async ({ server, events, join, until }) => {
   assert.equal(await server.open('https://example.com/a'), false, 'no panel has had it');
   const other = join();
