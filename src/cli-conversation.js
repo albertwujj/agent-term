@@ -173,8 +173,8 @@ function claudeRecordScript(pidExpr) {
 // The interactive sessions among the records. A `claude -p` the agent runs
 // as a tool is a descendant too, and is not the conversation on screen; a
 // record without `kind` (older Claude Code) counts as interactive.
-function readClaudeRecord(stdout) {
-  const sessions = new Map();
+function claudeRecords(stdout) {
+  const records = [];
   for (const line of String(stdout || '').split('\n')) {
     const tab = line.indexOf('\t');
     if (tab < 0 || line.slice(0, tab) !== 'claude') continue;
@@ -182,6 +182,14 @@ function readClaudeRecord(stdout) {
     try { rec = JSON.parse(line.slice(tab + 1).replace(/\r$/, '')); } catch { continue; }
     if (!rec || typeof rec.sessionId !== 'string' || !UUID_RE.test(rec.sessionId)) continue;
     if (rec.kind !== undefined && rec.kind !== 'interactive') continue;
+    records.push(rec);
+  }
+  return records;
+}
+
+function readClaudeRecord(stdout) {
+  const sessions = new Map();
+  for (const rec of claudeRecords(stdout)) {
     const id = rec.sessionId.toLowerCase();
     if (!sessions.has(id)) sessions.set(id, typeof rec.cwd === 'string' && rec.cwd.startsWith('/') ? rec.cwd : null);
   }
@@ -189,6 +197,22 @@ function readClaudeRecord(stdout) {
   if (sessions.size > 1) return { id: null };
   const [[id, dir]] = sessions;
   return dir ? { id, dir } : { id: null };
+}
+
+// What a Claude Code has under way that ends with it, by the `status` of its
+// record (2.1.358): 'command' where it is idle with a command running in the
+// background (`shell`), 'work' where it is anything else but idle, which an agent in
+// the background is too (`busy`), and null where it is idle or does not say.
+// Codex needs no such thing: its commands run in its daemon, and go on when the
+// window closes (0.180.0).
+function claudeUnderway(status) {
+  if (!status || status === 'idle') return null;
+  return status === 'shell' ? 'command' : 'work';
+}
+
+function readClaudeUnderway(stdout) {
+  const all = claudeRecords(stdout).map((rec) => claudeUnderway(rec.status));
+  return all.find((what) => what === 'work') || all.find(Boolean) || null;
 }
 
 // python3, given a directory and a thread name: "codexdb<TAB><id><TAB><cwd>
@@ -297,6 +321,8 @@ module.exports = {
   CLAUDE_SESSIONS_DIR_SH,
   claudeRecordScript,
   readClaudeRecord,
+  claudeUnderway,
+  readClaudeUnderway,
   codexThreadScript,
   readCodexThread,
   conversationProbe,

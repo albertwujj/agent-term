@@ -11,10 +11,14 @@
 //   3. a working agent keeps its window: the click is refused and says why
 //   4. an agent that starts working before the new window is up keeps its
 //      window too, and the new window closes
+//   5. Claude has a command running in the background: the click asks once more,
+//      and so does one started before the new window is up; the second click
+//      restarts, and the session goes over
 //
 // Run: node test/e2e/restart-on-current-code.mjs
 
 import { followMainLog, launchElectron } from './electron.mjs';
+import { standInClaude } from './stand-in-claude.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -49,7 +53,7 @@ fs.writeFileSync(BOOTSTRAP, `
   require(${JSON.stringify(path.join(APP_DIR, 'src/main.js'))});
 `);
 
-for (const [id, prompt] of [[6, 'idle one'], [8, 'working one']]) {
+for (const [id, prompt] of [[6, 'idle one'], [8, 'working one'], [9, 'one with a command in the background']]) {
   sessionsLog.appendEvent(UD, { e: 'started', id, hue: id * 30, token: 'tok' + id });
   sessionsLog.appendEvent(UD, { e: 'cli', id, cli: 'true' });
   sessionsLog.appendEvent(UD, { e: 'prompt', id, prompt });
@@ -63,7 +67,7 @@ async function launch({ entry = APP_DIR, env = {} } = {}) {
   const app = await launchElectron({
     executablePath: ELECTRON_BIN,
     args: ['--no-sandbox', `--user-data-dir=${UD}`, entry],
-    env: { ...process.env, ...env },
+    env: { ...process.env, ...claude.env, ...env },
     timeout: 45_000,
   });
   const mainLog = await followMainLog(app);
@@ -99,6 +103,7 @@ const launches = (w) => w.app.evaluate(() => globalThis.__newInstanceLaunches);
 const button = (w) => w.page.locator('.at-notice-standalone .at-notice-action');
 const shot = async (w, name) => { if (SHOTS) await w.page.screenshot({ path: path.join(SHOTS, name) }); };
 const cleanup = [];
+const claude = standInClaude();
 
 try {
   console.log('1 — the notice restarts its session in one click');
@@ -158,6 +163,30 @@ try {
   check('the new window closes', dCode !== 'timeout', String(dCode));
   const cPid = await c.app.evaluate(() => process.pid);
   check('the session is still the old window\'s', (sessionsLog.readActiveFile(UD, 8) || {}).pid === cPid);
+
+  console.log('5 — a command in the background is asked about');
+  const e = await launch({ entry: BOOTSTRAP }); cleanup.push(e);
+  await session(e, 9, claude.command);
+  check('Claude runs', !!(await waitFor(claude.running, 5000)));
+  await sleep(6000);
+  const asks = () => waitFor(async () => (await button(e).textContent()) === 'Stop it and restart' && !(await button(e).isDisabled()), 8000);
+  const text = () => e.page.locator('.at-notice-standalone .at-notice-text').textContent();
+  await newCode(e);
+  await button(e).click();
+  check('idle, it restarts at the first click', !!(await waitFor(async () => (await launches(e)).length === 1, 8000)));
+  claude.is('shell'); // it starts one before the new window is up
+  const f = await launch({ env: { AGENT_TERM_RESUME_SESSION: '9' } }); cleanup.push(f);
+  check('the old window keeps the session, and asks', !!(await asks()) && /session 9 keeps its window: a command runs in the background/.test(e.log), e.log.slice(-400));
+  check('saying what ends', /still running in the background\. Restarting stops it\./.test(await text()), await text());
+  await shot(e, 'restart-ends-command.png');
+  check('the new window closes', (await Promise.race([f.exited, sleep(15_000).then(() => 'timeout')])) !== 'timeout');
+  await newCode(e); // as a later commit would say it
+  await button(e).click();
+  check('with the command running, the first click asks', !!(await asks()) && (await launches(e)).length === 1, JSON.stringify(await launches(e)));
+  await button(e).click();
+  check('and the second restarts', !!(await waitFor(async () => (await launches(e)).length === 2, 8000)));
+  const g = await launch({ env: { AGENT_TERM_RESUME_SESSION: '9' } }); cleanup.push(g);
+  check('the session goes over', (await Promise.race([e.exited, sleep(10_000).then(() => 'timeout')])) !== 'timeout');
 } catch (err) {
   failures.push('exception: ' + (err && err.stack || err));
   console.log('  ✗ ' + (err && err.stack || err));
@@ -165,6 +194,7 @@ try {
   for (const w of cleanup) { try { await w.app.close(); } catch {} }
   fs.rmSync(UD, { recursive: true, force: true });
   fs.rmSync(T, { recursive: true, force: true });
+  claude.remove();
 }
 
 console.log(`\n${passed} passed, ${failures.length} failed`);

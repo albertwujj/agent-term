@@ -13,6 +13,7 @@ const {
   readCursorChat,
   claudeRecordScript,
   readClaudeRecord,
+  readClaudeUnderway,
   codexThreadScript,
   readCodexThread,
   conversationProbe,
@@ -90,6 +91,18 @@ const storeFor = (dir, id = CHAT) => `/home/u/.cursor/chats/${md5(dir)}/${id}/st
       + '"startedAt":1793985107291,"version":"2.1.319","kind":"interactive","entrypoint":"cli","status":"busy"}';
     assert.deepStrictEqual(readClaudeRecord(`Welcome to Ubuntu\nclaude\t${rec}\n`),
       { id: '0cf37dde-178d-4396-9d8a-06aa40218778', dir: '/home/developer/agent-term-debug' });
+  });
+
+  await check('a Claude record says what would end with it', () => {
+    const record = (status, extra = {}) => 'claude\t' + JSON.stringify({ sessionId: CHAT, cwd: '/w', status, ...extra });
+    assert.strictEqual(readClaudeUnderway(record('idle')), null);
+    assert.strictEqual(readClaudeUnderway(record('shell')), 'command'); // idle, a command in the background
+    assert.strictEqual(readClaudeUnderway(record('busy')), 'work');
+    assert.strictEqual(readClaudeUnderway(record('something newer')), 'work');
+    assert.strictEqual(readClaudeUnderway(record(undefined)), null);
+    assert.strictEqual(readClaudeUnderway([record('shell'), record('busy')].join('\n')), 'work');
+    assert.strictEqual(readClaudeUnderway(record('busy', { kind: 'print' })), null); // a tool of the agent's
+    assert.strictEqual(readClaudeUnderway(null), null); // the probe told nothing
   });
 
   await check('Claude: only interactive sessions count, and two of them cannot be told apart', () => {

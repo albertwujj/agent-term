@@ -18,7 +18,7 @@
 
 'use strict';
 
-const { CLAUDE_SESSIONS_DIR_SH } = require('./cli-conversation');
+const { CLAUDE_SESSIONS_DIR_SH, claudeUnderway } = require('./cli-conversation');
 
 const SPIN_PROBE_MS = 5 * 60_000;
 const SPIN_CORES = 0.5;
@@ -104,14 +104,15 @@ function parseClaudeSession(stdout) {
 
 // What to do about a spinning wsl.exe:
 //   heal   — end its wsl.exe and resume the Claude session in a new shell
-//   wait   — Claude is working, the user typed recently, or something typed is
-//            still unsent in the prompt: ask again at the next probe
+//   wait   — Claude is working or has a command in the background, the user typed
+//            recently, or something typed is still unsent in the prompt: ask again
+//            at the next probe
 //   notice — no Claude session to resume (another CLI, a bare shell): say so
 //            and leave the shell to the user
 function healPlan({ session, quietMs, composing }) {
   if (!session) return 'notice';
   if (composing || quietMs < HEAL_QUIET_MS) return 'wait';
-  if (session.status && session.status !== 'idle') return 'wait';
+  if (claudeUnderway(session.status)) return 'wait';
   return 'heal';
 }
 

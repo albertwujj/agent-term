@@ -44,7 +44,7 @@ Hidden means gone from every surface a click or keystroke could reach: the scree
 ## Coming back
 
 - **From the picker, instantly.** The picker lists a hidden session like any past one, since hiding only puts it away; choosing it brings its window back in front. A session whose window is open comes to the front the same way, since a new window can cover it completely; the picker marks it as active and selects it only when you move to it, because a picker opens to find what has no window yet. The window the picker opened in closes, since it was opened only to find that session, and stays open if that session never answers.
-- **On new code**, when AgentTerm's code changed meanwhile and all of the change is committed ([below](#when-agentterms-code-changes)). The hidden window closes, and its session resumes in the picker's window through its CLI, with a banner saying why, since the window the user expected back did not come. That path is slower and leaves the old window's own state behind (scrollback, viewer band), so it is taken only when the code did change, and never while the agent is working.
+- **On new code**, when AgentTerm's code changed meanwhile and all of the change is committed ([below](#when-agentterms-code-changes)). The hidden window closes, and its session resumes in the picker's window through its CLI, with a banner saying why, since the window the user expected back did not come. That path is slower and leaves the old window's own state behind (scrollback, viewer band), so it is taken only when the code did change, and never while [work is under way](#work-under-way).
 - **In Chrome**, when its terminal is in the [panel there](chrome-panel.md#picked-in-a-picker). Choosing the session brings Chrome forward, and its window stays hidden; **Give back** in the panel brings the window itself.
 - **From the shortcut, pressed twice.** Cmd/Ctrl+Shift+N opens the picker; pressed again with the picker in front, it brings back the hidden session used most recently in the picker's place, as if chosen from the list. With nothing hidden, the picker says so and stays.
 
@@ -58,16 +58,20 @@ A window runs the code it started with. It goes over to newer code by itself onl
 |---|---|---|---|
 | **The CLI exits** | The picker opens in a new window, and the old one closes once that is up. A launch that fails leaves the picker in the old one. | The picker opens in the same window | The picker opens in the same window |
 | **A hidden session is brought back, its agent idle** | Its window closes, and the session resumes in the picker's window | It comes back as it is, with the notice | It comes back as it is |
-| **A hidden session is brought back, its agent working** | It comes back as it is, with the notice once the agent is idle | The same | It comes back as it is |
+| **A hidden session is brought back, with work under way** | It comes back as it is, with the notice once the agent is idle | The same | It comes back as it is |
 | **A session in use** | The notice, when its agent next finishes a turn or you come back to its window | The same, and it says that a restart loads the edits too | Nothing |
 
-The notice is where the terminal is, in the window or in Chrome's panel, and comes once for each commit. Its restart opens a window on the new code, which resumes the session, and the old one closes only once that window is up, so a launch that fails costs nothing. A working agent keeps its window here too.
+The notice is where the terminal is, in the window or in Chrome's panel, and comes once for each commit. Its restart opens a window on the new code, which resumes the session, and the old one closes only once that window is up, so a launch that fails costs nothing. A working agent keeps its window here too, and where the agent is idle with a command in the background, the notice says that a restart stops it and asks once more.
 
 Edits alone are not told: while an agent works on AgentTerm, every open window would say so at each save, with nothing to do about it. A commit counts by what it changes in `src` and the lockfile, so one of the docs alone is no news, and a window that started on an edit before it was committed has it already (`src/new-code.js`).
 
+## Work under way
+
+Closing a session ends what its CLI has going. The restart on new code, a hidden session brought back and the live limit all ask `underway()` in `src/main.js` first: whether the agent works, by its output and title, and for Claude Code what its own record says too. That record tells an agent in the background (`busy`) and a command left running there while Claude is idle (`shell`), which its title and output do not; the repair of a spinning `wsl.exe` waits on the same statuses. Codex needs none of it: its commands run in its daemon and go on when the window closes. Measured on 2026-12-26 with Claude Code 2.1.358 and Codex 0.180.0. Exiting Claude Code by hand asks about its commands itself.
+
 ## Cost
 
-Hidden sessions stay alive, including every one hidden by a close. At most 8 sessions stay alive, hidden and visible together: the most you would want as windows if none were hidden. Past that, the hidden session whose timer restarted longest ago closes: the same timer that hid it, with wall-clock time breaking ties among restarts while you were away. Visible windows are yours, so if you open more than 8 and use them, nothing closes until some hide. A closed session resumes through its CLI, as any closed session does.
+Hidden sessions stay alive, including every one hidden by a close. At most 8 sessions stay alive, hidden and visible together: the most you would want as windows if none were hidden. Past that, the hidden session whose timer restarted longest ago closes: the same timer that hid it, with wall-clock time breaking ties among restarts while you were away. Visible windows are yours, so if you open more than 8 and use them, nothing closes until some hide. A session with work under way stays until that is done, past the limit meanwhile. A closed session resumes through its CLI, as any closed session does.
 
 The limit is a constant. Screen space and attention set it, and neither grows with RAM; a machine that runs 8 windows today already pays for 8 live sessions. No age limit applies: a session can wait days on a reply, and a wall-clock limit would end every hidden session overnight (goal 3).
 

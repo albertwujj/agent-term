@@ -34,6 +34,7 @@ const RESUME_REASONS = {
   restarted: '',
 };
 const RESTART_LABEL = 'Restart on the new code';
+const END_COMMAND_LABEL = 'Stop it and restart';
 const LAUNCH_PILL_MS = 20000;
 
 function createSessionFront({ top, toast, pill, pillOff, fit, focus, opening = () => {}, closed = () => {}, changed = null }) {
@@ -121,25 +122,28 @@ function createSessionFront({ top, toast, pill, pillOff, fit, focus, opening = (
   function releaseRestart() {
     if (!code) return;
     code.button.disabled = false;
-    code.button.textContent = RESTART_LABEL;
+    code.button.textContent = code.news.endsCommand ? END_COMMAND_LABEL : RESTART_LABEL;
   }
   // A new window opens and resumes the session, and this one closes once that is
   // up, so the button waits meanwhile and comes back if the restart does not
-  // happen.
+  // happen. endsCommand: the button was pressed, and the agent has a command running
+  // in the background, so it is asked once more.
   function showNewCode(news) {
     dropNewCode();
-    const el = showNotice("AgentTerm's code changed since this session's window opened. "
-      + 'Restarting resumes the session in a new window'
-      + (news.uncommitted ? ', and also loads changes that are not committed yet.' : '.'), {
+    const el = showNotice(news.endsCommand
+      ? 'A command the agent started is still running in the background. Restarting stops it.'
+      : "AgentTerm's code changed since this session's window opened. "
+        + 'Restarting resumes the session in a new window'
+        + (news.uncommitted ? ', and also loads changes that are not committed yet.' : '.'), {
       top,
       onClose: () => { code = null; },
       action: {
-        label: RESTART_LABEL,
+        label: news.endsCommand ? END_COMMAND_LABEL : RESTART_LABEL,
         onClick: (button) => {
           if (button.disabled) return;
           button.disabled = true;
           button.textContent = 'Restarting…';
-          window.pty.restartOnCurrentCode();
+          window.pty.restartOnCurrentCode({ endCommand: !!news.endsCommand });
         },
       },
     });
@@ -198,6 +202,10 @@ function createSessionFront({ top, toast, pill, pillOff, fit, focus, opening = (
       dropNewCode();
     },
     'new-code': (news) => showNewCode(news),
+    'restart-ends-command': () => {
+      pillOff();
+      showNewCode({ ...(code && code.news), endsCommand: true });
+    },
     'restart-cancelled': (message) => {
       releaseRestart();
       pillOff();

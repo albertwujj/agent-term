@@ -8,12 +8,15 @@
 //      a notice says that a restart loads both
 //   3. the agent is working: the window comes back as it is, and is told once
 //      the agent is idle
+//   4. Claude is idle, with a command running in the background: the window
+//      comes back as it is, and is told
 //
 // The code that changes is a checkout of the test's own (own-checkout.mjs).
 // Run: node test/e2e/unhide-older-code.mjs
 
 import { followMainLog, launchElectron } from './electron.mjs';
 import { ownCheckout } from './own-checkout.mjs';
+import { standInClaude } from './stand-in-claude.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -34,8 +37,9 @@ let passed = 0; const failures = [];
 const check = (name, cond, extra = '') => { if (cond) { passed++; console.log(`  ✓ ${name}`); } else { failures.push(name); console.log(`  ✗ ${name} ${extra}`); } };
 
 const checkout = ownCheckout();
+const claude = standInClaude('shell');
 
-for (const [id, prompt] of [[6, 'idle one'], [9, 'idle one, some of it not committed'], [8, 'working one']]) {
+for (const [id, prompt] of [[6, 'idle one'], [9, 'idle one, some of it not committed'], [8, 'working one'], [10, 'one with a command in the background']]) {
   sessionsLog.appendEvent(UD, { e: 'started', id, hue: id * 30, token: 'tok' + id });
   sessionsLog.appendEvent(UD, { e: 'cli', id, cli: 'true' });
   sessionsLog.appendEvent(UD, { e: 'prompt', id, prompt });
@@ -49,7 +53,7 @@ async function launch() {
   const app = await launchElectron({
     executablePath: ELECTRON_BIN,
     args: ['--no-sandbox', `--user-data-dir=${UD}`, checkout.entry],
-    env: { ...process.env, ...checkout.env },
+    env: { ...process.env, ...checkout.env, ...claude.env },
     timeout: 45_000,
   });
   const mainLog = await followMainLog(app);
@@ -152,8 +156,20 @@ try {
   check('nothing is said while it works', !(await notice(c)));
   const told = await waitFor(() => notice(c), 25_000);
   check('and it is told once the agent is idle', /code changed/.test(told) && !/not committed/.test(told), JSON.stringify(told));
+
+  // 4. Claude, idle with a command in the background.
+  const d = await launch(); cleanup.push(d);
+  await hiddenSession(d, 10, claude.command, checkout.commit);
+  check('Claude runs', claude.running());
+  const s = await launch(); cleanup.push(s);
+  await sleep(6000);
+  await pick(s, 10);
+  await cameBack(d, s, 'a command in the background');
+  const offered = await waitFor(() => notice(d), 5000);
+  check('and it is told of the code', /code changed/.test(offered), JSON.stringify(offered));
 } finally {
   checkout.remove();
+  claude.remove();
   if (failures.length) for (const w of cleanup) console.log('--- log\n' + w.log.split('\n').filter(l => /resume|auto-hide|picker/.test(l)).join('\n'));
   for (const w of cleanup) { try { await w.app.close(); } catch {} }
 }

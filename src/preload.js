@@ -178,7 +178,7 @@ contextBridge.exposeInMainWorld('pty', {
   cancelResumeIntercept: () => ipcRenderer.send('front-act', 'cancelResumeIntercept'),
   // The new-code notice's button: a window on the current code opens and
   // takes this session over.
-  restartOnCurrentCode: () => ipcRenderer.send('front-act', 'restartOnCurrentCode'),
+  restartOnCurrentCode: (options) => ipcRenderer.send('front-act', 'restartOnCurrentCode', options),
   // Viewer selector's on-disk search: same start/cancel/progress shape.
   startViewerDiskSearch: (payload) => ipcRenderer.send('viewer-disk-search-start', payload),
   cancelViewerDiskSearch: (requestId) => ipcRenderer.send('viewer-disk-search-cancel', { requestId }),

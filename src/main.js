@@ -127,7 +127,7 @@ const { createForeground } = require('./win-foreground');
 const { StreamState } = require('./stream/stream-state');
 const { cleanAiTitle, aiTitleDedupeKey, isConversationTitle, aiCliLaunchCommand, codexThreadName } = require('./ai-title');
 const { detectCli, commandRunsCli } = require('./cli-detect');
-const { conversationProbe, resumeLaunch, sameConversation, codexThreadScript, readCodexThread } = require('./cli-conversation');
+const { conversationProbe, readClaudeUnderway, resumeLaunch, sameConversation, codexThreadScript, readCodexThread } = require('./cli-conversation');
 const { aiCliRendererEnv } = require('./cli-renderer-env');
 const { inheritableEnv } = require('./inheritable-env');
 const { isReviewPackagePath } = require('./review-package-path');
@@ -2431,7 +2431,7 @@ function bringForward({ over = null } = {}) {
 // panel comes to the front, and this window stays as it is; from a picker that is
 // in Chrome too, the panel goes there by itself (leaveFor). Hidden, idle and out
 // of date, it ends here instead, and the picker resumes it on the new code. With
-// its agent at work it comes back with the turn intact.
+// work under way it comes back as it is, and the notice says the rest.
 let cameInChromeAt = null;
 async function comeBack(message) {
   if (keptInChrome() && !message.over && await chromePanel.comeForward()) {
@@ -2441,7 +2441,8 @@ async function comeBack(message) {
     refreshActivityTimestamps();
     return;
   }
-  if (windowHidden && await outOfDate() && windowHidden && !agentBusy()) {
+  const going = underway(); // asked along with the code, which takes as long
+  if (windowHidden && await outOfDate() && !(await going) && windowHidden && !agentBusy()) {
     log('[auto-hide] session ' + sessionIndex + ' started before the code changed; '
       + 'closing so it resumes on the current code');
     app.quit();
@@ -2453,23 +2454,61 @@ async function comeBack(message) {
 // The new-code notice's restart, in one click: a window on the current code
 // opens, and once it is up it asks this one for the session ('handover'). Until
 // then this window stays as it is, so a launch that fails costs nothing. An
-// agent that is working keeps its window, as it does when picked back.
+// agent that is working keeps its window, as it does when picked back. One that is
+// idle with a command in the background is asked about, and `endCommand` is the
+// answer that the command may end.
 function agentBusy() {
   return computeIsWorking() || titleActivity.working === true;
 }
 
-function restartOnCurrentCode() {
-  const refuse = sessionIndex === null || !activeFileWritten ? 'This window has no session to resume.'
-    : agentBusy() ? 'The agent is working. Restart once it is idle.' : '';
-  if (refuse) { sendFront('restart-cancelled', refuse); return; }
+// What this session has under way that ends when its CLI does: 'work', 'command'
+// (the agent is idle, and a command it started runs on in the background) or null.
+// Whatever closes a session to resume it asks this first: the restart on new
+// code, a hidden session picked, and the live cap. The repair of a spinning
+// wsl.exe judges by the same record (src/wsl-spin-watch.js). A Claude Code is
+// looked for whatever was typed to start it, such as an alias.
+const UNDERWAY_TIMEOUT_MS = 5000; // below HANDOVER_CONFIRM_MS
+async function underway() {
+  if (agentBusy()) return 'work';
+  let stdout = null;
+  try {
+    stdout = await askUnderShell(conversationProbe('claude').script, UNDERWAY_TIMEOUT_MS);
+  } catch (err) {
+    log('[main] could not ask what the CLI has under way: ' + (err && err.message));
+  }
+  return agentBusy() ? 'work' : readClaudeUnderway(stdout);
+}
+
+let mayEndCommand = false;
+async function restartOnCurrentCode({ endCommand = false } = {}) {
+  if (sessionIndex === null || !activeFileWritten) {
+    sendFront('restart-cancelled', 'This window has no session to resume.');
+    return;
+  }
+  const going = await underway();
+  if (going === 'work') {
+    sendFront('restart-cancelled', 'The agent is working. Restart once it is idle.');
+    return;
+  }
+  if (going === 'command' && !endCommand) {
+    sendFront('restart-ends-command');
+    return;
+  }
+  mayEndCommand = endCommand;
   log('[restart] session ' + sessionIndex + ' restarts on the current code');
   launchNewInstance({ resumeSession: sessionIndex });
 }
 
-function handOverSession() {
-  if (agentBusy()) {
+async function handOverSession() {
+  const going = await underway();
+  if (going === 'work') {
     log('[restart] session ' + sessionIndex + ' keeps its window: its agent started working');
     sendFront('restart-cancelled', 'The agent started working, so this window stays. Restart once it is idle.');
+    return;
+  }
+  if (going === 'command' && !mayEndCommand) {
+    log('[restart] session ' + sessionIndex + ' keeps its window: a command runs in the background');
+    sendFront('restart-ends-command');
     return;
   }
   log('[restart] session ' + sessionIndex + ' closes; its new window resumes it');
@@ -2492,11 +2531,12 @@ function onTurnEnded() {
 // Past MAX_LIVE live sessions, the hidden ones whose timers restarted longest
 // ago close. Each hidden window checks for itself once a minute, so no window
 // closes another. The session is recorded as closed and resumes through its
-// CLI, like any closed session.
-function checkLiveCap() {
-  if (!windowHidden || sessionIndex === null || inChrome()) return;
-  const records = windowCap.listLiveRecords(app.getPath('userData'));
-  if (!windowCap.capVictims(records).includes(sessionIndex)) return;
+// CLI, like any closed session. One with work under way stays until that is
+// done, past the cap meanwhile.
+async function checkLiveCap() {
+  const isNext = () => windowHidden && sessionIndex !== null && !inChrome()
+    && windowCap.capVictims(windowCap.listLiveRecords(app.getPath('userData'))).includes(sessionIndex);
+  if (!isNext() || await underway() || !isNext()) return;
   log('[auto-hide] closing hidden session ' + sessionIndex + ': more than ' +
       windowCap.MAX_LIVE + ' sessions are live');
   closedBy = 'cap';
@@ -2585,6 +2625,8 @@ function checkGuiSessionAlive() {
   return true;
 }
 
+// Overridable so a test can see the cap close a session within seconds.
+const HEALTH_CHECK_MS = Number(process.env.AGENT_TERM_HEALTH_CHECK_MS) || 60_000;
 function startCapTimers() {
   if (!activityRefreshInterval) {
     activityRefreshInterval = setInterval(refreshActivityTimestamps, windowCap.ACTIVITY_REFRESH_MS);
@@ -2593,8 +2635,8 @@ function startCapTimers() {
     // Once a minute: ghost check (exit immediately), live cap.
     healthCheckInterval = setInterval(() => {
       checkGuiSessionAlive();
-      checkLiveCap();
-    }, 60 * 1000);
+      checkLiveCap().catch((err) => log('[auto-hide] live cap check failed: ' + (err && err.message)));
+    }, HEALTH_CHECK_MS);
   }
 }
 
@@ -5679,6 +5721,12 @@ function scheduleConversationProbe() {
 async function probeConversation() {
   const probe = conversationProbe(detectedCli);
   if (!probe) return null;
+  const stdout = await askUnderShell(probe.script, 10_000);
+  return stdout === null ? null : probe.read(stdout, (text) => crypto.createHash('md5').update(text).digest('hex'));
+}
+
+// What a script about the processes under this window's shell prints, or null.
+async function askUnderShell(script, timeout) {
   let pidExpr;
   if (process.platform === 'win32') {
     if (!wslPidFile) return null;
@@ -5687,9 +5735,8 @@ async function probeConversation() {
     if (!ptyProcess || !ptyProcess.pid) return null;
     pidExpr = String(ptyProcess.pid);
   }
-  const r = await posixSh(probe.script(pidExpr), { timeout: 10_000 });
-  if (r.code !== 0) return null;
-  return probe.read(r.stdout, (text) => crypto.createHash('md5').update(text).digest('hex'));
+  const r = await posixSh(script(pidExpr), { timeout });
+  return r.code === 0 ? r.stdout : null;
 }
 
 // A Codex session's thread, found by the name its title carries (Codex keeps

@@ -89,6 +89,7 @@ const cpuFor = (cores, ms) => Math.round(cores * ms * 1e4);
     assert.strictEqual(healPlan({ session: idle, quietMs: quiet, composing: false }), 'heal');
     assert.strictEqual(healPlan({ session: { ...idle, status: null }, quietMs: quiet, composing: false }), 'heal');
     assert.strictEqual(healPlan({ session: { ...idle, status: 'busy' }, quietMs: quiet, composing: false }), 'wait');
+    assert.strictEqual(healPlan({ session: { ...idle, status: 'shell' }, quietMs: quiet, composing: false }), 'wait'); // a command in the background
     assert.strictEqual(healPlan({ session: idle, quietMs: quiet, composing: true }), 'wait');
     assert.strictEqual(healPlan({ session: idle, quietMs: quiet - 1, composing: false }), 'wait');
   });

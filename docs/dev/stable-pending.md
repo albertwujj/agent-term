@@ -19,6 +19,11 @@ How the agents there work through this list and report is in [mac-windows-collab
   2. In Chrome, with two windows and two sessions: the panel open in the first with one session, then opened in the second. It closes in the first, the second has the terminal, and Claude Code does not print its screen again. Give back, and the terminal is in its AgentTerm window.
   3. A page with a half-written text in the window without the panel, and a link to it clicked in AgentTerm: its tab moves beside the terminal with the text in it, that Chrome window comes to the front, and the page is not open twice.
 
+- A command that Claude Code left running in the background is not stopped without a word (`underway` in `src/main.js`, [auto-hide.md](auto-hide.md#work-under-way)). By the agent:
+
+  1. `npm test`, and from `test/e2e/` `restart-on-current-code.mjs`, `unhide-older-code.mjs` and `live-cap-underway.mjs`.
+  2. On Windows, a window with Claude Code that started `sleep 600` in the background and is idle. With a commit to `src` made since the window started, in a clone of the agent's own, **Restart on the new code** says that a restart stops the command and asks once more, and the command goes on until that is pressed. Another such session, its window closed and then picked: its window comes back as it was, with the command running.
+
 ## stable/mac
 
 No entries.
