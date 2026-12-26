@@ -57,7 +57,6 @@ console.log('See src/engine.js:2 there');
 console.log('Lost no-such-note.md there');
 console.log('nothing to press');
 process.stdin.setRawMode(true);
-process.stdin.on('data', (data) => { if (/^z+$/.test(data)) process.stdout.write(data); });
 process.stdin.on('data', (data) => { // an address marked as Claude Code does, to the end of its row, and a file's name
   if (String(data) !== 'm') return;
   const address = 'https://example.com/c/'.padEnd(process.stdout.columns - 2, '1');
@@ -164,65 +163,12 @@ try {
   assert.equal(await forward(), 1, 'the window comes forward for it');
   assert.equal(await panel.evaluate(() => document.body.classList.contains('sheet')), false, 'the terminal stays in the panel');
   assert.equal(await page.locator('.at-panel-cover').count(), 1);
-  // Beside the document the terminal has the panel's columns, and shows them all.
-  const beside = () => page.evaluate(() => {
-    const [screen, side] = ['#terminal .xterm-screen', '.at-terminal-dock-rows'].map((one) => document.querySelector(one).getBoundingClientRect());
-    return screen.right <= side.right + 1 && screen.right <= innerWidth;
-  });
-  const WHOLE_FROM = 1180; // a window this wide has room for it all
-  const roomy = await page.evaluate((least) => innerWidth >= least, WHOLE_FROM);
-  if (roomy) await until('the whole width of the terminal beside it', beside);
+  // Beside the document too, the window says where its terminal is.
+  await page.waitForSelector('.at-terminal-side.right .at-panel-words button', { timeout: 8000 });
   if (shots) {
     await sleep(600);
     await page.screenshot({ path: path.join(shots, 'text-window.png') });
   }
-
-  // On a small screen too, for as long as a terminal of the window's own width
-  // would be: first without the scrollbar, then without the ends of the rows.
-  const full = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize());
-  const resize = (width, height) => app.evaluate(({ BrowserWindow }, to) => BrowserWindow.getAllWindows()[0].setContentSize(...to), [width, height]);
-  const widths = [];
-  for (let width = WHOLE_FROM; width >= 940; width -= 15) {
-    await resize(width, 638);
-    await sleep(420);
-    widths.push(await page.evaluate(() => {
-      const box = (one) => { const el = document.querySelector(one); return el && el.getBoundingClientRect(); };
-      const [side, screen] = [box('.at-terminal-side.right:not(.under) .at-terminal-body'), box('#terminal.at-docked .xterm-screen')];
-      if (!side || !screen) return { width: innerWidth, shown: 0 };
-      const cell = parseFloat(document.querySelector('.at-terminal-side.right .at-terminal-text').style.getPropertyValue('--at-cell-w'));
-      const has = Math.round(screen.width / cell);
-      return { width: innerWidth, shown: Math.min(has, Math.floor((side.right - screen.left) / cell + 0.01)), cols: has };
-    }));
-  }
-  const cols = await panel.evaluate(() => window.agentTermPanel.terminal.cols);
-  const places = widths.map(({ width, shown }) => `${width}:${shown}`).join(' ');
-  const without = widths.findIndex(({ shown }) => !shown);
-  const beforeThat = widths.slice(0, without < 0 ? widths.length : without);
-  assert.ok(beforeThat.length && beforeThat.every((one) => one.cols === cols), `the panel's columns throughout: ${places}`);
-  if (beforeThat[0].width >= WHOLE_FROM) assert.equal(beforeThat[0].shown, cols, places); // a small screen gives less
-  assert.ok(beforeThat.some(({ shown }) => shown < cols && shown >= 36), `the part that fits: ${places}`);
-  assert.ok(widths.slice(beforeThat.length).every(({ shown }) => !shown), places);
-  // Typed at in an end that is cut off, the cursor is kept in sight.
-  await resize(widths[beforeThat.length - 1].width, 638);
-  await sleep(420);
-  const cursor = () => page.evaluate(() => {
-    const body = document.querySelector('.at-terminal-side.right .at-terminal-body');
-    const right = document.querySelector('.xterm-helper-textarea').getBoundingClientRect().right;
-    return { moved: body.scrollLeft, out: Math.max(0, Math.round(right - body.getBoundingClientRect().right)) };
-  });
-  await page.evaluate(() => document.querySelector('.xterm-helper-textarea').focus());
-  await page.keyboard.type('z'.repeat(cols - 2));
-  await until('the text moved for the cursor', async () => { const now = await cursor(); return now.moved && !now.out; });
-  await page.evaluate(() => document.activeElement.blur());
-  assert.equal((await cursor()).moved, 0, 'and back');
-  fs.writeFileSync(heardFile, '');
-  if (shots) {
-    await resize(1050, 638);
-    await sleep(700);
-    await page.screenshot({ path: path.join(shots, 'text-small.png') });
-  }
-  await resize(...full);
-  if (roomy) await until('the whole width again', beside);
 
   // ---- a line of code: after the wait, and not for the first of two ----
 

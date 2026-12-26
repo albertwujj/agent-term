@@ -137,19 +137,6 @@ async function run() {
     check('down to the same least share of its measure', of(plan(999)) === `1:${MIN_COLS}:388` && at(plan(999)) === Math.ceil(702 * PAGE_LEAST), at(plan(999)));
     check('and one with no room for both has none', plan(998) === null && plan(960) === null && plan(600) === null);
     check('a larger text size counts the same screen in fewer columns', of(plan(1600, 12)) === `2:${MIN_COLS}:473` && at(plan(1600, 12)) === 654, of(plan(1600, 12)));
-    const kept = planSides({ width: 1288, page: 702, cellWidth: 7.8, chrome: CHROME, fewest: 45 });
-    check('a grid that keeps its columns has them all beside the page', kept.cols >= 45 && planSides({ width: 1288, page: 702, cellWidth: 7.8, chrome: CHROME }).cols < 45, kept);
-    // 44 of 9.14 with a classic scrollbar's strips, on 1920 pixels at 175%.
-    const small = (fewest, width = 1098) => planSides({ width, page: 754, cellWidth: 9.14, chrome: 45, strip: 22, fewest });
-    const rowsRoom = (p) => p.side - (45 - 22);
-    check('a small screen has them beside the page too, whole without the scrollbar', small(44) && small(44).sides === 1
-      && rowsRoom(small(44)) >= 44 * 9.14 && small(44).page >= Math.ceil(754 * PAGE_LEAST), small(44));
-    check('and the ends of the rows cut off where even that is too wide, the page at its least', small(54).cols === 54
-      && small(54).page === Math.ceil(754 * PAGE_LEAST) && rowsRoom(small(54)) > MIN_COLS * 9.14, small(54));
-    check('but only where a terminal of its own would be beside it', small(54, 1030) === null && small(MIN_COLS, 1030) === null && small(MIN_COLS, 1031) !== null,
-      [small(54, 1030), small(MIN_COLS, 1030), small(MIN_COLS, 1031)]);
-    const wide = planSides({ width: 3000, page: 702, cellWidth: 7.8, chrome: CHROME, fewest: MAX_COLS + 9 });
-    check('more of them than a side has by itself', wide.cols === MAX_COLS + 9, wide);
     check('nothing to measure, nothing planned', plan(0) === null && planSides({ width: 1600, page: 702, cellWidth: 0 }) === null);
   }
 
@@ -343,6 +330,51 @@ async function run() {
     check('the next view is planned from its own column', widths(next) === '921px,921px', widths(next));
     dock.undock();
     dock.release();
+  }
+
+  // --- a terminal in use somewhere else (the Chrome panel has it) ---
+  {
+    const terminal = fakeTerminal();
+    let isAway = false;
+    let made = 0;
+    const says = () => { made += 1; return Object.assign(document.createElement('div'), { className: 'says' }); };
+    const dock = createTerminalDock({ terminal, container, fit: () => { terminal.cols = 154; }, covered: () => false, measure: () => CELL, away: () => (isAway ? says : null) });
+    const covers = (view) => sidesIn(view).map((el) => { const one = el.querySelector('.at-terminal-away'); return one ? (one.querySelector('.says') ? 'says' : 'blank') : 'none'; }).join();
+    const view = viewOf(2560);
+    dock.hold();
+    dock.dock(view.slot, { column: view.column });
+    check('a terminal that is here is in sight', covers(view) === 'none,none', covers(view));
+    const were = widths(view);
+    isAway = true;
+    dock.cover();
+    check('gone from beside a document, both sides are covered and one says so', covers(view).split(',').sort().join() === 'blank,says'
+      && sideOf(view, 'right').querySelector('.says') !== null, covers(view));
+    check('and the document stays where it is', widths(view) === were, widths(view));
+    dock.cover();
+    dock.rearrange();
+    check('said once', made === 1 && view.slot.querySelectorAll('.at-terminal-away').length === 2, made);
+    const cover = sideOf(view, 'right').querySelector('.at-terminal-away');
+    const focuses = terminal.focuses;
+    cover.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true }));
+    cover.dispatchEvent(new dom.window.MouseEvent('mouseup', { bubbles: true }));
+    check('a press there gives the terminal no keyboard', terminal.focuses === focuses);
+    isAway = false;
+    dock.cover();
+    check('back, it is in sight', covers(view) === 'none,none', covers(view));
+    dock.undock();
+    dock.release();
+    // A document opened while it is away: the grid it has is the panel's.
+    isAway = true;
+    terminal.cols = 45;
+    dock.hold();
+    const next = viewOf(2560);
+    dock.reserve(next.slot, { column: next.column });
+    check('covered from the start in a view that comes later', covers(next).split(',').sort().join() === 'blank,says', covers(next));
+    isAway = false;
+    dock.cover();
+    dock.undock();
+    dock.release();
+    check('and home again it is fitted, not given the panel\'s width back', terminal.cols === 154, terminal.cols);
   }
 
   // --- a view left for one that is not ready yet (a review, rendered before it is shown) ---

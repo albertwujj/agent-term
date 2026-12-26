@@ -285,6 +285,12 @@ function ensureStyles() {
        down from its top, until 2026-12-07; the rows it took the ink from
        were as likely as any to be the ones wanted.) What says there is
        more over it is the count in its strip. */
+    /* The terminal is in use somewhere else: the side is the frame's ground,
+       and what says so is on it, as easy to read as the page. */
+    .at-terminal-away {
+      position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center;
+      background: var(--at-side-strip);
+    }
     /* Until the terminal is in it, a side is its surface and nothing on it:
        its width is the view's to give, and is known when the view is still. */
     .at-terminal-side:not(.ready) .at-terminal-body > *,
@@ -353,15 +359,12 @@ function ensureStyles() {
 // with nothing left over, the column narrowed for the terminal's least,
 // down to PAGE_LEAST again; with less than that, null, and the terminal
 // goes under the column (planUnder). side: a side's width, to the pixel its
-// columns need; page: what that leaves the column. fewest: a side's least, in
-// columns, where the grid has more that it keeps. Those have the right side
-// wherever MIN_COLS would, and what does not fit of them is cut off: first the
-// scrollbar with its gap (strip), then the ends of the rows.
-function planSides({ width, page, cellWidth, chrome = 0, fewest = MIN_COLS, strip = 0 }) {
+// columns need; page: what that leaves the column.
+function planSides({ width, page, cellWidth, chrome = 0 }) {
   if (!(width > 0) || !(cellWidth > 0)) return null;
-  const colsIn = (room) => Math.min(Math.max(MAX_COLS, fewest), Math.floor((room - chrome) / cellWidth));
+  const colsIn = (room) => Math.min(MAX_COLS, Math.floor((room - chrome) / cellWidth));
   const sideOf = (cols) => Math.ceil(cols * cellWidth) + chrome;
-  const least = sideOf(fewest);
+  const least = sideOf(MIN_COLS);
   const narrowest = Math.ceil(page * PAGE_LEAST);
   const between = Math.min(page, width - 2 * least);
   if (between >= narrowest) {
@@ -369,13 +372,9 @@ function planSides({ width, page, cellWidth, chrome = 0, fewest = MIN_COLS, stri
     return { sides: 2, cols: both, side: sideOf(both), page: width - 2 * sideOf(both), empty: 0 };
   }
   const room = width - narrowest;
-  if (room < least) {
-    if (fewest <= MIN_COLS || room < sideOf(MIN_COLS)) return null;
-    const side = Math.min(room, least - strip);
-    return { sides: 1, cols: fewest, side, page: width - side, empty: 0 };
-  }
+  if (room < least) return null;
   const empty = Math.max(0, width - least - page);
-  return { sides: 1, cols: fewest, side: least, page: width - least - empty, empty };
+  return { sides: 1, cols: MIN_COLS, side: least, page: width - least - empty, empty };
 }
 
 // The terminal's place under a table, or under the column where there is
@@ -417,10 +416,11 @@ const linesAbove = (count) => (count > 0
 // (main.js, createWindow), and does not take the screen.
 // marks: what a search has found in the buffer, as a Map from a buffer row
 // to its runs of cells (terminal-rows.js), or null; asked for at each
-// painting. onDock: the terminal has gone into a view. keptCols: how many
-// columns the grid has while they are not a view's to change (the Chrome panel
-// has the terminal), or 0.
-function createTerminalDock({ terminal, container, fit, covered, measure, fillsWindow = false, marks, toEnd, onDock, onUndock, keptCols = () => 0 } = {}) {
+// painting. onDock: the terminal has gone into a view. away: null, or, while
+// the terminal is in use somewhere else (a Chrome panel has it) and its grid is
+// not a view's to change, what makes the element that says so: the sides are
+// covered then, and the right one has that element.
+function createTerminalDock({ terminal, container, fit, covered, measure, fillsWindow = false, marks, toEnd, onDock, onUndock, away = () => null } = {}) {
   let held = null; // the grid a view found: { cols, rows }
   let free = false; // no view needs the hold any more
   let slot = null; // the view's element the sides are put in
@@ -475,7 +475,7 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
       const table = planUnder(room);
       return table && { ...table, table: true };
     }
-    return planSides({ ...room, page: pageRoom(), fewest: Math.max(MIN_COLS, keptCols()), strip: strip() }) || planUnder({ ...room, share: UNDER_COLUMN });
+    return planSides({ ...room, page: pageRoom() }) || planUnder({ ...room, share: UNDER_COLUMN });
   };
 
   // The terminal's box at home, in whole pixels.
@@ -486,8 +486,8 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     free = false;
     clearTimeout(awaitTimer);
     awaited = 0;
-    // A grid that is kept for another is not the one of this box, to go back to.
-    if (!held) held = { cols: terminal.cols, rows: terminal.rows, box: keptCols() ? null : boxAtHome() };
+    // The grid of a terminal that is away is not the one of this box, to go back to.
+    if (!held) held = { cols: terminal.cols, rows: terminal.rows, box: away() ? null : boxAtHome() };
   }
 
   // The view that has the terminal is about to be left for another that is
@@ -657,7 +657,6 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
       side.latest = latest;
       side.rows = body.appendChild(document.createElement('div'));
       side.rows.className = 'at-terminal-dock-rows';
-      body.addEventListener('scroll', keepCursorIn);
     }
     return side;
   }
@@ -688,6 +687,7 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
       if (cell) side.el.style.setProperty('--at-cell-h', `${cell.height}px`);
       if (side.el.parentNode !== slot) slot.appendChild(side.el);
     }
+    cover();
     if (host) {
       // Under a table or the column: the terminal's share of the view.
       const set = plan.under
@@ -702,6 +702,21 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
         if (name in set) host.style.setProperty(name, set[name]);
         else if (name !== '--at-terminal-top' || !plan.under) host.style.removeProperty(name);
       }
+    }
+  }
+
+  // The sides of a terminal that is away are covered whole, the line under the
+  // left's sheet too. A press or the wheel there is nothing to the terminal.
+  function cover() {
+    if (!sides) return;
+    const says = away();
+    for (const side of [sides.left, sides.right]) {
+      if (!side || !!side.cover === !!says) continue;
+      if (!says) { side.cover.remove(); side.cover = null; continue; }
+      side.cover = side.el.appendChild(document.createElement('div'));
+      side.cover.className = 'at-terminal-away';
+      if (side === sides.right) side.cover.appendChild(says());
+      for (const event of ['mousedown', 'mouseup', 'wheel']) side.cover.addEventListener(event, (e) => e.stopPropagation(), { passive: true });
     }
   }
 
@@ -792,20 +807,6 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     if (sides.right.latest.hidden === back) sides.right.latest.hidden = !back;
     // Nothing has scrolled out as far as the left yet.
     if (sides.left) sides.left.el.classList.toggle('empty', first + rowsLeft <= 0);
-    keepCursorIn();
-  }
-
-  // Rows with their ends cut off (planSides) move to the left while the cursor
-  // is typed at in an end, and back after. The browser does the first of these
-  // by itself, a key late, and not the second: so this has the last word.
-  function keepCursorIn() {
-    if (!docked || !cell) return;
-    const { body } = sides.right;
-    const { cursorX, viewportY, baseY } = terminal.buffer.active;
-    const typed = viewportY === baseY && container.contains(document.activeElement);
-    const room = body.clientWidth - PAD_LEFT - PAD_RIGHT;
-    const left = typed && room > 0 ? Math.max(0, Math.ceil((Math.min(cursorX, terminal.cols - 1) + 1) * cell.width - room)) : 0;
-    if (body.scrollLeft !== left) body.scrollLeft = left;
   }
 
   // top: the buffer row at the top of the terminal's window. The rows above
@@ -939,7 +940,6 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     if (!sides) return;
     const focused = docked && container.contains(document.activeElement);
     for (const side of [sides.left, sides.right]) if (side) side.el.classList.toggle('focused', focused);
-    keepCursorIn();
     markAwake();
   };
   // Awake: the keyboard is the terminal's, the pointer is over a side, or
@@ -1181,8 +1181,9 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     reserve,
     dock,
     undock,
-    // keptCols has another answer.
     rearrange,
+    // away has another answer.
+    cover,
     isHeld: () => { settle(); return !!held; },
     isDocked: () => docked,
     // A key or a press here is the terminal's, whatever view is around it.

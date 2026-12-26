@@ -144,6 +144,25 @@ const BAR_CSS = `
   cursor: default;
 }
 .at-chrome-held { cursor: pointer; }
+.at-chrome-away {
+  flex: 0 0 auto;
+  display: inline-flex; align-items: center; gap: 10px;
+  margin: 0 6px 0 10px;
+  font: 13px system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: #9aa0a6;
+  white-space: nowrap;
+  -webkit-app-region: no-drag;
+}
+.at-chrome-away button {
+  font: inherit;
+  color: #e8eaed;
+  background: #26282c;
+  border: 1px solid #3c4043;
+  border-radius: 5px;
+  padding: 3px 11px;
+  cursor: pointer;
+}
+.at-chrome-away button:hover { background: #303338; }
 .at-chrome-jobs-count { font-size: 13px; line-height: 16px; }
 .at-chrome-jobs-pop {
   position: fixed;
@@ -372,7 +391,14 @@ function renderLockMarkup(lock) {
     + `<svg viewBox="0 0 16 16" aria-hidden="true">${LOCK_GLYPHS[lock.state]}</svg></span>`;
 }
 
+// The terminal is in the Chrome panel, and a view covers the place in the window
+// that says so (src/panel/cover.js).
+function renderAwayMarkup(away) {
+  return away ? '<span class="at-chrome-away">This terminal is in Chrome<button type="button">Take back</button></span>' : '';
+}
+
 let mountedRoot = null;
+let isAway = false;
 let stylesInjected = false;
 let lastState = null;
 
@@ -390,7 +416,7 @@ function escapeHtml(s) {
   }[ch]));
 }
 
-function ensureMounted({ onContextMenu, onSessionsClick, onSendHeldReports } = {}) {
+function ensureMounted({ onContextMenu, onSessionsClick, onSendHeldReports, onTakeBack } = {}) {
   if (mountedRoot) return mountedRoot;
   sendHeldReports = onSendHeldReports;
   injectStyles();
@@ -400,8 +426,8 @@ function ensureMounted({ onContextMenu, onSessionsClick, onSendHeldReports } = {
   document.body.appendChild(el);
   el.style.webkitAppRegion = 'drag';
   el.addEventListener('mousedown', (ev) => {
-    // A press on the held-reports icon leaves focus where it was.
-    if (ev.target && ev.target.closest && ev.target.closest('.at-chrome-held')) ev.preventDefault();
+    // A press on the held-reports icon or Take back leaves focus where it was.
+    if (ev.target && ev.target.closest && ev.target.closest('.at-chrome-held, .at-chrome-away')) ev.preventDefault();
     if (ev.button !== 2) return;
     ev.preventDefault();
     ev.stopPropagation();
@@ -423,6 +449,11 @@ function ensureMounted({ onContextMenu, onSessionsClick, onSendHeldReports } = {
     if (closest('.at-chrome-held')) {
       ev.stopPropagation();
       toggleHeldPopover();
+      return;
+    }
+    if (closest('.at-chrome-away button') && typeof onTakeBack === 'function') {
+      ev.stopPropagation();
+      onTakeBack();
       return;
     }
     if (closest('.at-chrome-sessions') && typeof onSessionsClick === 'function') {
@@ -463,6 +494,7 @@ function renderBarMarkup(state) {
   return `
     <span class="at-chrome-text${dim ? ' dim' : ''}${sessions ? ' at-chrome-sessions' : ''}">${escapeHtml(text)}</span>
     <span class="at-chrome-grip"></span>
+    ${renderAwayMarkup(s.away)}
     ${renderJobsMarkup(s.jobs)}
     ${renderHeldMarkup(s.heldReports)}
     ${renderLockMarkup(s.lock)}
@@ -501,7 +533,17 @@ function update(payload) {
     document.documentElement.style.removeProperty('--at-hue');
   }
 
-  mountedRoot.innerHTML = renderBarMarkup(lastState);
+  draw();
+}
+
+function draw() {
+  if (mountedRoot) mountedRoot.innerHTML = renderBarMarkup({ ...lastState, away: isAway });
+}
+
+function setAway(on) {
+  if (isAway === !!on) return;
+  isAway = !!on;
+  draw();
 }
 
 function mount(opts) {
@@ -521,4 +563,5 @@ module.exports = {
   hueColor,
   mount,
   update,
+  setAway,
 };

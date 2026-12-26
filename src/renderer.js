@@ -81,6 +81,7 @@ chromeBar.mount({
   // Before a CLI: the start line brings the picker back (main gates it).
   onSessionsClick: () => { try { window.pty.reopenPicker(); } catch {} },
   onSendHeldReports: () => { try { window.pty.sendHeldJobReports(); } catch {} },
+  onTakeBack: () => window.pty.panelTakeBack(),
 });
 
 // Streaming indicator (status dot + toasts on transitions).
@@ -1192,7 +1193,7 @@ const terminalDock = createTerminalDock({
   covered: () => !!document.querySelector('.vb-shell.open.vb-full'),
   fillsWindow: !!window.pty.viewsFillWindow,
   marks: (first, last) => dockMarksByRow(first, last),
-  keptCols: () => (panelHold.isTaken() ? terminal.cols : 0),
+  away: () => (panelHold.isTaken() ? panelCover.words : null),
   // The middle button over a side, as over the terminal.
   toEnd: () => terminalToEnd(),
   // A pill armed on a selection is put where its rows were; they are
@@ -1263,7 +1264,11 @@ function fitTerminal() {
 
 // The terminal in the Chrome panel (src/panel/page.js): its grid is the
 // panel's until it comes back.
-const panelCover = createPanelCover({ takeBack: () => window.pty.panelTakeBack() });
+const panelCover = createPanelCover({
+  takeBack: () => window.pty.panelTakeBack(),
+  top: getVisibleTerminalTop,
+  hidden: (on) => chromeBar.setAway(on),
+});
 const panelHold = createPanelHold({
   front,
   terminal,
@@ -1274,15 +1279,19 @@ const panelHold = createPanelHold({
   },
   accept: (list) => comments.accept(list),
   onChange: (taken) => {
+    const seen = panelCover.look();
     panelCover.show(taken);
+    terminalDock.cover();
+    panelCover.look();
     if (taken) dropSetupNotice('panel');
-    if (!taken) { try { terminal.focus(); } catch {} }
+    // Under a view that covers it the terminal is back out of sight, and the
+    // keyboard stays with the view.
+    if (seen) { try { terminal.focus(); } catch {} }
   },
   refit: () => { fitTerminal(); terminalDock.rearrange(); },
   box: () => `${container.clientWidth}x${container.clientHeight}`,
   again: () => window.pty.panelAgain(),
 });
-terminal.onResize(() => { if (panelHold.isTaken()) terminalDock.rearrange(); });
 window.pty.onPanelTake((take) => panelHold.take(take));
 window.pty.onPanelReturned((back) => panelHold.returned(back));
 window.pty.onPanelOffer((notice) => showSetupNotice(notice, 'panel', () => window.pty.panelOfferClosed()));
