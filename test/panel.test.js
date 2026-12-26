@@ -605,6 +605,46 @@ test('a change of width that is not the panel\'s leaves no old copy either', asy
   assert.equal(up.now, up.was);
 });
 
+// Claude Code cuts a tool's command and output to a few rows of each width, and
+// says how many lines it left out. It may print them again with what follows them.
+test('an answer below tool output that is cut for each width is there once', async () => {
+  const cut = (text, cols, most) => {
+    const rows = text.match(new RegExp(`.{1,${cols - 5}}`, 'g'));
+    return rows.length > most ? [...rows.slice(0, most - 1), `${rows[most - 1].slice(0, -2)}…`] : rows;
+  };
+  const tool = (command, lines, cols) => {
+    const out = lines.flatMap((line) => cut(line, cols, 99));
+    return [...cut(`⏺ Bash(${command})`, cols, 2), ...out.slice(0, 3).map((row, i) => `${i ? '    ' : '  ⎿ '}${row}`), `     … +${out.length - 3} lines (ctrl+o to expand)`, ''];
+  };
+  const early = Array.from({ length: 30 }, (_, i) => `Earlier line ${i + 1}`);
+  const items = Array.from({ length: 45 }, (_, i) => `  ${i + 1}. item ${i + 1}, a remark`);
+  const screenOf = (cols) => [
+    '❯ Make the first paragraph of docs/plan.md shorter.', '',
+    ...tool('git log --stat -3 -- docs/plan.md docs/setup.md docs/dev/development.md && git status --short', Array.from({ length: 18 }, (_, i) => `commit ${i} with a subject that is long enough to be wrapped by a terminal that is narrow`), cols),
+    ...tool('sed -n 1,40p docs/plan.md', Array.from({ length: 9 }, (_, i) => `the line ${i} of the plan has some words in it, more than a narrow one has room for`), cols),
+    '⏺ It is shorter now.', '', '❯ Write a list of 45 lines.', '', ...items, '',
+    '─'.repeat(cols), '❯', '─'.repeat(cols), '  plan mode on',
+  ];
+  for (const [wide, narrow] of [[150, 60], [110, 45], [60, 150]]) {
+    const rows = 50;
+    const terminal = new Terminal({ cols: wide, rows, scrollback: 1000, allowProposedApi: true });
+    const regrid = createRegrid({ terminal });
+    const print = (data) => new Promise((resolve) => terminal.write(data, () => { regrid.heard(); resolve(); }));
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    await print([...early, ...screenOf(wide)].join('\r\n'));
+    for (const cols of [narrow, wide, narrow]) {
+      terminal.resize(cols, rows);
+      await wait(20);
+      await print(`\x1b[H${'\x1b[2K\x1b[1B'.repeat(rows)}\x1b[H${screenOf(cols).join('\r\n')}`);
+      await wait(200);
+      const said = Array.from({ length: terminal.buffer.active.length }, (_, y) => terminal.buffer.active.getLine(y).translateToString(true));
+      const often = (text) => said.filter((row) => row === text).length;
+      assert.deepEqual([...early, ...items].filter((text) => often(text) !== 1), [], `${wide} to ${cols}`);
+      assert.equal(said.filter((row) => row.includes('ctrl+o to expand')).length, 2, `the tools' output is there once at ${cols}`);
+    }
+  }
+});
+
 test('the helper is started from any folder name, and for this extension only', () => {
   assert.match(launcher({ platform: 'darwin', electron: "/A b/it's", script: '/s' }), /exec '\/A b\/it'\\''s' '\/s'\n$/);
   const { key } = require('../src/chrome-panel/manifest.json');

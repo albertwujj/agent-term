@@ -30,7 +30,19 @@ test('what Windows printed for a narrower and a wider terminal goes over the sam
   assert.deepEqual(numbers, Array.from({ length: 40 }, (_, i) => 101 + i));
 });
 
-// ConPTY, as the recording shows it: a screen of lines with no scrollback, the
+// Recorded there too: 200 numbers in a shell with a prompt of 60 characters, which
+// a narrower terminal wraps.
+test('a prompt that wraps at the new width takes no line with it', async () => {
+  const terminal = make(186, 47, 1000);
+  keepConptyScreen(terminal);
+  for (const { type, to, data } of require('./fixtures/conpty-prompt.json')) {
+    if (type === 'resize') terminal.resize(...to); else await write(terminal, data);
+  }
+  const numbers = linesOf(terminal).filter((line) => /^\d+$/.test(line)).map(Number);
+  assert.deepEqual(numbers, Array.from({ length: 200 }, (_, i) => i + 1));
+});
+
+// ConPTY, as the recordings show it: a screen of lines with no scrollback, the
 // cursor at the end of the last. A line whose first rows went off the top is
 // what is left of it. At a resize it prints all of them again.
 function conptyFor(cols, rows) {
@@ -65,13 +77,18 @@ function conptyFor(cols, rows) {
       lines.push(...more);
       settle();
     },
-    clearLine() { lines[lines.length - 1] = ''; },
+    // As a shell prints its prompt again: from its first row on.
+    clearLine() {
+      const up = rowsOf(lines[lines.length - 1]).length - 1;
+      lines[lines.length - 1] = '';
+      return `\r${up ? `\x1b[${up}A` : ''}\x1b[J`;
+    },
     resize(toCols, toRows) {
       [cols, rows] = [toCols, toRows];
       const all = settle();
       const used = all.reduce((sum, line) => sum + line.length, 0);
       const blank = '\r\n\x1b[K'.repeat(rows - used);
-      const last = lines[lines.length - 1];
+      const last = all[all.length - 1].at(-1);
       return `\x1b[?25l\x1b[H${lines.join('\x1b[K\r\n')}\x1b[K${blank}\x1b[${used};${last.length + 1}H\x1b[?25h`;
     },
   };
@@ -103,13 +120,12 @@ for (const [name, lineOf] of [
       for (let step = 0; step < 12; step += 1) {
         const more = Array.from({ length: pick(0, 30) }, (_, i) => lineOf(said.length + i, pick));
         said.push(...more);
-        await print([...more, '$ '].join('\r\n'));
+        await print([...more, `${'~'.repeat(pick(0, 1) * pick(20, 200))}$ `].join('\r\n'));
         const to = size();
         terminal.resize(...to);
         await write(terminal, conpty.resize(...to));
         assert.equal(terminal.buffer.active.length, terminal.buffer.active.baseY + terminal.rows);
-        conpty.clearLine();
-        await write(terminal, '\r\x1b[K');
+        await write(terminal, conpty.clearLine());
       }
       const text = linesOf(terminal).join('').replace(/\s/g, '');
       const all = said.join('').replace(/\s/g, '');

@@ -25,7 +25,19 @@ function markTop(buffer) {
   while (row > 0 && lines.get(row).isWrapped) row -= 1;
   let cells = 0;
   for (let y = row; y < ybase; y += 1) cells += width(lines.get(y), cols, lines.get(y + 1));
-  return { mark: buffer.addMarker(row), cells, atEnd: buffer.ydisp === ybase };
+  return { mark: buffer.addMarker(row), cells, cursor: cursorLine(buffer), atEnd: buffer.ydisp === ybase };
+}
+
+// The line the cursor is on, a shell's prompt: how many rows it has, and how many
+// cells up to its end or the cursor.
+function cursorLine({ lines, ybase, y, x }) {
+  const cols = lines.get(ybase + y).length;
+  let from = ybase + y;
+  while (from > 0 && lines.get(from).isWrapped) from -= 1;
+  let to = ybase + y;
+  while (goesOn(lines, to)) to += 1;
+  const before = (to - from) * cols;
+  return { rows: to - from + 1, cells: before + Math.max(lines.get(to).getTrimmedLength(), to === ybase + y ? Math.min(x, cols) : 0) };
 }
 
 // The row that place is on now. Where it is inside a row, the line is parted
@@ -84,7 +96,11 @@ function placeTop(buffer, cols, rows, top) {
   let cursor = buffer.ybase + buffer.y;
   let last = lines.length - 1;
   while (last > cursor && !lines.get(last).getTrimmedLength()) last -= 1;
-  let base = Math.max(first, last - rows + 1);
+  // xterm leaves the cursor's line on the rows it had, for the program to print
+  // again. ConPTY lays it out for the new width, and goes by the rows that takes.
+  const { rows: had, cells } = top.cursor;
+  const more = Math.max(1, Math.ceil(cells / cols)) - had;
+  let base = Math.max(first, last + more - rows + 1);
   while (lines.length > base + rows) lines.pop();
   while (lines.length < base + rows) {
     if (lines.isFull) { base -= 1; cursor -= 1; } // the scrollback's first row goes

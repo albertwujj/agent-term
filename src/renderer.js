@@ -23,6 +23,7 @@ const {
 const { createPausePill, createTerminalComments } = require('./terminal-comments');
 const { createSessionFront } = require('./session-front');
 const { keepConptyScreen } = require('./conpty-screen');
+const { keepRowsBelowCursor } = require('./rows-below-cursor');
 const { createViewerSelector } = require('./viewer-selector');
 const { isBandFilePath } = require('./band-viewable');
 const { FILE_EXTENSION_NAMES } = require('./file-extensions');
@@ -1137,6 +1138,7 @@ terminal.loadAddon(fitAddon);
 
 const container = document.getElementById('terminal');
 terminal.open(container);
+keepRowsBelowCursor(terminal);
 if (window.pty.platform === 'win32') keepConptyScreen(terminal, () => !currentCli);
 const screenElement = document.querySelector('.xterm-screen');
 
