@@ -13,6 +13,12 @@ How the agents there work through this list and report is in [mac-windows-collab
   1. `npm test`, and from `test/e2e/` `width-copies.mjs`, `column-widths.mjs` and `chrome-panel.mjs`.
   2. On Windows, with Claude Code and several turns that ran commands, of which some print rows wider than the terminal, a document opened and closed ten times, some of them while tool output is at the top of the screen, in a wide window and in one of about 120 columns. In the whole scrollback each message of the user's and each answer is there once. If one is not, the report has the recording.
 
+- The Chrome panel is in one Chrome window at a time, and a link brings the tab that has its page over from another window (`src/chrome-panel/one-panel.js`, `openLink` in `panel.js`). By the agent, the extension loaded again first if the panel asks for it:
+
+  1. `npm test`, and from `test/e2e/` `chrome-panel-one.mjs` and `chrome-panel-follow.mjs`.
+  2. In Chrome, with two windows and two sessions: the panel open in the first with one session, then opened in the second. It closes in the first, the second has the terminal, and Claude Code does not print its screen again. Give back, and the terminal is in its AgentTerm window.
+  3. A page with a half-written text in the window without the panel, and a link to it clicked in AgentTerm: its tab moves beside the terminal with the text in it, that Chrome window comes to the front, and the page is not open twice.
+
 ## stable/mac
 
 No entries.

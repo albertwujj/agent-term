@@ -21,8 +21,9 @@
 // again on the way back, and the panel gets a new copy then.
 //
 // A link clicked in the window goes to the panel that had its terminal last, or
-// else to the one whose Chrome window was used last (`near`): it opens the page
-// beside itself and takes the terminal. So every open panel stays connected.
+// else to the one whose Chrome window was used last (`near`), of those in several
+// Chrome profiles: it opens the page beside itself and takes the terminal. So
+// every open panel stays connected.
 //
 // Whoever connects can type into the shell, so the socket's folder is the
 // user's alone, and a connection says the token in the endpoint file before

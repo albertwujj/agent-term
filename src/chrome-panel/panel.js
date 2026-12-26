@@ -23,6 +23,7 @@ import { piecer } from '../panel/wire';
 import { createSearch } from '../search';
 import { isFindShortcut } from '../search-shortcut';
 import { createSessionFront } from '../session-front';
+import { createOnePanel } from './one-panel';
 import { createPageComments } from './page-comments';
 import { createRefresh } from './refresh';
 import { createRow } from './row';
@@ -108,9 +109,10 @@ function showName() {
 }
 const nameOf = (win) => win.title || win.cli || (win.cwd ? win.cwd.split(/[\\/]/).filter(Boolean).pop() : '') || 'Terminal';
 
-// A panel just opened goes to the window a link was just opened from, or the one
-// window there is, or the first to come. Kept for as long as the panel is open,
-// through a page loaded again (isUpdated).
+// A panel just opened goes to the session of the page in front, or the one the
+// panel of another Chrome window had, or the window a link was just opened from,
+// or the one window there is, or the first to come. Kept for as long as the panel
+// is open, through a page loaded again (isUpdated).
 const kept = {
   get: (name) => sessionStorage.getItem(name),
   set: (name, value) => (value ? sessionStorage.setItem(name, value) : sessionStorage.removeItem(name)),
@@ -150,12 +152,14 @@ async function showList(windows) {
   if (heir) { kept.set('next', heir.id); kept.set('left', ''); }
   if (live || taking || await isUpdated() || live || taking) return;
   const next = windows.find((win) => win.id === kept.get('next'));
-  const own = whosePage(windows, { away });
+  const own = whosePage(windows, { away, tab: sessionOf(inFront.tab, keyOf(inFront.url)) });
   const first = !kept.get('opened');
   if (windows.length) kept.set('opened', 'yes');
   kept.set('next', '');
   if (next) { take(next); return; }
   if (first && own && own.take) { withTab(inFront.tab, own.win); take(own.win); return; }
+  const moved = first && windows.find((win) => win.id === before);
+  if (moved) { take(moved); return; }
   if (first && windows.length) {
     const from = windows.reduce((a, b) => ((b.linkAt || 0) > (a.linkAt || 0) ? b : a));
     const linked = Date.now() - (from.linkAt || 0) < LINK_MS;
@@ -205,7 +209,8 @@ document.addEventListener('keydown', (event) => {
 
 // ---- the page in front ----
 
-// The panel is its Chrome window's, and stays when the tab changes. The session
+// The panel is its Chrome window's, the only one with a panel (one-panel.js), and
+// stays when the tab changes. The session
 // goes with the page: the windows are asked whose it is (panel/pages.js). Where
 // a link led on to a page that is no session's, it goes with the tab.
 let nearAt = Date.now(); // when this Chrome window was used last
@@ -292,7 +297,7 @@ chrome.windows.getCurrent().then(({ id: mine }) => {
     if (status) lookAtPage(id); // it loads, or has
   });
   chrome.permissions.onAdded.addListener(() => lookAtPage(inFront.tab));
-  // Of several Chrome windows with a panel, a link goes to the one used last.
+  // Of the panels of several Chrome profiles, a link goes to the one used last.
   chrome.windows.onFocusChanged.addListener((id) => {
     if (id !== mine) return;
     nearAt = Date.now();
@@ -310,17 +315,28 @@ chrome.tabs.onRemoved.addListener((id) => tabSessions.delete(id));
 
 // ---- links ----
 
-// The page beside the panel: the tab of this window that has it, or a new one
-// next to the one in front.
+// The page beside the panel: the tab that has it, or a new one next to the one in
+// front. A tab of another Chrome window comes over as it is, with what was being
+// written in it. One that is pinned has its place there, and stays.
 async function openLink(url) {
   const tabs = await chrome.tabs.query({ currentWindow: true });
-  const tab = tabFor(url, tabs);
+  const front = tabs.find((one) => one.active);
+  const next = front ? front.index + 1 : -1;
+  const tab = tabFor(url, tabs) || await bringTab(url, front, next);
   if (tab) {
     await chrome.tabs.update(tab.id, { active: true, ...(tab.url ? { url: tab.url } : {}) });
     return tab.id;
   }
-  const front = tabs.find((one) => one.active);
-  return (await chrome.tabs.create({ url, active: true, ...(front ? { index: front.index + 1, openerTabId: front.id } : {}) })).id;
+  return (await chrome.tabs.create({ url, active: true, ...(front ? { index: next, openerTabId: front.id } : {}) })).id;
+}
+async function bringTab(url, front, index) {
+  const others = await chrome.tabs.query({ currentWindow: false, windowType: 'normal' });
+  const tab = tabFor(url, others.filter((one) => !one.pinned && (!front || one.incognito === front.incognito)));
+  if (!tab) return null;
+  try {
+    await chrome.tabs.move(tab.id, { windowId: (await chrome.windows.getCurrent()).id, index });
+    return tab;
+  } catch { return null; } // Chrome moves none while the user drags one
 }
 function pressLink(url) {
   const win = shown;
@@ -630,6 +646,7 @@ function heard(message) {
       pageComments.look(inFront.tab);
     });
   } else if (message.type === 'returned') {
+    if (message.reason === 'elsewhere' && onePanel.left()) return;
     sheet((el) => {
       words(el, message.reason === 'elsewhere' ? 'This terminal is in another panel.' : 'This terminal is in AgentTerm.');
       press(el, 'Take back', '', () => {
@@ -798,4 +815,16 @@ const pageComments = createPageComments({
   sent: (url) => beside(true, url),
   left: (tab) => refresh.left(tab),
 });
-tabInFront().then((now) => { inFront = now; theme.look(now.tab); }, () => {}).then(list);
+
+let before = null; // the window whose terminal the panel of another Chrome window had
+const onePanel = createOnePanel({
+  state: () => ({ shown: live || taking ? shown.id : null, tabs: [...tabSessions].map(([tab, pages]) => [tab, [...pages]]) }),
+});
+Promise.all([
+  onePanel.take().then((had) => {
+    if (!had) return;
+    before = had.shown;
+    for (const [tab, pages] of had.tabs) tabSessions.set(tab, new Map(pages));
+  }),
+  tabInFront().then((now) => { inFront = now; theme.look(now.tab); }),
+]).catch((error) => console.warn('[panel]', error)).then(list);

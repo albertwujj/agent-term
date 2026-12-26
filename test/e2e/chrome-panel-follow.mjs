@@ -49,7 +49,7 @@ const site = http.createServer((request, response) => {
 });
 await new Promise((resolve) => site.listen(0, '127.0.0.1', resolve));
 const pageAt = (name) => `http://127.0.0.1:${site.address().port}/c/build/+/${name}`;
-const url = { alpha: pageAt(101), beta: pageAt(202), mail: pageAt(303), named: pageAt(404), clicked: pageAt(505), second: pageAt(808) };
+const url = { alpha: pageAt(101), beta: pageAt(202), mail: pageAt(303), named: pageAt(404), clicked: pageAt(505) };
 
 // Says who it is, counts the changes of size it is told of, and prints what a
 // file asks for, so that it can speak while its terminal is not shown.
@@ -181,25 +181,14 @@ try {
   await sleep(1500);
   assert.equal(await title(), 'alpha', 'a page of no session changes nothing');
 
-  // A link clicked in the other window, which no panel ever had. Of two Chrome
-  // windows with a panel, the one used last gets it.
+  // A link clicked in the other window, which no panel ever had.
   const clicking = (link) => beta.page.evaluate((address) => { window.pty.openURL(address); }, link);
-  const secondOpens = context.waitForEvent('page');
-  const secondId = await inPanel(`chrome.windows.create({ url: 'panel.html', focused: true }).then(({ id }) => id)`);
-  const second = await secondOpens;
-  await until('the panel of a second Chrome window', () => second.evaluate(() => document.getElementById('sheet').textContent.includes('beta')));
   const windowOf = (address) => inPanel(`chrome.tabs.query({}).then((tabs) => (tabs.find((tab) => (tab.url || tab.pendingUrl) === ${JSON.stringify(address)}) || {}).windowId)`);
-  await clicking(url.second);
-  assert.equal(await until('opened there', () => windowOf(url.second).then((at) => at !== mainId && at)), secondId);
-  await until('beta there', () => second.evaluate(() => document.getElementById('title').textContent === 'beta' && !document.body.classList.contains('sheet')));
-  assert.equal(await title(), 'alpha');
-  await inPanel(`chrome.windows.remove(${secondId})`);
-  await until('back in its window', async () => (await beta.page.locator('.at-panel-cover').count()) === 0);
   const clickedOpens = context.waitForEvent('page');
   await clicking(url.clicked);
   const clicked = await clickedOpens;
   assert.equal(await until('opened here', () => windowOf(url.clicked)), mainId);
-  assert.equal(await beta.app.evaluate(() => globalThis.handed.length), 0, 'the default browser gets neither');
+  assert.equal(await beta.app.evaluate(() => globalThis.handed.length), 0, 'the default browser does not get it');
   await until('beta comes with it', () => shows('beta'));
   await clicked.close();
   await go('alpha');

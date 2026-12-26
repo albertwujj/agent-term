@@ -8,10 +8,10 @@ AgentTerm writes the extension's folder and registers its helper at each start, 
 
 ## Links
 
-Every web page that leaves the app goes one way (`openWebPage` in `src/main.js`), whether its link was in the terminal, a document or a page in the viewer. It opens beside the panel, in the tab of that Chrome window that already has the page, or in a new one. A review or an issue counts as one page (`src/panel/page-match.js`: Gerrit, GitHub, GitLab), so a link to a file of a change goes to the change's tab, and a link to the change itself shows the tab as it was left.
+Every web page that leaves the app goes one way (`openWebPage` in `src/main.js`), whether its link was in the terminal, a document or a page in the viewer. It opens beside the panel, in the tab that already has the page, or in a new one. A tab of another Chrome window is moved over, which keeps what is being written in it, unless it is pinned (`openLink` in `src/chrome-panel/panel.js`). A review or an issue counts as one page (`src/panel/page-match.js`: Gerrit, GitHub, GitLab), so a link to a file of a change goes to the change's tab, and a link to the change itself shows the tab as it was left.
 
 - **In the panel**, the extension opens it (`src/chrome-panel/surface.js`).
-- **In the AgentTerm window**, a panel opens it, and the terminal goes there. There can be one in every Chrome window: it is the panel that had this terminal last, or else the one whose Chrome window was used last. With no panel open, the default browser gets the link, and a panel opened within two minutes takes the terminal the link was clicked in. The window then says that the link could have opened beside it: that this takes Chrome, how to add the extension if it was never seen, or else that the panel is closed. It says each once in a window, until it is closed in one.
+- **In the AgentTerm window**, a panel opens it, and the terminal goes there. With several Chrome profiles there can be more than one: it is the panel that had this terminal last, or else the one whose Chrome window was used last. With no panel open, the default browser gets the link, and a panel opened within two minutes takes the terminal the link was clicked in. The window then says that the link could have opened beside it: that this takes Chrome, how to add the extension if it was never seen, or else that the panel is closed. It says each once in a window, until it is closed in one.
 
 The extension has the `tabs` permission for this: it reads the addresses of the open tabs.
 
@@ -25,9 +25,13 @@ What the user sends from the window brings the terminal back to it: a comment on
 
 An image pasted in the panel goes to the window, which saves it and types its path, as for one pasted there. Search is the window's own code (`src/search.js`), over the panel's copy of the text.
 
+## One Chrome window
+
+The panel is in one Chrome window at a time, so all links have one place to go, and the user can keep a window for it. Chrome would allow one in each window. A panel that opens asks for another (`src/chrome-panel/one-panel.js`), which says whose terminal it shows and which session each tab was with, and closes once the terminal is in the new one. If the page in front of the new one is another session's, that session is shown, and the old panel closes after two seconds. Sessions that waited in the old panel go back to their windows, and come again with their pages. An extension sees only its own Chrome profile, so this holds within one.
+
 ## The session of the page in front
 
-A Chrome window has one panel, which stays when the tab changes, and it shows the session the page in front belongs to. When a tab comes to the front, and stays there a moment, the panel asks every AgentTerm window about its address, and each answers for its own session (`src/panel/pages.js`). `src/panel/whose-page.js` picks from the answers:
+The panel stays when the tab changes, and it shows the session the page in front belongs to. When a tab comes to the front, and stays there a moment, the panel asks every AgentTerm window about its address, and each answers for its own session (`src/panel/pages.js`). `src/panel/whose-page.js` picks from the answers:
 
 - **A page is a session's own** if its link was clicked there, if the user chose that session beside it, or if they typed in the session beside it while its address was in the conversation. The session is shown at once. Of several, the one it was made the own of last has it.
 - **A page a session only names** in its conversation is offered, in a row over the terminal. So is one whose session was given back to AgentTerm, since the user has it there.
@@ -90,4 +94,4 @@ What stands in front of the terminal between sessions is the window's own code t
 
 A serialized terminal has no link addresses, so they go with the copy (`links.js`). Neither system lets an app put itself in front of the one in use. On macOS the helper brings Chrome forward; on Windows AgentTerm, in front at the click, lets Chrome come forward, and takes the front back at **Give back** (`win-foreground.js`).
 
-`test/e2e/chrome-panel.mjs`, `chrome-panel-links.mjs`, `chrome-panel-refresh.mjs`, `chrome-panel-text.mjs`, `chrome-panel-comments.mjs`, `chrome-panel-page-comments.mjs` and `chrome-panel-picker.mjs` run the app, the helper and the extension with the installed Chrome, on a profile of its own. They run without windows, so Chrome coming to the front is not covered, and they open the panel's page as a tab, but for four that use Chrome's real side panel: `chrome-panel-surface.mjs`, taller than the terminal, `chrome-panel-follow.mjs`, over several tabs and with two windows, `chrome-panel-page-comments.mjs`, and `chrome-panel-theme.mjs`. None of them covers Windows; what it still has to show is in [stable-pending.md](stable-pending.md).
+`test/e2e/chrome-panel.mjs`, `chrome-panel-links.mjs`, `chrome-panel-refresh.mjs`, `chrome-panel-text.mjs`, `chrome-panel-comments.mjs`, `chrome-panel-page-comments.mjs` and `chrome-panel-picker.mjs` run the app, the helper and the extension with the installed Chrome, on a profile of its own. They run without windows, so Chrome coming to the front is not covered, and they open the panel's page as a tab, but for five that use Chrome's real side panel: `chrome-panel-surface.mjs`, taller than the terminal, `chrome-panel-follow.mjs`, over several tabs and with two sessions, `chrome-panel-one.mjs`, in two Chrome windows, `chrome-panel-page-comments.mjs`, and `chrome-panel-theme.mjs`. None of them covers Windows; what it still has to show is in [stable-pending.md](stable-pending.md).

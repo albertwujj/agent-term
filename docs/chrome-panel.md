@@ -2,7 +2,9 @@
 
 Your terminal can sit in Chrome's side panel, next to the page you are discussing with your agent: a code review, an issue, or the site you are building. It is your own Chrome, so you are already signed in. The page keeps most of the width, and the terminal is a narrow column for the conversation.
 
-With the panel open, a web link you click in AgentTerm opens in that Chrome window, whichever browser is your default, and the terminal moves beside it. If several Chrome windows have the panel open, a session keeps to the one it was in, and a new one goes to the window you used last. A pull request or a Gerrit change you already have open there is shown again, in the tab where you left it. You can select terminal output in the panel and [comment on it](comment.md), as you do in the window, and notes you have not sent yet go along when the terminal moves. A document or a review you click in the panel opens in the AgentTerm window, which comes to the front with the terminal beside it.
+With the panel open, a web link you click in AgentTerm opens in that Chrome window, whichever browser is your default, and the terminal moves beside it. A page you already have open, such as a pull request or a Gerrit change, is shown again as you left it, with what you were writing there. If it is in another Chrome window, its tab moves over. You can select terminal output in the panel and [comment on it](comment.md), as you do in the window, and notes you have not sent yet go along when the terminal moves. A document or a review you click in the panel opens in the AgentTerm window, which comes to the front with the terminal beside it.
+
+The panel is beside every tab of its Chrome window, and in one window at a time: open it in another, and it closes in the first. So it works well to keep one Chrome window for the pages you discuss with your agents, and a second one for everything else, at full width. You are signed in to the same sites in both.
 
 With several sessions, the panel follows the tab you are on. Go to a page, and the session you are discussing it in is beside it. A page belongs to the session where you clicked its link, or to the one you choose beside it, and the session stays with the tab as you follow links from there.
 
@@ -34,7 +36,7 @@ This takes Google Chrome, which does not have to be your default browser. AgentT
    - Windows: `%APPDATA%\agent-term\chrome-panel\extension`. Paste it as the folder's name in the file dialog.
 3. Open any page and press `Cmd+Shift+Y` on macOS or `Ctrl+Shift+Y` on Windows.
 
-Chrome lets only you open a side panel, so you press that key once in each Chrome window. Leave the panel open after that, and links find it.
+Chrome lets only you open a side panel, so AgentTerm cannot do it for you. Leave the panel open after that, and links find it.
 
 The extension updates along with AgentTerm. It can see the addresses of your open tabs, which is how it finds a page you already have open.
 
