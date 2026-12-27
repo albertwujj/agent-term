@@ -76,7 +76,7 @@ Hidden sessions stay alive, including every one hidden by a close. At most 8 ses
 
 The limit is a constant. Screen space and attention set it, and neither grows with RAM; a machine that runs 8 windows today already pays for 8 live sessions.
 
-A session that stays hidden and unused for 8 hours of [the clock](#the-clock) closes as well, however few are live, so that the phone viewer lists what is in use. That is two or three days of use, and time away adds nothing (goal 3): a wall-clock limit would end every hidden session over a weekend. The count runs from when the window hid, since one in view can go untouched for longer, and starts over with a prompt from the phone. Using the phone alone does not move the clock. What the agent is doing is not asked: after that long out of sight it hardly matters, and it can only be guessed. The session resumes from the picker and says there why it was closed. The hub lists it as stale, after the others, and drops it a day later.
+A session that stays hidden and unused for 12 hours of [the clock](#the-clock) closes as well, however few are live, so that the phone viewer lists what is in use. That is three to five days of use, and time away adds nothing (goal 3): a wall-clock limit would end every hidden session over a weekend. The count runs from when the window hid, since one in view can go untouched for longer, and starts over with a prompt from the phone. Using the phone alone does not move the clock. What the agent is doing is not asked: after that long out of sight it hardly matters, and it can only be guessed. The session resumes from the picker and says there why it was closed. The hub lists it as stale, after the others, and drops it a day later.
 
 ## To settle by prototype
 

@@ -29,8 +29,8 @@ const MAX_LIVE = 8;
 // Minutes of the input clock without a touch before a window is stale.
 const STALE_AFTER_MINUTES = 60;
 // Minutes of the input clock a session stays hidden and unused before it
-// closes: two or three days of use.
-const CLOSE_AFTER_MINUTES = 8 * 60;
+// closes: three to five days of use.
+const CLOSE_AFTER_MINUTES = 12 * 60;
 // User-close auto-relaunch replaces only the last taskbar-visible AgentTerm
 // session, so closing the final window never leaves the user with nothing.
 // Hidden-but-running sessions do not satisfy this threshold. Additional
