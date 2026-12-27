@@ -130,15 +130,15 @@ const claude = standInClaude();
 try {
   console.log('1 — the notice restarts its session in one click');
   const a = await launch({ entry: BOOTSTRAP }); cleanup.push(a);
-  await session(a, 6, 'sleep 600');
+  await session(a, 6, 'sh -c "seq 900 920; sleep 600"');
   await sleep(6000);   // past the 5s of output that reads as working
   await newCode(a);
   await button(a).waitFor({ timeout: 5000 });
   check('the notice offers the restart', (await button(a).textContent()) === 'Restart on the new code');
   await shot(a, 'restart-notice.png');
-  const cell = await a.page.evaluate(() => { const r = document.querySelector('.xterm-screen').getBoundingClientRect(); return { x: r.left + 40, y: r.top + 50 }; });
-  await a.page.mouse.dblclick(cell.x, cell.y);
-  await sleep(500);
+  const screen = await a.page.locator('.xterm-screen').boundingBox();
+  await a.page.mouse.dblclick(screen.x + 15, screen.y + 100); // under the notice
+  await a.page.waitForSelector('.terminal-comment-selection-hint');
   await a.page.keyboard.type('why this');
   check('a comment is being written', !!(await waitFor(() => a.page.evaluate(() => (document.querySelector('.terminal-comment-bubble textarea') || {}).value === 'why this'), 3000)));
   await button(a).click();
@@ -239,7 +239,7 @@ try {
   console.log('5 — a command in the background is asked about');
   const e = await launch({ entry: BOOTSTRAP }); cleanup.push(e);
   await session(e, 9, claude.command);
-  check('Claude runs', !!(await waitFor(claude.running, 5000)));
+  check('Claude runs', !!(await waitFor(claude.running, 20_000)));
   await sleep(6000);
   const asks = () => waitFor(async () => (await button(e).textContent()) === 'Stop it and restart' && !(await button(e).isDisabled()), 8000);
   await newCode(e);

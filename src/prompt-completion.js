@@ -108,7 +108,8 @@ function composerCaret(terminal, buffer) {
   // A CLI can hide the terminal's cursor and draw its own caret, an inverted
   // cell in the composer. Unfocused it may show neither, as Cursor Agent and
   // Copilot do, which leaves the last row with a gutter to answer: the composer
-  // is the bottom of the screen. Its placeholder is the dim part.
+  // is the bottom of the screen. Its placeholder is the dim part. A row inverted
+  // from its marker on is the choice of a list, not a caret.
   const end = Math.min(buffer.length, buffer.baseY + terminal.rows);
   let anchor = -1;
   for (let row = end - 1; row >= buffer.baseY && anchor < 0; row--) {
@@ -119,9 +120,12 @@ function composerCaret(terminal, buffer) {
   const cell = buffer.getNullCell();
   for (let row = anchor; row < end; row++) {
     const line = buffer.getLine(row);
+    const marker = line ? line.translateToString(false).search(/[>›❯❱→]/u) : -1;
     for (let col = 0; line && col < line.length; col++) {
       line.getCell(col, cell);
-      if (cell.isInverse()) return { line, row, col, drawn: true };
+      if (!cell.isInverse()) continue;
+      if (row === anchor && col <= marker) break;
+      return { line, row, col, drawn: true };
     }
   }
   return { line: buffer.getLine(anchor), row: anchor, drawn: false };

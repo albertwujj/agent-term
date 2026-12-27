@@ -90,6 +90,9 @@ const claude = (rows, caret) => [
   await check('codex: the list of models, further down it',
     `${HIDE_CURSOR}  Select Model\r\n\r\n  1. GPT-6.3 (current)  Our most capable\r\n› 2. GPT-6.2            Previous generation\r\n`, true, false, true);
 
+  await check('codex: a list with its choice inverted, as on Windows',
+    `${HIDE_CURSOR}  Select Model\r\n\r\n\x1b[7m› 1. GPT-6.3 (current)  Our most capable\x1b[27m\r\n  2. GPT-6.2            Previous generation\r\n`, true, false, true);
+
   // ConPTY ends no full row, so the row under the edge has xterm's mark of a wrapped one.
   const underEdge = (row, col) => `${'─'.repeat(COLS)}${row}\r\n${'─'.repeat(COLS)}  GPT-6.3${at(2, col)}`;
   await check('codex through ConPTY: empty', underEdge(`› ${DIM('Ask Codex to do anything')}`, 3), false);
