@@ -109,8 +109,8 @@ function showButton() {
   const press = document.createElement('button');
   const key = document.createElement('small');
   key.textContent = MAC ? '⌥⌘M' : 'Ctrl+Alt+M';
-  press.append('Comment', key);
-  press.title = 'Comment on this to the agent in the AgentTerm panel';
+  press.append('Comment to agent', key);
+  press.title = 'Goes to the agent in the AgentTerm panel, not to this site';
   press.addEventListener('mousedown', (event) => event.preventDefault()); // what is picked out stays so
   press.addEventListener('click', (event) => { if (event.isTrusted) ask(); });
   button = over(pick.owner, press);

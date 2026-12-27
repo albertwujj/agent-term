@@ -1,6 +1,7 @@
 // The box a comment on a web page is written in: the terminal's own composer, in
 // a frame over the page (page.js). The panel has what is written at each change,
-// so it is kept whatever becomes of the page.
+// so it is kept whatever becomes of the page. Its words name the agent, which the
+// terminal's own need not: a site may have a Comment and a Send too.
 
 import { createComposer, toPromptAction } from '../comment-ui';
 
@@ -26,13 +27,13 @@ function open(others) {
   };
   const composer = createComposer({
     theme: dark ? 'dark' : 'light',
-    placeholder: 'Comment...',
+    placeholder: 'Comment to the agent...',
     rows: 3,
     onCancel: () => port.postMessage({ type: 'drop' }),
     onInput: ({ textarea }) => { refusal.remove(); port.postMessage({ type: 'text', text: textarea.value }); },
     actions: [
       { label: 'Discard', onClick: () => port.postMessage({ type: 'drop' }) },
-      { label: others ? `Send all (${others + 1})` : 'Send', primary: true, title: 'Enter', onClick: () => { if (!composer.primaryButton.disabled) send(false); } },
+      { label: others ? `Send all ${others + 1} to agent` : 'Send to agent', primary: true, title: 'Enter', onClick: () => { if (!composer.primaryButton.disabled) send(false); } },
       toPromptAction(() => { if (!composer.primaryButton.disabled) send(true); }),
     ],
   });

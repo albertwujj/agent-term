@@ -139,8 +139,8 @@ try {
 
   // What the extension has over the page: the button or the box, by its place.
   const layers = (on = page) => on.evaluate(() => [...document.querySelectorAll('[popover="manual"]')].map((el) => { const { x, y, width, height } = el.getBoundingClientRect(); return { x, y, width, height }; }));
-  const button = (on = page) => until('the button', async () => (await layers(on)).find(({ width, height }) => width > 40 && width < 200 && height > 15));
-  const theBox = (on = page) => until('the box', async () => (await layers(on)).find(({ width, height }) => width > 300 && height > 110));
+  const button = (on = page) => until('the button', async () => (await layers(on)).find(({ width, height }) => width > 40 && width < 280 && height > 15));
+  const theBox = (on = page) => until('the box', async () => (await layers(on)).find(({ width, height }) => width > 280 && height > 110));
   const nothing = (what, on = page) => until(what, async () => (await layers(on)).length === 0);
   // Drags over a word or more, wherever it is in the page.
   async function pick(where, on = page) {
@@ -220,6 +220,7 @@ try {
   await theBox();
   await boxReady();
   await page.keyboard.type('make this shorter');
+  assert.deepEqual(await inFrame(() => [document.querySelector('textarea').placeholder, document.querySelector('.cu-primary').textContent]), ['Comment to the agent...', 'Send to agent'], 'it says where it goes');
   await shot('box');
   assert.equal((await layers()).length, 1, 'no button over it');
   await page.keyboard.press('Enter');
@@ -268,9 +269,24 @@ try {
   await page.keyboard.press('Shift');
   await pressButton();
   await boxReady();
-  await until('Send takes both', () => inFrame(() => document.querySelector('.cu-primary').textContent === 'Send all (2)'));
+  await until('Send takes both', () => inFrame(() => document.querySelector('.cu-primary').textContent === 'Send all 2 to agent'));
   await page.keyboard.type('is it?');
   await shot('waiting');
+  // Its buttons are in sight, each on one line, on a narrow page as well.
+  const rows = () => inFrame(() => {
+    const buttons = [...document.querySelectorAll('.cu-btn')].map((el) => el.getBoundingClientRect());
+    const fits = buttons.every(({ left, right, height }) => left >= 0 && right <= innerWidth && height === buttons[0].height && height < 34);
+    return fits && buttons[buttons.length - 1].bottom <= innerHeight && new Set(buttons.map(({ top }) => top)).size;
+  });
+  const usual = await rows(); // a key's name is longer on Windows
+  assert.ok(usual, 'its buttons fit');
+  const width = await context.newCDPSession(page);
+  await width.send('Emulation.setDeviceMetricsOverride', { width: 310, height: 700, deviceScaleFactor: 0, mobile: false });
+  await until('in more rows on a narrow page', async () => (await rows()) > usual);
+  await shot('narrow');
+  await width.send('Emulation.clearDeviceMetricsOverride');
+  await width.detach();
+  await until('as they were', async () => (await rows()) === usual);
   await panelShot('waiting');
   fs.writeFileSync(heardFile, '');
   await page.keyboard.press('Enter');
