@@ -121,11 +121,11 @@ async function exercise(cli, titles) {
       await page.keyboard.down('Shift');
       await page.mouse.click(box.x + 70, box.y + 90); // below the row that says it
       await page.keyboard.up('Shift');
-      await page.locator('.terminal-output-paused').waitFor({ state: 'visible' });
+      await page.locator('.at-paused').waitFor({ state: 'visible' });
       await state('ready', false, true, 4000);
       await state('busy', true, true, 4000);
       await page.keyboard.press('Escape');
-      await page.locator('.terminal-output-paused').waitFor({ state: 'hidden' });
+      await page.locator('.at-paused').waitFor({ state: 'hidden' });
       console.log('PASS codex: unattended title-only transitions bypass the 30s heartbeat');
     }
     if (cli === 'copilot') {
@@ -151,11 +151,11 @@ async function exercise(cli, titles) {
       await page.keyboard.down('Shift');
       await page.mouse.click(box.x + 70, box.y + 90); // below the row that says it
       await page.keyboard.up('Shift');
-      await page.locator('.terminal-output-paused').waitFor({ state: 'visible' });
+      await page.locator('.at-paused').waitFor({ state: 'visible' });
       await state('busy', true, true);
       await state('ready', false, true);
       await page.keyboard.press('Escape');
-      await page.locator('.terminal-output-paused').waitFor({ state: 'hidden' });
+      await page.locator('.at-paused').waitFor({ state: 'hidden' });
     }
     await state('unknown', true); // unsupported/disabled format restores legacy behavior
     await state('ready', false);

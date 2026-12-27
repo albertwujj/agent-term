@@ -136,7 +136,7 @@ Object.defineProperty(window.HTMLElement.prototype, 'clientWidth', {
 });
 
 // The terminal beside the column, as the renderer says it to the view's bar.
-let terminalSays = { paused: false, waiting: false, comments: 0, reachable: 0 };
+let terminalSays = { comments: 0, reachable: 0 };
 const terminalCalls = [];
 const viewer = createMarkdownViewer({
   terminalDock,
@@ -144,7 +144,6 @@ const viewer = createMarkdownViewer({
     state: () => terminalSays,
     next: () => { terminalCalls.push('next'); },
     send: () => { terminalCalls.push('send'); },
-    resume: () => { terminalCalls.push('resume'); },
   },
   readMarkdownFile: async () => ({ success: true, path: '/fake/column.md', content: disk, mtimeMs: mtime, size: disk.length }),
   statMarkdownFile: async () => ({ success: true, mtimeMs: mtime, size: disk.length }),
@@ -272,7 +271,7 @@ async function run() {
       && !Array.from(bar.querySelectorAll('button')).some((button) => button.textContent.includes('\u2715')));
     check('in the bar\'s order: name, guide, what a press does, then the buttons, a table\'s way out first and the view to go to last, where the band\'s bar has it',
       Array.from(bar.children).map((el) => el.className.split(' ').find((name) => name.startsWith('md-'))).join()
-      === 'md-full-view-title,md-bar-hint,md-full-view-space,md-full-view-hover,md-full-view-paused,md-full-view-pending,md-full-view-close,md-expand-table,md-copy-body,md-full-view-pages',
+      === 'md-full-view-title,md-bar-hint,md-full-view-space,md-full-view-hover,md-full-view-pending,md-full-view-close,md-expand-table,md-copy-body,md-full-view-pages',
       Array.from(bar.children).map((el) => el.className));
   }
   check('as the band\'s own button names this one, under its sign', goesTo(document.querySelector('.md-three-columns')) === 'Three columns: column'
@@ -323,28 +322,19 @@ async function run() {
 
   // --- the terminal beside the column, in the view's bar ---
   {
-    const paused = () => { const el = document.querySelector('.md-full-view-paused'); return el && !el.hidden ? el.firstChild.textContent : ''; };
     const count = () => document.querySelector('.md-full-view-count');
-    check('a terminal that holds nothing has no word in the bar', paused() === '');
-    terminalSays = { paused: true, waiting: false, comments: 1, reachable: 1 };
+    terminalSays = { comments: 1, reachable: 1 };
     viewer.terminalChanged();
     check('a comment waiting on the terminal is counted with the document\'s', waiting() === '1 comment · 1 on the terminal', waiting());
-    check('output held there is said in the bar, before what waits', paused() === 'Output paused — Esc, right-click or click here to resume'
-      && document.querySelector('.md-full-view-paused').nextElementSibling === document.querySelector('.md-full-view-pending'), paused());
-    terminalSays = { ...terminalSays, waiting: true };
-    viewer.terminalChanged();
-    check('and that more has come since', paused() === 'Output paused · new output waiting — Esc, right-click or click here to resume', paused());
-    document.querySelector('.md-full-view-paused').click();
-    check('its button lets the output go', terminalCalls.join() === 'resume', terminalCalls);
     // The count's press goes through the document's and then the
     // terminal's (in the app: test/e2e/md-column-terminal-comment.mjs).
     // Here the document's row has no box to go to, so the terminal's is next.
     count().click();
-    check('the count\'s press opens the comment waiting on the terminal', terminalCalls.join() === 'resume,next', terminalCalls);
+    check('the count\'s press opens the comment waiting on the terminal', terminalCalls.join() === 'next', terminalCalls);
     check('the viewer says something of the document\'s would go with a Send', viewer.waitingHere().count === 1, viewer.waitingHere());
-    terminalSays = { paused: false, waiting: false, comments: 0, reachable: 0 };
+    terminalSays = { comments: 0, reachable: 0 };
     viewer.terminalChanged();
-    check('with the terminal\'s sent or let go, the bar is the document\'s alone', waiting() === '1 comment' && paused() === '', [waiting(), paused()]);
+    check('with the terminal\'s sent or let go, the bar is the document\'s alone', waiting() === '1 comment', waiting());
     terminalCalls.length = 0;
   }
 
@@ -466,9 +456,9 @@ async function run() {
   await toPages();
   check('its button to the two columns leaves it for the pages', !inColumn() && !rolledUp() && !host().classList.contains('md-full-view'));
   check('and the band\'s bar has its buttons back, in their order',
-    Array.from(document.querySelectorAll('.vb-bar-right > button:not(.at-paused)')).map((el) => el.className.split(' ').find((name) => name.startsWith('md-'))).join()
+    Array.from(document.querySelectorAll('.vb-bar-right > button')).map((el) => el.className.split(' ').find((name) => name.startsWith('md-'))).join()
     === 'md-expand-table,md-copy-body,md-three-columns',
-    Array.from(document.querySelectorAll('.vb-bar-right > button:not(.at-paused)')).map((el) => el.className));
+    Array.from(document.querySelectorAll('.vb-bar-right > button')).map((el) => el.className));
   check('the key guide is back in the band\'s bar', !document.querySelector('.md-full-view-bar') && !!document.querySelector('.md-bar-hint'));
   viewer.toggle();
   viewer.toggle();

@@ -115,7 +115,7 @@ try {
     };
     const hint = document.querySelector('.terminal-comment-selection-hint');
     const bubble = document.querySelector('.terminal-comment-bubble');
-    const paused = document.querySelector('.md-full-view-paused');
+    const paused = document.querySelector('.at-paused');
     const pending = document.querySelector('.md-full-view-pending');
     const active = document.activeElement;
     const rowsOf = (name) => { const side = document.querySelector(`.at-terminal-side.${name}`); return side ? [...side.querySelectorAll('.at-terminal-body .at-terminal-text > div')].map((r) => r.textContent) : []; };
@@ -136,15 +136,15 @@ try {
       // when it is in the top layer, where the view is.
       hint: hint ? { text: hint.textContent, box: box(hint), onTop: hint.matches(':popover-open') } : null,
       bubble: bubble ? { box: box(bubble), onTop: onTop(bubble), value: bubble.querySelector('textarea').value, send: bubble.querySelector('.cu-primary').textContent.trim() } : null,
-      paused: paused && !paused.hidden ? paused.firstChild.textContent : '',
-      resume: box(document.querySelector('.md-full-view-paused')),
+      paused: paused && paused.getClientRects().length ? paused.innerText : '',
+      pausedBox: box(paused),
       count: pending && !pending.hidden ? pending.querySelector('.md-full-view-count').textContent : '',
       send: !!pending && !pending.hidden && !pending.querySelector('.md-full-view-send').hidden,
       footer: !!document.querySelector('.terminal-comment-footer'),
-      pill: !!document.querySelector('.terminal-output-paused'),
       left: rowsOf('left'),
       leftBox: box(document.querySelector('.at-terminal-side.left')),
       rightBox: box(document.querySelector('.at-terminal-side.right')),
+      rowsTop: (box(document.querySelector('.at-terminal-side.right .at-terminal-text > div') || document.querySelector('.at-terminal-dock-rows')) || {}).top,
       live: [...document.querySelectorAll('#terminal .xterm-rows > div')].map((r) => r.textContent),
       liveBox: box(document.querySelector('.at-terminal-dock-rows')),
       toast: [...document.querySelectorAll('.md-full-view-toast')].map((t) => t.textContent).join(' | '),
@@ -205,7 +205,7 @@ try {
     assert.ok(s.hint.box.top >= row.top + row.height - 1 && s.hint.box.top <= row.top + row.height + 12
       && s.hint.box.right <= s.leftBox.right + 20, `under its passage, on its side: ${JSON.stringify([s.hint.box, row])}`);
     assert.equal(s.keyboard, 'terminal', 'the press gives the terminal the keyboard');
-    assert.ok(!s.paused && !s.pill, 'settled output is not held');
+    assert.ok(!s.paused, 'settled output is not held');
     await shot('01-picked-out');
 
     // A key is the comment's first letter.
@@ -309,17 +309,17 @@ try {
     const row = await leftRow(OUTPUT, 3);
     const at = cell(row, 28);
     await page.mouse.dblclick(at.x, at.y);
-    let s = await until((s) => /^Output paused/.test(s.paused), 'picking a word out of arriving output holds it, which the bar says');
-    s = await until((s) => s.paused === 'Output paused · new output waiting — Esc, right-click or click here to resume', 'and that more has come');
-    assert.ok(!s.pill, 'the pill at home is not drawn under the view');
-    assert.ok(s.resume && s.resume.right > s.rightBox.left && s.resume.top > s.rightBox.bottom - 2, `at the bar's end, under the terminal: ${JSON.stringify([s.resume, s.rightBox])}`);
+    let s = await until((s) => s.paused === 'Output paused — Esc, right-click or click here to resume', 'picking a word out of arriving output holds it, which is said');
+    const middle = (box) => (box.left + box.right) / 2;
+    assert.ok(Math.abs(middle(s.pausedBox) - middle(s.rightBox)) < 8 && s.pausedBox.top >= s.rightBox.top && s.pausedBox.bottom <= s.rowsTop,
+      `at the top of the terminal, in the middle and over none of its text: ${JSON.stringify([s.pausedBox, s.rightBox, s.rowsTop])}`);
     const held = s.left.join('\n') + s.live.join('\n');
     await page.waitForTimeout(700);
     s = await state();
     assert.equal(s.left.join('\n') + s.live.join('\n'), held, 'both sides stand still');
     await shot('04-paused');
-    await page.locator('.md-full-view-paused').click();
-    s = await until((s) => !s.paused, 'Resume lets it go');
+    await page.locator('.at-paused').click();
+    s = await until((s) => !s.paused, 'a press on it lets it go');
     await until((s) => s.left.join('\n') + s.live.join('\n') !== held, 'and what was held is written');
     assert.equal((await state()).keyboard, 'terminal', 'with the keyboard in the terminal');
 

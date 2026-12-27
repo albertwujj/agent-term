@@ -4,7 +4,6 @@ const { FitAddon } = require('@xterm/addon-fit');
 const { createSearch } = require('./search');
 const { extractDroppedPaths, hasSupportedPathDropType } = require('./drag-drop-paths');
 const { altArrowInput, handleTerminalKeydown } = require('./terminal-keyboard');
-const { smartCopyText } = require('./smart-copy');
 const { createDecorationPressController, decorationPressOptions, DEFAULT_DRAG_THRESHOLD_PX } = require('./terminal-decoration-press');
 const { attachTerminalMouseShortcuts } = require('./terminal-mouse');
 const { NOTICE_DWELL_MS, shouldNoticeAltScreen, altScreenNotice } = require('./alt-screen-notice');
@@ -22,7 +21,8 @@ const {
 } = require('./terminal-selection');
 const { createTerminalComments } = require('./terminal-comments');
 const { createTerminalRow } = require('./terminal-row');
-const { createPaused } = require('./waiting-bar');
+const { createPausedPill } = require('./paused-pill');
+const { createRightClick } = require('./right-click');
 const { createSessionFront } = require('./session-front');
 const { keepConptyScreen } = require('./conpty-screen');
 const { keepRowsBelowCursor } = require('./rows-below-cursor');
@@ -1519,8 +1519,7 @@ function writeTerminalOutput(data) {
   terminal.write(data, panelHold.wrote(data));
 }
 
-// That output is held, in the terminal's own row: before the comments that wait.
-const pausedInRow = createPaused({ className: 'terminal-output-paused', onResume: () => resumeByPress('resume-button') });
+const pausedPill = createPausedPill({ onResume: () => resumeByPress('pill') });
 function clearTerminalFreezeIdleTimer() {
   if (!terminalFreezeIdleTimer) return;
   clearTimeout(terminalFreezeIdleTimer);
@@ -1536,7 +1535,7 @@ function armTerminalFreezeIdleTimer({ elsewhere = false } = {}) {
   terminalAttentionElsewhere = elsewhere;
   clearTerminalFreezeIdleTimer();
   if (!terminalOutputFrozen) return;
-  if (moved) publishTerminalState();
+  if (moved) syncPausedPill();
   if (comments.isWriting()) return;
   if (comments.waiting() && !elsewhere) return;
   terminalFreezeIdleTimer = setTimeout(() => {
@@ -1558,34 +1557,28 @@ function noteAttentionOnDocument() {
     armTerminalFreezeIdleTimer({ elsewhere: true });
   }, 0);
 }
-// Where the pause is said: in the bar that counts the comments on the terminal,
-// a document's or a review's with one on screen (countingView), and otherwise the
-// terminal's own row.
-function syncTerminalPauseNotice() {
-  const waiting = terminalOutputFrozen && frozenTerminalChars > 0;
-  if (terminalOutputFrozen && !countingView()) {
-    pausedInRow.set({ paused: true, waiting });
-    if (!pausedInRow.el.isConnected) terminalRow.controls.prepend(pausedInRow.el);
-  } else pausedInRow.el.remove();
+// At the top of the terminal, wherever it is: in the strip over it beside a view's
+// document, and else in the row over its first lines.
+function syncPausedPill() {
+  if (!terminalOutputFrozen) { pausedPill.el.remove(); return; }
+  pausedPill.set({ esc: !terminalAttentionElsewhere }); // the key is the document's while the reader is in it
+  const over = terminalDock.strip() || terminalRow.controls;
+  if (pausedPill.el.parentNode !== over) over.append(pausedPill.el);
 }
-// What a view's bar says of the terminal: whether its output is held, whether
-// more has come since, and how many comments wait with it to be sent, those on
-// web pages among them. The view reads it when it draws its bar
+// What a view's bar says of the terminal: how many comments wait with it to be
+// sent, those on web pages among them. The view reads it when it draws its bar
 // (markdown-viewer.js, terminalComments) and is told when it changes.
 function terminalStateForView() {
   const counts = !!countingView();
   const away = panelHold.isTaken() ? inPanel : null;
   return {
-    paused: counts && terminalOutputFrozen,
-    waiting: counts && terminalOutputFrozen && frozenTerminalChars > 0,
-    esc: !terminalAttentionElsewhere, // the key is the document's while the reader is in it
     comments: counts ? (away ? away.length : comments.pendingCount()) : 0,
     pages: counts && away ? away.filter((one) => one.page).length : 0,
   };
 }
 let publishedTerminalState = '';
 function publishTerminalState() {
-  syncTerminalPauseNotice();
+  syncPausedPill();
   let key = '';
   try { key = JSON.stringify(terminalStateForView()); } catch { return; }
   if (key === publishedTerminalState) return;
@@ -1633,7 +1626,8 @@ function unfreezeTerminalOutput(reason = 'unspecified') {
   publishTerminalState();
   sightings.wrote();
 }
-// Esc / pill click / right-click: abandon any in-progress comment, then resume.
+// Esc: abandon any in-progress comment, then resume. A click on the pill and a
+// right-click come here too, after what was being written is set aside.
 // Focus MUST land back on the terminal: the click that froze (and the double-click
 // that opens a comment) leaves focus on the composer textarea — or, with a viewer
 // open, in its <webview> guest — so without this the shell stays keyboard-dead
@@ -1660,8 +1654,8 @@ function cancelTerminalFreeze(reason = 'cancel') {
   try { terminal.focus(); } catch {}
 }
 
-// The bar's word, pressed: as Esc, but a press outside a composer sets what is in
-// it aside, here as anywhere.
+// The pill, pressed: as Esc, but a press outside a composer sets what is in it
+// aside, here as anywhere.
 function resumeByPress(reason) {
   comments.leave();
   cancelTerminalFreeze(reason);
@@ -1758,10 +1752,8 @@ window.pty.onData((data) => {
   lastTerminalOutputAt = Date.now();
   captureViewerCandidates(data); // durable URL/md history, including alt-screen output
   if (terminalOutputFrozen) {
-    const first = !frozenTerminalChars;
     frozenTerminalChunks.push(data);
     frozenTerminalChars += data.length;
-    if (first) publishTerminalState(); // a view's bar says more is waiting
   } else writeTerminalOutput(data);
   sightings.wrote();
 });
@@ -2058,7 +2050,6 @@ const terminalForViews = {
     else if (!toPrompt) showToast(`Sent ${said}`);
   },
   discard() { if (panelHold.isTaken()) window.pty.panelDropComments(); else comments.discard({ focus: false }); },
-  resume: () => resumeByPress('view-bar'),
   asking() { if (panelSend) window.pty.panelShowWindow(); },
 };
 
@@ -2334,46 +2325,14 @@ screenElement.addEventListener('mousedown', (event) => {
   comments.disarm();
 }, true);
 
-// Right-click types into the prompt. With text selected it types the
-// selection, wherever the click lands: the highlight is what you see as
-// chosen, and a drag's word snap (terminal-word-snap.js) can leave the pointer
-// just past it. It arrives as the copy chord's message text
-// (src/smart-copy.js), as copy and paste would bring it, and the paste clears
-// the selection as a copy does. With nothing selected it types the
-// whitespace-delimited token under the pointer — grab a path/branch/identifier
-// for the command you're mid-typing. Either way a separating space is added
-// when the cursor sits against a half-typed argument. It goes through paste(),
-// so the typing rules apply: a frozen view resumes and the viewport snaps back
-// to the prompt. A right-click with nothing to type keeps its old meaning:
-// escape a frozen view (and while a comment bubble is open it ONLY escapes — a
-// stray right-click must not type into the shell mid-comment).
-function handleTerminalContextMenu(event) {
-  const text = comments.isWriting() ? '' : (terminalSelectionPasteText() || getWordAtMouseEvent(event));
-  if (!text && !terminalOutputFrozen) return;
-  event.preventDefault();
-  event.stopPropagation();
-  if (text) {
-    terminal.paste(pastedTextNeedsLeadingSpace() ? ` ${text}` : text);
-    terminal.focus();
-    return;
-  }
-  cancelTerminalFreeze('right-click');
-}
-
-// The selection as message text, the copy chord's (src/smart-copy.js): the
-// live selection, or the snapshot an armed pill still shows where the CLI's
-// mouse capture cleared it. '' with nothing selected.
-function terminalSelectionPasteText() {
-  let source;
-  if (terminal.hasSelection()) {
-    const start = terminal.getSelectionPosition()?.start;
-    source = { text: terminal.getSelection(), startColumn: start && Number.isFinite(start.x) ? start.x : 0 };
-  } else {
-    source = comments.armedSelection();
-  }
-  return source ? smartCopyText(source.text, { cols: terminal.cols, startColumn: source.startColumn }) : '';
-}
-
+// What a right-click types into the prompt, or lets go: src/right-click.js.
+const handleTerminalContextMenu = createRightClick({
+  terminal,
+  comments,
+  cellAt: getMouseBufferPosition,
+  isHeld: () => terminalOutputFrozen,
+  resume: () => cancelTerminalFreeze('right-click'),
+});
 screenElement.addEventListener('contextmenu', handleTerminalContextMenu, true);
 // The same on a row the dock draws beside a view's document.
 document.addEventListener('contextmenu', (event) => {
@@ -5305,50 +5264,6 @@ function getMouseBufferPosition(event) {
   };
 }
 
-// Prose punctuation hugging a token isn't part of it: "path/to/file.js," should
-// paste as the path, "word" without its quotes. Trailing sentence punctuation
-// always goes; brackets/quotes only when their partner isn't inside the token,
-// so "func()" and "[tag]" stay whole. Leading dots are kept (./scripts, .env).
-const TOKEN_CLOSERS = { ')': '(', ']': '[', '}': '{', '>': '<' };
-const TOKEN_OPENERS = { '(': ')', '[': ']', '{': '}', '<': '>' };
-function trimTokenEdges(token) {
-  let w = String(token || '');
-  for (;;) {
-    const last = w[w.length - 1];
-    if (!last) break;
-    if ('.,;:!?\'"`'.includes(last)) { w = w.slice(0, -1); continue; }
-    if (TOKEN_CLOSERS[last] && !w.includes(TOKEN_CLOSERS[last])) { w = w.slice(0, -1); continue; }
-    break;
-  }
-  for (;;) {
-    const first = w[0];
-    if (!first) break;
-    if ('\'"`'.includes(first)) { w = w.slice(1); continue; }
-    if (TOKEN_OPENERS[first] && !w.includes(TOKEN_OPENERS[first])) { w = w.slice(1); continue; }
-    break;
-  }
-  return w;
-}
-
-// The "long" word under the mouse: the whitespace-delimited token on the
-// logical (unwrapped) line, edge punctuation trimmed. '' when the mouse is on
-// whitespace or off the text.
-function getWordAtMouseEvent(event) {
-  const position = getMouseBufferPosition(event);
-  if (!position) return '';
-  const { buffer, bufferRow, col } = position;
-  const logicalStart = bufferLogicalLineStart(buffer, bufferRow);
-  const { text } = getRowText(logicalStart);
-  if (!text) return '';
-  const offset = getLogicalLineOffset(buffer, logicalStart, bufferRow, col);
-  if (offset >= text.length || /\s/.test(text[offset])) return '';
-  let start = offset;
-  let end = offset;
-  while (start > 0 && !/\s/.test(text[start - 1])) start -= 1;
-  while (end < text.length && !/\s/.test(text[end])) end += 1;
-  return trimTokenEdges(text.slice(start, end));
-}
-
 // A fragment answers as the pattern that would claim its target printed
 // whole: a review link as a url, a file the band renders or the OS opens as a
 // resource, and any other path as a plain file, or as a file line when
@@ -5383,17 +5298,6 @@ function rendererWrappedTargetSegmentMatch(analysis, segment) {
 
 function overlapsSpan(match, spans) {
   return spans.some((span) => match.start < span.end && match.end > span.start);
-}
-
-// Text pasted mid-prompt needs a separator: when the character just left of
-// the cursor is non-space (a half-typed argument), prepend a space. A fresh
-// prompt ends in space ("$ ", "> "), so nothing is added there.
-function pastedTextNeedsLeadingSpace() {
-  const buffer = terminal.buffer.active;
-  if (buffer.cursorX <= 0) return false;
-  const line = buffer.getLine(buffer.baseY + buffer.cursorY);
-  if (!line) return false;
-  return /\S$/.test(line.translateToString(false, 0, buffer.cursorX));
 }
 
 // A content line's destination lives above it in the buffer — the Edited

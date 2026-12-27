@@ -17,7 +17,7 @@ import { altArrowInput, handleTerminalKeydown } from '../terminal-keyboard';
 import { emptyRowsBelow } from '../terminal-dock';
 import { paletteOf, rowsHtml } from '../terminal-rows';
 import { TERMINAL_FONT, TERMINAL_THEME } from '../terminal-theme';
-import { createPaused } from '../waiting-bar';
+import { createPausedPill } from '../paused-pill';
 import { toast } from '../comment-ui';
 import { piecer } from '../panel/wire';
 import { createSearch } from '../search';
@@ -452,15 +452,19 @@ function take(win, { quiet = false } = {}) {
 
 // Output held back while a passage is being read for a comment (surface.js).
 let held = null;
-// A row, as the bar of what waits is: neither covers a part of a line.
-const paused = createPaused({ rightClick: false, onResume: () => { surface.comments.leave(); surface.letGo(); terminal.focus(); } });
-byId('rows').append(paused.el);
+// Said over the text, below what waits, so that neither covers a part of a line.
+const paused = createPausedPill({ onResume: resume });
+function resume() {
+  surface.comments.leave();
+  surface.letGo();
+  terminal.focus();
+}
 const hold = () => { if (!held) held = []; };
 function release() {
   if (!held) return;
   const pieces = held;
   held = null;
-  paused.set({ paused: false });
+  paused.el.remove();
   for (const data of pieces) terminal.write(data);
 }
 
@@ -595,7 +599,11 @@ function noteReturned(id, reason) {
 
 function heard(message) {
   if (message.from && !(shown && message.from === shown.id)) { heardAside(message); return; }
-  if (message.type === 'output' && held) { held.push(message.data); paused.set({ paused: true, waiting: true }); return; }
+  if (message.type === 'output' && held) {
+    held.push(message.data);
+    if (!paused.el.isConnected) byId('rows').append(paused.el);
+    return;
+  }
   if (message.type === 'copy' || message.type === 'returned' || message.type === 'gone') {
     if (message.type !== 'copy') {
       if (message.type === 'gone' && live) kept.set('left', shown.id);
@@ -805,7 +813,7 @@ new ResizeObserver(() => {
 }).observe(room);
 
 const surface = createSurface({
-  terminal, room, cellSize, hold, release, waitingChanged,
+  terminal, room, cellSize, hold, release, resume, waitingChanged,
   isHeld: () => !!held,
   redraw: layNext,
   isLive: () => live,

@@ -1,7 +1,7 @@
-// The row at the top of the terminal: that its output is held, and the comments
-// on it that wait to be sent, with what is done about each (waiting-bar.js). For
-// the window with the terminal alone on screen; a document's or a review's bar says
-// it while one is.
+// The row at the top of the terminal: that its output is held, in the middle
+// (paused-pill.js), and at the right the comments on it that wait to be sent
+// (waiting-bar.js), with the terminal alone on screen; a document's or a review's bar
+// counts those while one is.
 //
 // It covers whole rows, from the title bar down, so that none is cut through, and
 // the text stays where it is: what is newest is at the bottom. The title over it
@@ -34,21 +34,24 @@ function ensureStyles() {
     .at-terminal-row, .at-terminal-row-controls { position: fixed; top: var(--at-terminal-row-top); height: var(--at-terminal-row-height); }
     .at-terminal-row { left: 0; right: 0; z-index: 8190; background: #1b1d21; border-bottom: 1px solid #34373d; }
     .at-terminal-row-controls {
-      right: 0; z-index: 8300; max-width: 100vw; box-sizing: border-box; padding: 0 14px 1px;
-      display: flex; align-items: center; gap: 10px; font: 12px/14px system-ui, -apple-system, "Segoe UI", sans-serif;
+      left: 0; right: 0; z-index: 8300; box-sizing: border-box; padding: 0 14px 1px; pointer-events: none;
+      /* The pill is in the middle, until what waits needs the room. */
+      display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(max-content, 1fr); align-items: center; gap: 10px; font: 12px/14px system-ui, -apple-system, "Segoe UI", sans-serif;
       -webkit-app-region: no-drag;
     }
     .at-terminal-row[hidden], .at-terminal-row-controls[hidden] { display: none; }
-    .at-terminal-row-controls .terminal-comment-footer { font: inherit; }
+    .at-terminal-row-controls > * { pointer-events: auto; }
+    .at-terminal-row-controls .at-paused { grid-area: 1 / 2; }
+    .at-terminal-row-controls[data-rows="0"] .at-paused { display: none; } /* the terminal is out of sight */
+    .at-terminal-row-controls .terminal-comment-footer { grid-area: 1 / 3; justify-self: end; font: inherit; }
     .at-terminal-row-controls button, .at-terminal-row-controls .terminal-comment-footer button {
       font: inherit; color: #e8eaed; padding: 1px 10px; background: #2a2d32; border: 1px solid #42464d; border-radius: 4px; cursor: pointer;
     }
     .at-terminal-row-controls button:hover:not(:disabled), .at-terminal-row-controls .terminal-comment-footer button:hover:not(:disabled) { background: #363a41; }
     .at-terminal-row-controls .terminal-comment-footer button.terminal-comment-footer-count { padding: 1px 8px; color: #c9d1d9; }
-    .at-terminal-row-controls .at-paused { padding-block: 3px; }
-    .at-terminal-row-controls .at-paused-more { display: inline; } /* there is the room */
+    @media (max-width: 54em) { .at-terminal-row-controls:has(.terminal-comment-footer) .at-paused-more { display: none; } }
     body:has(.at-terminal-row:not([hidden])) .vb-shell.hidden { top: var(--at-terminal-row-top); --vb-collapsed-h: var(--at-terminal-row-height) !important; transition: none; } /* which it sets on itself */
-    body:has(.vb-shell.hidden) .at-terminal-row-controls { padding-right: 40px; } /* its ✕ */
+    body:has(.vb-shell.hidden) .at-terminal-row-controls .terminal-comment-footer { margin-right: 26px; } /* its ✕ */
     /* What it says under the pointer is at the other end from the buttons. */
     body:has(.at-terminal-row:not([hidden])) .vb-shell.hidden .vb-bar { justify-content: flex-start; }
     body:has(.at-terminal-row:not([hidden])) .vb-shell.hidden .vb-bar .vb-close { margin-left: auto; }
@@ -57,8 +60,8 @@ function ensureStyles() {
 }
 
 // host.geometry(): what placeOver takes. host.passage(): the first of the terminal's
-// rows on screen that is being picked or written about, or -1: the row comes over
-// none of those, so while it has only that output is held to say, it stands aside.
+// rows on screen that is being picked or written about, or -1: the row does not come
+// over it, so while it has only that output is held to say, it stands aside.
 function createTerminalRow(host) {
   ensureStyles();
   const ground = document.createElement('div');
@@ -74,9 +77,14 @@ function createTerminalRow(host) {
   function sync() {
     let place = null;
     if (controls.childElementCount) {
-      place = placeOver(host.geometry());
-      const passage = controls.querySelector('.terminal-comment-footer') ? -1 : host.passage();
-      if (passage >= 0 && passage < place.rows) place = null;
+      const { grid, ...over } = host.geometry();
+      place = placeOver({ grid, ...over });
+      controls.dataset.rows = place.rows;
+      if (!controls.querySelector('.terminal-comment-footer')) {
+        const passage = host.passage();
+        const seen = (place.top - grid.top) / grid.cell - 0.95; // the first row not under a document
+        if (!place.rows || (passage >= Math.max(0, seen) && passage < place.rows)) place = null;
+      }
     }
     const was = at;
     at = place;

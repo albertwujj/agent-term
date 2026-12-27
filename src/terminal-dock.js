@@ -184,9 +184,18 @@ function ensureStyles() {
       color: #6b7280; font: 12px system-ui, -apple-system, "Segoe UI", sans-serif;
       white-space: nowrap; user-select: none; -webkit-user-select: none; cursor: default;
       transition: color 160ms ease, box-shadow 160ms ease;
+      container-type: inline-size;
     }
-    .at-terminal-strip-name { font-weight: 500; color: #4b5563; transition: color 160ms ease; }
-    .at-terminal-strip-note { margin-left: auto; font-variant-numeric: tabular-nums; }
+    .at-terminal-strip-name { flex: 1 1 0; min-width: 0; overflow: hidden; font-weight: 500; color: #4b5563; transition: color 160ms ease; }
+    .at-terminal-strip-end { flex: 1 0 0; order: 1; display: flex; justify-content: flex-end; align-items: center; gap: 10px; }
+    .at-terminal-strip-note { font-variant-numeric: tabular-nums; }
+    /* That output is held (paused-pill.js), in the middle: as tall as the strip,
+       so it covers none of the text, and in the light the side is in. */
+    .at-terminal-strip .at-paused:not(#_) { margin: 0 auto; padding-block: 1px; border-color: rgba(42, 93, 176, 0.5); background: #d5e2f6; color: #1f3a66; }
+    .at-terminal-strip .at-paused:not(#_):hover { background: #c3d5f1; }
+    .at-terminal-strip .at-paused::before { background: #2a5db0; }
+    @container (max-width: 500px) { :is(.at-terminal-strip-name, .at-terminal-strip-end):has(~ .at-paused) { display: none; } } /* it goes again soon */
+    @container (max-width: 362px) { .at-paused-more { display: none; } }
     .at-terminal-strip button {
       margin: 0; padding: 0 7px; border: 1px solid rgba(15, 23, 42, 0.22); border-radius: 4px;
       background: #f6f8fa; color: #1f2937; font: inherit; font-size: 11px; line-height: 14px; cursor: pointer;
@@ -604,7 +613,9 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     const name = strip.appendChild(document.createElement('span'));
     name.className = 'at-terminal-strip-name';
     name.textContent = which === 'left' ? 'Scrollback' : 'Terminal';
-    const note = strip.appendChild(document.createElement('span'));
+    const end = strip.appendChild(document.createElement('span'));
+    end.className = 'at-terminal-strip-end';
+    const note = end.appendChild(document.createElement('span'));
     note.className = 'at-terminal-strip-note';
     const body = el.appendChild(document.createElement('div'));
     body.className = 'at-terminal-body';
@@ -649,7 +660,7 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     }
     if (which === 'right') {
       // Scrolled back, the way to where the CLI is writing.
-      const latest = strip.appendChild(document.createElement('button'));
+      const latest = end.appendChild(document.createElement('button'));
       latest.type = 'button';
       latest.textContent = 'Jump to latest';
       latest.hidden = true;
@@ -1190,6 +1201,8 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     cover,
     isHeld: () => { settle(); return !!held; },
     isDocked: () => docked,
+    // Over the terminal here, for what it has to say; null while it is at home.
+    strip: () => (docked && sides ? sides.right.strip : null),
     // A key or a press here is the terminal's, whatever view is around it.
     owns: (target) => docked && !!target && container.contains(target),
     // On either side, the ground under its sheet included: not the page's.

@@ -10,9 +10,6 @@
 // Discard asks when it would take back more than one: most of it is off
 // screen. The button itself asks, and a second press is the answer; left
 // alone, it is Discard again.
-//
-// Before it in the same bar, that the terminal's output is held, with the
-// button that lets it go (createPaused).
 
 const { toPromptAction } = require('./comment-ui');
 
@@ -53,12 +50,12 @@ function countsOnTerminal({ comments = 0, pages = 0 } = {}) {
   return { terminal: comments - pages, pages };
 }
 
-// What a press began on, for as long as it lasts. The bar can come under a pointer
-// that is down, for the comment the press sets aside, or take the place of the word
-// that output is held between the two presses of a double click: neither is a press
-// of what is there then.
+// What the latest press began on. The bar can come under a pointer that is down, for
+// the comment the press sets aside, or between the two presses of a double click on
+// something else: neither is a press of what is there then. (A click with no detail
+// is the keyboard's, and has no press.)
 let began = null;
-const meant = (event, button) => !(event && event.detail > 1) && (!began || button.contains(began));
+const meant = (event, button) => !event.detail || (event.detail === 1 && (!began || button.contains(began)));
 
 let styled = false;
 function ensureStyles() {
@@ -66,16 +63,14 @@ function ensureStyles() {
   styled = true;
   const style = document.createElement('style');
   style.textContent = `
-    /* Two groups, each a frame with a dot that comes and goes as one: what waits to
-       be sent, with its buttons, and that output is held, which is one button. They
-       are told by it from the bar's own buttons, which stay. Only Send has a line;
-       the others are words until the pointer is on them. The dots are the colours
-       the two have elsewhere, amber for what is not sent and blue for the terminal.
-       The same in every bar, over each bar's rules for its buttons, which the
-       :not(#_) is for: it matches always, and weighs as an id. */
-    .at-waiting, .at-paused { display: flex; align-items: center; white-space: nowrap; }
-    .at-waiting[hidden], .at-waiting button[hidden], .at-paused:not(#_)[hidden] { display: none; }
-    .at-waiting::before, .at-paused::before { content: ''; flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: #e0a048; }
+    /* One group: a frame with a dot, amber as what is not sent is elsewhere, that
+       comes and goes as one with its buttons. It is told by it from the bar's own
+       buttons, which stay. Only Send has a line; the others are words until the
+       pointer is on them. The same in every bar, over each bar's rules for its
+       buttons, which the :not(#_) is for: it matches always, and weighs as an id. */
+    .at-waiting { display: flex; align-items: center; white-space: nowrap; }
+    .at-waiting[hidden], .at-waiting button[hidden] { display: none; }
+    .at-waiting::before { content: ''; flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: #e0a048; }
     .at-waiting { flex: 0 0 auto; }
     .at-waiting:not(#_) { gap: 2px; padding: 1px 2px 1px 9px; border-radius: 6px; background: rgba(224, 160, 72, 0.13); box-shadow: 0 0 0 1px rgba(224, 160, 72, 0.42); }
     .at-waiting:not(#_) button { width: auto; white-space: nowrap; background: none; border-color: transparent; }
@@ -83,24 +78,14 @@ function ensureStyles() {
     .at-waiting:not(#_) button.at-waiting-send { border-color: rgba(138, 180, 248, 0.6); color: #d7e3fc; }
     .at-waiting:not(#_) button.at-waiting-send:hover:not(:disabled) { background: rgba(138, 180, 248, 0.2); }
     .at-waiting button:disabled:not(.at-waiting-count) { opacity: 0.45; cursor: default; }
-    .at-paused:not(#_) {
-      flex: 0 1 auto; justify-content: flex-start; gap: 8px; width: auto; min-width: 0; border-radius: 6px;
-      border-color: rgba(138, 180, 248, 0.4); background: rgba(138, 180, 248, 0.12); color: #dbe6fb;
-    }
-    .at-paused:not(#_):hover { background: rgba(138, 180, 248, 0.24); }
-    .at-paused::before { background: #8ab4f8; }
-    .at-paused > span { min-width: 0; overflow-x: clip; text-overflow: ellipsis; } /* sideways alone: some fonts' letters are taller than a bar's line */
-    @media (max-width: 70em) { .at-paused-more { display: none; } } /* what else is in the bar needs the room */
     /* In the pages' bar (viewer-band.js), whose buttons are squares for a
        sign unless they say otherwise, and close together. */
-    .vb-shell:not(.vb-full) .vb-bar :is(.at-paused, .at-waiting) { margin-right: 5px; }
-    .vb-shell:not(.vb-full) .vb-bar .at-paused { height: 20px; padding: 0 8px; }
+    .vb-shell:not(.vb-full) .vb-bar .at-waiting { margin-right: 5px; }
     .vb-bar .at-waiting .vb-btn { height: 16px; padding: 0 8px; }
     .vb-shell.vb-full:not(.hidden) .vb-bar .at-waiting .vb-btn { height: auto; padding: 1px 9px; }
   `;
   document.head.appendChild(style);
   document.addEventListener('pointerdown', (event) => { began = event.target; }, true);
-  document.addEventListener('pointerup', () => setTimeout(() => { began = null; }, 0), true);
   // The bars there are, when the window's width changes.
   window.addEventListener('resize', () => {
     for (const el of document.querySelectorAll('.at-waiting')) if (el.fitWaiting) el.fitWaiting();
@@ -119,35 +104,6 @@ const plainButton = (className, title, onClick) => {
   one.addEventListener('click', onClick);
   return one;
 };
-
-// One button, all of it: a passage is picked out by accident as easily as on
-// purpose, so the way back is wide and says itself. esc: whether that key does it
-// from where the reader is. rightClick: whether one in the terminal does, which is
-// Chrome's in its panel.
-function createPaused({ button = plainButton, className = '', rightClick = true, onResume } = {}) {
-  ensureStyles();
-  const root = keepsKeyboard(button(['at-paused', className].filter(Boolean).join(' '), `Show the output that is waiting${rightClick ? '. A right-click in the terminal does too.' : ''}`, () => { if (onResume) onResume(); }));
-  root.hidden = true;
-  const words = root.appendChild(document.createElement('span'));
-  words.setAttribute('role', 'status');
-  words.textContent = 'Output paused';
-  const more = words.appendChild(document.createElement('span'));
-  more.className = 'at-paused-more';
-  const key = words.appendChild(document.createElement('span'));
-  const also = words.appendChild(document.createElement('span'));
-  also.className = 'at-paused-more';
-  const press = words.appendChild(document.createElement('span'));
-  return {
-    el: root,
-    set({ paused = false, waiting = false, esc = true } = {}) {
-      root.hidden = !paused;
-      more.textContent = waiting ? ' · new output waiting' : '';
-      key.textContent = esc ? ' — Esc' : ' — ';
-      also.textContent = esc && rightClick ? ', right-click' : '';
-      press.textContent = esc ? ' or click here to resume' : 'click here to resume';
-    },
-  };
-}
 
 // el: the bar itself, or none for a group to put in one. button(className,
 // title, onClick) makes a button as the bar's others are. classes: more names
@@ -241,4 +197,4 @@ function createWaiting({ el = null, button, classes = {}, onNext, onSend, onDisc
   return { el: root, count, set };
 }
 
-module.exports = { countsOnTerminal, createPaused, createWaiting, waitingWords, unsentCount };
+module.exports = { countsOnTerminal, createWaiting, waitingWords, unsentCount };

@@ -210,19 +210,22 @@ const TESTS = {
     const under = await page.evaluate(() => document.querySelector('.terminal-comment-bubble').getBoundingClientRect().top
       - document.querySelector('.vb-shell.open').getBoundingClientRect().bottom);
     assert.ok(under >= 0, `its composer is ${under} px under the pages`);
-    // The terminal's output is held for it, which the same bar says.
-    const held = () => page.evaluate(() => [...document.querySelectorAll('.at-paused')].filter((el) => el.getClientRects().length)
-      .map((el) => (el.closest('.vb-bar') ? 'pages: ' : 'elsewhere: ') + el.firstChild.textContent));
-    assert.equal((await held()).length, 1);
-    assert.match((await held())[0], /^pages: Output paused.* — Esc, right-click or click here to resume$/);
-    const sizes = await page.evaluate(() => [...document.querySelectorAll('.vb-shell.open .vb-bar .at-paused, .vb-shell.open .vb-bar .at-waiting-count')].map((el) => getComputedStyle(el).fontSize));
-    assert.equal(new Set(sizes).size, 1, `in words of one size: ${sizes}`);
+    // That the terminal's output is held is said over the terminal, in the middle and
+    // over whole rows, and not in the bar.
+    const held = () => page.evaluate(() => [...document.querySelectorAll('.at-paused')].filter((el) => el.getClientRects().length).map((el) => {
+      const at = el.getBoundingClientRect(); const row = document.querySelector('.at-terminal-row').getBoundingClientRect(); const text = document.querySelector('.xterm-screen').getBoundingClientRect();
+      const rows = (row.bottom - text.top) / (text.height / document.querySelectorAll('.xterm-rows > div').length);
+      return { says: el.innerText, middle: Math.abs((at.left + at.right) / 2 - innerWidth / 2) < 2, inRow: at.top >= row.top && at.bottom <= row.bottom,
+        underPages: Math.abs(row.top - document.querySelector('.vb-shell.open').getBoundingClientRect().bottom) < 1, whole: Math.abs(rows - Math.round(rows)) < 0.03 };
+    }));
+    assert.deepEqual(await until('it is not said', async () => { const now = await held(); return now.length && now; }),
+      [{ says: 'Output paused — Esc, right-click or click here to resume', middle: true, inRow: true, underPages: true, whole: true }]);
     await shot('pages-to-terminal');
     // Its Send takes the document's too, as beside the terminal.
     assert.ok(await page.locator('.terminal-comment-bubble button', { hasText: 'Send all (3)' }).count(), 'its composer counts all');
     await page.locator('.terminal-comment-bubble textarea').press('Escape');
     await page.waitForSelector('.terminal-comment-bubble', { state: 'detached' });
-    if ((await held()).length) await page.locator('.vb-shell.open .vb-bar .at-paused').click();
+    if ((await held()).length) await page.locator('.at-paused').click();
     await until('the output goes on', async () => !(await held()).length);
     console.log('PASS the pages have the same bar, and its count goes through all of it');
 
@@ -268,7 +271,7 @@ const TESTS = {
     const ground = await page.locator('.at-terminal-row').boundingBox();
     await page.mouse.move(400, ground.y + ground.height / 2);
     await sleep(500);
-    const [said, controls] = await page.evaluate(() => ['.vb-shell.hidden .vb-hover-hint', '.at-terminal-row-controls']
+    const [said, controls] = await page.evaluate(() => ['.vb-shell.hidden .vb-hover-hint', '.at-terminal-row-controls .at-waiting']
       .map((selector) => { const el = document.querySelector(selector); return { text: el.textContent, ...el.getBoundingClientRect().toJSON() }; }));
     assert.ok(said.text && said.width > 0 && said.left < 200 && said.right < controls.left, `what the bar says under the pointer is clear of the buttons: ${JSON.stringify([said, controls.left])}`);
     await shot('terminal-hover');

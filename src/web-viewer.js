@@ -21,7 +21,7 @@ const { createUnseenTracker } = require('./viewer-updates');
 const { isFindShortcut } = require('./search-shortcut');
 const { createWebColumnView } = require('./web-column-view');
 const { VIEW_NAMES, signViewButton } = require('./full-view');
-const { countsOnTerminal, createPaused, createWaiting, unsentCount } = require('./waiting-bar');
+const { countsOnTerminal, createWaiting, unsentCount } = require('./waiting-bar');
 
 function normalizeHttpUrl(raw) {
   if (typeof raw !== 'string') return null;
@@ -262,7 +262,6 @@ function createWebViewer({
       btn.classList.add(...className.split(' '));
       return btn;
     };
-    pausedInBand = createPaused({ button: barButton, onResume: resumeTerminal });
     waitingInBand = createWaiting({
       button: barButton,
       classes: { group: 'vb-waiting' },
@@ -272,7 +271,7 @@ function createWebViewer({
       discards: () => discardCount(),
     });
     countInBand();
-    band.barRight.append(hintEl, pausedInBand.el, waitingInBand.el, imageCopy.button);
+    band.barRight.append(hintEl, waitingInBand.el, imageCopy.button);
     // A review's other view (web-column-view.js); shown for a review only.
     columnBtn = signViewButton(band.makeBtn('',
       `${VIEW_NAMES.column}: the review in one column, with the terminal on both sides (or double-click beside a block)`,
@@ -311,7 +310,6 @@ function createWebViewer({
     onSend: (options) => { sendFromBar(options); },
     onDiscard: () => discardWaiting(),
     discards: () => discardCount(),
-    onResume: () => resumeTerminal(),
   });
   const isReview = () => !!view && viewPreloadKind === 'review';
 
@@ -348,8 +346,6 @@ function createWebViewer({
   let pendingInPage = pageCounts(null);
   let pendingOf = ''; // the page that said so
   let waitingInBand = null;
-  let pausedInBand = null;
-  function resumeTerminal() { if (terminalComments && typeof terminalComments.resume === 'function') terminalComments.resume(); }
   const pageOf = (url) => String(url || '').replace(/[?#].*$/, '');
   function setPendingInPage(said) {
     pendingInPage = pageCounts(said);
@@ -361,7 +357,6 @@ function createWebViewer({
   }
   const terminalState = () => (terminalComments && terminalComments.state()) || {};
   function countInBand() {
-    if (pausedInBand) pausedInBand.set(terminalState());
     if (waitingInBand) waitingInBand.set({ ...pendingInPage, ...countsOnTerminal(terminalState()) }, { can: pendingInPage.can + terminalWaiting() });
   }
   const countsWaiting = () => isReview() && band.isOpen();

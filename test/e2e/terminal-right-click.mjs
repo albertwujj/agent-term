@@ -63,6 +63,31 @@ try {
       { name: 'the selection, clicked on a word outside it', select: true, where: [3, 3], prompt: '$ cat' },
       { name: 'the saved selection under mouse capture', select: true, captured: true, where: [4, 1], prompt: '$ ' },
     ];
+    // While a comment is written it types nothing: what was written waits, and
+    // the output goes on.
+    {
+      await page.waitForSelector('.xterm-helper-textarea', { state: 'attached' });
+      const size = await app.evaluate(() => globalThis.size);
+      const output = (data) => app.evaluate(({ BrowserWindow }, data) => BrowserWindow.getAllWindows()[0].webContents.send('pty-output', data), data);
+      await output(`\x1b[?2004h${'\r\n'.repeat(3)}alpha beta${'\r\n'.repeat(17)} x wraps y\r\n$ `);
+      await page.waitForTimeout(200);
+      const rect = await page.locator('.xterm-screen').boundingBox();
+      const cell = (column, row) => [rect.x + rect.width / size.cols * (column + 0.5), rect.y + rect.height / size.rows * (row + 0.5)];
+      await page.mouse.dblclick(...cell(1, 3));
+      await page.waitForSelector('.terminal-comment-selection-hint');
+      await page.keyboard.type('Shorter');
+      await page.waitForSelector('.terminal-comment-bubble textarea');
+      await output('more');
+      await page.waitForSelector('.at-paused');
+      await app.evaluate(() => { globalThis.typed = []; });
+      await page.mouse.click(...cell(3, 20), { button: 'right' });
+      await page.waitForSelector('.at-paused', { state: 'detached' });
+      assert.deepEqual(await app.evaluate(() => globalThis.typed), [], 'a right-click while a comment is written types nothing');
+      assert.equal(await page.locator('.terminal-comment-bubble').count(), 0);
+      assert.equal(await page.locator('.terminal-comment-footer-count').textContent(), '1 comment', 'and what was written waits');
+      await page.reload();
+      console.log(`PASS ${platform}: right-click while a comment is written only goes on with the output`);
+    }
     for (const [index, { name, where, prompt, select, captured, expect }] of cases.entries()) {
       if (index) await page.reload();
       await page.waitForSelector('.xterm-helper-textarea', { state: 'attached' });

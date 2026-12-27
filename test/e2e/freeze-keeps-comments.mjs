@@ -76,7 +76,7 @@ async function main() {
     return null;
   }, target);
   const state = () => page.evaluate(() => ({
-    frozen: !!document.querySelector('.terminal-output-paused'),
+    frozen: !!document.querySelector('.at-paused'),
     count: document.querySelector('.terminal-comment-footer-count')?.textContent || null,
     hasSend: !!document.querySelector('.terminal-comment-footer-send'),
     cards: document.querySelectorAll('.terminal-comment-queued-card').length,

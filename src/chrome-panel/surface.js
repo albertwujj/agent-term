@@ -19,6 +19,7 @@ import {
 import { snapTerminalSelection } from '../terminal-word-snap';
 import { linkAt } from '../panel/links';
 import { spotAt } from '../panel/spot';
+import { createRightClick } from '../right-click';
 
 const SCROLL_MS = 50; // a row at a time while a drag is past the text's edge
 const IDLE_MS = 4000; // output is let go under a selection nothing is done with
@@ -30,8 +31,9 @@ const IDLE_MS = 4000; // output is let go under a selection nothing is done with
 // send(text, { toPrompt }) gives a promise of { success, error }.
 // The window sends it, with what waits in its document or review: others() is
 // how much, and elsewhere(act) has it shown there or taken back.
+// resume(): what the word that output is held does (paused-pill.js).
 // waitingChanged(say): what say() gives, the comments not sent, is other now.
-export function createSurface({ terminal, room, cellSize, isLive, darwin, openLink, ask, press, pressOff, more, hold, release, isHeld, send, others, elsewhere, waitingChanged, redraw }) {
+export function createSurface({ terminal, room, cellSize, isLive, darwin, openLink, ask, press, pressOff, more, hold, release, resume, isHeld, send, others, elsewhere, waitingChanged, redraw }) {
   let idle = 0;
 
   const at = document.createElement('div'); // the link under the pointer
@@ -122,7 +124,7 @@ export function createSurface({ terminal, room, cellSize, isLive, darwin, openLi
 
   room.addEventListener('mousedown', (event) => {
     if (!isText(event)) return;
-    if (event.button !== 0 || (darwin && event.ctrlKey)) return; // the menu's
+    if (event.button !== 0 || (darwin && event.ctrlKey)) return; // a right-click (below)
     event.preventDefault();
     event.stopPropagation();
     offText();
@@ -203,6 +205,10 @@ export function createSurface({ terminal, room, cellSize, isLive, darwin, openLi
     discardOthers: () => elsewhere('discard'),
     toast,
   });
+
+  // Where it has nothing to do, Chrome's menu comes.
+  const rightClick = createRightClick({ terminal, comments, cellAt, isHeld, resume });
+  room.addEventListener('contextmenu', (event) => { if (isLive() && event.target.closest('#above, #grid')) rightClick(event); }, true);
 
   window.addEventListener('keydown', (event) => {
     if (!isLive()) return;

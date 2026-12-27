@@ -119,9 +119,11 @@ try {
   });
   await decoy.listen();
 
-  // Where a text is on a page with a terminal, and a press on it.
+  // Where a text is on a page with a terminal, and a press on it once it stays there:
+  // a panel that has just taken the terminal wraps the lines above to its own width,
+  // which moves it down.
   const press = async (target, text) => {
-    const at = await until(`${text} on the screen`, () => target.evaluate((wanted) => {
+    const spot = () => target.evaluate((wanted) => {
       for (const row of document.querySelectorAll('.xterm-rows > div')) {
         const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
         const nodes = [];
@@ -141,7 +143,13 @@ try {
         }
       }
       return null;
-    }, text));
+    }, text);
+    const at = await until(`${text} on the screen`, async () => {
+      const was = await spot();
+      await sleep(150);
+      const now = await spot();
+      return was && now && was.x === now.x && was.y === now.y && now;
+    });
     // From elsewhere, as a hand comes: xterm looks for a link when the pointer
     // reaches another cell than it was last seen on.
     await target.mouse.move(at.x + 40, at.y + 60);

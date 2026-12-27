@@ -212,8 +212,8 @@ try {
   // Only that is said, in the first row: nothing waits to be sent yet.
   assert.deepEqual(await read(`(() => {
     const box = (one) => document.querySelector(one).getBoundingClientRect();
-    return { first: box('.at-paused').top - box('#bar').bottom < 10, over: box('.at-paused').bottom <= box('#room').top, bar: !!document.querySelector('.terminal-comment-footer')?.getClientRects().length };
-  })()`), { first: true, over: true, bar: false });
+    return { says: document.querySelector('.at-paused').innerText, middle: Math.abs((box('.at-paused').left + box('.at-paused').right) / 2 - innerWidth / 2) < 2, first: box('.at-paused').top - box('#bar').bottom < 10, over: box('.at-paused').bottom <= box('#room').top, bar: !!document.querySelector('.terminal-comment-footer')?.getClientRects().length };
+  })()`), { says: 'Output paused — Esc, right-click or click here to resume', middle: true, first: true, over: true, bar: false });
   await shoot('surface-comment.png');
 
   // Not sent, and then the panel's page is loaded again: it is still there.
@@ -358,6 +358,36 @@ try {
   await until('it to wait', async () => (await count()) === '1 comment');
   await sleep(300);
   assert.equal(comments.length, 2, 'nothing is sent by that either');
+
+  // A right-click is the window's too (src/right-click.js): it types the word under
+  // it, or what is picked out, and output held goes on. While a comment is written it
+  // only does that. Where it has nothing to do, Chrome's own menu comes.
+  await read('[...document.querySelectorAll(".terminal-comment-footer button")].at(-1).click()');
+  await until('none waiting', async () => (await count()) === '');
+  await read('(() => { globalThis.menus = []; addEventListener("contextmenu", (event) => setTimeout(() => menus.push(!event.defaultPrevented)), true); })()');
+  const right = async (text) => {
+    const { left: x, y } = await find(text);
+    for (const type of ['mousePressed', 'mouseReleased']) await mouse(type, x, y, { button: 'right', clickCount: 1, buttons: type === 'mousePressed' ? 2 : 0 });
+    await until('it to be asked for', () => read('menus.length'));
+    return read('menus.splice(0).join()');
+  };
+  const pasted = () => typed.splice(0).join('').replace(/\x1b\[20[01]~/g, '').trim();
+  typed.length = 0;
+  assert.equal(await right('said while they'), 'false', 'Chrome\'s menu stays away');
+  assert.equal(await until('the word', pasted), 'said');
+  await drag('row 30 of', 'row 30 of what');
+  server.output('\r\nsaid while it is picked out');
+  await until('the word that output is held', paused);
+  assert.equal(await right('said while they'), 'false');
+  assert.equal(await until('what is picked out', pasted), 'row 30 of what');
+  await until('the output held', () => find('said while it is picked out'));
+  await written();
+  server.output('\r\nsaid while another is written');
+  await until('the word that output is held', paused);
+  assert.equal(await right('said while it is'), 'false');
+  await until('the output held', () => find('said while another is written'));
+  assert.equal(await count(), '1 comment', 'and what was written waits');
+  assert.deepEqual(typed, [], 'with nothing typed');
   console.log('PASS chrome panel surface: links, a passage and comments, in the drawn rows and the terminal\'s own');
 } finally {
   if (context) await context.close().catch(() => {});

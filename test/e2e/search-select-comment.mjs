@@ -69,7 +69,7 @@ async function main() {
   });
   const pillShown = () => page.evaluate(() => !!document.querySelector('.terminal-comment-selection-hint'));
   const bubbleShown = () => page.evaluate(() => !!document.querySelector('.terminal-comment-bubble'));
-  const frozenPillShown = () => page.evaluate(() => !!document.querySelector('.terminal-output-paused'));
+  const frozenPillShown = () => page.evaluate(() => !!document.querySelector('.at-paused'));
   // Screen-pixel drag range across a rendered row containing `text` (DOM renderer).
   const findRowRect = (text) => page.evaluate((needle) => {
     const rows = Array.from(document.querySelectorAll('.xterm-rows > div'));
@@ -135,7 +135,7 @@ async function main() {
     await sleep(700);
     const tickRow = await findRowRect('tick');
     await dragAcross(tickRow, 60); // drag on live output declares text intent → freeze
-    await page.waitForSelector('.terminal-output-paused', { timeout: 5_000 });
+    await page.waitForSelector('.at-paused', { timeout: 5_000 });
     check('drag on live output freezes', await frozenPillShown());
     await focusTerm();
     await page.keyboard.press('Control+f');
@@ -153,7 +153,7 @@ async function main() {
     await sleep(300);
     check('Esc in the input closes search, freeze stays', !(await searchBarOpen()) && (await frozenPillShown()));
     await page.keyboard.press('Escape'); // closeSearchBar handed focus back to the terminal
-    await page.waitForFunction(() => !document.querySelector('.terminal-output-paused'), { timeout: 5_000 }).catch(() => {});
+    await page.waitForFunction(() => !document.querySelector('.at-paused'), { timeout: 5_000 }).catch(() => {});
     check('next Esc cancels the freeze', !(await frozenPillShown()));
   } finally {
     await app.close();

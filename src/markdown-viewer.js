@@ -23,7 +23,7 @@ const { copyImageToClipboard } = require('./image-clipboard');
 const { createFullscreenViewer } = require('./fullscreen-viewer');
 const { openImageInspector } = require('./image-inspector');
 const { COLUMN_VIEW_CLASSES, createFullView, ensureViewStyles, signViewButton } = require('./full-view');
-const { countsOnTerminal, createPaused, createWaiting, unsentCount } = require('./waiting-bar');
+const { countsOnTerminal, createWaiting, unsentCount } = require('./waiting-bar');
 const { PAGE_LEAST, columnRoom } = require('./terminal-dock');
 const { SHOWN_MS, createViewerBand } = require('./viewer-band');
 const { createUnseenTracker, elementIsShown } = require('./viewer-updates');
@@ -1593,9 +1593,9 @@ function createMarkdownViewer({
   addMarkdownThreadMessage,
   // terminalRefs: reveal(number) shows a reference in the terminal.
   // The terminal, for the document's bar (renderer.js, terminalForViews):
-  // state() is what the bar says of it, { paused, waiting, comments, pages };
+  // state() is what the bar says of it, { comments, pages };
   // next() opens the next comment waiting on it, send() sends them when
-  // nothing of the document's goes with them, resume() lets held output go.
+  // nothing of the document's goes with them.
   terminalComments,
   // What waits in the document is something else now.
   waitingChanged = () => {},
@@ -1980,8 +1980,6 @@ function createMarkdownViewer({
         btn.classList.add(...className.split(' '));
         return btn;
       };
-      const resumeTerminal = () => { if (terminalComments && typeof terminalComments.resume === 'function') terminalComments.resume(); };
-      state.pausedInBand = createPaused({ button: barButton, onResume: resumeTerminal });
       state.waitingInBand = createWaiting({
         button: barButton,
         classes: { group: 'vb-waiting' },
@@ -1993,7 +1991,7 @@ function createMarkdownViewer({
       // In the order the full views' bar has them (src/full-view.js): the
       // view to go to last, in the bar's corner, with the copy button before
       // it, so the two views' buttons to each other are in one place.
-      band.barRight.append(state.pausedInBand.el, state.waitingInBand.el, expandTableBtn, copyBtn.button, columnBtn);
+      band.barRight.append(state.waitingInBand.el, expandTableBtn, copyBtn.button, columnBtn);
       state.expandTableBtn = expandTableBtn;
       state.copyBtn = copyBtn;
       syncBarActions();
@@ -2096,7 +2094,6 @@ function createMarkdownViewer({
       onSend: (options) => { sendFromBar(options); },
       onDiscard: () => discardWaiting(),
       discards: () => discardCount(),
-      onResume: () => { if (terminalComments && typeof terminalComments.resume === 'function') terminalComments.resume(); },
       terminal: terminalDock || null,
     });
     state.spreadLayout = spreadLayout;
@@ -11905,10 +11902,8 @@ function createMarkdownViewer({
     waitingChanged();
     const counts = waitingCounts();
     if (state.waitingInBand) state.waitingInBand.set(counts);
-    if (state.pausedInBand) state.pausedInBand.set(terminalState());
     if (!fullViewState() || !fullView) return;
     fullView.setPending(counts);
-    fullView.setTerminal(terminalState());
   }
 
   // All that is unsent in the document: what is counted, and the words of an
@@ -11986,7 +11981,7 @@ function createMarkdownViewer({
   function terminalState() {
     let said = null;
     try { said = terminalComments && typeof terminalComments.state === 'function' ? terminalComments.state() : null; } catch {}
-    return said || { paused: false, waiting: false, comments: 0 };
+    return said || { comments: 0 };
   }
 
   // The count's press: through what waits in the document, in its order,

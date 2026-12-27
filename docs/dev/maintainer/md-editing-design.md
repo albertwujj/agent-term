@@ -3857,7 +3857,7 @@ plain on the page, and is not counted.
 is cut through, and the text does not move. In the title bar itself, tried
 first, it shortened the title, which is there to stay as it is. While it has
 only "Output paused" to say, it stands aside for a passage being picked or
-written about in the rows it would cover.
+written about in the rows it would cover, when that is in sight.
 
 **A rolled-up view's bar is in the very same place**, and the two are one:
 that bar takes the row's place and height and lies between the row's ground
@@ -3879,31 +3879,44 @@ end and its ✕ at the right.
   terminal, it takes them up to the split for a comment on the terminal; from the
   terminal's row or the panel it shows the document or the review, and from a view
   it goes to Chrome while the terminal is there.
-- **"Output paused" is in the same bar**, before the count: one place for what the
-  terminal is doing and what waits on it. In Chrome's panel, too narrow for both
-  in a line, it is a row of its own under the count's, so that neither covers a
-  part of a line.
-- **It is one button, as wide as its words, and says "Esc, right-click or click
-  here to resume"**, less of it where the bar is narrow. A comment is made easy to start, so output is held by accident often enough that
-  the way back has to be seen. While the reader is in a document beside the
-  terminal Esc is the document's, and it says only the click. A click sets the
-  comment being written aside, as one anywhere outside the composer does.
-- **Nothing is sent by a press that was not on Send.** The count comes, or takes the
-  place of "Output paused", under a pointer that is there already: a press that
-  began elsewhere, or is the second of a double click, is no press of its buttons
+- **Nothing is sent by a press that was not on Send.** The count can come under a
+  pointer that is there already, as when "Output paused" in Chrome's panel goes: a
+  press that began elsewhere, or is the second of a double click, is no press of its
+  buttons
   (`meant` in `src/waiting-bar.js`). A press leaves the keyboard where it is, or the
   next Enter would send.
-- **Each of the two is one group**: a frame with a dot, amber for what is not sent
-  and blue for held output. They come and go whole, and the bar's own buttons, which
-  stay, are outside them. Grey frames were tried in the app beside these: they
-  looked like the bar's own buttons, most of all in the split's bar.
+- **It is one group**: an amber frame with a dot. It comes and goes whole, and the
+  bar's own buttons, which stay, are outside it. A grey frame was tried in the app
+  beside this one: it looked like the bar's own buttons, most of all in the split's
+  bar.
 - **In a composer Discard is first**, as it was everywhere but in a review.
+
+**That output is held is not in the bar.** "Output paused — Esc, right-click or
+click here to resume" (`src/paused-pill.js`) is the terminal's alone to say, seldom
+and for a moment, so it is a pill at the top of the terminal, in the middle, wherever
+the terminal is. For some hours it was in the bar of the document or review on
+screen, far from what it is about and beside what waits.
+
+- **It covers no part of a line.** With the terminal alone, or under a document, it
+  is in the terminal's row, before the comments when they are there too; beside the
+  column, in the strip over the terminal; in Chrome's panel, in a row of its own under
+  the count's. With pages at full the terminal is out of sight, and so is this.
+- **All of it is the button, and it says every way back**, but for the right-click
+  where there is no room. A comment is made easy to start, so output is held by
+  accident often enough that the way back has to be seen. While the reader is in a
+  document beside the terminal Esc is the document's, and it says only the click.
+- **A click on it sets the comment being written aside**, as one anywhere outside the
+  composer does, and so does a right-click on the terminal's text, which then types
+  nothing. Otherwise a right-click types the word under it, or what is picked out,
+  in Chrome's panel as in the window (`src/right-click.js`).
 
 Tests: `test/waiting-bar.test.js` (the piece, and which rows it covers),
 `test/thread-drafts.test.js`
 (what can be taken back), `test/e2e/waiting-bar.mjs` (every bar in the app,
 with the store on disk), `test/e2e/send-all.mjs` (one Send from each place for
-what waits in all), `test/e2e/chrome-panel-surface.mjs` (the panel's).
+what waits in all), `test/e2e/chrome-panel-surface.mjs` (the panel's, with the pill and the right-click
+there), `test/e2e/md-column-terminal-comment.mjs` (the pill beside the column),
+`test/right-click.test.js` and `test/e2e/terminal-right-click.mjs`.
 
 ## Open questions
 

@@ -26,7 +26,7 @@ const {
   bindViewBar, viewBarHint,
 } = require('./full-view');
 const { raiseAll } = require('./top-layer');
-const { countsOnTerminal, createPaused, createWaiting } = require('./waiting-bar');
+const { countsOnTerminal, createWaiting } = require('./waiting-bar');
 const { documentColumnRoom } = require('./markdown-viewer');
 const { PAGE_LEAST, PAGE_WIDTH } = require('./terminal-dock');
 
@@ -92,10 +92,9 @@ const GUEST_GROUND_CSS = `body{background:${FRAME} !important}`;
 // terminal alone or, with the modifier, for the page. onOutline: its button for
 // the page's outline, which has no room beside a page this narrow and is
 // opened over it. onNext, onSend, onDiscard, discards: what waits
-// (waiting-bar.js). onResume: the button of the bar's word that the terminal's
-// output is held.
-function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalState, onPages, onBar, onOutline, onNext, onSend, onDiscard, discards, onResume } = {}) {
-  let current = null; // { host, bar, slot, title, pending, paused, ground }
+// (waiting-bar.js).
+function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalState, onPages, onBar, onOutline, onNext, onSend, onDiscard, discards } = {}) {
+  let current = null; // { host, bar, slot, title, pending, ground }
   let releaseTimer = 0;
   // What waits in the page, as the page last said (setPending).
   let waiting = null;
@@ -126,10 +125,10 @@ function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalSta
       event.preventDefault();
       pageHad = !!pageView() && document.activeElement === pageView();
     });
-    el.addEventListener('click', () => {
+    el.addEventListener('click', (event) => {
       const giveBack = pageHad;
       pageHad = false;
-      if (typeof onClick === 'function') onClick();
+      if (typeof onClick === 'function') onClick(event);
       if (!giveBack) return;
       setTimeout(() => {
         const view = pageView();
@@ -164,8 +163,7 @@ function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalSta
     if (!current) return;
     let said = null;
     try { said = typeof terminalState === 'function' ? terminalState() : null; } catch {}
-    const state = said || { paused: false, waiting: false, comments: 0 };
-    current.paused.set(state);
+    const state = said || { comments: 0 };
     // What is the reader's to act on, in the words a document's view has
     // for it (waiting-bar.js): the page's first, then the comments waiting
     // on the terminal beside it.
@@ -191,7 +189,6 @@ function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalSta
     title.className = 'md-full-view-title';
     const space = document.createElement('span');
     space.className = 'md-full-view-space';
-    const paused = createPaused({ button, className: 'md-full-view-paused', onResume });
     // What waits in the page (said by the page: setPending) and the comments
     // waiting on the terminal beside it.
     const pending = createWaiting({
@@ -210,11 +207,11 @@ function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalSta
     // alone is a press on the bar itself, as under a document's view
     // (bindViewBar), and with the modifier that press is the page.
     const hover = viewBarHint();
-    bar.append(title, hint, space, hover, paused.el, pending.el, outline, pages);
+    bar.append(title, hint, space, hover, pending.el, outline, pages);
     bindViewBar(bar, hover, { onBar });
     const slot = document.createElement('div');
     slot.className = 'md-full-view-terminal';
-    const entry = { host, bar, slot, title, hint, pending, paused, ground: null };
+    const entry = { host, bar, slot, title, hint, pending, ground: null };
     showHint(entry);
     host.classList.add(CLASS, SURFACE_CLASS);
     host.setAttribute('role', 'region');

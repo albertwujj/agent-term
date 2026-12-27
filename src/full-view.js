@@ -45,7 +45,7 @@ const FOLLOWING_VIEW_MS = 1200;
 // while anything owns the screen; the image viewer's panel carries it too.
 const SURFACE_CLASS = 'at-fullscreen-surface';
 const { raiseAll } = require('./top-layer');
-const { createPaused, createWaiting } = require('./waiting-bar');
+const { createWaiting } = require('./waiting-bar');
 const { PAGE_LEAST, PAGE_WIDTH } = require('./terminal-dock');
 const MOD_CLICK = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || '') ? '\u2318-click' : 'Ctrl-click';
 // What the reader is told each view is, on every button that goes to it:
@@ -421,19 +421,14 @@ function ensureStyles() {
     .md-full-view-hover.on { display: block; }
     /* The document's name (the viewer writes it): its end is what tells one
        document from another, so that is the end kept when it is cut. */
-    /* In a bar too narrow for all of it the name gives way first, then the
-       words of a held terminal; what waits to be sent is never cut or
-       folded onto a second line. */
+    /* In a bar too narrow for all of it the name gives way: what waits to be
+       sent is never cut or folded onto a second line. */
     .md-full-view-title {
-      /* So much more readily that the words lose no part of a pixel to it,
-         which would be enough to cut them. */
-      flex: 0 100000 auto; min-width: 3em; overflow: hidden; white-space: nowrap;
+      flex: 0 1 auto; min-width: 3em; overflow: hidden; white-space: nowrap;
       text-overflow: ellipsis; direction: rtl; text-align: left;
       padding: 0 2px; color: #c3c8d0; font-size: 12px;
     }
     .md-full-view-space { flex: 1 1 auto; }
-    /* What waits and that output is held (waiting-bar.js) are at the bar's
-       end, under the terminal's last rows, where what is held would have come. */
     .md-full-view-bar .at-waiting button { padding: 1px 9px; } /* the frame is as tall as the bar's buttons */
     /* A line of a set height: a sign from another font (the copy button's,
        the close's) would make its button taller than the rest by its own
@@ -499,11 +494,10 @@ function ensureStyles() {
 // too. onReattached: the host was taken out of full screen
 // after leave() had returned (see leaveFullscreen), so the viewer redraws
 // what that undid. onNext, onSend: the bar's count of what is waiting (it
-// opens the next of it) and its Send. onResume: the button of the bar's
-// word that the terminal's output is held (setTerminal). terminal: the
-// shell's terminal, to show beside the column and under a table
-// (src/terminal-dock.js); absent, nothing is shown.
-function createFullView(host, { onClose, onBar, onPages, onExit, onReattached, onNext, onSend, onDiscard, discards, onResume, terminal } = {}) {
+// opens the next of it) and its Send. terminal: the shell's terminal, to show beside
+// the column and under a table (src/terminal-dock.js); absent, nothing is
+// shown.
+function createFullView(host, { onClose, onBar, onPages, onExit, onReattached, onNext, onSend, onDiscard, discards, terminal } = {}) {
   let current = null;
   let moving = null; // 'in' | 'out': the window is animating that way for this view
   let movingTimer = 0;
@@ -717,7 +711,7 @@ function createFullView(host, { onClose, onBar, onPages, onExit, onReattached, o
       el.textContent = label;
       el.title = title;
       el.addEventListener('mousedown', (event) => event.preventDefault());
-      el.addEventListener('click', () => { if (typeof onClick === 'function') onClick(); });
+      el.addEventListener('click', (event) => { if (typeof onClick === 'function') onClick(event); });
       return el;
     };
     const space = document.createElement('span');
@@ -733,26 +727,18 @@ function createFullView(host, { onClose, onBar, onPages, onExit, onReattached, o
     });
     const pages = signViewButton(button('', 'md-full-view-pages', 'Two columns: the document as two pages side by side', onPages), 'pages');
     const close = button('', 'md-full-view-close', '', onClose);
-    // The terminal beside the document, or under the table, is holding its
-    // output (a selection or a comment in it): said here, with the way to
-    // let it go.
-    const paused = createPaused({
-      button: (className, title, onClick) => button('', className, title, onClick),
-      className: 'md-full-view-paused',
-      onResume,
-    });
     // A table's way out before what the document's bar brings (copy, a
     // table alone) and the view to go to last, in the bar's corner, where
     // the band's bar has its three columns: going from one view to the
     // other and back is one place on the screen.
     const hover = viewBarHint();
-    bar.append(space, hover, paused.el, pending.el, close, pages);
+    bar.append(space, hover, pending.el, close, pages);
     bindViewBar(bar, hover, { onBar });
     const kind = column ? COLUMN_CLASS : FOCUS_CLASS;
     // Either view has the terminal in it: beside the column, under a table.
     const slot = terminal ? document.createElement('div') : null;
     if (slot) slot.className = 'md-full-view-terminal';
-    current = { anchorId, kind, style, bar, slot, pending, pages, close, paused, asked: false, entered: false };
+    current = { anchorId, kind, style, bar, slot, pending, pages, close, asked: false, entered: false };
     host.classList.add(VIEW_CLASS, kind, SURFACE_CLASS);
     host.setAttribute('role', 'region');
     name(current);
@@ -832,12 +818,6 @@ function createFullView(host, { onClose, onBar, onPages, onExit, onReattached, o
     current.pending.set(counts, { next: current.anchorId == null ? 'Go to the next one waiting' : 'Open the next one waiting' });
   }
 
-  // The terminal in the view is holding its output; waiting: more has come
-  // since.
-  function setTerminal(said) {
-    if (current) current.paused.set(said);
-  }
-
   function toast(message, { variant = 'info' } = {}) {
     if (!current || !message) return null;
     for (const old of host.querySelectorAll('.md-full-view-toast')) old.remove();
@@ -863,7 +843,6 @@ function createFullView(host, { onClose, onBar, onPages, onExit, onReattached, o
     retarget,
     setColumns,
     setPending,
-    setTerminal,
     toast,
     isOn: () => !!current,
     get bar() { return current ? current.bar : null; },
