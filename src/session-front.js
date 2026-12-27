@@ -38,6 +38,7 @@ const RESTART = {
   offered: { button: 'Restart on the new code', press: 'restart' },
   starting: { button: 'Restarting…' },
   work: { says: `${ONCE}its agent is idle.`, button: 'Cancel', press: 'cancel' },
+  question: { says: `${ONCE}its question is answered.`, button: 'Cancel', press: 'cancel' },
   prompt: { says: `${ONCE}your prompt is sent or cleared.`, button: 'Cancel', press: 'cancel' },
   comments: { says: `${ONCE}your comments are sent or discarded.`, button: 'Cancel', press: 'cancel' },
   command: {

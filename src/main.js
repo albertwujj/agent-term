@@ -580,15 +580,22 @@ const readyFileAtStart = (() => {
   delete process.env.AGENT_TERM_READY_FILE;
   return file;
 })();
-// One that the user is not at opens right over the other window, without the
-// keyboard: `over`, which window that is. If the other's terminal is in Chrome,
-// this one takes its place there too: `replaces`, which process that was.
+// It opens right over the other window: `over`, which window that is. If the
+// other's terminal is in Chrome, this one takes its place there too: `replaces`,
+// which process that was.
 const placeAtStart = (() => {
   const { AGENT_TERM_REPLACES: pid, AGENT_TERM_OVER: over } = process.env;
   delete process.env.AGENT_TERM_REPLACES;
   delete process.env.AGENT_TERM_OVER;
   return { over: over || null, replaces: pid ? Number(pid) : null };
 })();
+// Without the keyboard, then: the user is not at the other window, or has its
+// terminal in Chrome.
+function opensBehind() {
+  if (!placeAtStart.over) return false;
+  const other = placeAtStart.replaces === null && sessionsLog.readActiveFile(app.getPath('userData'), resumeSessionAtStart);
+  return !(other && other.inFront);
+}
 function announceWindowReady() {
   if (!readyFileAtStart) return;
   try {
@@ -2339,8 +2346,7 @@ async function tellNewCode() {
 }
 
 // over: another window (its getMediaSourceId) to come right in front of, and
-// not in front of the user: that one's terminal is in Chrome, and so will this
-// one's be.
+// not in front of the user, who has that one's terminal in Chrome.
 function showWindow(over = null) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   if (over) { showOver(over); return; }
@@ -2364,7 +2370,7 @@ function showOver(over) {
     if (process.platform !== 'darwin') mainWindow.showInactive();
     mainWindow.moveAbove(over); // on macOS this shows it
   } catch (err) {
-    log('[panel] could not open behind Chrome: ' + (err && err.message));
+    log('[main] could not open right over the other window: ' + (err && err.message));
     try { mainWindow.showInactive(); } catch {}
   }
 }
@@ -2483,14 +2489,15 @@ async function underway() {
 // opens, and once it is up it asks this one for the session ('handover'). Until
 // then this window stays as it is, so a launch that fails costs nothing.
 //
-// What the restart would cut short holds it back: the agent at work, and a prompt or
-// comments not sent. It goes on by itself once nothing does, and the notice says
-// what it waits for. An agent that is idle with a command in the background is
-// asked about instead, and `endCommand` is the answer that the command may end.
+// What the restart would cut short holds it back: the agent at work or at a question
+// to the user, and a prompt or comments not sent. It goes on by itself once nothing
+// does, and the notice says what it waits for. An agent that is idle with a command
+// in the background is asked about instead, and `endCommand` is the answer that the
+// command may end.
 //
 // byItself: it has waited, so nobody may be looking any more. Then the screen has to
-// show an empty prompt too, which a question of the agent's to the user does not,
-// and which no title tells for every CLI.
+// show an empty prompt too: no title says for every CLI that it is at work, and not
+// every question is known by its look.
 const RESTART_POLL_MS = 3000;
 const HANDOVER_LATEST_MS = 90_000; // a window on Windows takes half a minute
 const RESTART_LAUNCHES = 3; // that found the agent at work again
@@ -2511,7 +2518,7 @@ function dropRestart() {
 }
 
 async function unsentHere() {
-  const unknown = { emptyPrompt: false, comments: false };
+  const unknown = { emptyPrompt: false, question: false, comments: false };
   if (!mainWindow || mainWindow.isDestroyed()) return unknown;
   const here = await Promise.race([
     mainWindow.webContents.executeJavaScript('window.unsentHere()'),
@@ -2520,12 +2527,14 @@ async function unsentHere() {
   return { ...here, comments: here.comments || (!!chromePanel && chromePanel.commentsWait()) };
 }
 
-// What a restart would cut short now: 'work', 'prompt', 'comments', 'command' or null.
+// What a restart would cut short now: 'work', 'question', 'prompt', 'comments',
+// 'command' or null.
 async function inRestartsWay(byItself) {
   const unsent = async () => {
-    const { emptyPrompt, comments } = await unsentHere();
+    const { emptyPrompt, question, comments } = await unsentHere();
     if (comments) return 'comments';
     if (emptyPrompt) return null;
+    if (question) return 'question';
     return userComposing() ? 'prompt' : byItself ? 'work' : null;
   };
   const first = agentBusy() ? 'work' : await unsent();
@@ -2557,14 +2566,26 @@ async function goOnWithRestart() {
   mine.launches += 1;
   log('[restart] session ' + sessionIndex + ' restarts on the current code');
   sayRestart('starting');
+  recordInFront();
   mine.timer = setTimeout(() => {
     if (restart !== mine) return;
     log('[restart] no window asked for session ' + sessionIndex);
     cancelRestart();
   }, HANDOVER_LATEST_MS);
   launchNewInstance({
-    resumeSession: sessionIndex, behind: mine.byItself, onFail: () => { if (restart === mine) dropRestart(); },
+    resumeSession: sessionIndex, onFail: () => { if (restart === mine) dropRestart(); },
   });
+}
+
+// Whether the user is at this window, for the one that takes its place: that takes
+// up to half a minute to come up, and they may have gone elsewhere (opensBehind).
+function recordInFront() {
+  if (!restart || restart.at !== 'starting' || !mainWindow || mainWindow.isDestroyed()) return;
+  try {
+    sessionsLog.updateActiveFile(app.getPath('userData'), sessionIndex, { inFront: mainWindow.isFocused() }, process.pid);
+  } catch (err) {
+    log('[restart] could not record whether the window is in front: ' + (err && err.message));
+  }
 }
 
 function holdRestart(way) {
@@ -2822,15 +2843,12 @@ function successorStartCwd() {
 // The child follows successorStartCwd(): an established agent session carries
 // its recorded cwd; a pre-session launcher/shell carries the original launch
 // directory even if someone manually cd'd in that shell.
-//
-// behind: it comes by itself, so it opens without the keyboard unless the user is
-// at this window.
 function launchNewInstance({
   announce: announceToWindow = true, resumeSession = null, cwd: cwdOverride = null, readyFile = null, onFail = null,
-  why = null, behind = false,
+  why = null,
 } = {}) {
   const inPlace = resumeSession !== null || !!readyFile; // of this one, wherever its terminal is
-  const over = inPlace && mainWindow && !mainWindow.isDestroyed() && (keptInChrome() || (behind && !mainWindow.isFocused()))
+  const over = inPlace && mainWindow && !mainWindow.isDestroyed() && (keptInChrome() || resumeSession !== null)
     ? mainWindow.getMediaSourceId() : null;
   const announce = (name, payload) => {
     if (announceToWindow) (inPlace ? sendFront : sendWindowFront)(name, payload);
@@ -3175,7 +3193,9 @@ function createWindow() {
   streamState = newStreamState();
 
   mainWindow.loadFile(path.join(__dirname, 'index.html'));
-  mainWindow.maximize();
+  // On Windows maximize() shows the window too, in front and with the keyboard.
+  if (placeAtStart.over) mainWindow.setBounds(screen.getDisplayMatching(mainWindow.getBounds()).workArea);
+  else mainWindow.maximize();
 
   // The renderer attaches its stream-status listener during page load,
   // after the constructor's initial _setState (e.g., 'disabled' when
@@ -3248,6 +3268,8 @@ function createWindow() {
   mainWindow.on('focus', noteUserInput);
   mainWindow.on('focus', notePresence);
   mainWindow.on('focus', tellNewCode);
+  mainWindow.on('focus', recordInFront);
+  mainWindow.on('blur', recordInFront);
   // The end of each full-screen animation, for a view that takes the screen
   // and has to give it back (src/full-view.js): asked to leave while
   // macOS is still animating in, Chromium loses track of where it is.
@@ -3264,7 +3286,11 @@ function createWindow() {
   // Windows ends the session by closing windows; those closes are real.
   mainWindow.on('session-end', () => { quitting = true; });
   mainWindow.once('ready-to-show', () => {
-    if (placeAtStart.over) showOver(placeAtStart.over); else mainWindow.show();
+    if (opensBehind()) showOver(placeAtStart.over);
+    else {
+      if (placeAtStart.over) mainWindow.maximize();
+      mainWindow.show();
+    }
     announceWindowReady();
     if (resumeSessionAtStart !== null) takeOverSession(resumeSessionAtStart);
     else showSessionsPicker();

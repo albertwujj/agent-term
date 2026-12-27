@@ -18,7 +18,7 @@ global.requestAnimationFrame = dom.window.requestAnimationFrame;
 global.cancelAnimationFrame = dom.window.cancelAnimationFrame;
 
 const { Terminal } = require('@xterm/xterm');
-const { promptHoldsInput, promptIsEmpty } = require('../src/prompt-completion');
+const { promptHoldsInput, promptIsEmpty, asksToChoose, readPromptSnapshot } = require('../src/prompt-completion');
 
 const DIM = (text) => `\x1b[2m${text}\x1b[22m`;
 const HIDE_CURSOR = '\x1b[?25l';
@@ -29,12 +29,14 @@ let passed = 0;
 let failed = 0;
 
 // empty: what promptIsEmpty says, where the caret's row alone does not tell.
-async function check(name, screen, expected, empty = !expected) {
+// choice: whether the CLI is at a list to choose from.
+async function check(name, screen, expected, empty = !expected, choice = false) {
   const term = new Terminal({ cols: COLS, rows: 12, allowProposedApi: true });
   await new Promise((resolve) => term.write(screen, resolve));
   try {
     assert.strictEqual(promptHoldsInput(term), expected);
     assert.strictEqual(promptIsEmpty(term), empty, `promptIsEmpty: ${!empty}`);
+    assert.strictEqual(asksToChoose(term), choice, `asksToChoose: ${!choice}`);
     passed++;
     console.log(`  ✓ ${name}`);
   } catch (err) {
@@ -79,10 +81,28 @@ const claude = (rows, caret) => [
   await check('claude: typed under an empty first row, the caret back on it',
     claude(['❯\u00a0', '  world'], [3, 3]), false, false);
   await check('claude: a question to the user, its cursor hidden',
-    `${HIDE_CURSOR}Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. No\r\n`, true);
+    `${HIDE_CURSOR}Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. No\r\n`, true, false, true);
+  await check('claude: a prompt that starts with a number',
+    claude(['❯\u00a01. fix this'], [3, 14]), true);
   await check('codex: empty', `${'─'.repeat(COLS)}\r\n› ${DIM('Ask Codex to do anything')}\r\n${'─'.repeat(COLS)}\r\n  GPT-6.3${at(2, 3)}`, false);
   await check('codex: a question to the user',
-    `${HIDE_CURSOR}Would you like to run this?\r\n\r\n› 1. Yes, proceed (y)\r\n  2. No (esc)\r\n`, true);
+    `${HIDE_CURSOR}Would you like to run this?\r\n\r\n› 1. Yes, proceed (y)\r\n  2. No (esc)\r\n`, true, false, true);
+  await check('codex: the list of models, further down it',
+    `${HIDE_CURSOR}  Select Model\r\n\r\n  1. GPT-6.3 (current)  Our most capable\r\n› 2. GPT-6.2            Previous generation\r\n`, true, false, true);
+
+  // ConPTY ends no full row, so the row under the edge has xterm's mark of a wrapped one.
+  const underEdge = (row, col) => `${'─'.repeat(COLS)}${row}\r\n${'─'.repeat(COLS)}  GPT-6.3${at(2, col)}`;
+  await check('codex through ConPTY: empty', underEdge(`› ${DIM('Ask Codex to do anything')}`, 3), false);
+  await check('codex through ConPTY: typed text', underEdge('› hello', 8), true);
+  await check('codex through ConPTY: caret home', underEdge('› hello', 3), false, false);
+  {
+    const term = new Terminal({ cols: COLS, rows: 12, allowProposedApi: true });
+    await new Promise((resolve) => term.write(underEdge('› see @src/ma', 14), resolve));
+    assert.ok(term.buffer.active.getLine(1).isWrapped, 'the row under the edge has the mark');
+    const rows = readPromptSnapshot(term).lines.map(({ text }) => text.trimEnd());
+    assert.strictEqual(rows[1], '› see @src/ma', 'the prompt is a row of its own');
+    term.dispose();
+  }
 
   // Copilot's composer rows open with a box edge and carry no marker at all.
   const copilot = (rows, caret) => [

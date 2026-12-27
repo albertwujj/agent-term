@@ -57,12 +57,13 @@ fs.writeFileSync(BOOTSTRAP, `
 `);
 
 // An agent of no name that shows an empty prompt when idle, and works for as many
-// seconds as it is told.
+// seconds as it is told. With a second word it has a question after that, at first.
 const AGENT = path.join(T, 'agent');
 fs.writeFileSync(AGENT, `#!/bin/sh
-n=$1
+n=$1 ask=$2
 while :; do
   i=0; while [ $i -lt "$n" ]; do i=$((i+1)); echo "work $i"; sleep 1; done
+  if [ -n "$ask" ]; then ask=; printf '\\033[?25lGo on?\\n❯ 1. Yes\\n  2. No\\n'; read -r n; printf '\\033[?25h'; fi
   printf '❯ '; read -r n || exit
 done
 `, { mode: 0o755 });
@@ -117,6 +118,11 @@ const launches = (w) => w.app.evaluate(() => globalThis.__newInstanceLaunches);
 const button = (w) => w.page.locator('.at-notice-standalone .at-notice-action');
 const text = (w) => w.page.locator('.at-notice-standalone .at-notice-text').textContent();
 const says = (w, what, ms = 8000) => waitFor(async () => what.test(await text(w)), ms);
+const isFocused = (w) => w.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFocused());
+const fills = (w) => w.app.evaluate(({ BrowserWindow, screen }) => {
+  const is = BrowserWindow.getAllWindows()[0].getBounds(); const all = screen.getDisplayMatching(is).workArea;
+  return is.width >= all.width && is.height >= all.height;
+});
 const shot = async (w, name) => { if (SHOTS) await w.page.screenshot({ path: path.join(SHOTS, name) }); };
 const cleanup = [];
 const claude = standInClaude();
@@ -145,6 +151,8 @@ try {
   await button(a).click();
   await a.page.click('.terminal-comment-footer button:has-text("Discard")');
   check('and the bar goes', !(await a.page.locator('.terminal-comment-footer').count()) && !!(await says(a, /code changed/)));
+  await a.app.evaluate(({ app, BrowserWindow }) => { app.focus({ steal: true }); BrowserWindow.getAllWindows()[0].focus(); });
+  await sleep(500);
   await button(a).click();
   const asked = await waitFor(async () => (await launches(a)).length, 5000);
   check('one window is launched', asked === 1, JSON.stringify(await launches(a)));
@@ -154,8 +162,12 @@ try {
 
   console.log('2 — the new window takes the session over');
   const READY = path.join(UD, 'window-ready-e2e');
-  const b = await launch({ env: { AGENT_TERM_RESUME_SESSION: '6', AGENT_TERM_READY_FILE: READY } }); cleanup.push(b);
+  const there = await isFocused(a);
+  check(`it is on record whether the user is there (${there})`, sessionsLog.readActiveFile(UD, 6).inFront === there);
+  const b = await launch({ env: { AGENT_TERM_RESUME_SESSION: '6', AGENT_TERM_OVER: (await launches(a))[0].over, AGENT_TERM_READY_FILE: READY } }); cleanup.push(b);
   check('a window asked to say when it is up does', !!(await waitFor(() => fs.existsSync(READY), 5000)));
+  check('with the user there, it has the keyboard', !there || !!(await waitFor(() => isFocused(b), 3000)));
+  check('and fills the screen', await fills(b));
   check('and does not pass the request on', await b.app.evaluate(() => process.env.AGENT_TERM_READY_FILE === undefined));
   const bPid = await b.app.evaluate(() => process.pid);
   const aCode = await Promise.race([a.exited, sleep(10_000).then(() => 'timeout')]);
@@ -176,7 +188,7 @@ try {
 
   console.log('3 — a working agent: the restart waits for it');
   const c = await launch({ entry: BOOTSTRAP }); cleanup.push(c);
-  await session(c, 8, `${AGENT} 14`);
+  await session(c, 8, `${AGENT} 14 ask`);
   await sleep(1500);
   await newCode(c);
   await button(c).click();
@@ -188,7 +200,14 @@ try {
   await button(c).click();
   await says(c, /once its agent is idle/);
   check('nothing is launched meanwhile', (await launches(c)).length === 0);
-  await waitFor(() => c.page.evaluate(() => window.unsentHere().emptyPrompt), 20_000);
+  check('at a question, it waits for the answer', !!(await says(c, /once its question is answered/, 25_000)), await text(c));
+  await button(c).click();
+  await says(c, /code changed/);
+  await button(c).click();
+  check('pressed there too', !!(await says(c, /once its question is answered/)) && (await launches(c)).length === 0, await text(c));
+  await c.page.locator('.xterm-screen').click();
+  await c.page.keyboard.press('Enter');
+  await waitFor(() => c.page.evaluate(() => window.unsentHere().emptyPrompt), 2000);
   await c.page.keyboard.type('not sent');
   check('idle, it waits for the prompt typed', !!(await says(c, /once your prompt is sent or cleared/, 25_000)), await text(c));
   await shot(c, 'restart-waits-prompt.png');
@@ -197,18 +216,18 @@ try {
   for (let i = 0; i < 8; i++) await c.page.keyboard.press('Backspace');
   check('and goes on by itself once it is deleted', !!(await waitFor(async () => (await launches(c)).length === 1, 10_000)));
   const went = (await launches(c))[0];
-  const focused = await c.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFocused());
-  check('with the session', went.resume === '8', JSON.stringify(went));
-  check('and no keyboard, unless the user is there', focused ? went.over === null : /^window:/.test(went.over), JSON.stringify({ focused, went }));
+  check('with the session, over this window', went.resume === '8' && /^window:/.test(went.over), JSON.stringify(went));
+  check('it is on record whether the user is there', sessionsLog.readActiveFile(UD, 8).inFront === await isFocused(c));
 
   console.log('4 — an agent that started working before the new window is up');
   await c.page.keyboard.type('9\n');
-  const over = await c.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getMediaSourceId());
-  const d = await launch({ env: { AGENT_TERM_RESUME_SESSION: '8', AGENT_TERM_OVER: over } }); cleanup.push(d);
-  check('opened without the keyboard, the new window has none', !(await d.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFocused())));
+  const cPid = await c.app.evaluate(() => process.pid);
+  sessionsLog.updateActiveFile(UD, 8, { inFront: false }, cPid);
+  const d = await launch({ env: { AGENT_TERM_RESUME_SESSION: '8', AGENT_TERM_OVER: went.over } }); cleanup.push(d);
+  check('with the user elsewhere, the new window has no keyboard', !(await isFocused(d)));
+  check('and fills the screen', await fills(d));
   check('the old window keeps the session', !!(await waitFor(() => /session 8 keeps its window for now: work/.test(c.log), 8000)), c.log.slice(-300));
   check('and says it waits again', !!(await says(c, /once its agent is idle/)));
-  const cPid = await c.app.evaluate(() => process.pid);
   check('the session is still the old window\'s', (sessionsLog.readActiveFile(UD, 8) || {}).pid === cPid);
   const dCode = await Promise.race([d.exited, sleep(15_000).then(() => 'timeout')]);
   check('the new window closes', dCode !== 'timeout', String(dCode));

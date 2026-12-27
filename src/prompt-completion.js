@@ -10,7 +10,20 @@ const PROMPT_START = /^([ \t]*(?:[│┃|▎][ \t]*)?[>›❯❱→][ \t\u00a0]+
 // Copilot's rows have only the edge.
 const PROMPT_GUTTER = /^[ \t]*(?:[│┃|▎][ \t]*)?(?:[>›❯❱→][ \t\u00a0]*)?/u;
 const GUTTERED_ROW = /^[ \t]*(?:[│┃|▎]|[>›❯❱→][ \t\u00a0])/u;
+// A choice in a list that a CLI has drawn, the marker on the one it stands at.
+const CHOICE = /^[ \t]*(?:[│┃|▎][ \t]*)?[>›❯❱→][ \t\u00a0]+\d+[.)][ \t]/u;
+const EDGE_ROW = /^[\u2500-\u259f]+$/u;
 const normalize = text => text.replace(/\s+/g, ' ').trim();
+
+// Whether a row is the rest of the text above it. xterm's own mark says that the
+// row above was full and nothing ended it, and ConPTY ends no full row: the row
+// under a composer's edge has the mark too.
+function goesOnFromAbove(buffer, row) {
+  const line = buffer.getLine(row);
+  if (!line || !line.isWrapped) return false;
+  const above = buffer.getLine(row - 1);
+  return !(above && EDGE_ROW.test(above.translateToString(true)));
+}
 
 function readPromptSnapshot(terminal) {
   const buffer = terminal && terminal.buffer && terminal.buffer.active;
@@ -22,11 +35,10 @@ function readPromptSnapshot(terminal) {
   for (let row = begin; row < end; row++) {
     const line = buffer.getLine(row);
     if (!line) continue;
-    const next = row + 1 < end ? buffer.getLine(row + 1) : null;
-    const text = line.translateToString(!(next && next.isWrapped));
+    const text = line.translateToString(!(row + 1 < end && goesOnFromAbove(buffer, row + 1)));
     chars += text.length;
     if (chars > MAX_CHARS) return null;
-    if (line.isWrapped) {
+    if (goesOnFromAbove(buffer, row)) {
       // A viewport beginning in the middle of a wrapped prompt cannot
       // supply its marker, so never invent a head for that continuation.
       if (lines.length) lines[lines.length - 1].text += text;
@@ -37,8 +49,8 @@ function readPromptSnapshot(terminal) {
   return { type: buffer.type, lines };
 }
 
-function textBeforeCaret(line, col) {
-  return line.isWrapped || /\S/.test(line.translateToString(false, 0, col).replace(PROMPT_GUTTER, ''));
+function textBeforeCaret(buffer, { line, row, col }) {
+  return goesOnFromAbove(buffer, row) || /\S/.test(line.translateToString(false, 0, col).replace(PROMPT_GUTTER, ''));
 }
 
 // Whether the composer of the running CLI holds text that a message pasted at
@@ -50,9 +62,9 @@ function textBeforeCaret(line, col) {
 function promptHoldsInput(terminal) {
   const buffer = terminal && terminal.buffer && terminal.buffer.active;
   if (!buffer || typeof buffer.getLine !== 'function') return false;
-  const { line, col, drawn } = composerCaret(terminal, buffer);
-  if (!line) return false;
-  return drawn ? textBeforeCaret(line, col) : typedAfterGutter(line, buffer.getNullCell());
+  const caret = composerCaret(terminal, buffer);
+  if (!caret.line) return false;
+  return caret.drawn ? textBeforeCaret(buffer, caret) : typedAfterGutter(caret.line, buffer.getNullCell());
 }
 
 // Whether the composer is on screen with nothing in it, so that the CLI could
@@ -64,7 +76,7 @@ function promptIsEmpty(terminal) {
   const buffer = terminal && terminal.buffer && terminal.buffer.active;
   if (!buffer || typeof buffer.getLine !== 'function') return false;
   const { line, row } = composerCaret(terminal, buffer);
-  if (!line || line.isWrapped) return false;
+  if (!line || goesOnFromAbove(buffer, row)) return false;
   const text = line.translateToString(false);
   if (!GUTTERED_ROW.test(text)) return false;
   // An edge with no marker is on every row of a box.
@@ -74,6 +86,16 @@ function promptIsEmpty(terminal) {
   const below = buffer.getLine(row + 1);
   if (below && /^[ \t]+[^ \t]/.test(below.translateToString(true))) return false;
   return !typedAfterGutter(line, buffer.getNullCell());
+}
+
+// Whether the CLI waits at a list for the user to choose from: a question of its
+// agent's, or one that the user asked for, such as the models. No caret is drawn
+// there, which tells it from a prompt that starts with a number.
+function asksToChoose(terminal) {
+  const buffer = terminal && terminal.buffer && terminal.buffer.active;
+  if (!buffer || typeof buffer.getLine !== 'function') return false;
+  const { line, drawn } = composerCaret(terminal, buffer);
+  return !!line && !drawn && CHOICE.test(line.translateToString(false));
 }
 
 // The row of the caret and its column. drawn: false where the CLI shows no caret,
@@ -265,6 +287,6 @@ function dropUnrecoveredMentions(typed, tokens, snapshot, completion = null) {
 }
 
 module.exports = {
-  readPromptSnapshot, promptHoldsInput, promptIsEmpty, beginMentionCompletion, recoverMentionCompletion,
+  readPromptSnapshot, promptHoldsInput, promptIsEmpty, asksToChoose, beginMentionCompletion, recoverMentionCompletion,
   mentionTokenAt, dropUnrecoveredMentions,
 };

@@ -345,20 +345,24 @@ try {
     s = await waitFor(async () => { const x = await state(); return x.count === '1 decision to confirm · 1 unsent' && x; },
       'the bar does not count what waits in the page');
     assert.ok(s.send, 'with a Send for what is unsent');
-    // The count's press: each in the page's order, round and round.
-    const stepped = async () => {
+    // The count's press: each in the page's order, round and round. A read of the
+    // store meanwhile draws the last one's pulse again, so the next is one that is not that.
+    const stepped = async (last) => {
       await inReview('document.querySelectorAll(".rv-pulse").forEach((el) => el.classList.remove("rv-pulse")); 1');
       await page.locator('.vb-content .md-full-view-count').click();
-      return waitFor(() => inReview(`(() => {
-        const el = document.querySelector('.rv-pulse');
-        if (!el) return null;
-        const r = el.getBoundingClientRect();
-        return { what: el.dataset.rvTid || el.textContent.trim().slice(0, 40), seen: r.bottom > 0 && r.top < innerHeight };
-      })()`), 'the count\'s press showed nothing');
+      return waitFor(async () => {
+        const at = await inReview(`(() => {
+          const el = document.querySelector('.rv-pulse');
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { what: el.dataset.rvTid || el.textContent.trim().slice(0, 40), seen: r.bottom > 0 && r.top < innerHeight };
+        })()`);
+        return at && at.what !== last && at;
+      }, `the count's press showed nothing after ${last}`);
     };
     const order = [];
     for (let i = 0; i < 4; i += 1) {
-      const at = await stepped();
+      const at = await stepped(order[order.length - 1]);
       assert.ok(at.seen, `what it goes to is in sight (${at.what})`);
       order.push(at.what);
     }

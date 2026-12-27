@@ -29,7 +29,7 @@ const { isBandFilePath } = require('./band-viewable');
 const { FILE_EXTENSION_NAMES } = require('./file-extensions');
 const chromeBar = require('./chrome-bar');
 const { offerReviewDepInstall } = require('./review-dep-offer');
-const { readPromptSnapshot, promptHoldsInput, promptIsEmpty } = require('./prompt-completion');
+const { readPromptSnapshot, promptHoldsInput, promptIsEmpty, asksToChoose } = require('./prompt-completion');
 const { isTerminalProtocol } = require('./terminal-input');
 const streamWatch = require('./stream/renderer-watch');
 const streamIndicator = require('./stream/stream-indicator');
@@ -1022,7 +1022,7 @@ window.promptHoldsInput = () => promptHoldsInput(terminal);
 window.unsentHere = () => {
   const at = document.activeElement;
   const writing = !!at && at.tagName === 'TEXTAREA' && at !== terminal.textarea && /\S/.test(at.value);
-  return { emptyPrompt: promptIsEmpty(terminal), comments: writing || comments.pending().length > 0 };
+  return { emptyPrompt: promptIsEmpty(terminal), question: asksToChoose(terminal), comments: writing || comments.pending().length > 0 };
 };
 if (typeof window.pty.onViewerShortcut === 'function') {
   window.pty.onViewerShortcut((action) => { handleViewerShortcut(action); });
