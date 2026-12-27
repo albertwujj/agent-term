@@ -17,7 +17,7 @@ import { altArrowInput, handleTerminalKeydown } from '../terminal-keyboard';
 import { emptyRowsBelow } from '../terminal-dock';
 import { paletteOf, rowsHtml } from '../terminal-rows';
 import { TERMINAL_FONT, TERMINAL_THEME } from '../terminal-theme';
-import { createPausePill } from '../terminal-comments';
+import { createPaused } from '../waiting-bar';
 import { toast } from '../comment-ui';
 import { piecer } from '../panel/wire';
 import { createSearch } from '../search';
@@ -452,13 +452,15 @@ function take(win, { quiet = false } = {}) {
 
 // Output held back while a passage is being read for a comment (surface.js).
 let held = null;
-const pausePill = createPausePill(() => surface.letGo());
+// A row, as the bar of what waits is: neither covers a part of a line.
+const paused = createPaused({ rightClick: false, onResume: () => { surface.comments.leave(); surface.letGo(); terminal.focus(); } });
+byId('rows').append(paused.el);
 const hold = () => { if (!held) held = []; };
 function release() {
   if (!held) return;
   const pieces = held;
   held = null;
-  pausePill.hide();
+  paused.set({ paused: false });
   for (const data of pieces) terminal.write(data);
 }
 
@@ -593,7 +595,7 @@ function noteReturned(id, reason) {
 
 function heard(message) {
   if (message.from && !(shown && message.from === shown.id)) { heardAside(message); return; }
-  if (message.type === 'output' && held) { held.push(message.data); pausePill.show(); return; }
+  if (message.type === 'output' && held) { held.push(message.data); paused.set({ paused: true, waiting: true }); return; }
   if (message.type === 'copy' || message.type === 'returned' || message.type === 'gone') {
     if (message.type !== 'copy') {
       if (message.type === 'gone' && live) kept.set('left', shown.id);

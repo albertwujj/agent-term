@@ -1520,7 +1520,7 @@ function writeTerminalOutput(data) {
 }
 
 // That output is held, in the terminal's own row: before the comments that wait.
-const pausedInRow = createPaused({ classes: { group: 'terminal-output-paused' }, onResume: () => cancelTerminalFreeze('resume-button') });
+const pausedInRow = createPaused({ className: 'terminal-output-paused', onResume: () => resumeByPress('resume-button') });
 function clearTerminalFreezeIdleTimer() {
   if (!terminalFreezeIdleTimer) return;
   clearTimeout(terminalFreezeIdleTimer);
@@ -1532,9 +1532,11 @@ function clearTerminalFreezeIdleTimer() {
 // the invariant without per-site bookkeeping: engagement re-arms it, a live
 // comment leaves it disarmed, and a freeze nobody acts on thaws itself.
 function armTerminalFreezeIdleTimer({ elsewhere = false } = {}) {
+  const moved = terminalAttentionElsewhere !== elsewhere;
   terminalAttentionElsewhere = elsewhere;
   clearTerminalFreezeIdleTimer();
   if (!terminalOutputFrozen) return;
+  if (moved) publishTerminalState();
   if (comments.isWriting()) return;
   if (comments.waiting() && !elsewhere) return;
   terminalFreezeIdleTimer = setTimeout(() => {
@@ -1576,6 +1578,7 @@ function terminalStateForView() {
   return {
     paused: counts && terminalOutputFrozen,
     waiting: counts && terminalOutputFrozen && frozenTerminalChars > 0,
+    esc: !terminalAttentionElsewhere, // the key is the document's while the reader is in it
     comments: counts ? (away ? away.length : comments.pendingCount()) : 0,
     pages: counts && away ? away.filter((one) => one.page).length : 0,
   };
@@ -1655,6 +1658,13 @@ function cancelTerminalFreeze(reason = 'cancel') {
   comments.disarm();
   unfreezeTerminalOutput(reason);
   try { terminal.focus(); } catch {}
+}
+
+// The bar's word, pressed: as Esc, but a press outside a composer sets what is in
+// it aside, here as anywhere.
+function resumeByPress(reason) {
+  comments.leave();
+  cancelTerminalFreeze(reason);
 }
 
 // Input to the terminal means the user's attention is back on it — roll up
@@ -2048,7 +2058,7 @@ const terminalForViews = {
     else if (!toPrompt) showToast(`Sent ${said}`);
   },
   discard() { if (panelHold.isTaken()) window.pty.panelDropComments(); else comments.discard({ focus: false }); },
-  resume: () => cancelTerminalFreeze('view-bar'),
+  resume: () => resumeByPress('view-bar'),
   asking() { if (panelSend) window.pty.panelShowWindow(); },
 };
 

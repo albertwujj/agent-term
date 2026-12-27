@@ -53,44 +53,63 @@ function countsOnTerminal({ comments = 0, pages = 0 } = {}) {
   return { terminal: comments - pages, pages };
 }
 
+// What a press began on, for as long as it lasts. The bar can come under a pointer
+// that is down, for the comment the press sets aside, or take the place of the word
+// that output is held between the two presses of a double click: neither is a press
+// of what is there then.
+let began = null;
+const meant = (event, button) => !(event && event.detail > 1) && (!began || button.contains(began));
+
 let styled = false;
 function ensureStyles() {
   if (styled) return;
   styled = true;
   const style = document.createElement('style');
   style.textContent = `
-    .at-waiting { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; white-space: nowrap; }
-    .at-waiting[hidden], .at-waiting button[hidden] { display: none; }
+    /* Two groups, each a frame with a dot that comes and goes as one: what waits to
+       be sent, with its buttons, and that output is held, which is one button. They
+       are told by it from the bar's own buttons, which stay. Only Send has a line;
+       the others are words until the pointer is on them. The dots are the colours
+       the two have elsewhere, amber for what is not sent and blue for the terminal.
+       The same in every bar, over each bar's rules for its buttons, which the
+       :not(#_) is for: it matches always, and weighs as an id. */
+    .at-waiting, .at-paused { display: flex; align-items: center; white-space: nowrap; }
+    .at-waiting[hidden], .at-waiting button[hidden], .at-paused:not(#_)[hidden] { display: none; }
+    .at-waiting::before, .at-paused::before { content: ''; flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: #e0a048; }
+    .at-waiting { flex: 0 0 auto; }
+    .at-waiting:not(#_) { gap: 2px; padding: 1px 2px 1px 9px; border-radius: 6px; background: rgba(224, 160, 72, 0.13); box-shadow: 0 0 0 1px rgba(224, 160, 72, 0.42); }
+    .at-waiting:not(#_) button { width: auto; white-space: nowrap; background: none; border-color: transparent; }
+    .at-waiting:not(#_) button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
+    .at-waiting:not(#_) button.at-waiting-send { border-color: rgba(138, 180, 248, 0.6); color: #d7e3fc; }
+    .at-waiting:not(#_) button.at-waiting-send:hover:not(:disabled) { background: rgba(138, 180, 248, 0.2); }
     .at-waiting button:disabled:not(.at-waiting-count) { opacity: 0.45; cursor: default; }
-    /* Send, the same in every bar and over each bar's own rules for its buttons:
-       told apart by its line and its words alone. The bar is there for as long
-       as something waits, so nothing in it calls for the eye. */
-    .at-waiting.at-waiting.at-waiting button.at-waiting-send { border-color: rgba(138, 180, 248, 0.6); color: #d7e3fc; }
-    .at-waiting.at-waiting.at-waiting button.at-waiting-send:hover:not(:disabled) { background: rgba(138, 180, 248, 0.2); }
-    .at-paused { display: flex; flex: 0 1 auto; min-width: 0; align-items: center; gap: 8px; white-space: nowrap; color: #dbe6fb; }
-    .at-paused[hidden] { display: none; }
+    .at-paused:not(#_) {
+      flex: 0 1 auto; justify-content: flex-start; gap: 8px; width: auto; min-width: 0; border-radius: 6px;
+      border-color: rgba(138, 180, 248, 0.4); background: rgba(138, 180, 248, 0.12); color: #dbe6fb;
+    }
+    .at-paused:not(#_):hover { background: rgba(138, 180, 248, 0.24); }
+    .at-paused::before { background: #8ab4f8; }
     .at-paused > span { min-width: 0; overflow-x: clip; text-overflow: ellipsis; } /* sideways alone: some fonts' letters are taller than a bar's line */
-    .at-paused > button { flex: 0 0 auto; }
     @media (max-width: 70em) { .at-paused-more { display: none; } } /* what else is in the bar needs the room */
-    .at-paused::before { content: ''; flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: #8ab4f8; }
-    .at-paused:not([hidden]):has(+ .at-waiting:not([hidden])) { padding-right: 12px; border-right: 1px solid #4b515b; }
     /* In the pages' bar (viewer-band.js), whose buttons are squares for a
-       sign unless they say otherwise. The words are of its buttons' size. */
-    .vb-bar .at-paused { font-size: 11px; }
-    .vb-shell.vb-full:not(.hidden) .vb-bar .at-paused { font-size: 13px; }
-    .vb-bar .at-waiting { gap: 4px; }
-    .vb-shell.vb-full:not(.hidden) .vb-bar .at-waiting { gap: 8px; }
-    .vb-bar :is(.at-paused, .at-waiting) .vb-btn { width: auto; padding: 0 8px; white-space: nowrap; }
-    .vb-shell.vb-full:not(.hidden) .vb-bar :is(.at-paused, .at-waiting) .vb-btn { padding: 3px 9px; }
-    .vb-shell .vb-bar .at-waiting button.at-waiting-count { border-color: transparent; background: none; }
-    .vb-shell .vb-bar .at-waiting button.at-waiting-count:hover { background: rgba(255, 255, 255, 0.1); }
+       sign unless they say otherwise, and close together. */
+    .vb-shell:not(.vb-full) .vb-bar :is(.at-paused, .at-waiting) { margin-right: 5px; }
+    .vb-shell:not(.vb-full) .vb-bar .at-paused { height: 20px; padding: 0 8px; }
+    .vb-bar .at-waiting .vb-btn { height: 16px; padding: 0 8px; }
+    .vb-shell.vb-full:not(.hidden) .vb-bar .at-waiting .vb-btn { height: auto; padding: 1px 9px; }
   `;
   document.head.appendChild(style);
+  document.addEventListener('pointerdown', (event) => { began = event.target; }, true);
+  document.addEventListener('pointerup', () => setTimeout(() => { began = null; }, 0), true);
   // The bars there are, when the window's width changes.
   window.addEventListener('resize', () => {
     for (const el of document.querySelectorAll('.at-waiting')) if (el.fitWaiting) el.fitWaiting();
   });
 }
+
+// A press on the bars leaves the keyboard where it is: on a Send it would go to,
+// the next Enter would send.
+const keepsKeyboard = (button) => { button.addEventListener('mousedown', (event) => event.preventDefault()); return button; };
 
 const plainButton = (className, title, onClick) => {
   const one = document.createElement('button');
@@ -101,26 +120,31 @@ const plainButton = (className, title, onClick) => {
   return one;
 };
 
-// classes: more names for it (group) and for its button (resume).
-function createPaused({ button = plainButton, classes = {}, onResume } = {}) {
+// One button, all of it: a passage is picked out by accident as easily as on
+// purpose, so the way back is wide and says itself. esc: whether that key does it
+// from where the reader is. rightClick: whether one in the terminal does, which is
+// Chrome's in its panel.
+function createPaused({ button = plainButton, className = '', rightClick = true, onResume } = {}) {
   ensureStyles();
-  const root = document.createElement('span');
-  root.className = ['at-paused', classes.group].filter(Boolean).join(' ');
-  root.setAttribute('role', 'status');
+  const root = keepsKeyboard(button(['at-paused', className].filter(Boolean).join(' '), `Show the output that is waiting${rightClick ? '. A right-click in the terminal does too.' : ''}`, () => { if (onResume) onResume(); }));
   root.hidden = true;
   const words = root.appendChild(document.createElement('span'));
+  words.setAttribute('role', 'status');
   words.textContent = 'Output paused';
   const more = words.appendChild(document.createElement('span'));
   more.className = 'at-paused-more';
-  const resume = button(['at-paused-resume', classes.resume].filter(Boolean).join(' '),
-    'Show the output that is waiting (Esc in the terminal, or a right-click there)', () => { if (onResume) onResume(); });
-  resume.textContent = 'Resume';
-  root.appendChild(resume);
+  const key = words.appendChild(document.createElement('span'));
+  const also = words.appendChild(document.createElement('span'));
+  also.className = 'at-paused-more';
+  const press = words.appendChild(document.createElement('span'));
   return {
     el: root,
-    set({ paused = false, waiting = false } = {}) {
+    set({ paused = false, waiting = false, esc = true } = {}) {
       root.hidden = !paused;
       more.textContent = waiting ? ' · new output waiting' : '';
+      key.textContent = esc ? ' — Esc' : ' — ';
+      also.textContent = esc && rightClick ? ', right-click' : '';
+      press.textContent = esc ? ' or click here to resume' : 'click here to resume';
     },
   };
 }
@@ -137,7 +161,7 @@ function createWaiting({ el = null, button, classes = {}, onNext, onSend, onDisc
   root.classList.add('at-waiting', ...(classes.group ? classes.group.split(' ') : []));
   const make = button || plainButton;
   const part = (name, label, title, onClick) => {
-    const one = make(['at-waiting-' + name, classes.button, classes[name]].filter(Boolean).join(' '), title, onClick);
+    const one = keepsKeyboard(make(['at-waiting-' + name, classes.button, classes[name]].filter(Boolean).join(' '), title, (event) => onClick(event, one)));
     one.textContent = label;
     return one;
   };
@@ -150,9 +174,9 @@ function createWaiting({ el = null, button, classes = {}, onNext, onSend, onDisc
     Promise.allSettled([done, doubled]).then(() => { send.disabled = false; toPromptBtn.disabled = false; });
   };
   const count = part('count', '', '', () => { if (onNext) onNext(); });
-  const send = part('send', 'Send', 'Send everything waiting', () => act(false));
-  const toPromptBtn = part('to-prompt', 'To prompt', toPromptAction(() => {}).title, () => act(true));
-  const discard = part('discard', 'Discard', '', () => pressDiscard());
+  const send = part('send', 'Send', 'Send everything waiting', (event, one) => { if (meant(event, one)) act(false); });
+  const toPromptBtn = part('to-prompt', 'To prompt', toPromptAction(() => {}).title, (event, one) => { if (meant(event, one)) act(true); });
+  const discard = part('discard', 'Discard', '', (event, one) => { if (asked || meant(event, one)) pressDiscard(); });
   root.append(count, send, toPromptBtn, discard);
 
   let words = [];

@@ -96,29 +96,6 @@ function ensureStyles() {
     .terminal-comment-footer button:hover {
       background: rgba(255, 255, 255, 0.08);
     }
-    .terminal-output-frozen-pill {
-      position: fixed;
-      top: calc(var(--at-front-top, 0px) + var(--at-launcher-height, 0px) + 10px);
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 10002;
-      padding: 6px 12px;
-      border-radius: 999px;
-      background: rgba(32, 33, 36, 0.96);
-      color: #e8eaed;
-      border: 1px solid rgba(138, 180, 248, 0.55);
-      font: 12px/1.2 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      cursor: pointer;
-      user-select: none;
-      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
-      -webkit-app-region: no-drag;
-      box-sizing: border-box;
-      width: max-content; /* or it is as wide as half the page */
-      max-width: calc(100vw - 16px);
-    }
-    .terminal-output-frozen-pill:hover {
-      background: rgba(48, 49, 52, 0.98);
-    }
     .terminal-comment-selection-hint {
       position: fixed;
       z-index: 9999;
@@ -134,29 +111,6 @@ function ensureStyles() {
     }
   `;
   document.head.appendChild(style);
-}
-
-// The word that output is held, and a way to let it go, in the Chrome panel: its
-// bar is too narrow for what the window's says there (waiting-bar.js, createPaused).
-function createPausePill(onResume) {
-  let pill = null;
-  return {
-    show() {
-      if (pill) return;
-      ensureStyles();
-      pill = document.createElement('div');
-      pill.className = 'terminal-output-frozen-pill';
-      pill.textContent = '❄ Output paused — Esc to resume';
-      pill.title = 'Resume live output';
-      pill.addEventListener('mousedown', (e) => e.stopPropagation());
-      pill.addEventListener('click', (e) => { e.stopPropagation(); onResume(); });
-      document.body.appendChild(pill);
-    },
-    hide() {
-      if (pill) pill.remove();
-      pill = null;
-    },
-  };
 }
 
 // Drag the comment bubble by its grip — it floats over the terminal and may
@@ -432,6 +386,11 @@ function createTerminalComments(host) {
     return true;
   }
 
+  // The composer is left: what is in it waits, or it closes on nothing.
+  function leave() {
+    if (!setAside()) close({ focus: false, restore: true });
+  }
+
   // All of them, the one being written among them.
   function pending() {
     const comments = [...queued];
@@ -453,7 +412,7 @@ function createTerminalComments(host) {
 
   function next() {
     // Repeated clicks save the editor being left before choosing the next note.
-    if (!setAside()) close({ focus: false, restore: true });
+    leave();
 
     const ordered = queued
       .filter((c) => Number.isFinite(c.targetRow))
@@ -523,7 +482,7 @@ function createTerminalComments(host) {
 
   // All that waits goes to another terminal, but what is too long to be sent.
   function give(most = 100000) {
-    if (!setAside()) close({ focus: false, restore: true });
+    leave();
     disarm();
     const read = reading();
     const given = [];
@@ -614,7 +573,7 @@ function createTerminalComments(host) {
     if (stepsHere === null) stepsHere = reachable();
     if (stepsHere === 0) {
       stepsHere = null;
-      if (!setAside()) close({ focus: false, restore: true });
+      leave();
       host.showOthers();
       return;
     }
@@ -782,8 +741,11 @@ function createTerminalComments(host) {
     const onOutside = (e) => {
       if (openToken !== token || bubble.contains(e.target)) return;
       if (bar && bar.el.contains(e.target)) return;
+      // Its own way to leave (onResume): the count that comes would move it
+      // from under the pointer before the click.
+      if (e.target.closest && e.target.closest('.at-paused')) return;
       if (hint && hint.contains(e.target)) return;
-      if (!setAside()) close({ focus: false, restore: true });
+      leave();
     };
     // A press in a page of the web viewer (a review beside the terminal in
     // the three columns) is the page's process's, and reaches this document
@@ -878,7 +840,7 @@ function createTerminalComments(host) {
     const context = selectionCommentContext(terminal) || armed;
     if (!context) return;
     clearSelection();
-    if (!setAside()) close({ focus: false, restore: true });
+    leave();
     disarm();
     const [anchorX, anchorY] = anchorOf(context);
     write({
@@ -898,7 +860,7 @@ function createTerminalComments(host) {
   // A comment on a web page's text, in a box that is in the page. It is written,
   // left and sent as one on output is; end() takes the box away.
   function writeElsewhere({ selectedText, page }, end) {
-    if (!setAside()) close({ focus: false, restore: true });
+    leave();
     let said = '';
     const own = {
       highlight: null, context: aboutPage({ selectedText, page }), queueMode: queued.length > 0, queueIndex: null, was: null,
@@ -943,6 +905,7 @@ function createTerminalComments(host) {
     onKeydown,
     clearSelection,
     next,
+    leave,
     submit,
     finish,
     discard,
@@ -952,4 +915,4 @@ function createTerminalComments(host) {
   };
 }
 
-module.exports = { createPausePill, createTerminalComments };
+module.exports = { createTerminalComments };

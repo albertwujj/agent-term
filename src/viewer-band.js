@@ -234,11 +234,11 @@ function ensureBandStyles() {
       backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
     }
     .vb-bar-left { display: flex; align-items: center; gap: 4px; }
-    .vb-bar-right { display: flex; align-items: center; gap: 4px; }
+    .vb-bar-right { display: flex; min-width: 0; align-items: center; gap: 4px; }
     .vb-btn {
       width: 22px; height: 18px;
       display: inline-flex; align-items: center; justify-content: center;
-      border: 1px solid #696c72; border-radius: 4px;
+      flex: 0 0 auto; white-space: nowrap; border: 1px solid #696c72; border-radius: 4px;
       background: #5a5d63; color: #dadee3;
       cursor: pointer; font-size: 11px; line-height: 1; padding: 0;
       transition: background-color 200ms ease, color 200ms ease, border-color 200ms ease;
@@ -248,7 +248,7 @@ function ensureBandStyles() {
     .vb-btn[hidden] { display: none; }
     .vb-btn.vb-copy-content { width: auto; padding: 0 9px; }
     .vb-title {
-      flex: 1 1 auto; min-width: 0;
+      flex: 1 100000 auto; min-width: 0; /* it gives way before anything beside it */
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
       color: #dadee3; font-size: 11px; font-weight: 500; line-height: 14px;
       padding: 0 4px;

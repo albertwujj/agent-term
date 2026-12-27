@@ -3879,9 +3879,24 @@ end and its ✕ at the right.
   terminal, it takes them up to the split for a comment on the terminal; from the
   terminal's row or the panel it shows the document or the review, and from a view
   it goes to Chrome while the terminal is there.
-- **"Output paused" is in the same bar**, before the count, with Resume: one
-  place for what the terminal is doing and what waits on it. In Chrome's
-  panel, too narrow for both in a line, it stays a pill under the row.
+- **"Output paused" is in the same bar**, before the count: one place for what the
+  terminal is doing and what waits on it. In Chrome's panel, too narrow for both
+  in a line, it is a row of its own under the count's, so that neither covers a
+  part of a line.
+- **It is one button, as wide as its words, and says "Esc, right-click or click
+  here to resume"**, less of it where the bar is narrow. A comment is made easy to start, so output is held by accident often enough that
+  the way back has to be seen. While the reader is in a document beside the
+  terminal Esc is the document's, and it says only the click. A click sets the
+  comment being written aside, as one anywhere outside the composer does.
+- **Nothing is sent by a press that was not on Send.** The count comes, or takes the
+  place of "Output paused", under a pointer that is there already: a press that
+  began elsewhere, or is the second of a double click, is no press of its buttons
+  (`meant` in `src/waiting-bar.js`). A press leaves the keyboard where it is, or the
+  next Enter would send.
+- **Each of the two is one group**: a frame with a dot, amber for what is not sent
+  and blue for held output. They come and go whole, and the bar's own buttons, which
+  stay, are outside them. Grey frames were tried in the app beside these: they
+  looked like the bar's own buttons, most of all in the split's bar.
 - **In a composer Discard is first**, as it was everywhere but in a review.
 
 Tests: `test/waiting-bar.test.js` (the piece, and which rows it covers),

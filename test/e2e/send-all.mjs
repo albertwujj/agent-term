@@ -212,7 +212,7 @@ try {
   const rollUp = async () => { // a press on the bar of the three columns
     const at = await page.evaluate(() => {
       const box = [...document.querySelectorAll('.md-full-view-bar')].find((el) => el.getClientRects().length).getBoundingClientRect();
-      return { x: box.left + box.width * 0.5, y: box.top + box.height / 2 };
+      return { x: box.left + box.width * 0.3, y: box.top + box.height / 2 };
     });
     await page.mouse.click(at.x, at.y);
     await page.waitForSelector('.vb-shell.hidden');

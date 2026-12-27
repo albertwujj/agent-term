@@ -32,7 +32,7 @@
        is another session's. At the top, as in the window: the bottom is the CLI's,
        and the text, which stands on it, stays where it is under a row that comes.
        What else is at the top goes below them (--at-front-top, panel.js). */
-    #rows { flex: none; }
+    #rows { flex: none; display: flex; flex-direction: column; }
     .row { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 5px 36px 5px 10px;
       border-bottom: 1px solid #2a2c30; color: #e8eaed; }
     .row[hidden], body.sheet #whose { display: none; }
@@ -58,11 +58,14 @@
     #room.link, #room.link * { cursor: pointer; }
     /* The bar for the comments that wait is one of the rows: in a panel this
        narrow it would cover the prompt. */
-    #rows > .terminal-comment-footer { flex: none; box-sizing: border-box; width: 100%; gap: 6px; padding: 5px 8px; border-bottom: 1px solid #2a2c30; }
+    #rows > .terminal-comment-footer { flex: none; margin: 6px 7px; }
+    #rows > .terminal-comment-footer button { padding: 3px 10px; }
     #rows > .terminal-comment-footer button.terminal-comment-footer-count { flex: 1; min-width: 0; }
-    body.sheet .terminal-comment-footer { display: none; }
-    /* Below the word that output is held, which has the first place there. */
-    body > .cu-toast { top: calc(var(--at-front-top) + var(--at-launcher-height, 0px) + 46px); bottom: auto; }
+    /* That output is held is the row under it, in a frame like its. */
+    #rows > .at-paused { flex: none; order: 1; margin: 5px 6px; padding: 4px 8px; }
+    #rows > .terminal-comment-footer:not([hidden]) ~ .at-paused, #rows > .at-paused:has(~ .terminal-comment-footer:not([hidden])) { margin-top: 0; }
+    body.sheet #rows > :is(.terminal-comment-footer, .at-paused) { display: none; }
+    body > .cu-toast { top: calc(var(--at-front-top) + var(--at-launcher-height, 0px) + 10px); bottom: auto; }
     /* The window's has a title bar to clear, and more room (search.js). */
     body > #search-bar { top: calc(var(--at-front-top) + var(--at-launcher-height, 0px) + 6px); right: 10px; max-width: calc(100vw - 20px); }
     body.sheet > #search-bar { display: none !important; }

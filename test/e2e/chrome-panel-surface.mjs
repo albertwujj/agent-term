@@ -209,6 +209,11 @@ try {
   server.output('\r\nmore from the agent');
   await sleep(300);
   assert.equal(await find('more from the agent'), null, 'output waits while the comment is written');
+  // Only that is said, in the first row: nothing waits to be sent yet.
+  assert.deepEqual(await read(`(() => {
+    const box = (one) => document.querySelector(one).getBoundingClientRect();
+    return { first: box('.at-paused').top - box('#bar').bottom < 10, over: box('.at-paused').bottom <= box('#room').top, bar: !!document.querySelector('.terminal-comment-footer')?.getClientRects().length };
+  })()`), { first: true, over: true, bar: false });
   await shoot('surface-comment.png');
 
   // Not sent, and then the panel's page is loaded again: it is still there.
@@ -265,13 +270,18 @@ try {
   await shoot('surface-discard.png');
   assert.equal(await count(), '2 comments', 'and has taken back neither yet');
   server.output('\r\nsaid while they wait');
-  await until('the word that output is held', () => read('!!document.querySelector(".terminal-output-frozen-pill")'));
+  const paused = () => read('!!document.querySelector(".at-paused")?.getClientRects().length');
+  await until('the word that output is held', paused);
+  assert.deepEqual(await read(`(() => {
+    const box = (one) => document.querySelector(one).getBoundingClientRect();
+    return { under: box('.at-paused').top >= box('.terminal-comment-footer').bottom, over: box('.at-paused').bottom <= box('#room').top };
+  })()`), { under: true, over: true }, 'a row of its own, over no text');
   await shoot('surface-paused.png');
   assert.equal(await find('said while they wait'), null);
   const escape = { code: 'Escape', windowsVirtualKeyCode: 27 };
   await key('Escape', escape);
   await until('the output held', () => find('said while they wait'));
-  assert.equal(await read('!!document.querySelector(".terminal-output-frozen-pill")'), false);
+  assert.equal(await paused(), false);
   assert.equal(await count(), '2 comments', 'going on with the output drops none');
 
   // Copied anew, as for another width: they are on their passages again.
@@ -312,6 +322,42 @@ try {
   assert.deepEqual(typed, []);
   await key('k');
   await until('a key for the CLI', () => typed.join('') === 'k');
+
+  // A press on the word lets it go too. It sets the comment being written aside,
+  // whose count takes the word's place: the second press of a double click, now on
+  // the count's Send, sends nothing. The keys are the terminal's again.
+  const word = () => read('(() => { const { left, top, width, height } = document.querySelector(".at-paused").getBoundingClientRect(); return { x: left + width / 2, y: top + height / 2 }; })()');
+  const written = async () => {
+    await drag('row 30 of', 'row 30 of');
+    await until('the hint', () => read('!!document.querySelector(".terminal-comment-selection-hint")'));
+    await key('x');
+  };
+  await written();
+  server.output('\r\nsaid while one is written');
+  const at = await until('the word that output is held, with no message over it', async () => {
+    if (!(await paused())) return null;
+    const { x, y } = await word();
+    return (await read(`!!document.elementFromPoint(${x}, ${y}).closest('.at-paused')`)) && { x, y };
+  });
+  for (const clickCount of [1, 2]) {
+    await mouse('mousePressed', at.x, at.y, { ...left, clickCount, buttons: 1 });
+    await mouse('mouseReleased', at.x, at.y, { ...left, clickCount });
+  }
+  await until('the output after a press', () => find('said while one is written'));
+  assert.equal(await read(`document.elementFromPoint(${at.x}, ${at.y}).textContent`), 'Send', 'which is there now');
+  await sleep(300);
+  assert.equal(comments.length, 2, 'nothing is sent');
+  assert.equal(await count(), '1 comment', 'what was typed waits');
+  await until('the keyboard in the terminal', () => read('document.activeElement.classList.contains("xterm-helper-textarea")'));
+  // Nor does a press that began on the text, and has the Send come under it.
+  await read('[...document.querySelectorAll(".terminal-comment-footer button")].at(-1).click()');
+  await until('none waiting', async () => (await count()) === '');
+  await written();
+  await mouse('mousePressed', at.x, at.y, { ...left, buttons: 1 });
+  await mouse('mouseReleased', at.x, at.y, left);
+  await until('it to wait', async () => (await count()) === '1 comment');
+  await sleep(300);
+  assert.equal(comments.length, 2, 'nothing is sent by that either');
   console.log('PASS chrome panel surface: links, a passage and comments, in the drawn rows and the terminal\'s own');
 } finally {
   if (context) await context.close().catch(() => {});

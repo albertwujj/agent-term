@@ -213,7 +213,8 @@ const TESTS = {
     // The terminal's output is held for it, which the same bar says.
     const held = () => page.evaluate(() => [...document.querySelectorAll('.at-paused')].filter((el) => el.getClientRects().length)
       .map((el) => (el.closest('.vb-bar') ? 'pages: ' : 'elsewhere: ') + el.firstChild.textContent));
-    assert.deepEqual(await held(), ['pages: Output paused']);
+    assert.equal((await held()).length, 1);
+    assert.match((await held())[0], /^pages: Output paused.* — Esc, right-click or click here to resume$/);
     const sizes = await page.evaluate(() => [...document.querySelectorAll('.vb-shell.open .vb-bar .at-paused, .vb-shell.open .vb-bar .at-waiting-count')].map((el) => getComputedStyle(el).fontSize));
     assert.equal(new Set(sizes).size, 1, `in words of one size: ${sizes}`);
     await shot('pages-to-terminal');
@@ -221,7 +222,7 @@ const TESTS = {
     assert.ok(await page.locator('.terminal-comment-bubble button', { hasText: 'Send all (3)' }).count(), 'its composer counts all');
     await page.locator('.terminal-comment-bubble textarea').press('Escape');
     await page.waitForSelector('.terminal-comment-bubble', { state: 'detached' });
-    if ((await held()).length) await page.locator('.vb-shell.open .vb-bar .at-paused-resume').click();
+    if ((await held()).length) await page.locator('.vb-shell.open .vb-bar .at-paused').click();
     await until('the output goes on', async () => !(await held()).length);
     console.log('PASS the pages have the same bar, and its count goes through all of it');
 
@@ -248,6 +249,12 @@ const TESTS = {
     const is = await layout();
     assert.ok(Number.isInteger(is.rows) && is.rows >= 1 && is.rows <= 2, `it covers whole rows: ${JSON.stringify(is)}`);
     assert.ok(is.inside && is.together && !is.titleCut, `in one row with the rolled-up document's bar: ${JSON.stringify(is)}`);
+    const cut = () => page.evaluate(() => [...document.querySelectorAll('.at-waiting, .at-paused')].filter((el) => el.getClientRects().length).filter((el) => {
+      const frame = el.getBoundingClientRect(); // its line is one pixel around it
+      const bar = el.closest('.at-terminal-row-controls, .md-full-view-bar, .vb-bar').getBoundingClientRect();
+      return frame.top - 1 < bar.top || frame.bottom + 1 > bar.bottom;
+    }).length);
+    assert.equal(await cut(), 0, 'the frame around it is whole');
     await shot('terminal');
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 600));
     await sleep(500);

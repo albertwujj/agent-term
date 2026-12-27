@@ -1974,12 +1974,10 @@ function createMarkdownViewer({
         enterColumnFocus(state.activeTarget);
       }), 'column');
       columnBtn.classList.add('md-three-columns');
-      // What waits to be sent, as in the full views' bar. A press leaves the
-      // keyboard with an open composer or edit.
+      // What waits to be sent, as in the full views' bar.
       const barButton = (className, title, onClick) => {
         const btn = band.makeBtn('', title, onClick);
         btn.classList.add(...className.split(' '));
-        btn.addEventListener('mousedown', (event) => event.preventDefault());
         return btn;
       };
       const resumeTerminal = () => { if (terminalComments && typeof terminalComments.resume === 'function') terminalComments.resume(); };

@@ -329,12 +329,12 @@ async function run() {
     terminalSays = { paused: true, waiting: false, comments: 1, reachable: 1 };
     viewer.terminalChanged();
     check('a comment waiting on the terminal is counted with the document\'s', waiting() === '1 comment · 1 on the terminal', waiting());
-    check('output held there is said in the bar, before what waits', paused() === 'Output paused'
+    check('output held there is said in the bar, before what waits', paused() === 'Output paused — Esc, right-click or click here to resume'
       && document.querySelector('.md-full-view-paused').nextElementSibling === document.querySelector('.md-full-view-pending'), paused());
     terminalSays = { ...terminalSays, waiting: true };
     viewer.terminalChanged();
-    check('and that more has come since', paused() === 'Output paused · new output waiting', paused());
-    document.querySelector('.md-full-view-resume').click();
+    check('and that more has come since', paused() === 'Output paused · new output waiting — Esc, right-click or click here to resume', paused());
+    document.querySelector('.md-full-view-paused').click();
     check('its button lets the output go', terminalCalls.join() === 'resume', terminalCalls);
     // The count's press goes through the document's and then the
     // terminal's (in the app: test/e2e/md-column-terminal-comment.mjs).
@@ -466,9 +466,9 @@ async function run() {
   await toPages();
   check('its button to the two columns leaves it for the pages', !inColumn() && !rolledUp() && !host().classList.contains('md-full-view'));
   check('and the band\'s bar has its buttons back, in their order',
-    Array.from(document.querySelectorAll('.vb-bar-right > button')).map((el) => el.className.split(' ').find((name) => name.startsWith('md-'))).join()
+    Array.from(document.querySelectorAll('.vb-bar-right > button:not(.at-paused)')).map((el) => el.className.split(' ').find((name) => name.startsWith('md-'))).join()
     === 'md-expand-table,md-copy-body,md-three-columns',
-    Array.from(document.querySelectorAll('.vb-bar-right > button')).map((el) => el.className));
+    Array.from(document.querySelectorAll('.vb-bar-right > button:not(.at-paused)')).map((el) => el.className));
   check('the key guide is back in the band\'s bar', !document.querySelector('.md-full-view-bar') && !!document.querySelector('.md-bar-hint'));
   viewer.toggle();
   viewer.toggle();

@@ -432,11 +432,9 @@ function ensureStyles() {
       padding: 0 2px; color: #c3c8d0; font-size: 12px;
     }
     .md-full-view-space { flex: 1 1 auto; }
-    .md-full-view-pending { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; white-space: nowrap; }
-    .md-full-view-pending[hidden] { display: none; }
-    /* The terminal's output is held (setTerminal): said at the bar's end,
-       under the terminal's last rows, where what is held would have come.
-       A rule parts it from what is waiting to be sent. */
+    /* What waits and that output is held (waiting-bar.js) are at the bar's
+       end, under the terminal's last rows, where what is held would have come. */
+    .md-full-view-bar .at-waiting button { padding: 1px 9px; } /* the frame is as tall as the bar's buttons */
     /* A line of a set height: a sign from another font (the copy button's,
        the close's) would make its button taller than the rest by its own
        font's line. A button keeps its width while the name is cut: one
@@ -740,7 +738,7 @@ function createFullView(host, { onClose, onBar, onPages, onExit, onReattached, o
     // let it go.
     const paused = createPaused({
       button: (className, title, onClick) => button('', className, title, onClick),
-      classes: { group: 'md-full-view-paused', resume: 'md-full-view-resume' },
+      className: 'md-full-view-paused',
       onResume,
     });
     // A table's way out before what the document's bar brings (copy, a

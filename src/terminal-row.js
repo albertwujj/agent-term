@@ -41,10 +41,11 @@ function ensureStyles() {
     .at-terminal-row[hidden], .at-terminal-row-controls[hidden] { display: none; }
     .at-terminal-row-controls .terminal-comment-footer { font: inherit; }
     .at-terminal-row-controls button, .at-terminal-row-controls .terminal-comment-footer button {
-      font: inherit; color: #e8eaed; padding: 2px 10px; background: #2a2d32; border: 1px solid #42464d; border-radius: 4px; cursor: pointer;
+      font: inherit; color: #e8eaed; padding: 1px 10px; background: #2a2d32; border: 1px solid #42464d; border-radius: 4px; cursor: pointer;
     }
     .at-terminal-row-controls button:hover:not(:disabled), .at-terminal-row-controls .terminal-comment-footer button:hover:not(:disabled) { background: #363a41; }
-    .at-terminal-row-controls .terminal-comment-footer button.terminal-comment-footer-count { background: none; border-color: transparent; color: #c9d1d9; }
+    .at-terminal-row-controls .terminal-comment-footer button.terminal-comment-footer-count { padding: 1px 8px; color: #c9d1d9; }
+    .at-terminal-row-controls .at-paused { padding-block: 3px; }
     .at-terminal-row-controls .at-paused-more { display: inline; } /* there is the room */
     body:has(.at-terminal-row:not([hidden])) .vb-shell.hidden { top: var(--at-terminal-row-top); --vb-collapsed-h: var(--at-terminal-row-height) !important; transition: none; } /* which it sets on itself */
     body:has(.vb-shell.hidden) .at-terminal-row-controls { padding-right: 40px; } /* its ✕ */

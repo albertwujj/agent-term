@@ -191,7 +191,7 @@ function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalSta
     title.className = 'md-full-view-title';
     const space = document.createElement('span');
     space.className = 'md-full-view-space';
-    const paused = createPaused({ button, classes: { group: 'md-full-view-paused', resume: 'md-full-view-resume' }, onResume });
+    const paused = createPaused({ button, className: 'md-full-view-paused', onResume });
     // What waits in the page (said by the page: setPending) and the comments
     // waiting on the terminal beside it.
     const pending = createWaiting({

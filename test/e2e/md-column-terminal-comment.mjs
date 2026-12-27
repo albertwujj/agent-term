@@ -137,7 +137,7 @@ try {
       hint: hint ? { text: hint.textContent, box: box(hint), onTop: hint.matches(':popover-open') } : null,
       bubble: bubble ? { box: box(bubble), onTop: onTop(bubble), value: bubble.querySelector('textarea').value, send: bubble.querySelector('.cu-primary').textContent.trim() } : null,
       paused: paused && !paused.hidden ? paused.firstChild.textContent : '',
-      resume: box(document.querySelector('.md-full-view-resume')),
+      resume: box(document.querySelector('.md-full-view-paused')),
       count: pending && !pending.hidden ? pending.querySelector('.md-full-view-count').textContent : '',
       send: !!pending && !pending.hidden && !pending.querySelector('.md-full-view-send').hidden,
       footer: !!document.querySelector('.terminal-comment-footer'),
@@ -310,15 +310,15 @@ try {
     const at = cell(row, 28);
     await page.mouse.dblclick(at.x, at.y);
     let s = await until((s) => /^Output paused/.test(s.paused), 'picking a word out of arriving output holds it, which the bar says');
-    s = await until((s) => s.paused === 'Output paused · new output waiting', 'and that more has come');
+    s = await until((s) => s.paused === 'Output paused · new output waiting — Esc, right-click or click here to resume', 'and that more has come');
     assert.ok(!s.pill, 'the pill at home is not drawn under the view');
-    assert.ok(s.resume && s.resume.left > s.rightBox.left && s.resume.top > s.rightBox.bottom - 2, `at the bar's end, under the terminal: ${JSON.stringify([s.resume, s.rightBox])}`);
+    assert.ok(s.resume && s.resume.right > s.rightBox.left && s.resume.top > s.rightBox.bottom - 2, `at the bar's end, under the terminal: ${JSON.stringify([s.resume, s.rightBox])}`);
     const held = s.left.join('\n') + s.live.join('\n');
     await page.waitForTimeout(700);
     s = await state();
     assert.equal(s.left.join('\n') + s.live.join('\n'), held, 'both sides stand still');
     await shot('04-paused');
-    await page.locator('.md-full-view-resume').click();
+    await page.locator('.md-full-view-paused').click();
     s = await until((s) => !s.paused, 'Resume lets it go');
     await until((s) => s.left.join('\n') + s.live.join('\n') !== held, 'and what was held is written');
     assert.equal((await state()).keyboard, 'terminal', 'with the keyboard in the terminal');
@@ -345,7 +345,7 @@ try {
     const d = await docPoint('Paragraph 2 ');
     await page.mouse.click(d.x, d.y);
     s = await until((s) => !s.bubble && s.count === '1 on the terminal', 'set aside by a press on the document');
-    assert.ok(/^Output paused/.test(s.paused), 'still held at first');
+    await until((s) => / — click here to resume$/.test(s.paused), 'still held at first, and Esc is the document\'s');
     s = await until((s) => !s.paused, 'and let go once the reader has turned to the document', 7000);
     // (Its passage runs on up the scrollback with the stream, out of sight.)
     assert.equal(s.count, '1 on the terminal', 'the comment waits on');
