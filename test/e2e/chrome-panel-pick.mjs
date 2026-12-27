@@ -219,7 +219,8 @@ try {
   await until('the picker\'s window closes', () => third.over);
   assert.equal(await fronts(), 4, 'and Chrome does not');
 
-  // Taken again with its window open, it is picked in Chrome.
+  // Taken again with its window open, it is picked in Chrome, or gone to from its
+  // window, which stays as it is.
   await press('Take back');
   await shows('taken', 'alpha', 'the alpha task');
   await tabs.mail.bringToFront();
@@ -229,6 +230,12 @@ try {
   await pick(third, alpha);
   await shows('picked with its window open', 'alpha', 'the alpha task');
   await until('the picker\'s window closes', () => third.over);
+  await tabs.mail.bringToFront();
+  await sleep(800);
+  await alpha.page.click('.at-panel-cover button:text-is("Go to tab")');
+  await shows('gone to from its window', 'alpha', 'the alpha task');
+  assert.equal(await fronts(), 6, 'Chrome comes to the front for both');
+  assert.equal(await alpha.page.locator('.at-panel-cover').count(), 1, 'and the terminal stays there');
   assert.equal(await came(alpha), shownBefore, 'the window stays where it is');
 
   // With the panel closed, a hidden session is its window's again, and is picked there.

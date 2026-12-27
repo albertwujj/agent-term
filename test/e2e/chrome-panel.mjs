@@ -113,7 +113,7 @@ try {
     assert.equal(await page.locator('.at-panel-cover').count(), 1, 'the window says where its terminal is');
     await type(`k${i}`);
     await sleep(150 + 37 * i); // at another point of the output each time
-    if (i % 2) await panel.click('#yield'); else await page.click('.at-panel-cover button');
+    if (i % 2) await panel.click('#yield'); else await page.click('.at-panel-cover button:text-is("Take back")');
     await until('given back', async () => !(await inPanel()));
     await until('the window\'s width again', async () => (await homeCols()) === wide);
     await sleep(60 + 23 * i);

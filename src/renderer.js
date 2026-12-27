@@ -75,6 +75,9 @@ const { createRegrid } = require('./regrid');
 const { rowOfSpot } = require('./panel/spot');
 const { createPanelCover } = require('./panel/cover');
 
+// What the window offers while its terminal is in Chrome (WAYS in panel/cover.js).
+const WAYS_FROM_HERE = { toTab: () => window.pty.panelToTab(), takeBack: () => window.pty.panelTakeBack() };
+
 // Custom title-bar / chrome bar — replaces the old session-banner row and
 // the Electron application menu. Mounts once on load and updates in place
 // whenever main pushes a chrome-state payload (hue / cli / prompt / isWorking).
@@ -83,7 +86,7 @@ chromeBar.mount({
   // Before a CLI: the start line brings the picker back (main gates it).
   onSessionsClick: () => { try { window.pty.reopenPicker(); } catch {} },
   onSendHeldReports: () => { try { window.pty.sendHeldJobReports(); } catch {} },
-  onTakeBack: () => window.pty.panelTakeBack(),
+  ways: WAYS_FROM_HERE,
 });
 
 // Streaming indicator (status dot + toasts on transitions).
@@ -1280,7 +1283,7 @@ function fitTerminal() {
 // The terminal in the Chrome panel (src/panel/page.js): its grid is the
 // panel's until it comes back.
 const panelCover = createPanelCover({
-  takeBack: () => window.pty.panelTakeBack(),
+  ways: WAYS_FROM_HERE,
   top: getVisibleTerminalTop,
   hidden: (on) => chromeBar.setAway(on),
 });

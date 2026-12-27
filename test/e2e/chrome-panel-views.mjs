@@ -1,5 +1,5 @@
 // While a Chrome panel has the terminal, the window says so where the terminal
-// would be, with the way to have it back: at home, below a band over a part of
+// would be, with the ways to its tab and to have it back: at home, below a band over a part of
 // the window, and beside a document or under it, where the terminal is moved into
 // the view. Under a view that leaves the terminal no place, the session's bar says
 // it. A web link pressed beside a document leaves the document as it was.
@@ -135,13 +135,15 @@ try {
       const top = document.elementFromPoint(x, y);
       return top && whole.contains(top) ? { x, y } : null;
     };
-    const buttons = [...document.querySelectorAll('button')].filter((one) => one.textContent === 'Take back').map((one) => over(one)).filter(Boolean);
+    const named = (name) => [...document.querySelectorAll('button')].filter((one) => one.textContent === name).map((one) => over(one)).filter(Boolean);
+    const buttons = named('Take back');
+    const toTab = named('Go to tab');
     const rows = [...document.querySelectorAll('.at-terminal-text > div, .xterm-rows > div')].filter((one) => one.textContent.trim() && over(one, one.closest('.at-terminal-text, .xterm'))).length;
-    return { buttons: buttons.length, at: buttons[0], rows };
+    return { buttons: buttons.length, at: buttons[0], tabs: toTab.length, toTab: toTab[0], rows };
   });
   const saysSo = async (what) => {
     let last;
-    await until(`${what}: one way back, and no terminal: ${JSON.stringify(last)}`, async () => { last = await wayBack(); return last.buttons === 1 && !last.rows; }, 6000)
+    await until(`${what}: one way back, and no terminal: ${JSON.stringify(last)}`, async () => { last = await wayBack(); return last.buttons === 1 && last.tabs === 1 && !last.rows; }, 6000)
       .catch((error) => { throw new Error(`${error.message} ${JSON.stringify(last)}`); });
   };
   const takeBack = async () => {
@@ -149,6 +151,17 @@ try {
     await page.mouse.click(at.x, at.y);
     await givenBack();
     await until('nothing in its place', async () => { const now = await wayBack(); return !now.buttons && now.rows; });
+  };
+  const count = (text) => log.text.split(text).length - 1;
+  // Chrome comes forward, and the terminal stays where it is.
+  const goToTab = async (what) => {
+    const before = count('was asked for in its window');
+    const { toTab } = await wayBack();
+    await page.mouse.click(toTab.x, toTab.y);
+    await until(`${what}: Chrome comes forward`, () => count('was asked for in its window') === before + 1);
+    await sleep(300);
+    assert.ok(await inPanel(), `${what}: the terminal stays in the panel`);
+    await saysSo(what);
   };
   const picture = async (name) => { if (shots) { await sleep(700); await page.screenshot({ path: path.join(shots, `views-${name}.png`) }); } };
   const columns = () => page.evaluate(() => {
@@ -167,6 +180,7 @@ try {
   await until('the terminal in the panel', inPanel);
   await saysSo('at home');
   await picture('home');
+  await goToTab('at home');
   await takeBack();
   await works('at home');
 
@@ -184,6 +198,7 @@ try {
   await picture('columns-away');
   await saysSo('beside a document');
   assert.deepEqual(await columns(), before, 'the document has not moved');
+  await goToTab('beside a document');
   await takeBack();
   await sleep(600);
   assert.deepEqual(await columns(), before, 'nor when it is back');
@@ -221,7 +236,26 @@ try {
   await sleep(700);
   await picture('pages-away');
   await saysSo('over the pages');
-  assert.equal(await inBar(), 1);
+  assert.equal(await inBar(), 2);
+  await goToTab('over the pages');
+  // In a narrow window the session's own text gives way first, and the buttons never.
+  for (const width of [640, 420]) {
+    await resize(width, 700);
+    await sleep(600);
+    await picture(`bar-${width}`);
+    const whole = await page.evaluate(() => {
+      const bar = document.querySelector('.at-chrome').getBoundingClientRect();
+      const isWhole = (one) => {
+        const { left, right } = one.getBoundingClientRect();
+        return left >= bar.left && right <= bar.right && one.scrollWidth <= one.clientWidth;
+      };
+      return { buttons: [...document.querySelectorAll('.at-chrome-away button')].every(isWhole), words: isWhole(document.querySelector('.at-chrome-away > span')) };
+    });
+    assert.deepEqual(whole, { buttons: true, words: width > 500 }, `at ${width}`);
+  }
+  await resize(1500, 860);
+  await sleep(600);
+  await saysSo('over the pages again');
   const { at } = await wayBack();
   await page.mouse.click(at.x, at.y);
   await givenBack();

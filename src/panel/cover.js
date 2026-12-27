@@ -1,5 +1,5 @@
 // What the window shows where its terminal is while a Chrome panel has it: that
-// it is there, and the way to have it back. It lies on the terminal and under
+// it is there, the way to its tab and the way to have it back. It lies on the terminal and under
 // the viewers' bands, so a document or a review opened from the panel is read
 // here as before. Beside one the terminal's place is in the view, over this: the
 // dock covers its sides, and has the words from here (terminal-dock.js, away).
@@ -7,6 +7,8 @@
 // image), or too little for them, the session's bar has them, which is over every
 // view (chrome-bar.js).
 
+const SAID = 'This terminal is in Chrome';
+const WAYS = [['toTab', 'Go to tab'], ['takeBack', 'Take back']];
 const STYLE_ID = 'at-panel-cover-style';
 const LOOK_MS = 200;
 const ROOM = 10; // over the words and under them, at the least
@@ -25,9 +27,10 @@ function ensureStyles() {
       display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 0 12px;
       color: #4b5563; font: 15px system-ui, -apple-system, "Segoe UI", sans-serif; text-align: center;
     }
+    .at-panel-ways { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
     .at-panel-words button {
       font: inherit; color: #1f2937; background: #f6f8fa; border: 1px solid rgba(15, 23, 42, 0.22);
-      border-radius: 6px; padding: 7px 16px; cursor: pointer;
+      border-radius: 6px; padding: 7px 16px; cursor: pointer; white-space: nowrap;
     }
     .at-panel-words button:hover { background: #ffffff; }
     .at-panel-cover .at-panel-words { color: #9aa0a6; }
@@ -37,10 +40,10 @@ function ensureStyles() {
   document.head.appendChild(style);
 }
 
-// top: where the terminal at home begins to be in sight, under a band. hidden(on):
+// ways: what each of WAYS does. top: where the terminal at home begins to be in sight, under a band. hidden(on):
 // no way back is in sight in the terminal's place, or one is again. Looked at while
 // the terminal is away, not told: a view comes and goes in many ways.
-function createPanelCover({ takeBack, top = () => 0, hidden = () => {} }) {
+function createPanelCover({ ways, top = () => 0, hidden = () => {} }) {
   let el = null;
   let timer = 0;
   let isHidden = false;
@@ -71,12 +74,17 @@ function createPanelCover({ takeBack, top = () => 0, hidden = () => {} }) {
     const box = document.createElement('div');
     box.className = 'at-panel-words';
     const said = document.createElement('div');
-    said.textContent = 'This terminal is in Chrome';
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = 'Take back';
-    button.addEventListener('click', takeBack);
-    box.append(said, button);
+    said.textContent = SAID;
+    const row = document.createElement('div');
+    row.className = 'at-panel-ways';
+    for (const [way, label] of WAYS) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.addEventListener('click', ways[way]);
+      row.append(button);
+    }
+    box.append(said, row);
     return box;
   }
   return {
@@ -98,4 +106,4 @@ function createPanelCover({ takeBack, top = () => 0, hidden = () => {} }) {
   };
 }
 
-module.exports = { createPanelCover };
+module.exports = { createPanelCover, SAID, WAYS };

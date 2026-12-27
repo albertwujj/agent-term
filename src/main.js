@@ -2427,20 +2427,23 @@ function bringForward({ over = null } = {}) {
   tidyStaleWindows();
 }
 
-// A picker brings this session back ('show' control message). In Chrome, its
-// panel comes to the front, and this window stays as it is; from a picker that is
-// in Chrome too, the panel goes there by itself (leaveFor). Hidden, idle and out
-// of date, it ends here instead, and the picker resumes it on the new code. With
-// work under way it comes back as it is, and the notice says the rest.
+// In Chrome, the session's panel comes to the front on its tab, and this window
+// stays as it is. False where no panel has it, or could not.
 let cameInChromeAt = null;
+async function goToItsTab(why) {
+  if (!keptInChrome() || !(await chromePanel.comeForward())) return false;
+  log('[panel] session ' + sessionIndex + ' ' + why + '; Chrome comes forward with it');
+  cameInChromeAt = Date.now();
+  restartWindowTimer();
+  refreshActivityTimestamps();
+  return true;
+}
+// A picker brings this session back ('show' control message). From one that is in
+// Chrome too, the panel goes there by itself (leaveFor). Hidden, idle and out of
+// date, it ends here instead, and the picker resumes it on the new code. With work
+// under way it comes back as it is, and the notice says the rest.
 async function comeBack(message) {
-  if (keptInChrome() && !message.over && await chromePanel.comeForward()) {
-    log('[panel] session ' + sessionIndex + ' was picked; Chrome comes forward with it');
-    cameInChromeAt = Date.now();
-    restartWindowTimer();
-    refreshActivityTimestamps();
-    return;
-  }
+  if (!message.over && await goToItsTab('was picked')) return;
   const going = underway(); // asked along with the code, which takes as long
   if (windowHidden && await outOfDate() && !(await going) && windowHidden && !agentBusy()) {
     log('[auto-hide] session ' + sessionIndex + ' started before the code changed; '
@@ -3584,6 +3587,10 @@ ipcMain.on('page-updated', (_event, url) => {
 ipcMain.on('panel-offer-closed', () => {
   try { if (panelOffer) panelOffer.decline(); }
   catch (err) { log('[panel] the closed offer is not remembered: ' + (err && err.message)); }
+});
+ipcMain.on('panel-to-tab', () => {
+  foreground.allowOthers();
+  goToItsTab('was asked for in its window');
 });
 ipcMain.on('panel-take-back', () => { if (chromePanel) chromePanel.giveBack('taken-back'); });
 

@@ -53,6 +53,7 @@
 //     in this window (onSessionsClick; main decides whether it still may).
 
 const { raise } = require('./top-layer');
+const { SAID, WAYS } = require('./panel/cover');
 
 const BAR_HEIGHT_PX = 42;
 // The text slot before any CLI. The picker is up or was dismissed and the
@@ -144,16 +145,22 @@ const BAR_CSS = `
   cursor: default;
 }
 .at-chrome-held { cursor: pointer; }
+/* In a narrow window the session's own text gives way first, then what is said
+   here, and the buttons stay whole. By so much first that what is left for the
+   rest is no part of a pixel, which would cut a word off. */
+.at-chrome:has(.at-chrome-away) .at-chrome-text { flex-shrink: 1000000; }
 .at-chrome-away {
-  flex: 0 0 auto;
-  display: inline-flex; align-items: center; gap: 10px;
+  flex: 0 1 auto; min-width: 0;
+  display: inline-flex; align-items: center; gap: 8px;
   margin: 0 6px 0 10px;
   font: 13px system-ui, -apple-system, "Segoe UI", sans-serif;
   color: #9aa0a6;
   white-space: nowrap;
   -webkit-app-region: no-drag;
 }
+.at-chrome-away > span { min-width: 0; margin-right: 2px; overflow: hidden; text-overflow: ellipsis; }
 .at-chrome-away button {
+  flex: none;
   font: inherit;
   color: #e8eaed;
   background: #26282c;
@@ -394,7 +401,9 @@ function renderLockMarkup(lock) {
 // The terminal is in the Chrome panel, and a view covers the place in the window
 // that says so (src/panel/cover.js).
 function renderAwayMarkup(away) {
-  return away ? '<span class="at-chrome-away">This terminal is in Chrome<button type="button">Take back</button></span>' : '';
+  if (!away) return '';
+  const buttons = WAYS.map(([way, label]) => `<button type="button" data-way="${way}">${label}</button>`).join('');
+  return `<span class="at-chrome-away"><span>${SAID}</span>${buttons}</span>`;
 }
 
 let mountedRoot = null;
@@ -416,7 +425,7 @@ function escapeHtml(s) {
   }[ch]));
 }
 
-function ensureMounted({ onContextMenu, onSessionsClick, onSendHeldReports, onTakeBack } = {}) {
+function ensureMounted({ onContextMenu, onSessionsClick, onSendHeldReports, ways } = {}) {
   if (mountedRoot) return mountedRoot;
   sendHeldReports = onSendHeldReports;
   injectStyles();
@@ -426,7 +435,7 @@ function ensureMounted({ onContextMenu, onSessionsClick, onSendHeldReports, onTa
   document.body.appendChild(el);
   el.style.webkitAppRegion = 'drag';
   el.addEventListener('mousedown', (ev) => {
-    // A press on the held-reports icon or Take back leaves focus where it was.
+    // A press on the held-reports icon or on one of WAYS leaves focus where it was.
     if (ev.target && ev.target.closest && ev.target.closest('.at-chrome-held, .at-chrome-away')) ev.preventDefault();
     if (ev.button !== 2) return;
     ev.preventDefault();
@@ -451,9 +460,9 @@ function ensureMounted({ onContextMenu, onSessionsClick, onSendHeldReports, onTa
       toggleHeldPopover();
       return;
     }
-    if (closest('.at-chrome-away button') && typeof onTakeBack === 'function') {
+    if (closest('.at-chrome-away button') && ways) {
       ev.stopPropagation();
-      onTakeBack();
+      ways[closest('.at-chrome-away button').dataset.way]();
       return;
     }
     if (closest('.at-chrome-sessions') && typeof onSessionsClick === 'function') {

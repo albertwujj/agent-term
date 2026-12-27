@@ -6,7 +6,7 @@ What each `stable/` pointer's next moves wait for, under the rules in [developme
 
 How the agents there work through this list and report is in [mac-windows-collab.md](mac-windows-collab.md).
 
-- The field in the box for a comment on a web page has its border and its glow whole, at any scaling (#67, `src/chrome-panel/box.html`, `page.js`). By the agent: `npm test`, and on Windows itself `chrome-panel-page-comments.mjs` with `AGENT_TERM_SHOTS` set to a folder, at 100% and with Chrome at the display's own scaling, as last time. The test passes at both, and in `page-box.png`, `page-waiting.png` and `page-narrow.png` the field is whole.
+- **Go to tab** beside **Take back**, where the window says its terminal is in Chrome (`src/panel/cover.js`, `src/chrome-bar.js`). By the agent: on Windows itself `chrome-panel-views.mjs` with `AGENT_TERM_SHOTS` set to a folder, where no word of the two buttons is cut off in `views-home.png`, `views-columns-away.png`, `views-pages-away.png` and `views-bar-640.png`. Then by hand, with Chrome behind AgentTerm and another tab in front in it: **Go to tab** brings Chrome to the front, not only its taskbar button to flash, on the tab the session was beside, and the terminal stays in the panel; the same with Chrome minimized.
 
 ## stable/mac
 

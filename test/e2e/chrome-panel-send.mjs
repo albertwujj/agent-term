@@ -176,7 +176,7 @@ try {
   await page.evaluate(() => document.querySelector('.xterm-helper-textarea').focus());
   assert.equal(await hasKeyboard(), false, 'nor has it the keyboard when it is given it');
 
-  await page.locator('.at-panel-words button:visible').first().click();
+  await page.locator('.at-panel-words button:text-is("Take back"):visible').first().click();
   await until('back', async () => !(await covered()));
   await sleep(600);
   await send('viewer-shortcut', 'selector');

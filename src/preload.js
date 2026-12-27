@@ -45,6 +45,7 @@ contextBridge.exposeInMainWorld('pty', {
   panelSay: (message) => ipcRenderer.send('panel-say', message),
   panelShowWindow: () => ipcRenderer.send('panel-show-window'),
   panelTakeBack: () => ipcRenderer.send('panel-take-back'),
+  panelToTab: () => ipcRenderer.send('panel-to-tab'),
   panelAgain: () => ipcRenderer.send('panel-again'),
   // The conversation has this web page's address (panel/pages.js).
   pageMentioned: (url) => ipcRenderer.send('page-mentioned', url),
