@@ -13,6 +13,7 @@ How the agents there work through this list and report is in [mac-windows-collab
   - At the machine's own display scaling and at 100%, in the pictures of `waiting-bar.mjs`, `md-column-terminal-comment.mjs` and `chrome-panel-surface.mjs`: the pill is whole, no letter of it is cut (#81), and no line of the terminal is cut through beside it.
   - In Chrome's panel, a right-click on a word types it into the prompt, and Chrome's menu does not come. On Windows the menu is asked for as the button comes up, on the Mac as it goes down, so this one is worth a real press where the agent can give one.
 - The tests for both: `npm test`, `waiting-bar.mjs`, `send-all.mjs`, `md-column-view.mjs`, `review-column.mjs`, `md-column-terminal-comment.mjs` (#82), `terminal-right-click.mjs`, `freeze-focus.mjs`, `queued-comment-return.mjs`, `chrome-panel-send.mjs`, `chrome-panel-surface.mjs` and `chrome-panel-comments.mjs`.
+- The README’s smaller screenshots, linked demo and section order can move with the changes above. They need no additional Windows checks.
 
 ## stable/mac
 

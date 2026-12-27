@@ -14,11 +14,11 @@ Open a design spec and it comes to your terminal. Open a pull request and your t
 
 Each active session has its own window and a Dock tile or taskbar button for quick switching. The built-in picker lets you return to a background session or resume one you’ve stopped.
 
-[Quick start](#quick-start) · [Sessions](#find-a-session-by-prompt-or-title) · [Terminal comments](#comment-on-terminal-output) · [Chrome](#your-terminal-follows-you-into-chrome) · [Code reviews](#review-your-agents-changes) · [47-second demo](#demo)
+[Quick start](#quick-start) · [Sessions](#find-a-session-by-prompt-or-title) · [Terminal comments](#comment-on-terminal-output) · [Documents](#suggest-edits-in-any-markdown-document) · [Code reviews](#review-your-agents-changes) · [Chrome](#your-terminal-follows-you-into-chrome) · [Demo](#demo)
 
 <a name="combined-view"></a>
 
-<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/combined-view-question-16559cc118f9.png"><img src="docs/assets/combined-view-question-16559cc118f9.png" width="1480" alt="A design spec with a revised request limit and an inline reply. A second comment asks whether reconnecting resets the count. The answer stays bright in the terminal while the earlier output fades."></a>
+<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/combined-view-question-16559cc118f9.png"><img src="docs/assets/readme/combined-view-question-7353edc2b615.webp" width="1480" alt="A design spec with a revised request limit and an inline reply. A second comment asks whether reconnecting resets the count. The answer stays bright in the terminal while the earlier output fades."></a>
 
 *The terminal fades while you read the spec, but the agent’s new answer lights up.*
 
@@ -26,7 +26,7 @@ Each active session has its own window and a Dock tile or taskbar button for qui
 
 AgentTerm runs from source on **macOS** and **Windows (WSL)**.
 
-On your phone? [Watch the demo](#demo) or [star this repo](https://github.com/albertwujj/agent-term) to try it later at your desk.
+On your phone? [Watch the 47-second demo](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/hero-demo-e15f93a91bc1.gif) or [star this repo](https://github.com/albertwujj/agent-term) to try it later at your desk.
 
 ### Ask your agent
 
@@ -66,8 +66,8 @@ Press `Cmd+Shift+N` on macOS or `Ctrl+Shift+N` on Windows to open a new window w
 Each session has its own **Dock tile on macOS** or **taskbar button on Windows**. Look for the session’s color and the first few letters of your prompt. A bar shows when the agent is working.
 
 <p align="center">
-<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/hero-session-resume.png"><img src="docs/assets/hero-session-resume.png" width="405" alt="The session picker finds prompts and titles containing the word fix."></a>
-<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/hero-session-switching.gif?v=bd822b091be5"><img src="docs/assets/hero-session-switching.gif?v=bd822b091be5" width="405" alt="Switching between sessions using colored Dock tiles on macOS and taskbar buttons on Windows."></a>
+<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/hero-session-resume.png"><img src="docs/assets/readme/hero-session-resume-7203e443ab10.webp" width="405" alt="The session picker finds prompts and titles containing the word fix."></a>
+<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/hero-session-switching.gif?v=bd822b091be5"><img src="docs/assets/hero-session-switching.gif" width="405" alt="Switching between sessions using colored Dock tiles on macOS and taskbar buttons on Windows."></a>
 </p>
 
 To focus on one session at a time, you can maximize its window or give it its own desktop.
@@ -80,19 +80,9 @@ Closing a window leaves its agent running in the background. When you’re done 
 
 [Select a few words in the terminal](docs/comment.md) and type your question. AgentTerm sends the exact quote with your comment, even if it’s hundreds of lines back.
 
-[![A question about a proposed five-minute batch window, attached to the words “every five minutes” in the terminal.](docs/assets/comment-brainstorm.png)](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/comment-brainstorm.png)
+[![A question about a proposed five-minute batch window, attached to the words “every five minutes” in the terminal.](docs/assets/readme/comment-brainstorm-a2fc500f1c2c.webp)](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/comment-brainstorm.png)
 
 You can comment wherever you see terminal output, even [with a document open in the same window](#combined-view).
-
-### Your terminal follows you into Chrome
-
-Install the [AgentTerm extension](docs/chrome-panel.md) in Chrome and open its side panel. When you click a pull request link in your terminal, the pull request opens in a tab and your terminal moves into the panel.
-
-Select a reviewer’s question and ask your agent, “Do we have a test for this?” AgentTerm includes the quote, the surrounding text and the page URL so your agent knows what “this” refers to.
-
-<a href="docs/assets/chrome-pull-request-3bc047ef015c.png"><img src="docs/assets/chrome-pull-request-3bc047ef015c.png" width="984" alt="A sample pull request in Chrome. A reviewer asks whether reconnecting resets the request count. The selected question has a private prompt to check for a test, with the ongoing AgentTerm session alongside."></a>
-
-[Set up the optional Chrome extension and check its permissions](docs/chrome-panel.md#add-the-extension-to-chrome)
 
 <a name="plan-draft-and-revise-in-place"></a>
 
@@ -110,6 +100,16 @@ After your agent changes the code, send `@produce-review.md` to see a [curated r
 
 Comment on a line of code or the agent’s explanation, then check the fix in place. You can keep the terminal beside the review, as in the [spec example](#combined-view).
 
+### Your terminal follows you into Chrome
+
+Install the [AgentTerm extension](docs/chrome-panel.md) in Chrome and open its side panel. When you click a pull request link in your terminal, the pull request opens in a tab and your terminal moves into the panel.
+
+Select a reviewer’s question and ask your agent, “Do we have a test for this?” AgentTerm includes the quote, the surrounding text and the page URL so your agent knows what “this” refers to.
+
+<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/chrome-pull-request-3bc047ef015c.png"><img src="docs/assets/readme/chrome-pull-request-ead3b59177fb.webp" width="984" alt="A sample pull request in Chrome. A reviewer asks whether reconnecting resets the request count. The selected question has a private prompt to check for a test, with the ongoing AgentTerm session alongside."></a>
+
+[Set up the optional Chrome extension and check its permissions](docs/chrome-panel.md#add-the-extension-to-chrome)
+
 <a name="make-it-fit"></a>
 <a name="extend-it-further"></a>
 
@@ -121,9 +121,7 @@ You can keep working in AgentTerm while your agent adds a feature you need. The 
 
 ## Demo
 
-A 47-second tour of sessions, terminal comments, documents, code reviews and phone access. [Try AgentTerm](#quick-start)
-
-[![stills from the terminal: session tiles, the picker, commenting on output, writing on a plan, a curated review, and phone status and session views](docs/assets/hero-demo-e15f93a91bc1.gif)](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/hero-demo-e15f93a91bc1.gif)
+[Watch the 47-second tour](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/hero-demo-e15f93a91bc1.gif) of sessions, terminal comments, documents, code reviews and phone access. [Try AgentTerm](#quick-start)
 
 [macOS tiles](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/frames/sessions-1.png?v=7bf806f6fa73) · [Windows taskbar](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/frames/sessions-2.png?v=9d883735668d) · [Session picker](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/hero-session-resume.png) · [Comment](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/frames/comment.png) · [Document](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/frames/docs-3.png?v=08a1a3cecb05) · [Review](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/curated-review-example.png) · [Phone](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/hero-phone-voice-bdfc76906a51.png)
 
