@@ -45,6 +45,7 @@ const FOLLOWING_VIEW_MS = 1200;
 // while anything owns the screen; the image viewer's panel carries it too.
 const SURFACE_CLASS = 'at-fullscreen-surface';
 const { raiseAll } = require('./top-layer');
+const { createPaused, createWaiting } = require('./waiting-bar');
 const { PAGE_LEAST, PAGE_WIDTH } = require('./terminal-dock');
 const MOD_CLICK = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || '') ? '\u2318-click' : 'Ctrl-click';
 // What the reader is told each view is, on every button that goes to it:
@@ -424,7 +425,9 @@ function ensureStyles() {
        words of a held terminal; what waits to be sent is never cut or
        folded onto a second line. */
     .md-full-view-title {
-      flex: 0 1000 auto; min-width: 3em; overflow: hidden; white-space: nowrap;
+      /* So much more readily that the words lose no part of a pixel to it,
+         which would be enough to cut them. */
+      flex: 0 100000 auto; min-width: 3em; overflow: hidden; white-space: nowrap;
       text-overflow: ellipsis; direction: rtl; text-align: left;
       padding: 0 2px; color: #c3c8d0; font-size: 12px;
     }
@@ -434,16 +437,6 @@ function ensureStyles() {
     /* The terminal's output is held (setTerminal): said at the bar's end,
        under the terminal's last rows, where what is held would have come.
        A rule parts it from what is waiting to be sent. */
-    .md-full-view-paused {
-      display: flex; flex: 0 1 auto; min-width: 0; align-items: center; gap: 8px; white-space: nowrap;
-      padding-right: 12px; border-right: 1px solid #4b515b; color: #dbe6fb;
-    }
-    .md-full-view-paused > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-    .md-full-view-paused > button { flex: 0 0 auto; }
-    .md-full-view-paused[hidden] { display: none; }
-    .md-full-view-paused::before {
-      content: ''; flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: #8ab4f8;
-    }
     /* A line of a set height: a sign from another font (the copy button's,
        the close's) would make its button taller than the rest by its own
        font's line. A button keeps its width while the name is cut: one
@@ -514,7 +507,7 @@ function ensureStyles() {
 // word that the terminal's output is held (setTerminal). terminal: the
 // shell's terminal, to show beside the column and under a table
 // (src/terminal-dock.js); absent, nothing is shown.
-function createFullView(host, { onClose, onBar, onPages, onExit, onReattached, onNext, onSend, onResume, terminal } = {}) {
+function createFullView(host, { onClose, onBar, onPages, onExit, onReattached, onNext, onSend, onDiscard, discards, onResume, terminal } = {}) {
   let current = null;
   let moving = null; // 'in' | 'out': the window is animating that way for this view
   let movingTimer = 0;
@@ -678,7 +671,6 @@ function createFullView(host, { onClose, onBar, onPages, onExit, onReattached, o
   function name(entry) {
     const column = entry.anchorId == null;
     host.setAttribute('aria-label', column ? VIEW_NAMES.column : VIEW_NAMES.table);
-    entry.count.title = column ? 'Go to the next one waiting' : 'Open the next one waiting';
     // The arrow is drawn, not read out, so the button's name is the view's.
     signViewButton(entry.close, 'column', { back: true });
     entry.close.title = `Back to ${VIEW_NAMES.column} (Esc)`;
@@ -738,35 +730,33 @@ function createFullView(host, { onClose, onBar, onPages, onExit, onReattached, o
     // its block, and most of a long table or document is off screen: the bar
     // keeps its count in sight, as the terminal's footer does, and steps
     // through it.
-    const pending = document.createElement('span');
-    pending.className = 'md-full-view-pending';
-    pending.hidden = true;
-    const count = button('', 'md-full-view-count', '', onNext);
-    const send = button('Send', 'md-full-view-send', 'Send everything waiting', onSend);
+    const pending = createWaiting({
+      button: (className, title, onClick) => button('', className, title, onClick),
+      classes: { group: 'md-full-view-pending', count: 'md-full-view-count', send: 'md-full-view-send' },
+      onNext, onSend, onDiscard, discards,
+    });
     const pages = signViewButton(button('', 'md-full-view-pages', 'Two columns: the document as two pages side by side', onPages), 'pages');
     const close = button('', 'md-full-view-close', '', onClose);
-    pending.append(count, send);
     // The terminal beside the document, or under the table, is holding its
     // output (a selection or a comment in it): said here, with the way to
     // let it go.
-    const paused = document.createElement('span');
-    paused.className = 'md-full-view-paused';
-    paused.setAttribute('role', 'status');
-    paused.hidden = true;
-    const pausedWords = paused.appendChild(document.createElement('span'));
-    paused.appendChild(button('Resume', 'md-full-view-resume', 'Show the output that is waiting (Esc in the terminal)', onResume));
+    const paused = createPaused({
+      button: (className, title, onClick) => button('', className, title, onClick),
+      classes: { group: 'md-full-view-paused', resume: 'md-full-view-resume' },
+      onResume,
+    });
     // A table's way out before what the document's bar brings (copy, a
     // table alone) and the view to go to last, in the bar's corner, where
     // the band's bar has its three columns: going from one view to the
     // other and back is one place on the screen.
     const hover = viewBarHint();
-    bar.append(space, hover, paused, pending, close, pages);
+    bar.append(space, hover, paused.el, pending.el, close, pages);
     bindViewBar(bar, hover, { onBar });
     const kind = column ? COLUMN_CLASS : FOCUS_CLASS;
     // Either view has the terminal in it: beside the column, under a table.
     const slot = terminal ? document.createElement('div') : null;
     if (slot) slot.className = 'md-full-view-terminal';
-    current = { anchorId, kind, style, bar, slot, pending, count, send, pages, close, paused, pausedWords, asked: false, entered: false };
+    current = { anchorId, kind, style, bar, slot, pending, pages, close, paused, asked: false, entered: false };
     host.classList.add(VIEW_CLASS, kind, SURFACE_CLASS);
     host.setAttribute('role', 'region');
     name(current);
@@ -840,20 +830,16 @@ function createFullView(host, { onClose, onBar, onPages, onExit, onReattached, o
     if (current) host.style.setProperty('--md-table-columns', String(Math.max(1, count || 1)));
   }
 
-  // '' when nothing waits. send: false when none of it is the user's to send.
-  function setPending(label, { send = true } = {}) {
+  // How many wait, by kind (waiting-bar.js).
+  function setPending(counts) {
     if (!current) return;
-    current.pending.hidden = !label;
-    current.count.textContent = label || '';
-    current.send.hidden = !send;
+    current.pending.set(counts, { next: current.anchorId == null ? 'Go to the next one waiting' : 'Open the next one waiting' });
   }
 
   // The terminal in the view is holding its output; waiting: more has come
   // since.
-  function setTerminal({ paused = false, waiting = false } = {}) {
-    if (!current) return;
-    current.paused.hidden = !paused;
-    current.pausedWords.textContent = waiting ? 'Output paused · new output waiting' : 'Output paused';
+  function setTerminal(said) {
+    if (current) current.paused.set(said);
   }
 
   function toast(message, { variant = 'info' } = {}) {

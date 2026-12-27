@@ -165,6 +165,8 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     // Send, and a page shown again asked what waits in it.
     ipcRenderer.on('rv-step-waiting', stepWaiting);
     ipcRenderer.on('rv-send-all', function (_e, opts) { sendAllFromHost(opts); });
+    ipcRenderer.on('rv-discard-all', discardAllFromHost);
+    ipcRenderer.on('rv-beside', function (_e, n) { noteBeside(Number(n) || 0); });
     ipcRenderer.on('rv-report-pending', reportPending);
     ipcRenderer.on('rv-lead', function (_e, said) { leadArrived(said); });
     ipcRenderer.on('rv-reveal-result', function (_e, r) {
@@ -1077,8 +1079,16 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   // action hands over. (The ping itself still points at every open thread;
   // main deliberately puts no number in it, since any count goes stale between
   // the paste and the agent's read.)
+  // Beside the terminal the comments waiting there go too: how many, as the
+  // host says ('rv-beside').
+  let besideWaiting = 0;
+  function noteBeside(n) {
+    if (n === besideWaiting) return;
+    besideWaiting = n;
+    if (!composerOpenNow() && !(commitEdit && commitEdit.isEditing())) renderAndTrack(false);
+  }
   function sendLabel(extra) {
-    const n = store.threads.filter(threadNeedsSend).length + extra;
+    const n = store.threads.filter(threadNeedsSend).length + extra + besideWaiting;
     return n > 1 ? 'Send all (' + n + ')' : 'Send';
   }
 
@@ -1116,6 +1126,21 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     return maxUserTurn(t) === 0;
   }
 
+  // Discard has something to take back: a draft thread, or a follow-up no send
+  // has covered on one the agent has (thread-drafts.js, discardUnsent).
+  function canTakeBack(t) {
+    return threadWhollyUnsent(t) || (maxUserTurn(t) > 0 && hasUnsentWords(t));
+  }
+
+  // What a thread with something to send is, for the bar's count.
+  function kindOfWaiting(t) {
+    const mine = (t.messages || []).filter(function (m) { return (m.author || 'user') === 'user'; });
+    const unsent = mine.filter(function (m) { return !Number.isFinite(m.turn); });
+    if (unsent.length && unsent.every(isConfirmMessage)) return 'confirmed';
+    if (unsent.length && maxUserTurn(t) > 0) return 'replies';
+    return mine.length && parseEditEnvelope(mine[0].body) ? 'edits' : 'comments';
+  }
+
   function openQuoteComposer(initialText, seedFrom, startedAt) {
     if (!quoteSel) return;
     const begun = Number.isFinite(startedAt) ? startedAt : Date.now();
@@ -1144,9 +1169,9 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       seedFrom: seedFrom,
       onCancel: closeQuoteComposer,
       actions: [
+        { label: 'Discard', onClick: closeQuoteComposer },
         { label: sendLabel(1), primary: true, title: 'Enter', onClick: function (ctx) { activeComposer = null; submitNew(anchor, ctx.textarea, ctx.root, true, closeQuoteComposer, null, begun); } },
         toPromptAction(function (ctx) { activeComposer = null; submitNew(anchor, ctx.textarea, ctx.root, true, closeQuoteComposer, { toPrompt: true }, begun); }),
-        { label: 'Discard', onClick: closeQuoteComposer },
       ].concat(editable ? [{
         label: 'To edit',
         key: 'e',
@@ -1233,9 +1258,9 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       seedFrom: seedFrom,
       onCancel: closeComposer,
       actions: [
+        { label: 'Discard', onClick: closeComposer },
         { label: sendLabel(1), primary: true, title: 'Enter', onClick: function (ctx) { activeComposer = null; submitNew(anchor, ctx.textarea, ctx.root, true, closeComposer, null, begun); } },
         toPromptAction(function (ctx) { activeComposer = null; submitNew(anchor, ctx.textarea, ctx.root, true, closeComposer, { toPrompt: true }, begun); }),
-        { label: 'Discard', onClick: closeComposer },
       ],
     });
     td.appendChild(c.root);
@@ -1487,9 +1512,9 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   // In the page each is a circle on a heading or a card under its line, and
   // most of a long review is off screen: the host's bar keeps the count in
   // sight and steps through it, as a document's view does (markdown-viewer.js,
-  // syncFullViewPending). Two kinds, in the page's order: a decision not
+  // syncWaiting). Two kinds, in the page's order: a decision not
   // confirmed, and a thread holding words no Send has taken (what sendLabel
-  // counts). What the agent asks is in the terminal, beside the page.
+  // counts), said by what it is. What the agent asks is in the terminal.
   function waitingItems() {
     const items = [];
     document.querySelectorAll('.md-render :is(h1,h2,h3,h4,h5,h6).rv-decision-live.rv-decision-unconfirmed').forEach(function (h) {
@@ -1497,12 +1522,11 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     });
     ((store && store.threads) || []).forEach(function (t) {
       if (!threadNeedsSend(t)) return;
-      const kind = 'unsent';
       const sel = (window.CSS && CSS.escape) ? CSS.escape(String(t.id)) : t.id;
       const card = document.querySelector('.rv-thread[data-rv-tid="' + sel + '"]');
       // A confirm not sent yet is its heading's tick, with no card of its own.
       const at = card || seatedAt.get(t.id) || null;
-      items.push({ kind: kind, key: 'thread ' + t.id, el: at && at.isConnected ? at : null });
+      items.push({ kind: kindOfWaiting(t), can: canTakeBack(t), key: 'thread ' + t.id, el: at && at.isConnected ? at : null });
     });
     const placed = items.filter(function (item) { return !!item.el; });
     placed.sort(function (a, b) {
@@ -1521,10 +1545,20 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   function composerOpenNow() {
     return activeComposer && activeComposer.root && document.body.contains(activeComposer.root) ? activeComposer : null;
   }
+  // Words not in the count that the bar's Discard would take back with it: the
+  // host asks before it takes back more than one. Said again when it changes.
+  let writingSaid = 0;
+  function writingNow() { return composingNow() || (commitEdit && commitEdit.isEditing()) ? 1 : 0; }
+  ['input', 'click', 'keydown'].forEach(function (type) {
+    document.addEventListener(type, function () {
+      setTimeout(function () { if (writingNow() !== writingSaid) reportPending(); }, 0);
+    }, true);
+  });
   function reportPending() {
     if (!commentsUrl) return;
-    const counts = { confirm: 0, unsent: 0 };
-    waitingItems().all.forEach(function (item) { counts[item.kind] += 1; });
+    writingSaid = writingNow();
+    const counts = { confirm: 0, confirmed: 0, comments: 0, edits: 0, replies: 0, can: 0, writing: writingSaid };
+    waitingItems().all.forEach(function (item) { counts[item.kind] += 1; if (item.can) counts.can += 1; });
     try { ipcRenderer.sendToHost('rv-pending', Object.assign({ review: commentsUrl }, counts)); } catch {}
   }
   // The count's press: the next one after the one last shown, round and
@@ -1567,6 +1601,20 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     else if (composing) open.send(options);
     else sendThread('Sent to agent', options);
   }
+  // The bar's Discard: every word of the page's no Send has taken, those in an
+  // open composer or edit with them.
+  function discardAllFromHost() {
+    closeQuoteComposer();
+    closeComposer();
+    document.querySelectorAll('.rv-replybox').forEach(function (box) { box.remove(); });
+    if (commitEdit) commitEdit.drop();
+    ipcRenderer.invoke('rv-discard-unsent', { commentsUrl: commentsUrl }).then(function (res) {
+      if (!res || !res.success) { toast((res && res.error) || 'Could not discard'); return; }
+      store = res.data;
+      renderAndTrack(false);
+    });
+  }
+
   // A Send that did not go (the store refused the words, or there was
   // nothing to send after all): the host stops waiting on it.
   function sendFailed() { try { ipcRenderer.sendToHost('rv-send-failed', {}); } catch {} }
@@ -1959,7 +2007,9 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     // wholly un-sent; once a send covers it the thread seals (awaiting) and a
     // follow-up is the vehicle. A pending commit-message edit is the same
     // thread in the same window, worded for the marks up in the commit block.
+    // Of a thread the agent has, a follow-up not sent yet can go too.
     const discardable = threadWhollyUnsent(t);
+    const unsentReply = needsSend && !discardable && canTakeBack(t);
     // Before the first send this is still a draft, even though click-away has
     // parked it in the store. Reopen that draft for revision; after send, the
     // same action becomes a follow-up because conversation is append-only.
@@ -1971,7 +2021,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       + '<button class="rv-link" data-act="' + (editable ? 'edit' : 'comment') + '">' + (editable ? 'Edit' : 'Comment') + '</button>'
       + (needsSend ? '<button class="rv-link" data-act="send">' + esc(sendLabel(0)) + '</button>' : '')
       + (needsSend ? '<button class="rv-link" data-act="toprompt" title="' + esc(toPromptAction(function(){}).title) + '">To prompt</button>' : '')
-      + (discardable ? '<button class="rv-link" data-act="discard">' + (editParsed ? 'Discard edit' : 'Discard') + '</button>' : '')
+      + (discardable || unsentReply ? '<button class="rv-link" data-act="discard">' + (editParsed && !unsentReply ? 'Discard edit' : 'Discard') + '</button>' : '')
       + (waiting ? '<span class="rv-awaiting">sent — awaiting agent</span>' : '')
       + '</div>';
     const slot = div.querySelector('[data-rv-edit-slot]');
@@ -2020,7 +2070,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     const toPromptBtn = div.querySelector('[data-act=toprompt]');
     if (toPromptBtn) toPromptBtn.onclick = function () { sendThread(null, { toPrompt: true }); };
     const discardBtn = div.querySelector('[data-act=discard]');
-    if (discardBtn) discardBtn.onclick = function () { discardThread(t.id, editParsed ? 'Edit' : confirmOnly(t) ? 'Confirm' : 'Comment'); };
+    if (discardBtn) discardBtn.onclick = function () { discardThread(t.id, unsentReply ? 'Reply' : editParsed ? 'Edit' : confirmOnly(t) ? 'Confirm' : 'Comment'); };
     // An answered or waiting card folds to its row on a click anywhere on
     // it, as a document's card does (markdown-viewer.js buildThreadCard):
     // the row opens on a click, and the card closes the same way, from
@@ -2165,9 +2215,9 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       rows: 2,
       onCancel: function () { box.remove(); activeComposer = null; },
       actions: [
+        { label: 'Discard', onClick: function () { box.remove(); activeComposer = null; } },
         { label: sendLabel(sendExtraFor(threadId)), primary: true, title: 'Enter', onClick: function (ctx) { activeComposer = null; sendReply(threadId, ctx.textarea, ctx.root, true, null, begun); } },
         toPromptAction(function (ctx) { activeComposer = null; sendReply(threadId, ctx.textarea, ctx.root, true, { toPrompt: true }, begun); }),
-        { label: 'Discard', onClick: function () { box.remove(); activeComposer = null; } },
       ],
     });
     box.appendChild(c.root);
@@ -2207,9 +2257,9 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
       rows: 2,
       onCancel: cancel,
       actions: [
+        { label: 'Discard', onClick: function () { cancel(); discardThread(thread.id); } },
         { label: sendLabel(0), primary: true, title: 'Enter', onClick: function (ctx) { updatePendingComment(thread.id, ctx.textarea, ctx.root, true, null, begun); } },
         toPromptAction(function (ctx) { updatePendingComment(thread.id, ctx.textarea, ctx.root, true, { toPrompt: true }, begun); }),
-        { label: 'Cancel', onClick: cancel },
       ],
     });
     box.appendChild(c.root);

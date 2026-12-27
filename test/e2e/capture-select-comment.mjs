@@ -98,7 +98,7 @@ async function main() {
     await page.mouse.move(Math.round(r0.left + 300), Math.round(r0.top + 45), { steps: 6 });
     await page.mouse.up();
     await sleep(450); // past the hold threshold — a leaked hold timer would freeze
-    check('no freeze pill after a plain drag', await page.evaluate(() => !document.querySelector('.terminal-output-frozen-pill')));
+    check('no freeze pill after a plain drag', await page.evaluate(() => !document.querySelector('.terminal-output-paused')));
     check('no selection pill either (the drag was the app’s)', !(await pillShown()));
 
     console.log('1 — shift+drag over a mouse-captured alt screen arms the pill');

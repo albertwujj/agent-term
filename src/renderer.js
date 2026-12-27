@@ -20,7 +20,9 @@ const {
   normalizeTerminalSelectionRange, getSelectionEndRow, getSelectionEndColumn, getLogicalLineOffset,
   selectTerminalRange, wordCellsAt,
 } = require('./terminal-selection');
-const { createPausePill, createTerminalComments } = require('./terminal-comments');
+const { createTerminalComments } = require('./terminal-comments');
+const { createTerminalRow } = require('./terminal-row');
+const { createPaused } = require('./waiting-bar');
 const { createSessionFront } = require('./session-front');
 const { keepConptyScreen } = require('./conpty-screen');
 const { keepRowsBelowCursor } = require('./rows-below-cursor');
@@ -130,7 +132,7 @@ const front = createSessionFront({
   pillOff: () => dismissHandoffPill(),
   fit: () => fitTerminal(),
   focus: () => { try { terminal.focus(); } catch {} },
-  changed: () => comments.placeBar(),
+  changed: () => terminalRow.sync(),
   opening: quietComments,
   // Hand keyboard focus back to the terminal so the user can interact with
   // whatever the CLI launches (prompts, "do you trust this dir?", etc.)
@@ -221,15 +223,16 @@ function getWebViewer() {
       },
       terminalComments: {
         state: () => terminalStateForView(),
-        next: () => comments.next(),
+        next: (options) => nextOnTerminal(options),
         send: (options) => comments.submit(options),
+        discard: () => comments.discard({ focus: false }),
         resume: () => cancelTerminalFreeze('view-bar'),
         // The comments waiting on the terminal beside the review, for a Send
         // from its bar that takes them along in the review's message (as
         // submitMarkdownThreadsWithTerminal does for a document): their
         // words, and what to do once the message has gone.
         take: () => {
-          const waiting = terminalDock.isDocked() ? comments.pending() : [];
+          const waiting = countingView() ? comments.pending() : [];
           if (!waiting.length) return null;
           return {
             lead: comments.messageOf(waiting),
@@ -1219,8 +1222,8 @@ const terminalDock = createTerminalDock({
   // somewhere else now. What counts the waiting comments and says the output
   // is held changes hands: the footer and the pill at home, the view's bar
   // beside its document.
-  onDock: () => { try { comments.disarm(); syncTerminalPauseNotice(); comments.syncBar(); syncSidesForSearch(); } catch {} },
-  onUndock: () => { try { comments.disarm(); syncTerminalPauseNotice(); comments.syncBar(); } catch {} },
+  onDock: () => { try { comments.disarm(); publishTerminalState(); comments.syncBar(); syncSidesForSearch(); } catch {} },
+  onUndock: () => { try { comments.disarm(); publishTerminalState(); comments.syncBar(); } catch {} },
 });
 
 // What the agent says under a thread's reference alone on a row is for the
@@ -1532,7 +1535,8 @@ function writeTerminalOutput(data) {
   terminal.write(data, panelHold.wrote(data));
 }
 
-const terminalFrozenPill = createPausePill(() => cancelTerminalFreeze('pill-click'));
+// That output is held, in the terminal's own row: before the comments that wait.
+const pausedInRow = createPaused({ classes: { group: 'terminal-output-paused' }, onResume: () => cancelTerminalFreeze('resume-button') });
 function clearTerminalFreezeIdleTimer() {
   if (!terminalFreezeIdleTimer) return;
   clearTimeout(terminalFreezeIdleTimer);
@@ -1568,29 +1572,31 @@ function noteAttentionOnDocument() {
     armTerminalFreezeIdleTimer({ elsewhere: true });
   }, 0);
 }
-// Where the pause is said: the pill at home; beside a view's document, the
-// view's own bar, at its end under the terminal's last rows, where the
-// output it holds would have come (publishTerminalState).
+// Where the pause is said: in the bar that counts the comments on the terminal,
+// a document's or a review's with one on screen (countingView), and otherwise the
+// terminal's own row.
 function syncTerminalPauseNotice() {
-  if (terminalOutputFrozen && !terminalDock.isDocked()) terminalFrozenPill.show();
-  else terminalFrozenPill.hide();
-  publishTerminalState();
+  const waiting = terminalOutputFrozen && frozenTerminalChars > 0;
+  if (terminalOutputFrozen && !countingView()) {
+    pausedInRow.set({ paused: true, waiting });
+    if (!pausedInRow.el.isConnected) terminalRow.controls.prepend(pausedInRow.el);
+  } else pausedInRow.el.remove();
 }
-// What a view's bar says of the terminal beside its document: whether its
-// output is held, whether more has come since, and how many comments on it
-// wait to be sent. The view reads it when it draws its bar
+// What a view's bar says of the terminal: whether its output is held, whether
+// more has come since, and how many comments on it wait to be sent. The view
+// reads it when it draws its bar
 // (markdown-viewer.js, terminalComments) and is told when it changes.
 function terminalStateForView() {
-  const docked = terminalDock.isDocked();
+  const counts = !!countingView();
   return {
-    paused: docked && terminalOutputFrozen,
-    waiting: docked && terminalOutputFrozen && frozenTerminalChars > 0,
-    comments: docked ? comments.pendingCount() : 0,
-    reachable: docked ? comments.reachable() : 0,
+    paused: counts && terminalOutputFrozen,
+    waiting: counts && terminalOutputFrozen && frozenTerminalChars > 0,
+    comments: counts ? comments.pendingCount() : 0,
   };
 }
 let publishedTerminalState = '';
 function publishTerminalState() {
+  syncTerminalPauseNotice();
   let key = '';
   try { key = JSON.stringify(terminalStateForView()); } catch { return; }
   if (key === publishedTerminalState) return;
@@ -1609,7 +1615,7 @@ function freezeTerminalOutput(reason = 'unspecified') {
   reportRendererDiagnostic('output-freeze begin reason=' + reason +
     ' outputAgeMs=' + Math.max(0, Date.now() - lastTerminalOutputAt) +
     ' focus=' + activeElementDiagnosticLabel());
-  syncTerminalPauseNotice();
+  publishTerminalState();
   armTerminalFreezeIdleTimer();
 }
 function unfreezeTerminalOutput(reason = 'unspecified') {
@@ -1617,7 +1623,6 @@ function unfreezeTerminalOutput(reason = 'unspecified') {
   terminalOutputFrozen = false;
   terminalAttentionElsewhere = false;
   clearTerminalFreezeIdleTimer();
-  terminalFrozenPill.hide();
   const chunkCount = frozenTerminalChunks.length;
   reportRendererDiagnostic('output-freeze end reason=' + reason +
     ' beganBy=' + terminalFreezeReason +
@@ -1904,14 +1909,52 @@ terminal.attachCustomKeyEventHandler((event) => {
   return proceed;
 });
 
+// That output is held and what waits to be sent, with the terminal alone on
+// screen: a row over its first ones (terminal-row.js).
+let terminalPressRow = -1; // of those on screen, while the button is down on it
+const terminalRow = createTerminalRow({
+  geometry: () => {
+    const text = screenElement.getBoundingClientRect();
+    const first = container.getBoundingClientRect().top
+      - (parseFloat(getComputedStyle(document.body).getPropertyValue('--at-chrome-bottom-gap')) || 0);
+    const band = document.querySelector('.vb-shell.open');
+    return {
+      first,
+      top: Math.max(first, band ? band.getBoundingClientRect().bottom : 0, front.noticeBottom()),
+      grid: { top: text.top, bottom: text.bottom, cell: text.height / Math.max(1, terminal.rows) },
+    };
+  },
+  passage: () => {
+    if (terminalPressRow >= 0) return terminalPressRow;
+    const picked = terminal.getSelectionPosition();
+    const from = picked ? picked.start.y : comments.writingRow();
+    if (from < 0) return -1;
+    const { viewportY } = terminal.buffer.active;
+    return picked && picked.end.y < viewportY ? -1 : Math.max(from - viewportY, picked ? 0 : -1);
+  },
+});
+screenElement.addEventListener('mousedown', (event) => {
+  const text = screenElement.getBoundingClientRect();
+  terminalPressRow = Math.floor((event.clientY - text.top) / (text.height / Math.max(1, terminal.rows)));
+}, true);
+document.addEventListener('mouseup', () => { terminalPressRow = -1; setTimeout(terminalRow.sync, 0); }, true);
+new ResizeObserver(() => terminalRow.sync()).observe(container);
+
 // Comments on the output (terminal-comments.js), here at home and beside a
 // view's document or a review, whose own bar then counts and sends them.
 const comments = createTerminalComments({
   terminal,
+  barIn: terminalRow.controls,
   rowBox: (row) => terminalRowBox(row),
   textBox: () => screenElement.getBoundingClientRect(),
   top: () => (terminalDock.isDocked() ? 0 : Math.max(getVisibleTerminalTop(), front.noticeBottom())),
   beside: () => terminalDock.isDocked(),
+  countedElsewhere: () => !!countingView(),
+  rowsCovered: () => {
+    if (terminalDock.isDocked()) return 0;
+    const box = screenElement.getBoundingClientRect();
+    return Math.max(0, Math.ceil((getVisibleTerminalTop() - box.top) / (box.height / terminal.rows)));
+  },
   drawsMore: () => terminalDock.isDocked(),
   blocked: () => front.pickerOpen(),
   raise, // over a view that has the terminal beside its document (top-layer.js)
@@ -1929,24 +1972,42 @@ const comments = createTerminalComments({
   send: (text, options) => window.pty.submitInlineComment(text, options),
   sendWithOthers: sendWithView,
   othersWaiting: () => {
-    if (!terminalDock.isDocked()) return 0;
-    return [markdownViewer, webViewer].reduce((sum, view) => sum + (view && view.waitingCount ? view.waitingCount() : 0), 0);
+    const view = countingView();
+    return view && view.waitingCount ? view.waitingCount() : 0;
   },
   toast: showToast,
 });
 
-// Beside a view's document a Send is a Send all for both: what waits in the
+// The document or review on screen, as pages or with the terminal in its view, or
+// null. Its bar counts the comments waiting on the terminal with its own, and a
+// Send from either takes both; with none, they are in the terminal's own row.
+function countingView() {
+  for (const view of [markdownViewer, webViewer]) {
+    if (view && view.countsWaiting && view.countsWaiting()) return view;
+  }
+  return null;
+}
+
+// The count's press in a view's bar, come to the terminal's. uncovering: the pages
+// were over all of it, and are going up to the split.
+function nextOnTerminal({ uncovering = false } = {}) {
+  if (uncovering) setTimeout(() => comments.next(), VIEWER_BAND_TRANSITION_MS);
+  else comments.next();
+}
+
+// With a document on screen a Send is a Send all for both: what waits in the
 // document goes with it, in the one message (submitMarkdownThreadsWithTerminal).
-// Beside a review the same: the page sends what waits in it with the terminal's
+// With a review the same: the page sends what waits in it with the terminal's
 // comments before its pointer (web-viewer.js, sendWaiting), unless it has
 // nothing to send.
 async function sendWithView({ toPrompt }) {
-  if (!terminalDock.isDocked()) return false;
-  if (markdownViewer && markdownViewer.hasWaiting && markdownViewer.hasWaiting()) {
+  const view = countingView();
+  if (!view) return false;
+  if (view === markdownViewer && markdownViewer.hasWaiting && markdownViewer.hasWaiting()) {
     await markdownViewer.sendWaiting({ toPrompt });
     return true;
   }
-  if (webViewer && webViewer.isColumnView && webViewer.isColumnView()) {
+  if (view === webViewer) {
     return (await webViewer.sendWaiting({ toPrompt })) !== 'nothing';
   }
   return false;
@@ -2023,8 +2084,7 @@ function scheduleLiveTerminalMarkSync() {
 // visible terminal starts.
 function getVisibleTerminalTop() {
   const band = document.querySelector('.vb-shell.open, .vb-shell.hidden');
-  if (!band) return 0;
-  return band.getBoundingClientRect().bottom;
+  return Math.max(terminalRow.bottom(), band ? band.getBoundingClientRect().bottom : 0);
 }
 
 // Where buffer row `bufferRow` is drawn, { left, top, cellWidth, cellHeight }
@@ -2054,7 +2114,7 @@ function terminalRowBox(bufferRow) {
 // view's bar counts both kinds as what a Send takes (markdown-viewer.js).
 // Main puts the terminal's part before the document's pointer (`lead`).
 async function submitMarkdownThreadsWithTerminal(payload) {
-  const waiting = terminalDock.isDocked() ? comments.pending() : [];
+  const waiting = countingView() ? comments.pending() : [];
   if (!waiting.length) return window.pty.mdAddThreads(payload);
   const result = await window.pty.mdAddThreads({ ...payload, lead: comments.messageOf(waiting) });
   if (result && result.success) {
@@ -2358,6 +2418,7 @@ screenElement.addEventListener('mouseleave', () => {
 terminal.onSelectionChange(() => {
   scheduleLiveTerminalMarkSync();
   comments.scheduleHint();
+  terminalRow.sync();
 });
 // Esc resumes a frozen view (and abandons any in-progress comment) — the easy
 // cancel. Registered before any composer's own Esc so it wins while frozen.
@@ -3480,15 +3541,9 @@ function dismissHandoffPill() {
 function showHandoffPill(text, timeoutMs) {
   return handoffPillTiming.begin(text, timeoutMs);
 }
-// A message goes below the window's buttons, the bar of the comments that wait
-// and the word that output is held.
+// A message goes below the window's buttons, and below the terminal's row.
 function messageTop() {
-  let taken = 0;
-  for (const el of document.querySelectorAll('.terminal-comment-footer, .terminal-output-frozen-pill')) {
-    const box = el.getBoundingClientRect();
-    if (box.top < window.innerHeight / 2) taken = Math.max(taken, Math.round(box.bottom) + 8);
-  }
-  return `max(calc(var(--at-overlay-bottom, 0px) + 16px), ${taken}px)`;
+  return `max(calc(var(--at-overlay-bottom, 0px) + 16px), ${terminalRow.bottom() + 8}px)`;
 }
 function renderHandoffPill(text) {
   const el = document.createElement('div');
@@ -3605,8 +3660,9 @@ function getMarkdownViewer() {
       // says of it, and what its count, its Send and its Resume do there.
       terminalComments: {
         state: () => terminalStateForView(),
-        next: () => comments.next(),
+        next: (options) => nextOnTerminal(options),
         send: (options) => comments.submit(options),
+        discard: () => comments.discard({ focus: false }),
         resume: () => cancelTerminalFreeze('view-bar'),
       },
       // A thread the agent took to the terminal: the way to its passage,
@@ -5944,7 +6000,7 @@ terminal.onScroll(() => {
   search.altScreenChanged();
 });
 
-window.addEventListener('resize', () => { comments.scheduleHint(); comments.placeBar(); });
+window.addEventListener('resize', () => { comments.scheduleHint(); terminalRow.sync(); });
 
 // The rows have another width, whatever gave it to them (the window, a view the
 // terminal stands beside, Chrome's panel), or some were taken out from among
@@ -5969,6 +6025,7 @@ const VIEWER_BAND_TRANSITION_MS = 320; // the band's height transition, plus a b
 let viewerBandFollowFrame = null;
 let viewerBandFollowUntil = 0;
 document.addEventListener('viewer-band-geometry', () => {
+  comments.syncBar(); // in the bar of what is on screen now
   viewerBandFollowUntil = Date.now() + VIEWER_BAND_TRANSITION_MS;
   if (viewerBandFollowFrame) return;
   const step = () => {
@@ -5977,8 +6034,8 @@ document.addEventListener('viewer-band-geometry', () => {
     // the pill until after the transition. Uncovering a live selection re-arms
     // the pill here — covering it disarmed the snapshot, since a pill that can't
     // be seen must not still own the next printable key.
+    terminalRow.sync();
     comments.showHint();
-    comments.placeBar();
     viewerBandFollowFrame = Date.now() < viewerBandFollowUntil ? requestAnimationFrame(step) : null;
   };
   viewerBandFollowFrame = requestAnimationFrame(step);

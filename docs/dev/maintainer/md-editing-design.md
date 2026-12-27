@@ -2640,8 +2640,8 @@ document, and a press on the document sets aside one being written on the
 terminal, as a press elsewhere does to each at home. A Send leaves the
 terminal scrolled where the reader had it, as at home.
 
-**Held output is said in the bar, at its end.** At home a pill at the top
-of the terminal says the output is held. Beside a document both sides of
+**Held output is said in the bar, at its end.** At home the row at the
+terminal's top says the output is held. Beside a document both sides of
 the terminal stand still, and the place a reader looks for what has not
 come is the terminal's last rows, at the lower right; the bar under them
 says it there, with whether more has arrived since and a button that lets
@@ -2978,16 +2978,15 @@ page ("Two columns": old beside new) last, where the band's bar has the
 three columns.
 
 **The count is of what is the reader's to act on**, as a document's is
-(`syncFullViewPending`): asked the same day, since a review is some fifteen
+(`syncWaiting`): asked the same day, since a review is some fifteen
 screens in this column and each of these is a circle on a heading or a card
 under a line. The page says what waits in it with every redraw
 (`rv-pending`, `waitingItems` in the review overlay): the decisions not
 confirmed, the threads the agent has handed back (`open`, its word last),
 and the threads holding words no Send has taken, which is the number the
 page's own "Send all (n)" has. The bar writes them in that order, then the
-comments waiting on the terminal: "1 decision to confirm · 1 needs you ·
-2 unsent · 1 on the terminal". "Unsent" and not "comments", because a
-confirm's tick and a commit-message edit are counted with them.
+comments waiting on the terminal. (Since 2026-12-27 it has a document's
+words, by kind; "What waits is the same in every bar".)
 
 - **The count's press goes through them**, in the page's order and then the
   terminal's, round and round (`stepWaiting` on both sides, as in a
@@ -3020,8 +3019,8 @@ terminal's comments are the window's. So the page asks for them:
   editor's `send`), or the words in an open composer, or the threads no Send
   has taken.
 - **The terminal's composer says "Send all (n)" with the page's unsent
-  counted**, as with a document's. The page's own composers do not count
-  the terminal's comments, as a document's do not.
+  counted**, as with a document's, and since 2026-12-27 the page's own
+  Sends count the terminal's, a review's as a document's (`rv-beside`).
 - **A press on the page sets the terminal's open comment aside**, as a
   press on a document does. The press is the page's process's and never
   reaches the window as one: what reaches it is the composer losing the
@@ -3824,6 +3823,62 @@ review's comment being typed as the document or another review takes the
 view). The e2e tests that stub the store's read stub its draft write too
 (`md-sync-drafts`), so drafts stay on the page and nothing is written
 beside their fixtures.
+
+## What waits is the same in every bar (2026-12-27)
+
+Asked for: some bars had Send and no Discard, the terminal's had both, and a
+document or a review as pages had neither, nor a count.
+
+**One piece** (`src/waiting-bar.js`): the count by kind ("1 decision to
+confirm · 2 comments · 1 edit · 1 reply · 1 on the terminal"), whose press goes
+to the next one, then Send, To prompt and Discard, each for all that is
+counted.
+
+**One bar on screen has it**, and counts everything a Send from there takes:
+
+| On screen | Where |
+|---|---|
+| A document or a review, as pages or with the terminal in its view | that view's bar, the comments on the terminal in it |
+| The terminal alone, a view rolled up or none open | a row at the terminal's top (`src/terminal-row.js`) |
+| Chrome's panel | a row at the panel's top, comments on web pages in it |
+
+Before, the terminal had a bar of its own that floated over its text, so that
+with pages open there were two, each with its Send; and going from one view to
+another changed what a Send took.
+
+**The terminal's row covers whole rows**, from the title bar down, so no line
+is cut through, and the text does not move. In the title bar itself, tried
+first, it shortened the title, which is there to stay as it is. While it has
+only "Output paused" to say, it stands aside for a passage being picked or
+written about in the rows it would cover.
+
+**A rolled-up view's bar is in the very same place**, and the two are one:
+that bar takes the row's place and height and lies between the row's ground
+and its buttons. A press beside the buttons brings the document back, its
+flash is seen through the row, what it says under the pointer is at the left
+end and its ✕ at the right.
+
+- **Discard asks when more than one would go**, by turning into "Discard all
+  3?" for five seconds: most of it is off screen. The second press of a double
+  click is no answer, and what waits changing takes the question back. An open
+  composer's words go too, and are in that number.
+- **What the agent has is never taken back.** Of a thread it has, only words
+  no Send has covered go (`discardUnsent`, `src/thread-drafts.js`), and a
+  review's card offers that for a follow-up. What an earlier session was sent
+  can be sent again, and with only that waiting Discard is off.
+- **A review says kinds, not "unsent"**, as a document does. The kinds give
+  way to "4 waiting" when they would take more than a third of the bar.
+- **The count's press goes to all of it.** From pages at full, which cover the
+  terminal, it takes them up to the split for a comment on the terminal.
+- **"Output paused" is in the same bar**, before the count, with Resume: one
+  place for what the terminal is doing and what waits on it. In Chrome's
+  panel, too narrow for both in a line, it stays a pill under the row.
+- **In a composer Discard is first**, as it was everywhere but in a review.
+
+Tests: `test/waiting-bar.test.js` (the piece, and which rows it covers),
+`test/thread-drafts.test.js`
+(what can be taken back), `test/e2e/waiting-bar.mjs` (every bar in the app,
+with the store on disk), `test/e2e/chrome-panel-surface.mjs` (the panel's).
 
 ## Open questions
 

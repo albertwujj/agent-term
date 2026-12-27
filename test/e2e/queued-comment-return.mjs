@@ -144,7 +144,7 @@ async function main() {
     check('the output stays clear', s.cards === 0 && s.editorText === null, s);
     check('the count still reports the unsent work', s.count === '3 comments', s);
     let at = await places();
-    check('the bar is over the top rows, away from the newest', at.bar.top >= at.rows.top && at.bar.bottom < at.rows.top + 60, at);
+    check('the count is over the first rows, away from the newest', at.bar.top < at.rows.top + 40 && at.bar.bottom < at.rows.top + 60, at);
 
     console.log('the count opens every comment in passage order');
     s = await nextComment();

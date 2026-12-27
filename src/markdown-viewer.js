@@ -23,6 +23,7 @@ const { copyImageToClipboard } = require('./image-clipboard');
 const { createFullscreenViewer } = require('./fullscreen-viewer');
 const { openImageInspector } = require('./image-inspector');
 const { COLUMN_VIEW_CLASSES, createFullView, ensureViewStyles, signViewButton } = require('./full-view');
+const { createPaused, createWaiting, unsentCount } = require('./waiting-bar');
 const { PAGE_LEAST, columnRoom } = require('./terminal-dock');
 const { createViewerBand } = require('./viewer-band');
 const { createUnseenTracker, elementIsShown } = require('./viewer-updates');
@@ -1592,7 +1593,7 @@ function createMarkdownViewer({
   addMarkdownThreadMessage,
   // terminalRefs: reveal(number) shows a reference in the terminal.
   // The terminal beside a view's document (renderer.js): state() is what
-  // the view's bar says of it, { paused, waiting, comments, reachable };
+  // the view's bar says of it, { paused, waiting, comments };
   // next() opens the next comment waiting on it, send() sends them when
   // nothing of the document's goes with them, resume() lets held output go.
   terminalComments,
@@ -1976,10 +1977,28 @@ function createMarkdownViewer({
         enterColumnFocus(state.activeTarget);
       }), 'column');
       columnBtn.classList.add('md-three-columns');
+      // What waits to be sent, as in the full views' bar. A press leaves the
+      // keyboard with an open composer or edit.
+      const barButton = (className, title, onClick) => {
+        const btn = band.makeBtn('', title, onClick);
+        btn.classList.add(...className.split(' '));
+        btn.addEventListener('mousedown', (event) => event.preventDefault());
+        return btn;
+      };
+      const resumeTerminal = () => { if (terminalComments && typeof terminalComments.resume === 'function') terminalComments.resume(); };
+      state.pausedInBand = createPaused({ button: barButton, onResume: resumeTerminal });
+      state.waitingInBand = createWaiting({
+        button: barButton,
+        classes: { group: 'vb-waiting' },
+        onNext: () => stepWaiting(),
+        onSend: (options) => { sendFromBar(options); },
+        onDiscard: () => discardWaiting(),
+        discards: () => discardCount(),
+      });
       // In the order the full views' bar has them (src/full-view.js): the
       // view to go to last, in the bar's corner, with the copy button before
       // it, so the two views' buttons to each other are in one place.
-      band.barRight.append(expandTableBtn, copyBtn.button, columnBtn);
+      band.barRight.append(state.pausedInBand.el, state.waitingInBand.el, expandTableBtn, copyBtn.button, columnBtn);
       state.expandTableBtn = expandTableBtn;
       state.copyBtn = copyBtn;
       syncBarActions();
@@ -2079,7 +2098,9 @@ function createMarkdownViewer({
       onExit: () => { state.layout = 'pages'; exitFullView({ all: true }); },
       onReattached: () => redrawAfterFullView(),
       onNext: () => stepWaiting(),
-      onSend: () => sendFromFullView(),
+      onSend: (options) => { sendFromBar(options); },
+      onDiscard: () => discardWaiting(),
+      discards: () => discardCount(),
       onResume: () => { if (terminalComments && typeof terminalComments.resume === 'function') terminalComments.resume(); },
       terminal: terminalDock || null,
     });
@@ -2451,6 +2472,7 @@ function createMarkdownViewer({
     if (!state.primaryPane || !state.secondaryPane || !state.secondaryArticle) return;
     if (state.tableFocus) { syncTableFocus(); return; } // no pages to align
     if (state.columnFocus) { syncColumnFocus(); return; }
+    syncWaiting();
     syncCellGaps(); // each open cell's notes, under its row, before the pages are measured
     state.primaryPane.style.height = '';
     state.secondaryPane.style.height = '';
@@ -3517,7 +3539,7 @@ function createMarkdownViewer({
         state.refreshDebounceTimer = null;
       }
       if (!applyPendingMarkdownRefreshIfReady()) scheduleThreadLayerRender();
-      syncFullViewPending();
+      syncWaiting();
       // A reply is the agent's last word on its thread (contract.md), so one
       // that answers it can end the round.
       const replied = answered.some(threadIsAnswered);
@@ -6175,7 +6197,7 @@ function createMarkdownViewer({
     relayoutThroughQueuedComments(); // the document bare, for the drafts to be found on
     restoreDrafts(stored);
     reapplyEditDecorations();
-    syncFullViewPending();
+    syncWaiting();
   }
 
   // The thread each record now is (main returns them by `<prefix><index>`),
@@ -6413,7 +6435,7 @@ function createMarkdownViewer({
         }
       }
       scheduleThreadLayerRender();
-      syncFullViewPending();
+      syncWaiting();
     });
     head.append(said, discard);
     row.append(head);
@@ -6696,12 +6718,17 @@ function createMarkdownViewer({
       .map(([threadId, text]) => ({ threadId, body: String(text).trim() }));
   }
 
-  // What a Send flushes beyond the composer it is pressed in: queued comments,
-  // edits, and resting reply drafts. Every Send is a Send all, so every Send
-  // label counts this.
+  // What of the document's a Send flushes beyond the composer it is pressed in:
+  // queued comments, edits, and resting reply drafts.
   function pendingBatchCount(options) {
     return state.queuedComments.length + state.blockOverlays.size + restingReplyDrafts(options).length
       + state.unplacedDrafts.length;
+  }
+
+  // Every Send is a Send all, so every Send label counts that, and the comments
+  // waiting on the terminal, which go with it.
+  function sendsWithIt(options) {
+    return pendingBatchCount(options) + terminalState().comments;
   }
 
   function removeQueuedMarkdownCommentCard(comment) {
@@ -6838,7 +6865,7 @@ function createMarkdownViewer({
     noteQueuedSelectionSource(comment);
     state.queuedComments.splice(targetIndex, 0, comment);
     createQueuedMarkdownCommentCard(comment);
-    syncFullViewPending();
+    syncWaiting();
   }
 
   function removeQueuedMarkdownComment(comment) {
@@ -6846,7 +6873,7 @@ function createMarkdownViewer({
     if (at !== -1) state.queuedComments.splice(at, 1);
     removeQueuedMarkdownCommentCard(comment);
     updateSelectionHighlights();
-    syncFullViewPending();
+    syncWaiting();
   }
 
   function clearQueuedMarkdownComments() {
@@ -7806,7 +7833,7 @@ function createMarkdownViewer({
     // Send flushes the whole batch — this edit plus everything queued — so the
     // label counts when that is more than one (the comment composer's grammar).
     // A revisited block is already in blockOverlays; a fresh edit is not yet.
-    const batchCount = pendingBatchCount()
+    const batchCount = sendsWithIt()
       + (state.blockOverlays.has(session.key) ? 0 : 1);
     const composer = createComposer({
       placeholder: 'Note for the agent about this edit...',
@@ -10026,7 +10053,7 @@ function createMarkdownViewer({
     const counterpart = counterpartKeepBox(card);
     refreshThreadFoot(card, thread, { composing: true });
     refreshThreadFoot(counterpart, thread, { composing: true });
-    const pendingCount = pendingBatchCount({ except: thread.id });
+    const pendingCount = sendsWithIt({ except: thread.id });
     const composer = createComposer({
       placeholder: 'Reply...',
       seed: state.replyDrafts.get(thread.id) || '',
@@ -10343,7 +10370,7 @@ function createMarkdownViewer({
       if (store && token === state.openToken) {
         restoreDrafts(store);
         reapplyEditDecorations();
-        syncFullViewPending();
+        syncWaiting();
       }
       startMarkdownAutoRefresh(token);
       landAt({ line, endLine, matchText, landingKind, view, keepKeyboard });
@@ -11026,7 +11053,7 @@ function createMarkdownViewer({
     state.secondaryPane.style.height = '';
     syncCellGaps(); // each open cell's notes, under its row
     holdColumnPlace();
-    syncFullViewPending();
+    syncWaiting();
     syncWaitingCellMarks();
     // A composer that closed took the keyboard with it; the prompt it would
     // go back to is under the column.
@@ -11084,6 +11111,36 @@ function createMarkdownViewer({
     return true;
   }
 
+  // Where what waits rests, in the document's order; a cell stands for what
+  // is on it.
+  function waitingStops() {
+    const rows = WAITING_AT_REST.split(', ').map((row) => `${row}:not([data-md-cell])`);
+    return Array.from(state.article.querySelectorAll(['.md-cell-waiting', ...rows].join(', ')))
+      .filter((el) => el.getClientRects().length > 0);
+  }
+
+  // The count's press on the pages: the next one, from what the left page
+  // shows first, round and round, flashed where it is.
+  function goToNextWaitingInPages() {
+    if (!state.article || !state.primaryPane) return -1;
+    const stops = waitingStops();
+    if (!stops.length) return -1;
+    let next = stops.indexOf(state.pagesStep.stepped) + 1;
+    if (!next) next = Math.max(0, stops.findIndex((el) => getElementTopInPrimaryArticle(el) >= state.primaryPane.scrollTop));
+    const stop = stops[next % stops.length];
+    state.pagesStep.stepped = stop;
+    bringIntoSpread(stop);
+    const row = stop.closest('table') ? null : Array.from(state.article.querySelectorAll(WAITING_AT_REST)).indexOf(stop);
+    const copy = row == null || !state.secondaryArticle ? null : state.secondaryArticle.querySelectorAll(WAITING_AT_REST)[row];
+    for (const el of [stop, copy]) {
+      if (!el) continue;
+      el.classList.remove('md-landing-pulse', 'md-landing-pulse--anchor');
+      void el.offsetWidth; // the animation again, on a second press
+      startLandingPulseOn(el, 'md-landing-pulse--anchor');
+    }
+    return stops.length - 1 - (next % stops.length);
+  }
+
   // The count's press, in the column: the next thing waiting comes to the
   // middle of the screen, in the document's order from the one last gone
   // to, round and round. What waits on a cell is the cell's corner mark;
@@ -11092,9 +11149,7 @@ function createMarkdownViewer({
   function goToNextWaitingInColumn() {
     const focus = state.columnFocus;
     if (!focus || !state.article) return -1;
-    const stops = Array.from(state.article.querySelectorAll(
-      '.md-cell-waiting, .md-queued-comment-mark:not([data-md-cell]), .md-pending-note-mark:not([data-md-cell])',
-    )).filter((el) => el.getClientRects().length > 0);
+    const stops = waitingStops();
     if (!stops.length) return -1;
     const vp = viewportRectOf(state.primaryPane);
     let next = stops.indexOf(focus.stepped) + 1;
@@ -11138,7 +11193,7 @@ function createMarkdownViewer({
     fullView.setColumns(table.rows[0] ? table.rows[0].cells.length : 1);
     syncCellGaps(); // each open cell's notes, under its row
     seatCardInTableFocus(); // the table reflowed under it
-    syncFullViewPending();
+    syncWaiting();
     syncWaitingCellMarks();
     // A composer that closed took the keyboard with it; the prompt it would
     // go back to is under the table.
@@ -11830,25 +11885,55 @@ function createMarkdownViewer({
   // The bar's count of what is yours to act on: what a Send would take. At
   // rest each is a corner mark on its cell or a row under its block, and
   // most of a long table or document is off screen. What the agent asks is
-  // in the terminal, beside the view.
-  function syncFullViewPending() {
-    const focus = fullViewState();
-    if (!focus || !fullView) return;
-    // With the document's, the comments waiting on the terminal in the
-    // view: a Send takes both.
-    const terminal = terminalState();
+  // in the terminal, and the comments waiting there are counted too: a Send
+  // takes both.
+  function waitingCounts() {
     const unplacedEdits = state.unplacedDrafts
       .filter((t) => parseEditEnvelope(String((t.messages[0] && t.messages[0].body) || ''))).length;
-    const unsent = [
-      [state.queuedComments.length + state.unplacedDrafts.length - unplacedEdits, 'comment', 'comments'],
-      [state.blockOverlays.size + unplacedEdits, 'edit', 'edits'],
-      [restingReplyDrafts().length, 'reply', 'replies'],
-      [terminal.comments, 'on the terminal', 'on the terminal'],
-    ];
-    const parts = unsent
-      .filter(([count]) => count > 0).map(([count, one, many]) => `${count} ${count === 1 ? one : many}`);
-    fullView.setPending(parts.join(' · '), { send: unsent.some(([count]) => count > 0) });
-    fullView.setTerminal(terminal);
+    return {
+      comments: state.queuedComments.length + state.unplacedDrafts.length - unplacedEdits,
+      edits: state.blockOverlays.size + unplacedEdits,
+      replies: restingReplyDrafts().length,
+      terminal: terminalState().comments,
+    };
+  }
+
+  function syncWaiting() {
+    const counts = waitingCounts();
+    if (state.waitingInBand) state.waitingInBand.set(counts);
+    if (state.pausedInBand) state.pausedInBand.set(terminalState());
+    if (!fullViewState() || !fullView) return;
+    fullView.setPending(counts);
+    fullView.setTerminal(terminalState());
+  }
+
+  // What the bar's Discard takes back: what is counted, and the words of an
+  // open composer or edit, which a Send there would take too.
+  function discardCount() {
+    const reply = state.threadReply;
+    return unsentCount(waitingCounts())
+      + (getActiveMarkdownCommentText() ? 1 : 0)
+      + (reply && reply.composer.textarea.value.trim() ? 1 : 0)
+      + (state.editing && !state.blockOverlays.has(state.editing.key) ? 1 : 0);
+  }
+
+  function discardWaiting() {
+    closeThreadReply({ render: false, discard: true });
+    closeActiveCard();
+    revertBlockEditor();
+    clearQueuedMarkdownComments();
+    state.blockOverlays = new Map();
+    for (const { threadId } of restingReplyDrafts({ except: null })) {
+      state.replyDrafts.delete(threadId);
+      state.replyStartedAt.delete(threadId);
+    }
+    state.unplacedDrafts = [];
+    reapplyEditDecorations();
+    applyPendingMarkdownRefreshIfReady();
+    syncDrafts();
+    scheduleThreadLayerRender();
+    if (terminalComments && typeof terminalComments.discard === 'function') terminalComments.discard();
+    syncWaiting();
   }
 
   // The count's press: the next cell with something yours to act on (the
@@ -11894,24 +11979,26 @@ function createMarkdownViewer({
   function terminalState() {
     let said = null;
     try { said = terminalComments && typeof terminalComments.state === 'function' ? terminalComments.state() : null; } catch {}
-    return said || { paused: false, waiting: false, comments: 0, reachable: 0 };
+    return said || { paused: false, waiting: false, comments: 0 };
   }
 
   // The count's press: through what waits in the document, in its order,
   // and then through the comments waiting on the terminal in the view, each
   // opened where it is, round and round.
   function stepWaiting() {
-    const view = state.tableFocus || state.columnFocus;
-    if (!view) return;
+    const view = state.tableFocus || state.columnFocus || state.pagesStep || (state.pagesStep = {});
     const terminal = terminalState();
     const canStep = terminal.comments > 0 && terminalComments && typeof terminalComments.next === 'function';
     const stepTerminal = () => {
       if (!(view.terminalLeft > 0)) view.terminalLeft = terminal.comments;
       view.terminalLeft -= 1;
-      terminalComments.next();
+      const uncovering = view === state.pagesStep && band.isFull();
+      if (uncovering) band.pagesSplit();
+      terminalComments.next({ uncovering });
     };
     if (canStep && view.terminalLeft > 0) { stepTerminal(); return; }
-    const left = state.tableFocus ? openNextWaitingInTableFocus() : goToNextWaitingInColumn();
+    const left = state.tableFocus ? openNextWaitingInTableFocus()
+      : state.columnFocus ? goToNextWaitingInColumn() : goToNextWaitingInPages();
     if (!canStep) return;
     // Nothing of the document's waits: the terminal's at once. Its last one
     // gone to: the terminal's are next.
@@ -11921,17 +12008,17 @@ function createMarkdownViewer({
 
   // The bar's Send is the page-wide one (the chord's): everything waiting,
   // with the open composer's words or the open edit.
-  function sendFromFullView() {
-    if (state.activeCard) { submitComment(); return; }
+  function sendFromBar({ toPrompt = false } = {}) {
+    if (state.activeCard) return submitComment({ toPrompt });
+    if (state.threadReply) collapseThreadReply();
     if (state.editing) commitBlockEditor();
     // Nothing of the document's waits: the comments on the terminal go by
     // themselves. With the document's they go in its message
     // (renderer.js, submitMarkdownThreadsWithTerminal).
     if (!pendingBatchCount() && terminalState().comments > 0 && typeof terminalComments.send === 'function') {
-      terminalComments.send({});
-      return;
+      return terminalComments.send({ toPrompt });
     }
-    sendEditBatch({ toPrompt: false });
+    return sendEditBatch({ toPrompt });
   }
 
   // Something of the document's would go with a Send: the composer of a
@@ -12602,7 +12689,7 @@ function createMarkdownViewer({
     };
     // Enter always sends; queueing happens by moving to another paragraph. The
     // primary flushes everything — this comment plus anything already queued.
-    const pendingCount = pendingBatchCount();
+    const pendingCount = sendsWithIt();
     const primaryLabel = pendingCount > 0 ? `Send all (${pendingCount + 1})` : 'Send';
     // Shared composer (comment-ui) — same widget as the review viewer. Placement,
     // queue/draft, autogrow and spread-fit stay md's; only the textarea + buttons
@@ -13074,7 +13161,7 @@ function createMarkdownViewer({
     setNotice,
     // The terminal in the view has something else to say in the view's bar
     // (terminalComments.state).
-    terminalChanged: () => syncFullViewPending(),
+    terminalChanged: () => syncWaiting(),
     // The agent's turn started or ended: a sent edit answered in it gives
     // way once the turn ends (isUnconsumedEditThread).
     agentWorkingChanged: () => { if (state.shell && band.isOpen()) scheduleThreadLayerRender(); },
@@ -13084,6 +13171,9 @@ function createMarkdownViewer({
     // A press on the terminal beside the document settles a comment being
     // written in it as a click elsewhere in the document does (renderer.js).
     restOpenComment: () => { if (state.shell && band.isOpen()) settleActiveCardForClick(); },
+    // On screen, so its bar counts the terminal's comments too (renderer.js,
+    // countingView).
+    countsWaiting: () => !!state.shell && band.isOpen(),
     hasWaiting: () => hasWaitingToSend(),
     // How many things of the document's a Send would take.
     waitingCount: () => (state.shell && band.isOpen() ? pendingBatchCount() : 0),

@@ -1056,6 +1056,13 @@ function createCommitEditController(io) {
     if (io.discardThread) io.discardThread(sess.revisit.threadId);
   }
 
+  // An open edit goes with everything else that is discarded: a reopened
+  // one's thread is the caller's to drop.
+  function drop() {
+    if (!session) return;
+    if (session.revisit) teardown(session.cleanHtml); else revert();
+  }
+
   // ——— the gap caret: the native caret just before the space, drawn as a
   // block (caret-shape) over exactly the space it will type into (md viewer's
   // showGapCaret) ———
@@ -1365,6 +1372,7 @@ function createCommitEditController(io) {
     // The page is going (web-viewer-preload.js, rv-rest): an open edit rests
     // as a click away rests it. The store's write, or null with none open.
     rest: () => (session ? commit(false) : null),
+    drop,
     blockForRange,
     editFromComment,
     // The page opened a comment on all of a card block it armed: that

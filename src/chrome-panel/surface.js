@@ -186,6 +186,7 @@ export function createSurface({ terminal, room, cellSize, isLive, darwin, openLi
     textBox: () => room.getBoundingClientRect(),
     top: () => room.getBoundingClientRect().top,
     beside: () => false,
+    countedElsewhere: () => false,
     drawsMore: () => true,
     blocked: () => !isLive(),
     raise: () => {},

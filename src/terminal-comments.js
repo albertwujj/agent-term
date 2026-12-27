@@ -12,6 +12,7 @@ const { commentsMessage } = require('./page-comment');
 const { createTerminalMarks } = require('./terminal-marks');
 const { describePassage, findPassage, readBuffer } = require('./terminal-passage');
 const { getSelectionEndColumn, getSelectionEndRow, passageCommentContext, selectionCommentContext } = require('./terminal-selection');
+const { createWaiting } = require('./waiting-bar');
 
 function ensureStyles() {
   if (document.getElementById('terminal-comment-style')) return;
@@ -52,24 +53,12 @@ function ensureStyles() {
     .terminal-comment-drag:hover::before { background: rgba(255, 255, 255, 0.42); }
     /* The composer (textarea + Cancel/Send) is the shared comment-ui widget
        (.cu-composer.cu-dark); the bubble above is the only terminal-local chrome. */
-    /* Over the top rows, since what is newest is at the bottom, and below a
-       viewer's band or a notice (placeBar). In the upper half, the word that output is held goes
-       below it (--at-comments-bottom), and so do messages; the picker and a
-       list to choose from cover it. */
+    /* In the row at the terminal's top (terminal-row.js), or one of Chrome's
+       panel's (panel.html): never over a part of a line. */
     .terminal-comment-footer {
-      position: fixed;
-      left: 50%;
-      top: calc(var(--at-chrome-height, 0px) + var(--at-launcher-height, 0px) + 10px);
-      transform: translateX(-50%);
-      z-index: 9998;
       display: flex;
       align-items: center;
-      gap: 10px;
-      padding: 8px 10px;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: 7px;
-      background: #202124;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.44);
+      gap: 8px;
       color: #e8eaed;
       font: 12px/1.2 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       -webkit-app-region: no-drag;
@@ -119,7 +108,7 @@ function ensureStyles() {
     }
     .terminal-output-frozen-pill {
       position: fixed;
-      top: max(calc(var(--at-chrome-height, 0px) + var(--at-launcher-height, 0px) + 10px), calc(var(--at-comments-bottom, 0px) + 6px));
+      top: calc(var(--at-front-top, 0px) + var(--at-launcher-height, 0px) + 10px);
       left: 50%;
       transform: translateX(-50%);
       z-index: 10002;
@@ -157,8 +146,9 @@ function ensureStyles() {
   document.head.appendChild(style);
 }
 
-// The word that output is held, and a way to let it go.
-function createPausePill(onResume, how = 'right-click or Esc') {
+// The word that output is held, and a way to let it go, in the Chrome panel: its
+// bar is too narrow for what the window's says there (waiting-bar.js, createPaused).
+function createPausePill(onResume) {
   let pill = null;
   return {
     show() {
@@ -166,7 +156,7 @@ function createPausePill(onResume, how = 'right-click or Esc') {
       ensureStyles();
       pill = document.createElement('div');
       pill.className = 'terminal-output-frozen-pill';
-      pill.textContent = `❄ Output paused — ${how} to resume`;
+      pill.textContent = '❄ Output paused — Esc to resume';
       pill.title = 'Resume live output';
       pill.addEventListener('mousedown', (e) => e.stopPropagation());
       pill.addEventListener('click', (e) => { e.stopPropagation(); onResume(); });
@@ -481,7 +471,8 @@ function createTerminalComments(host) {
     // Centred, like a search hit: the comment is usually about the lines around
     // its anchor, so landing it at the viewport edge would hide the context.
     if (!target.lost && !target.page && !(host.drawsMore() && host.rowBox(target.targetRow))) {
-      terminal.scrollToLine(Math.max(0, target.targetRow - Math.floor(terminal.rows / 2)));
+      const covered = Math.min(terminal.rows - 1, host.rowsCovered ? host.rowsCovered() : 0); // by a page over the first rows
+      terminal.scrollToLine(Math.max(0, target.targetRow - Math.floor((terminal.rows + covered) / 2)));
     }
     edit(target);
   }
@@ -583,8 +574,8 @@ function createTerminalComments(host) {
     syncBar();
   }
 
-  function discard() {
-    close();
+  function discard({ focus = true } = {}) {
+    close({ focus });
     clear();
   }
 
@@ -595,64 +586,39 @@ function createTerminalComments(host) {
     if (bar) return bar;
     const el = document.createElement('div');
     el.className = 'terminal-comment-footer';
-    const button = (text, onClick) => {
-      const one = document.createElement('button');
-      one.type = 'button';
-      one.textContent = text;
-      one.addEventListener('click', onClick);
-      el.append(one);
-      return one;
-    };
-    const count = button('', () => next());
-    count.className = 'terminal-comment-footer-count';
     // Send belongs here because a queued batch can outlive every composer. The
     // composer's Enter still flushes, but that only reaches a batch you are
-    // actively adding to; queue a few comments and walk away and Enter is nowhere,
-    // which left Discard as the only control that still worked on the batch.
-    const send = button('Send', () => flush());
-    send.className = 'terminal-comment-footer-send';
-    // Send's sibling: the same batch into the CLI input, unsubmitted, for the
-    // user to finish (comment-ui's toPromptAction; the composer carries the chord).
-    const toPrompt = button('To prompt', () => flush({ toPrompt: true }));
-    toPrompt.title = toPromptAction(() => {}).title;
-    button('Discard', () => discard());
+    // actively adding to; queue a few comments and walk away and Enter is nowhere.
+    bar = createWaiting({
+      el,
+      classes: { count: 'terminal-comment-footer-count', send: 'terminal-comment-footer-send' },
+      onNext: () => next(),
+      onSend: (options) => submit(options),
+      onDiscard: () => discard(),
+    });
     for (const type of ['mousedown', 'click', 'dblclick']) el.addEventListener(type, (e) => e.stopPropagation());
-    const flush = (options) => {
-      send.disabled = true; // guards a double click through the async send
-      toPrompt.disabled = true;
-      Promise.resolve(submit(options)).finally(() => { send.disabled = false; toPrompt.disabled = false; });
-    };
-    (host.barIn || document.body).append(el);
-    bar = { el, count };
+    host.barIn.append(el);
     return bar;
   }
 
-  // In the window: at the terminal's top, or the bottom of a viewer's band that
-  // covers it, as far as the window goes. For the host to say when that moved.
-  function placeBar() {
-    if (host.barIn) return;
-    document.body.style.removeProperty('--at-comments-bottom');
-    if (!bar) return;
-    const under = host.top();
-    bar.el.style.top = under ? `${Math.min(under + 10, window.innerHeight - 18 - bar.el.offsetHeight)}px` : '';
-    const box = bar.el.getBoundingClientRect();
-    if (box.top < window.innerHeight / 2) document.body.style.setProperty('--at-comments-bottom', `${box.bottom}px`);
+  // Comments on a web page wait with the terminal's in Chrome's panel: with both,
+  // each kind is said, as in a view's bar.
+  function countInBar() {
+    const all = pendingCount();
+    const onPage = queued.filter((one) => one.page).length + (writtenText() && writing.context.page ? 1 : 0);
+    bar.set(onPage && onPage < all ? { comments: onPage, terminal: all - onPage } : { comments: all },
+      { next: reachable() ? 'Open the next unsent comment' : '' });
   }
 
   function syncBar() {
     host.changed();
-    if (!(queued.length > 0 || (writing && writing.queueMode)) || host.beside()) {
+    if (!(queued.length > 0 || (writing && writing.queueMode)) || host.countedElsewhere()) {
       if (bar) bar.el.remove();
       bar = null;
-      placeBar();
       return;
     }
-    const { count } = ensureBar();
-    const waiting = pendingCount();
-    count.textContent = `${waiting} comment${waiting === 1 ? '' : 's'}`;
-    count.disabled = reachable() === 0;
-    count.title = reachable() ? 'Open the next unsent comment' : '';
-    placeBar();
+    ensureBar();
+    countInBar();
   }
 
   // ---- sending ----
@@ -700,9 +666,8 @@ function createTerminalComments(host) {
     // is a bubble you can't type into. Capped so a full-screen band can't push it
     // off the bottom; dragging is left alone, that's the user's own placement.
     // Beside a view's document no band is over the terminal.
-    // Below the bar too, where that is at the top.
     const minTop = Math.min(
-      Math.max(margin, (bar ? bar.el.getBoundingClientRect().bottom : host.top()) + 6),
+      Math.max(margin, host.top() + 6),
       Math.max(margin, window.innerHeight - margin - 120),
     );
     bubble.style.left = `${Math.max(margin, Math.min(anchorX, window.innerWidth - margin - 420))}px`;
@@ -985,7 +950,7 @@ function createTerminalComments(host) {
     discard,
     close,
     syncBar,
-    placeBar,
+    writingRow: () => (writing && !writing.context.page && Number.isFinite(writing.context.targetRow) ? writing.context.targetRow : -1),
   };
 }
 

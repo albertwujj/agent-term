@@ -451,7 +451,7 @@ function take(win, { quiet = false } = {}) {
 
 // Output held back while a passage is being read for a comment (surface.js).
 let held = null;
-const pausePill = createPausePill(() => surface.letGo(), 'Esc');
+const pausePill = createPausePill(() => surface.letGo());
 const hold = () => { if (!held) held = []; };
 function release() {
   if (!held) return;

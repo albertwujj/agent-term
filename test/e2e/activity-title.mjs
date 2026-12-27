@@ -119,13 +119,13 @@ async function exercise(cli, titles) {
       // the title-only transition has no snapshot to carry it to the hub.
       const box = await page.locator('.xterm-screen').boundingBox();
       await page.keyboard.down('Shift');
-      await page.mouse.click(box.x + 70, box.y + 10);
+      await page.mouse.click(box.x + 70, box.y + 90); // below the row that says it
       await page.keyboard.up('Shift');
-      await page.locator('.terminal-output-frozen-pill').waitFor({ state: 'visible' });
+      await page.locator('.terminal-output-paused').waitFor({ state: 'visible' });
       await state('ready', false, true, 4000);
       await state('busy', true, true, 4000);
       await page.keyboard.press('Escape');
-      await page.locator('.terminal-output-frozen-pill').waitFor({ state: 'hidden' });
+      await page.locator('.terminal-output-paused').waitFor({ state: 'hidden' });
       console.log('PASS codex: unattended title-only transitions bypass the 30s heartbeat');
     }
     if (cli === 'copilot') {
@@ -149,13 +149,13 @@ async function exercise(cli, titles) {
       // must keep reaching the phone in heartbeats without renderer parsing.
       const box = await page.locator('.xterm-screen').boundingBox();
       await page.keyboard.down('Shift');
-      await page.mouse.click(box.x + 70, box.y + 10);
+      await page.mouse.click(box.x + 70, box.y + 90); // below the row that says it
       await page.keyboard.up('Shift');
-      await page.locator('.terminal-output-frozen-pill').waitFor({ state: 'visible' });
+      await page.locator('.terminal-output-paused').waitFor({ state: 'visible' });
       await state('busy', true, true);
       await state('ready', false, true);
       await page.keyboard.press('Escape');
-      await page.locator('.terminal-output-frozen-pill').waitFor({ state: 'hidden' });
+      await page.locator('.terminal-output-paused').waitFor({ state: 'hidden' });
     }
     await state('unknown', true); // unsupported/disabled format restores legacy behavior
     await state('ready', false);

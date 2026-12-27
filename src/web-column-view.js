@@ -26,6 +26,7 @@ const {
   bindViewBar, viewBarHint,
 } = require('./full-view');
 const { raiseAll } = require('./top-layer');
+const { createPaused, createWaiting } = require('./waiting-bar');
 const { documentColumnRoom } = require('./markdown-viewer');
 const { PAGE_LEAST, PAGE_WIDTH } = require('./terminal-dock');
 
@@ -90,14 +91,14 @@ const GUEST_GROUND_CSS = `body{background:${FRAME} !important}`;
 // onBar(event): a press on the bar off its buttons, which leaves for the
 // terminal alone or, with the modifier, for the page. onOutline: its button for
 // the page's outline, which has no room beside a page this narrow and is
-// opened over it. onNext, onSend, onResume: the bar's count of what waits
-// (it shows the next), its Send, and the button of its word that the
-// terminal's output is held.
-function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalState, onPages, onBar, onOutline, onNext, onSend, onResume } = {}) {
-  let current = null; // { host, bar, slot, title, pending, count, send, paused, pausedWords, ground }
+// opened over it. onNext, onSend, onDiscard, discards: what waits
+// (waiting-bar.js). onResume: the button of the bar's word that the terminal's
+// output is held.
+function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalState, onPages, onBar, onOutline, onNext, onSend, onDiscard, discards, onResume } = {}) {
+  let current = null; // { host, bar, slot, title, pending, paused, ground }
   let releaseTimer = 0;
   // What waits in the page, as the page last said (setPending).
-  let waiting = { confirm: 0, unsent: 0 };
+  let waiting = null;
   // What the page says the next key does (setHint), shown after the title
   // as a document's view shows its key guide (markdown-viewer.js, barToView).
   let hintText = '';
@@ -164,27 +165,19 @@ function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalSta
     let said = null;
     try { said = typeof terminalState === 'function' ? terminalState() : null; } catch {}
     const state = said || { paused: false, waiting: false, comments: 0 };
-    current.paused.hidden = !state.paused;
-    current.pausedWords.textContent = state.waiting ? 'Output paused · new output waiting' : 'Output paused';
+    current.paused.set(state);
     // What is the reader's to act on, in the words a document's view has
-    // for it (markdown-viewer.js, syncFullViewPending): the page's first,
-    // then the comments waiting on the terminal beside it. A Send takes the
-    // last two.
-    const comments = state.comments > 0 ? state.comments : 0;
-    const parts = [
-      [waiting.confirm, 'decision to confirm', 'decisions to confirm'],
-      [waiting.unsent, 'unsent', 'unsent'],
-      [comments, 'on the terminal', 'on the terminal'],
-    ].filter(([n]) => n > 0).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
-    current.pending.hidden = !parts.length;
-    current.count.textContent = parts.join(' · ');
-    current.send.hidden = !(waiting.unsent > 0 || comments > 0);
+    // for it (waiting-bar.js): the page's first, then the comments waiting
+    // on the terminal beside it.
+    const terminal = state.comments > 0 ? state.comments : 0;
+    const page = waiting || { can: 0 };
+    current.pending.set({ ...page, terminal }, { can: page.can + terminal });
   }
 
-  // The page's count of what waits in it (the review overlay, 'rv-pending').
-  function setPending({ confirm = 0, unsent = 0 } = {}) {
-    const n = (value) => (Number.isFinite(value) && value > 0 ? Math.floor(value) : 0);
-    waiting = { confirm: n(confirm), unsent: n(unsent) };
+  // The page's count of what waits in it, by kind, and how many of them can
+  // be taken back (web-viewer.js, pageCounts).
+  function setPending(counts) {
+    waiting = counts;
     sync();
   }
 
@@ -199,23 +192,14 @@ function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalSta
     title.className = 'md-full-view-title';
     const space = document.createElement('span');
     space.className = 'md-full-view-space';
-    const paused = document.createElement('span');
-    paused.className = 'md-full-view-paused';
-    paused.setAttribute('role', 'status');
-    paused.hidden = true;
-    const pausedWords = paused.appendChild(document.createElement('span'));
-    const resume = button('md-full-view-resume', 'Show the output that is waiting (Esc in the terminal)', onResume);
-    resume.textContent = 'Resume';
-    paused.appendChild(resume);
+    const paused = createPaused({ button, classes: { group: 'md-full-view-paused', resume: 'md-full-view-resume' }, onResume });
     // What waits in the page (said by the page: setPending) and the comments
     // waiting on the terminal beside it.
-    const pending = document.createElement('span');
-    pending.className = 'md-full-view-pending';
-    pending.hidden = true;
-    const count = button('md-full-view-count', 'Go to the next one waiting', onNext);
-    const send = button('md-full-view-send', 'Send everything waiting', onSend);
-    send.textContent = 'Send';
-    pending.append(count, send);
+    const pending = createWaiting({
+      button,
+      classes: { group: 'md-full-view-pending', count: 'md-full-view-count', send: 'md-full-view-send' },
+      onNext, onSend, onDiscard, discards,
+    });
     const outline = button('web-column-outline', 'The review\'s outline, over the page', onOutline);
     outline.textContent = 'Outline';
     const pages = signViewButton(button('md-full-view-pages',
@@ -227,11 +211,11 @@ function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalSta
     // alone is a press on the bar itself, as under a document's view
     // (bindViewBar), and with the modifier that press is the page.
     const hover = viewBarHint();
-    bar.append(title, hint, space, hover, paused, pending, outline, pages);
+    bar.append(title, hint, space, hover, paused.el, pending.el, outline, pages);
     bindViewBar(bar, hover, { onBar });
     const slot = document.createElement('div');
     slot.className = 'md-full-view-terminal';
-    const entry = { host, bar, slot, title, hint, pending, count, send, paused, pausedWords, ground: null };
+    const entry = { host, bar, slot, title, hint, pending, paused, ground: null };
     showHint(entry);
     host.classList.add(CLASS, SURFACE_CLASS);
     host.setAttribute('role', 'region');

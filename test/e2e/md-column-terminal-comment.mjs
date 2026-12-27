@@ -140,7 +140,7 @@ try {
       count: pending && !pending.hidden ? pending.querySelector('.md-full-view-count').textContent : '',
       send: !!pending && !pending.hidden && !pending.querySelector('.md-full-view-send').hidden,
       footer: !!document.querySelector('.terminal-comment-footer'),
-      pill: !!document.querySelector('.terminal-output-frozen-pill'),
+      pill: !!document.querySelector('.terminal-output-paused'),
       left: rowsOf('left'),
       leftBox: box(document.querySelector('.at-terminal-side.left')),
       rightBox: box(document.querySelector('.at-terminal-side.right')),
@@ -329,7 +329,8 @@ try {
     await until((s) => /^Output paused/.test(s.paused), 'held again');
     await page.keyboard.press('Escape');
     s = await until((s) => !s.paused, 'Esc in the terminal lets it go');
-    assert.ok(s.column && !s.hint && !s.marks.length, 'and the column stays');
+    assert.ok(s.column && !s.hint, 'and the column stays');
+    await until((s) => !s.marks.length, 'with nothing marked'); // drawn a frame later
 
     // A comment set aside holds it while the reader is with the terminal;
     // turned to the document, it is let go after the quiet stretch.

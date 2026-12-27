@@ -547,7 +547,7 @@ async function main() {
       selectedIn(await commentAndSend('k')) === 'the quick brown fox jumped over the lazy dog');
 
     console.log('streaming output stays live on a click, freezes for a hold or drag');
-    const frozen = () => page.evaluate(() => !!document.querySelector('.terminal-output-frozen-pill'));
+    const frozen = () => page.evaluate(() => !!document.querySelector('.terminal-output-paused'));
     await runCmd('clear');
     await runCmd("printf '%s\\n' 'streaming isSessionActive target'; while :; do printf '.\\r'; sleep 0.1; done");
     const streamTarget = await wordTarget('streaming isSessionActive target', 'isSessionActive');

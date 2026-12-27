@@ -53,7 +53,7 @@ const { fileUrl, posixFromFileUrl } = require('./wsl-unc');
 const { threadRefDir, readThreadRef, keepThreadRefs, numberThreads } = require('./thread-ref-index');
 const {
   threadRetractError, unseenRepliesField, addDraftThread, reviseDraftThread,
-  setDraftReply, stampSend, threadWasSent, applyDrafts,
+  setDraftReply, discardUnsent, stampSend, threadWasSent, applyDrafts,
 } = require('./thread-drafts');
 const { VOICE_RUNBOOK, voicePromptPrefix } = require('./voice-prompt');
 const { agentThreadsClonePrompt } = require('./loop-install');
@@ -6714,9 +6714,9 @@ ipcMain.handle('rv-update-thread', async (event, { commentsUrl, threadId, body, 
   });
 });
 
-// Undo for a pending commit-message edit: drop its thread while it is still
-// wholly the user's — open, every message user-authored. Once the agent has
-// spoken the record is a conversation and undo becomes a follow-up instead.
+// Undo for a comment or an edit not sent yet: its thread goes while it is
+// still wholly the user's. Of a thread the agent has, only the words no send
+// has covered go; the rest is a conversation, and undo is a follow-up.
 ipcMain.handle('rv-discard-thread', async (event, { commentsUrl, threadId } = {}) => {
   const p = commentsPathFromUrl(commentsUrl);
   if (!validCommentsPath(p)) return { success: false, error: 'not a comments store' };
@@ -6724,12 +6724,26 @@ ipcMain.handle('rv-discard-thread', async (event, { commentsUrl, threadId } = {}
     try {
       const store = await loadCommentStore(p);
       const events = await readJournalEvents(p);
-      const i = store.threads.findIndex((x) => x.id === threadId);
-      if (i === -1) return { success: false, error: 'thread not found' };
-      const sealed = threadRetractError(store.threads[i], events);
-      if (sealed) return { success: false, error: sealed };
-      store.threads.splice(i, 1);
+      const t = store.threads.find((x) => x.id === threadId);
+      if (!t) return { success: false, error: 'thread not found' };
+      const refused = discardUnsent(store, t, events);
+      if (refused) return { success: false, error: refused };
       await saveCommentStore(p, store);
+      return { success: true, data: mergeStoreWithJournal(store, events) };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+});
+
+// The same for every thread of the review at once (the bar's Discard).
+ipcMain.handle('rv-discard-unsent', async (event, { commentsUrl } = {}) => {
+  const p = commentsPathFromUrl(commentsUrl);
+  if (!validCommentsPath(p)) return { success: false, error: 'not a comments store' };
+  return withCommentsLock(p, async () => {
+    try {
+      const store = await loadCommentStore(p);
+      const events = await readJournalEvents(p);
+      const dropped = [...store.threads].filter((t) => discardUnsent(store, t, events) === null);
+      if (dropped.length) await saveCommentStore(p, store);
       return { success: true, data: mergeStoreWithJournal(store, events) };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -6825,7 +6839,7 @@ ipcMain.handle('rv-clipboard-text', () => clipboard.readText());
 
 // lead: what goes to the agent in the same message, before the pointer: the
 // comments waiting on the terminal beside the review in its three columns,
-// which the view's Send takes along (web-viewer.js, sendFromColumn), as a
+// which the view's Send takes along (web-viewer.js, sendFromBar), as a
 // document's does (pasteMdPointer).
 ipcMain.handle('rv-send-to-agent', async (event, { commentsUrl, toPrompt = false, lead = '' } = {}) => {
   const p = commentsPathFromUrl(commentsUrl);

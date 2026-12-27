@@ -16,7 +16,8 @@ const LONGEST_SELECTION = 200; // one picked out to be looked for; a longer one 
 const CSS = `
   #search-bar {
     position: fixed;
-    top: calc(env(titlebar-area-y, 0px) + env(titlebar-area-height, 42px) + 8px);
+    /* Below the row at the terminal's top while there is one (terminal-row.js). */
+    top: max(calc(env(titlebar-area-y, 0px) + env(titlebar-area-height, 42px) + 8px), calc(var(--at-terminal-row-top, 0px) + var(--at-terminal-row-height, 0px) + 6px));
     right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 20px);
     z-index: 9999;
     background: #252526;

@@ -134,6 +134,15 @@ function setDraftReply(store, t, body, unseen) {
   return true;
 }
 
+// Take back what no send has covered: all of a draft thread, or the unsent
+// words at the end of one the agent has. The refusal when there is nothing of
+// the kind, or null.
+function discardUnsent(store, t, events) {
+  const sealed = threadRetractError(t, events);
+  if (!sealed) { store.threads.splice(store.threads.indexOf(t), 1); return null; }
+  return setDraftReply(store, t, '') ? null : sealed;
+}
+
 // A send: tick the store's turn and stamp every unsent user message on the
 // threads given (all of them when `ids` is null) with it, and with the
 // thread's quote as it is sent, the agent's repoints in `events` applied
@@ -257,6 +266,7 @@ module.exports = {
   reviseDraftThread,
   draftReplyOf,
   setDraftReply,
+  discardUnsent,
   stampSend,
   applyDrafts,
   sentView,

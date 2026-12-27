@@ -342,7 +342,7 @@ try {
 
   // --- the bar counts what waits, steps through it, and sends it ---
   {
-    s = await waitFor(async () => { const x = await state(); return x.count === '1 decision to confirm · 1 unsent' && x; },
+    s = await waitFor(async () => { const x = await state(); return x.count === '1 decision to confirm · 1 comment' && x; },
       'the bar does not count what waits in the page');
     assert.ok(s.send, 'with a Send for what is unsent');
     // The count's press: each in the page's order, round and round. A read of the
@@ -370,7 +370,7 @@ try {
     await shot('03b-count');
     // The decision confirmed is a tick that goes with the next Send.
     await inReview('document.querySelector(".rv-decision-unconfirmed > .rv-decision-mark").click(); 1');
-    s = await waitFor(async () => { const x = await state(); return x.count === '2 unsent' && x; }, 'the bar did not follow the confirm');
+    s = await waitFor(async () => { const x = await state(); return x.count === '1 decision confirmed · 1 comment' && x; }, 'the bar did not follow the confirm');
     // A comment on the terminal's scrollback, beside the page.
     // (The Esc pressed in the shell above is still its line editor's prefix
     // for the next key: Ctrl+C first, for a clean line.)
@@ -381,7 +381,7 @@ try {
       'the program that keeps what the terminal is sent did not start');
     await sleep(1800); // settled: nothing has come for longer than output counts as arriving
     await commentOnScrollback(3, 'why this line');
-    s = await waitFor(async () => { const x = await state(); return x.count === '2 unsent · 1 on the terminal' && x; }, 'the bar does not count the comment on the terminal');
+    s = await waitFor(async () => { const x = await state(); return x.count === '1 decision confirmed · 1 comment · 1 on the terminal' && x; }, 'the bar does not count the comment on the terminal');
     await shot('03c-terminal-comment');
     // One Send: the terminal's comment, then the review's pointer.
     await page.locator('.vb-content .md-full-view-send').click();
@@ -435,7 +435,7 @@ try {
       document.querySelector('.page-head h1').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
       return 1;
     })()`);
-    s = await waitFor(async () => { const x = await state(); return x.count === '1 unsent' && x; }, 'the comment set aside in the page is not counted');
+    s = await waitFor(async () => { const x = await state(); return x.count === '1 comment' && x; }, 'the comment set aside in the page is not counted');
     await commentOnScrollback(9, 'third note');
     assert.equal(await page.evaluate(() => {
       const b = [...document.querySelectorAll('.terminal-comment-bubble button')].find((x) => /^Send/.test(x.textContent));

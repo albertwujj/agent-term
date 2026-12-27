@@ -21,6 +21,7 @@ const { createUnseenTracker } = require('./viewer-updates');
 const { isFindShortcut } = require('./search-shortcut');
 const { createWebColumnView } = require('./web-column-view');
 const { VIEW_NAMES, signViewButton } = require('./full-view');
+const { createPaused, createWaiting, unsentCount } = require('./waiting-bar');
 
 function normalizeHttpUrl(raw) {
   if (typeof raw !== 'string') return null;
@@ -254,7 +255,23 @@ function createWebViewer({
     imageCopy.button.hidden = true;
     hintEl = document.createElement('span');
     hintEl.className = 'md-bar-hint';
-    band.barRight.append(hintEl, imageCopy.button);
+    // What waits in a review to be sent, as in the three columns' bar.
+    const barButton = (className, title, onClick) => {
+      const btn = band.makeBtn('', title, onClick);
+      btn.classList.add(...className.split(' '));
+      return btn;
+    };
+    pausedInBand = createPaused({ button: barButton, onResume: resumeTerminal });
+    waitingInBand = createWaiting({
+      button: barButton,
+      classes: { group: 'vb-waiting' },
+      onNext: () => stepWaiting(),
+      onSend: (options) => { sendFromBar(options); },
+      onDiscard: () => discardWaiting(),
+      discards: () => discardCount(),
+    });
+    countInBand();
+    band.barRight.append(hintEl, pausedInBand.el, waitingInBand.el, imageCopy.button);
     // A review's other view (web-column-view.js); shown for a review only.
     columnBtn = signViewButton(band.makeBtn('',
       `${VIEW_NAMES.column}: the review in one column, with the terminal on both sides (or double-click beside a block)`,
@@ -290,8 +307,10 @@ function createWebViewer({
       focusPage();
     },
     onNext: () => stepWaiting(),
-    onSend: () => sendFromColumn(),
-    onResume: () => { if (terminalComments && typeof terminalComments.resume === 'function') terminalComments.resume(); },
+    onSend: (options) => { sendFromBar(options); },
+    onDiscard: () => discardWaiting(),
+    discards: () => discardCount(),
+    onResume: () => resumeTerminal(),
   });
   const isReview = () => !!view && viewPreloadKind === 'review';
 
@@ -320,15 +339,45 @@ function createWebViewer({
   }
 
   // What waits in the review, as its page says ('rv-pending'): the decisions
-  // not confirmed and the threads no Send has taken. The bar counts them with the comments waiting on the
-  // terminal beside the page, as a document's view counts its own.
-  let pendingInPage = { confirm: 0, unsent: 0 };
+  // not confirmed and the threads no Send has taken, by kind, and how many of
+  // those can be taken back. The bar counts them, in the three columns with the
+  // comments waiting on the terminal beside the page, as a document's does.
+  const PAGE_COUNTS = ['confirm', 'confirmed', 'comments', 'edits', 'replies', 'can', 'writing'];
+  const pageCounts = (said) => Object.fromEntries(PAGE_COUNTS.map((kind) => [kind, Math.max(0, Math.floor(Number(said && said[kind]) || 0))]));
+  let pendingInPage = pageCounts(null);
+  let pendingOf = ''; // the page that said so
+  let waitingInBand = null;
+  let pausedInBand = null;
+  function resumeTerminal() { if (terminalComments && typeof terminalComments.resume === 'function') terminalComments.resume(); }
+  const pageOf = (url) => String(url || '').replace(/[?#].*$/, '');
   function setPendingInPage(said) {
-    pendingInPage = {
-      confirm: (said && said.confirm) || 0,
-      unsent: (said && said.unsent) || 0,
-    };
+    pendingInPage = pageCounts(said);
+    pendingOf = said ? pageOf(safeUrl()) : '';
     column.setPending(pendingInPage);
+    countInBand();
+    if (said) tellBeside();
+  }
+  function countInBand() {
+    const terminal = terminalWaiting();
+    if (pausedInBand) pausedInBand.set((terminalComments && typeof terminalComments.state === 'function' && terminalComments.state()) || {});
+    if (waitingInBand) waitingInBand.set({ ...pendingInPage, terminal }, { can: pendingInPage.can + terminal });
+  }
+  const countsWaiting = () => isReview() && band.isOpen();
+  // The page's Send buttons count the comments waiting on the terminal, which
+  // go with them.
+  let toldBeside = 0;
+  function tellBeside() {
+    const n = countsWaiting() ? terminalWaiting() : 0;
+    if (n === toldBeside) return;
+    toldBeside = n;
+    try { view.send('rv-beside', n); } catch {}
+  }
+  function discardCount() {
+    return pendingInPage.can + pendingInPage.writing + terminalWaiting();
+  }
+  function discardWaiting() {
+    try { view.send('rv-discard-all'); } catch {}
+    if (terminalComments && typeof terminalComments.discard === 'function') terminalComments.discard();
   }
   const terminalWaiting = () => {
     let said = null;
@@ -343,12 +392,14 @@ function createWebViewer({
   function stepTerminal() {
     if (!(terminalLeft > 0)) terminalLeft = terminalWaiting();
     terminalLeft -= 1;
-    terminalComments.next();
+    const uncovering = !column.isOn() && band.isFull();
+    if (uncovering) band.pagesSplit();
+    terminalComments.next({ uncovering });
   }
   function stepWaiting() {
     const canStep = terminalWaiting() > 0 && typeof terminalComments.next === 'function';
     if (canStep && terminalLeft > 0) { stepTerminal(); return; }
-    const inPage = pendingInPage.confirm + pendingInPage.unsent;
+    const inPage = pendingInPage.confirm + unsentCount(pendingInPage);
     if (!inPage || !view) { if (canStep) stepTerminal(); return; }
     try { view.send('rv-step-waiting'); } catch {}
   }
@@ -370,7 +421,7 @@ function createWebViewer({
   let sendWaits = []; // { acked, done(outcome) }: Sends asked of the page (sendWaiting)
   function giveLead(token) {
     let taken = null;
-    if (column.isOn() && terminalComments && typeof terminalComments.take === 'function') {
+    if (countsWaiting() && terminalComments && typeof terminalComments.take === 'function') {
       try { taken = terminalComments.take(); } catch { taken = null; }
     }
     leadSent = taken && taken.lead ? taken : null;
@@ -392,7 +443,7 @@ function createWebViewer({
   const SEND_ACK_MS = 1500;
   const SEND_WAIT_MS = 120000; // a dialog may ask first (a runbook not found)
   function sendWaiting({ toPrompt = false } = {}) {
-    if (!view || !column.isOn()) return Promise.resolve('nothing');
+    if (!isReview()) return Promise.resolve('nothing');
     return new Promise((resolve) => {
       let settled = false;
       const wait = { acked: false, done: null };
@@ -410,10 +461,9 @@ function createWebViewer({
       try { view.send('rv-send-all', { toPrompt }); } catch { wait.done('nothing'); }
     });
   }
-  function sendFromColumn() {
-    if (!terminalComments) return;
-    sendWaiting().then((outcome) => {
-      if (outcome === 'nothing' && terminalWaiting() > 0 && typeof terminalComments.send === 'function') terminalComments.send({});
+  function sendFromBar({ toPrompt = false } = {}) {
+    return sendWaiting({ toPrompt }).then((outcome) => {
+      if (outcome === 'nothing' && terminalWaiting() > 0 && typeof terminalComments.send === 'function') return terminalComments.send({ toPrompt });
     });
   }
   function syncColumnButton() {
@@ -566,6 +616,8 @@ function createWebViewer({
 
     view.addEventListener('did-navigate', (e) => {
       setHint('');
+      toldBeside = 0; // another page, or this one again
+      if (pendingOf && pageOf(e.url) !== pendingOf) setPendingInPage(null);
       setTitle(e.url);
       setImageCopyUrl(e.url);
       refreshNav();
@@ -769,6 +821,7 @@ function createWebViewer({
     try { view.remove(); } catch {}
     view = null;
     viewPreloadKind = null;
+    setPendingInPage(null);
   }
 
   // `review: true` marks a rendered review package (the renderer knows at the
@@ -1003,12 +1056,15 @@ function createWebViewer({
     isColumnView: () => column.isOn(),
     showThread,
     sendWaiting,
-    // The page's threads no Send has taken, beside the terminal: the count
-    // a Send all there adds (the terminal's composer says it).
-    waitingCount: () => (column.isOn() ? pendingInPage.unsent : 0),
+    // On screen, so its bar counts the terminal's comments too (renderer.js,
+    // countingView).
+    countsWaiting,
+    // The page's threads no Send has taken: the count a Send all adds (the
+    // terminal's composer says it).
+    waitingCount: () => (countsWaiting() ? unsentCount(pendingInPage) : 0),
     focusFullView: () => { if (column.isOn()) focusPage(); },
     getSearchHost: () => column.host,
-    terminalChanged: () => column.terminalChanged(),
+    terminalChanged: () => { column.terminalChanged(); countInBand(); tellBeside(); },
     toast: (message, options) => column.toast(message, options),
   };
 }

@@ -255,6 +255,15 @@ try {
   })()`);
   assert.deepEqual(layout, { over: true, wide: true }, 'the bar is a row over the text');
   await shoot('surface-waiting.png');
+  // Discard asks before it takes back both, in words that fit a narrow panel.
+  const buttons = () => read(`[...document.querySelectorAll('.terminal-comment-footer button')].map((b) => {
+    const box = b.getBoundingClientRect();
+    return b.textContent + (box.left < 0 || box.right > innerWidth || b.scrollWidth > b.clientWidth + 1 ? ' (cut)' : '');
+  }).join()`);
+  await read(`[...document.querySelectorAll('.terminal-comment-footer button')].at(-1).click()`);
+  assert.equal(await buttons(), '2 comments,Send,To prompt,Discard all 2?');
+  await shoot('surface-discard.png');
+  assert.equal(await count(), '2 comments', 'and has taken back neither yet');
   server.output('\r\nsaid while they wait');
   await until('the word that output is held', () => read('!!document.querySelector(".terminal-output-frozen-pill")'));
   await shoot('surface-paused.png');

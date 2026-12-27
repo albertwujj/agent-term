@@ -5,7 +5,7 @@
 const assert = require('node:assert/strict');
 const {
   isDraftThread, threadRetractError, addDraftThread, reviseDraftThread, draftReplyOf,
-  setDraftReply, stampSend, applyDrafts, sentView, draftsOf,
+  setDraftReply, discardUnsent, stampSend, applyDrafts, sentView, draftsOf,
 } = require('../src/thread-drafts');
 
 let passed = 0;
@@ -65,6 +65,21 @@ check('a reply draft is the unsent words at a sent thread\'s end, set and cleare
   assert.equal(t.messages.length, 1);
   const draft = addDraftThread(store, { body: 'a draft thread' });
   assert.equal(setDraftReply(store, draft, 'not here'), false, 'a draft thread is rewritten whole instead');
+});
+
+check('what no send has covered can be taken back, and nothing else', () => {
+  const store = { version: 1, turn: 1, threads: [sentThread()] };
+  const sent = store.threads[0];
+  const draft = addDraftThread(store, { body: 'a draft thread' });
+  assert.equal(discardUnsent(store, draft, []), null);
+  assert.deepEqual(store.threads, [sent], 'a draft thread goes whole');
+  assert.match(discardUnsent(store, sent, []), /already sent/, 'nothing of a sent thread is taken back');
+  setDraftReply(store, sent, 'a follow-up');
+  assert.equal(discardUnsent(store, sent, []), null);
+  assert.deepEqual(sent.messages.map((m) => m.body), ['Is this right?'], 'but the unsent words at its end');
+  const seen = addDraftThread(store, { body: 'answered already' });
+  assert.match(discardUnsent(store, seen, [{ thread: seen.id, body: 'seen' }]), /agent has this thread/);
+  assert.equal(store.threads.length, 2);
 });
 
 check('a send ticks the turn and stamps only what it hands over', () => {

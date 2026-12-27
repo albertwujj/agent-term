@@ -58,8 +58,7 @@
     #room.link, #room.link * { cursor: pointer; }
     /* The bar for the comments that wait is one of the rows: in a panel this
        narrow it would cover the prompt. */
-    #rows > .terminal-comment-footer { position: static; flex: none; transform: none; width: 100%; gap: 6px; padding: 5px 8px;
-      border: 0; border-bottom: 1px solid #2a2c30; border-radius: 0; box-shadow: none; background: none; }
+    #rows > .terminal-comment-footer { flex: none; box-sizing: border-box; width: 100%; gap: 6px; padding: 5px 8px; border-bottom: 1px solid #2a2c30; }
     #rows > .terminal-comment-footer button.terminal-comment-footer-count { flex: 1; min-width: 0; }
     body.sheet .terminal-comment-footer { display: none; }
     /* Below the word that output is held, which has the first place there. */

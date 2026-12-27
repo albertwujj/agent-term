@@ -59,14 +59,14 @@ async function main() {
   // mouseup is a HELD press, which freezes once the hold threshold elapses; a
   // detail>=2 press is a word/line select, which freezes at once. Real coords so
   // the buffer-position map works.
-  const pressTerminal = (detail) => page.evaluate((d) => {
+  const pressTerminal = (detail, y = null) => page.evaluate(([d, down]) => {
     const el = document.querySelector('.xterm-screen');
     const r = el.getBoundingClientRect();
     el.dispatchEvent(new MouseEvent('mousedown', {
       bubbles: true, cancelable: true, button: 0, detail: d,
-      clientX: Math.round(r.left + r.width / 2), clientY: Math.round(r.top + r.height / 2),
+      clientX: Math.round(r.left + r.width / 2), clientY: Math.round(r.top + (down == null ? r.height / 2 : down)),
     }));
-  }, detail);
+  }, [detail, y]);
   // A quick click: mousedown + immediate mouseup, well under the hold threshold.
   const clickTerminal = () => page.evaluate(() => {
     const el = document.querySelector('.xterm-screen');
@@ -78,7 +78,7 @@ async function main() {
     el.dispatchEvent(new MouseEvent('mousedown', opts));
     el.dispatchEvent(new MouseEvent('mouseup', opts));
   });
-  const pillShown = () => page.evaluate(() => !!document.querySelector('.terminal-output-frozen-pill'));
+  const pillShown = () => page.evaluate(() => !!document.querySelector('.terminal-output-paused'));
   const activeClass = () => page.evaluate(() => (document.activeElement && document.activeElement.className) || '');
   const webBand = () => page.evaluate(() => {
     const s = document.querySelector('.vb-shell.vb-web');
@@ -136,15 +136,28 @@ async function main() {
     // ---- Fix 2: a nav-key keydown thaws a frozen view ----
     console.log('Fix 2 — ArrowDown thaws a frozen terminal');
     await pressTerminal(1);
-    await page.waitForSelector('.terminal-output-frozen-pill', { timeout: 5_000 });
+    await page.waitForSelector('.terminal-output-paused', { timeout: 5_000 });
     check('press on live output freezes (pill shown)', await pillShown());
     await focusTerm();
     await page.keyboard.press('ArrowDown');
     await page.waitForFunction(
-      () => !document.querySelector('.terminal-output-frozen-pill'),
+      () => !document.querySelector('.terminal-output-paused'),
       { timeout: 5_000 },
     ).catch(() => {});
     check('ArrowDown thaws (pill gone)', !(await pillShown()));
+
+    // ---- the row that says so does not come over what is being picked ----
+    const rowShown = () => page.evaluate(() => document.querySelector('.at-terminal-row').getClientRects().length > 0);
+    await pressTerminal(1, 6); // held, in the first row
+    await page.waitForSelector('.terminal-output-paused', { state: 'attached', timeout: 5_000 });
+    check('with the press in the rows it would cover, the row waits', !(await rowShown()));
+    await page.evaluate(() => document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 })));
+    await page.waitForSelector('.terminal-output-paused', { timeout: 5_000 }).catch(() => {});
+    check('and comes once nothing there is picked', await rowShown());
+    await focusTerm();
+    await page.keyboard.press('ArrowDown');
+    await page.waitForSelector('.terminal-output-paused', { state: 'detached', timeout: 5_000 }).catch(() => {});
+    check('it goes when the output does go on', !(await rowShown()));
 
     // ---- Fix 1: dismissing a comment restores terminal focus ----
     // A comment always comes from a selection now: drag to select (which freezes
@@ -175,7 +188,7 @@ async function main() {
       el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     });
     await page.waitForFunction(
-      () => !document.querySelector('.terminal-comment-bubble') && !document.querySelector('.terminal-output-frozen-pill'),
+      () => !document.querySelector('.terminal-comment-bubble') && !document.querySelector('.terminal-output-paused'),
       { timeout: 5_000 },
     ).catch(() => {});
     check('Esc closes the comment and unfreezes', !(await pillShown()));
@@ -199,11 +212,11 @@ async function main() {
     // ---- Idle auto-thaw: a freeze nobody acts on resumes on its own ----
     console.log('Idle freeze auto-thaws with no commenting action');
     await pressTerminal(1);
-    await page.waitForSelector('.terminal-output-frozen-pill', { timeout: 5_000 });
+    await page.waitForSelector('.terminal-output-paused', { timeout: 5_000 });
     check('center press on live output freezes (pill shown)', await pillShown());
     // No key, no mouse move, no selection — let the idle timer elapse and thaw.
     await page.waitForFunction(
-      () => !document.querySelector('.terminal-output-frozen-pill'),
+      () => !document.querySelector('.terminal-output-paused'),
       { timeout: 8_000 },
     ).catch(() => {});
     check('idle freeze auto-thaws (pill gone)', !(await pillShown()));
