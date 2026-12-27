@@ -23,14 +23,15 @@ const bandRows = require('./band-rows');
 const { showNotice } = require('./notice-strip');
 
 // Why a session resumes here through its CLI. Where the user expected its window
-// back, as the live-session cap closed it while it was hidden, that is said: under
+// back, as AgentTerm closed it while it was hidden, that is said: under
 // the resume band, which shows as for a picked row (again, when the row pick already
 // showed it), or alone for a session that resumes by id and has no band. One
 // started with options says that they are left out, but for a restart the user asked
 // for, whose notice said so before the press.
 const RESUME_REASONS = {
   picked: '',
-  'closed-while-hidden': 'AgentTerm closed this session while it was hidden, to keep at most 8 running',
+  'closed-cap': 'AgentTerm closed this session while it was hidden, to keep at most 8 running',
+  'closed-unused': 'AgentTerm closed this session after it was hidden and unused for a long time',
   restarted: '',
 };
 const LAUNCH_PILL_MS = 20000;

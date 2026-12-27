@@ -78,9 +78,9 @@ const check = (name, cond, extra = '') => { if (cond) { passed++; console.log(` 
 
 const CLOCK_FILE = path.join(UD, 'input-clock.json');
 const readClock = () => JSON.parse(fs.readFileSync(CLOCK_FILE, 'utf8')).minutes;
-// Move the input clock far past every timer, as an hour of work elsewhere would.
-const advanceClock = () => {
-  const minutes = readClock() + 1000;
+// Move the input clock far past every timer, as hours of work elsewhere would.
+const advanceClock = (by = 1000) => {
+  const minutes = readClock() + by;
   fs.writeFileSync(CLOCK_FILE, JSON.stringify({ minutes, minute: Math.floor(Date.now() / 60_000) }));
   return minutes;
 };
@@ -220,7 +220,7 @@ try {
   hid = await hideNow();
   check('hides before the turn starts', hid && /hiding/.test(hid[0]), hid && hid[0]);
   const hiddenTimer = sessionsLog.readActiveFile(UD, 6).touchedClock;
-  advanceClock();
+  advanceClock(100); // less than closes a hidden session (hidden-closes.mjs)
   {
     const from = mainLog.text.length;
     const ended = await waitForLog(/turn ended while hidden; session 6 stays hidden/, 45_000, from);

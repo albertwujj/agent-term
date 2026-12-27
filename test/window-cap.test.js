@@ -8,6 +8,7 @@ const path = require('path');
 const {
   MAX_LIVE,
   STALE_AFTER_MINUTES,
+  CLOSE_AFTER_MINUTES,
   MIN_VISIBLE_FOR_RELAUNCH,
   WORKING_GRACE_MS,
   TURN_MIN_MS,
@@ -16,6 +17,7 @@ const {
   closeOrder,
   lastHiddenSession,
   capVictims,
+  isForgotten,
   createTurnTracker,
   shouldRelaunchAfterUserClose,
   sendControl,
@@ -128,6 +130,22 @@ test('visible windows never close: with too few hidden, only the hidden ones go'
 
 test('MAX_LIVE is 8', () => {
   assert.strictEqual(MAX_LIVE, 8);
+});
+
+// ---- hidden and unused ----
+
+test('a session hidden and unused for CLOSE_AFTER_MINUTES of the input clock is forgotten', () => {
+  const at = CLOCK - CLOSE_AFTER_MINUTES;
+  assert.strictEqual(isForgotten({ hiddenClock: at, touchedClock: at }, CLOCK), true);
+  assert.strictEqual(isForgotten({ hiddenClock: at + 1, touchedClock: at }, CLOCK), false);
+});
+
+test('one long untouched before it hid gets the whole time from then', () => {
+  assert.strictEqual(isForgotten({ hiddenClock: CLOCK, touchedClock: 0 }, CLOCK), false);
+});
+
+test('a prompt from the phone starts the count over', () => {
+  assert.strictEqual(isForgotten({ hiddenClock: 0, touchedClock: CLOCK - 1 }, CLOCK), false);
 });
 
 // ---- turns ----

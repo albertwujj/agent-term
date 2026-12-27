@@ -7,7 +7,8 @@
 // user works in AgentTerm, so time away never makes a window stale. Hidden
 // windows stay alive and come back instantly; at most MAX_LIVE sessions live
 // at once, and past that the hidden one whose timer restarted longest ago
-// closes, to resume through its CLI like any closed session.
+// closes, to resume through its CLI like any closed session. So does one that
+// stayed hidden and unused for CLOSE_AFTER_MINUTES of the clock.
 //
 // Cross-process coordination is file-based: each window has an active file
 // (active/<id>.json) advertising pid, bootTime, its timer on the input clock,
@@ -27,6 +28,9 @@ const { writeFileAtomicSync } = require('./atomic-file');
 const MAX_LIVE = 8;
 // Minutes of the input clock without a touch before a window is stale.
 const STALE_AFTER_MINUTES = 60;
+// Minutes of the input clock a session stays hidden and unused before it
+// closes: two or three days of use.
+const CLOSE_AFTER_MINUTES = 8 * 60;
 // User-close auto-relaunch replaces only the last taskbar-visible AgentTerm
 // session, so closing the final window never leaves the user with nothing.
 // Hidden-but-running sessions do not satisfy this threshold. Additional
@@ -101,6 +105,16 @@ function capVictims(records, { maxLive = MAX_LIVE } = {}) {
   const excess = live.length - maxLive;
   if (excess <= 0) return [];
   return closeOrder(live).slice(0, excess).map((r) => r.id);
+}
+
+// ---- Hidden and unused ----
+
+// Whether a hidden session has been out of use long enough to close. The count
+// runs from the clock's reading when it hid, since a window in view can go
+// untouched for longer than this, or from a later prompt sent from the phone,
+// which restarts its timer.
+function isForgotten({ hiddenClock, touchedClock }, clock) {
+  return clock - Math.max(hiddenClock, touchedClock) >= CLOSE_AFTER_MINUTES;
 }
 
 // ---- Turns ----
@@ -215,6 +229,7 @@ function startCapControlWatcher(userDataDir, ownId, handlers = {}) {
 module.exports = {
   MAX_LIVE,
   STALE_AFTER_MINUTES,
+  CLOSE_AFTER_MINUTES,
   MIN_VISIBLE_FOR_RELAUNCH,
   WORKING_GRACE_MS,
   ACTIVITY_REFRESH_MS,
@@ -224,6 +239,7 @@ module.exports = {
   closeOrder,
   lastHiddenSession,
   capVictims,
+  isForgotten,
   createTurnTracker,
   listLiveRecords,
   countVisible,

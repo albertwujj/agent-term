@@ -68,18 +68,20 @@ Edits alone are not told: while an agent works on AgentTerm, every open window w
 
 ## Work under way
 
-Closing a session ends what its CLI has going. The live limit, which closes it without the user's word, asks `underway()` in `src/main.js` first: whether the agent works, by its output and title, and for Claude Code what its own record says too. That record tells an agent in the background (`busy`) and a command left running there while Claude is idle (`shell`), which its title and output do not; the repair of a spinning `wsl.exe` waits on the same statuses. Codex needs none of it: its commands run in its daemon and go on when the window closes. Measured on 2026-12-26 with Claude Code 2.1.358 and Codex 0.180.0. Exiting Claude Code by hand asks about its commands itself.
+Closing a session ends what its CLI has going. The live limit can reach one that hid minutes ago, so it asks `underway()` in `src/main.js` first: whether the agent works, by its output and title, and for Claude Code what its own record says too. That record tells an agent in the background (`busy`) and a command left running there while Claude is idle (`shell`), which its title and output do not; the repair of a spinning `wsl.exe` waits on the same statuses. Codex needs none of it: its commands run in its daemon and go on when the window closes. Measured on 2026-12-26 with Claude Code 2.1.358 and Codex 0.180.0. Exiting Claude Code by hand asks about its commands itself.
 
 ## Cost
 
 Hidden sessions stay alive, including every one hidden by a close. At most 8 sessions stay alive, hidden and visible together: the most you would want as windows if none were hidden. Past that, the hidden session whose timer restarted longest ago closes: the same timer that hid it, with wall-clock time breaking ties among restarts while you were away. Visible windows are yours, so if you open more than 8 and use them, nothing closes until some hide. A session with work under way stays until that is done, past the limit meanwhile. A closed session resumes through its CLI, as any closed session does.
 
-The limit is a constant. Screen space and attention set it, and neither grows with RAM; a machine that runs 8 windows today already pays for 8 live sessions. No age limit applies: a session can wait days on a reply, and a wall-clock limit would end every hidden session overnight (goal 3).
+The limit is a constant. Screen space and attention set it, and neither grows with RAM; a machine that runs 8 windows today already pays for 8 live sessions.
+
+A session that stays hidden and unused for 8 hours of [the clock](#the-clock) closes as well, however few are live, so that the phone viewer lists what is in use. That is two or three days of use, and time away adds nothing (goal 3): a wall-clock limit would end every hidden session over a weekend. The count runs from when the window hid, since one in view can go untouched for longer, and starts over with a prompt from the phone. Using the phone alone does not move the clock. What the agent is doing is not asked: after that long out of sight it hardly matters, and it can only be guessed. The session resumes from the picker and says there why it was closed. The hub lists it as stale, after the others, and drops it a day later.
 
 ## To settle by prototype
 
 - **Full-screen sessions on macOS**, which stay for now. A full-screen window has to leave full screen to hide, which may switch you to its Space. If it does, full-screen sessions keep their Space and hide only from the Dock and Cmd+Tab.
-- **The interval.**
+- **The two intervals**, to hide and to close.
 - **Minimize as hide-now**, for a window you want out of view before the clock gets to it.
 
 ## Future considerations

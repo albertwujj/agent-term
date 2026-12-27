@@ -911,6 +911,7 @@ let lastInputByte = '';
 // health timer (ghost check + live cap).
 let windowHidden = false;
 let hiddenAt = null;
+let hiddenClock = null; // the input clock's reading then
 // Whether this window's picker is showing: it is the picker in front that a
 // second Cmd/Ctrl+Shift+N turns into the hidden session used most recently.
 let pickerOpen = false;
@@ -2286,6 +2287,7 @@ function setHidden(hidden, over = null) {
   if (windowHidden === hidden) return;
   windowHidden = hidden;
   hiddenAt = hidden ? Date.now() : null;
+  hiddenClock = hidden ? getInputClock().read() : null;
   if (hidden) {
     try { mainWindow.hide(); } catch {}
     if (process.platform === 'darwin' && app.dock) {
@@ -2525,18 +2527,28 @@ function onTurnEnded() {
   tellNewCode();
 }
 
-// Past MAX_LIVE live sessions, the hidden ones whose timers restarted longest
-// ago close. Each hidden window checks for itself once a minute, so no window
-// closes another. The session is recorded as closed and resumes through its
-// CLI, like any closed session. One with work under way stays until that is
-// done, past the cap meanwhile.
-async function checkLiveCap() {
-  const isNext = () => windowHidden && sessionIndex !== null && !inChrome()
+// A hidden session closes once it has gone unused for long, whatever its agent is
+// doing, and past MAX_LIVE live sessions the ones whose timers restarted longest ago
+// close too. Those may have hidden minutes ago, so one with work under way stays
+// until that is done, past the cap meanwhile. Each hidden window checks for itself
+// once a minute, so no window closes another. The session is recorded as closed and
+// resumes through its CLI, like any closed session.
+async function checkHidden() {
+  const canClose = () => windowHidden && sessionIndex !== null && !inChrome();
+  if (!canClose()) return;
+  if (windowCap.isForgotten({ hiddenClock, touchedClock }, getInputClock().read())) {
+    closeHidden('unused', 'unused for ' + windowCap.CLOSE_AFTER_MINUTES + ' minutes of the input clock');
+    return;
+  }
+  const isNext = () => canClose()
     && windowCap.capVictims(windowCap.listLiveRecords(app.getPath('userData'))).includes(sessionIndex);
   if (!isNext() || await underway() || !isNext()) return;
-  log('[auto-hide] closing hidden session ' + sessionIndex + ': more than ' +
-      windowCap.MAX_LIVE + ' sessions are live');
-  closedBy = 'cap';
+  closeHidden('cap', 'more than ' + windowCap.MAX_LIVE + ' sessions are live');
+}
+
+function closeHidden(by, why) {
+  log('[auto-hide] closing hidden session ' + sessionIndex + ': ' + why);
+  closedBy = by;
   app.quit();
 }
 
@@ -2622,17 +2634,17 @@ function checkGuiSessionAlive() {
   return true;
 }
 
-// Overridable so a test can see the cap close a session within seconds.
+// Overridable so a test can see a hidden session close within seconds.
 const HEALTH_CHECK_MS = Number(process.env.AGENT_TERM_HEALTH_CHECK_MS) || 60_000;
 function startCapTimers() {
   if (!activityRefreshInterval) {
     activityRefreshInterval = setInterval(refreshActivityTimestamps, windowCap.ACTIVITY_REFRESH_MS);
   }
   if (!healthCheckInterval) {
-    // Once a minute: ghost check (exit immediately), live cap.
+    // Once a minute: ghost check (exit immediately), hidden sessions to close.
     healthCheckInterval = setInterval(() => {
       checkGuiSessionAlive();
-      checkLiveCap().catch((err) => log('[auto-hide] live cap check failed: ' + (err && err.message)));
+      checkHidden().catch((err) => log('[auto-hide] hidden session check failed: ' + (err && err.message)));
     }, HEALTH_CHECK_MS);
   }
 }
@@ -4346,9 +4358,9 @@ function pickSession(id) {
 
 // Resume a session nobody holds in this window, through its CLI. When the
 // user expected a window back instead, the renderer is told why, and shows
-// the resume band with a banner: a session the live cap closed while it was
-// hidden reads `closedBy: 'cap'` in the log. `restarted` is the user's own
-// restart on the current code, which shows the band and no banner.
+// the resume band with a banner: the log has in `closedBy` why AgentTerm closed
+// it while it was hidden. `restarted` is the user's own restart on the current
+// code, which shows the band and no banner.
 //
 // A session whose conversation is recorded (src/cli-conversation.js) opens it
 // by id, from the directory the CLI keeps it under, with no dialog to go
@@ -4383,7 +4395,7 @@ async function resumeHere(id, { restarted = false } = {}) {
   const direct = resumeLaunch(picked);
   if (direct) sendFront('resume-direct');
   const reason = restarted ? 'restarted'
-    : picked.closedBy === 'cap' ? 'closed-while-hidden' : leftOutNote(picked.options) ? 'picked' : null;
+    : picked.closedBy ? 'closed-' + picked.closedBy : leftOutNote(picked.options) ? 'picked' : null;
   if (reason) {
     sendFront('resume-with-reason', {
       cli: picked.cli, prompt: picked.prompt, title: picked.title, conversation: picked.conversation, reason,

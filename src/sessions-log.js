@@ -276,8 +276,8 @@ function listSessions(userDataDir) {
       case 'branches':
         if (ev.branch && !s.capturedBranches.includes(ev.branch)) s.capturedBranches.push(ev.branch);
         break;
-      // closedBy names what closed it when that was not the user: 'cap' for
-      // the live-session cap closing it while hidden (window-cap.js).
+      // closedBy names what closed it while hidden, when that was not the user:
+      // 'cap', the live-session cap, or 'unused', for long (window-cap.js).
       case 'closed':  s.closedBy = ev.by || null; touch(s, ev.touchedAt); break;
       // The window died under a live process: its last end was the loss, so
       // an earlier closedBy no longer applies.
