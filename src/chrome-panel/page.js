@@ -24,7 +24,7 @@ const STYLE = `
   #grip { height: 12px; margin: -4px -4px 6px; display: flex; align-items: center; justify-content: center; cursor: move; touch-action: none; }
   #grip::before { content: ''; width: 26px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.22); }
   #grip:hover::before { background: rgba(255, 255, 255, 0.42); }
-  iframe { display: block; width: 100%; height: 100px; border: 0; }
+  iframe { display: block; width: calc(100% + 6px); height: 100px; margin: -3px; border: 0; }
   .light button { background: #ffffff; color: #1f2328; border-color: rgba(9, 105, 218, 0.5); box-shadow: 0 4px 14px rgba(15, 23, 42, 0.18); }
   .light button:hover { background: #eef1f4; }
   .light small { color: #59636e; }

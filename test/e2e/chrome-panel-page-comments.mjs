@@ -157,6 +157,8 @@ try {
   const marked = (on = page) => on.evaluate(() => (CSS.highlights.has('agent-term-comment') ? CSS.highlights.get('agent-term-comment').size : 0));
   const keys = () => page.evaluate(() => { const all = window.keys; window.keys = []; return all; });
   const shot = async (name) => { if (shots) await page.screenshot({ path: path.join(shots, `page-${name}.png`) }); };
+  // Of the box, once it is drawn: the page can be before it.
+  const boxShot = async (name) => { if (shots) { await inFrame(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))); await sleep(100); await shot(name); } };
   const PASSAGE = `(() => { const range = document.createRange(); const text = document.querySelectorAll('the-comment p')[1].firstChild; range.setStart(text, 5); range.setEnd(text, 13); return range.getBoundingClientRect().toJSON(); })()`; // sentence
   const TOKEN = `(() => { const range = document.createRange(); const text = window['the-diff'].querySelector('.two').firstChild; range.setStart(text, 17); range.setEnd(text, 22); return range.getBoundingClientRect().toJSON(); })()`; // token
   const INTRO = `(() => { const range = document.createRange(); range.selectNodeContents(document.getElementById('intro').firstChild); return range.getBoundingClientRect().toJSON(); })()`;
@@ -221,12 +223,12 @@ try {
   await boxReady();
   await page.keyboard.type('make this shorter');
   assert.deepEqual(await inFrame(() => [document.querySelector('textarea').placeholder, document.querySelector('.cu-primary').textContent]), ['Comment to the agent...', 'Send to agent'], 'it says where it goes');
-  await shot('box');
+  await boxShot('box');
   assert.equal((await layers()).length, 1, 'no button over it');
   await page.keyboard.press('Enter');
   await until('refused, and said in the box', () => inFrame(() => /No agent is running/.test(document.body.innerText)));
   await sleep(200);
-  await shot('refused');
+  await boxShot('refused');
   assert.equal(await inFrame(() => document.querySelector('textarea').value), 'make this shorter');
   await until('Send can be pressed again', () => inFrame(() => !document.querySelector('.cu-primary').disabled));
   assert.deepEqual(await keys(), [], 'the page sees no key of it');
@@ -271,19 +273,22 @@ try {
   await boxReady();
   await until('Send takes both', () => inFrame(() => document.querySelector('.cu-primary').textContent === 'Send all 2 to agent'));
   await page.keyboard.type('is it?');
-  await shot('waiting');
-  // Its buttons are in sight, each on one line, on a narrow page as well.
+  await boxShot('waiting');
+  // Its buttons are in sight, each on one line, on a narrow page as well, and so is
+  // the field with its glow. A display's scaling may leave a part of a pixel over.
   const rows = () => inFrame(() => {
     const buttons = [...document.querySelectorAll('.cu-btn')].map((el) => el.getBoundingClientRect());
-    const fits = buttons.every(({ left, right, height }) => left >= 0 && right <= innerWidth && height === buttons[0].height && height < 34);
-    return fits && buttons[buttons.length - 1].bottom <= innerHeight && new Set(buttons.map(({ top }) => top)).size;
+    const field = document.querySelector('textarea').getBoundingClientRect();
+    const fits = buttons.every(({ left, right, height }) => left >= 0 && right <= innerWidth && Math.abs(height - buttons[0].height) < 1 && height < 34)
+      && field.left >= 2 && field.top >= 2 && field.right <= innerWidth - 2;
+    return fits && buttons[buttons.length - 1].bottom <= innerHeight + 1 && new Set(buttons.map(({ top }) => Math.round(top))).size;
   });
+  await until('its buttons and its field fit', rows);
   const usual = await rows(); // a key's name is longer on Windows
-  assert.ok(usual, 'its buttons fit');
   const width = await context.newCDPSession(page);
   await width.send('Emulation.setDeviceMetricsOverride', { width: 310, height: 700, deviceScaleFactor: 0, mobile: false });
   await until('in more rows on a narrow page', async () => (await rows()) > usual);
-  await shot('narrow');
+  await boxShot('narrow');
   await width.send('Emulation.clearDeviceMetricsOverride');
   await width.detach();
   await until('as they were', async () => (await rows()) === usual);

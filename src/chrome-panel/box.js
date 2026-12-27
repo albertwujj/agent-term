@@ -39,7 +39,7 @@ function open(others) {
   });
   document.body.append(composer.root);
   composer.focus();
-  new ResizeObserver(() => port.postMessage({ type: 'size', height: composer.root.offsetHeight })).observe(composer.root);
+  new ResizeObserver(() => port.postMessage({ type: 'size', height: Math.ceil(document.body.getBoundingClientRect().height) })).observe(composer.root);
   return composer;
 }
 
