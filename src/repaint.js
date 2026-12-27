@@ -213,7 +213,11 @@ function goesOnBelow(old, fresh, before, at, oldEnds, freshEnds, start, work) {
       break;
     }
     next = next || furtherDown(old, fresh, oldEnds, freshEnds, work) || pastFrame(old, fresh, oldEnds, freshEnds, start, work);
-    if (!next) return endsInside(old, fresh, at, oldEnds, freshEnds, start);
+    if (!next && endsInside(old, fresh, at, oldEnds, freshEnds, start)) return true;
+    // Or further up: ConPTY's print began at a later row than the CLI's after it,
+    // and what is left of it is below the old copy, saying the same lines again.
+    next = next || furtherDown(old, fresh, oldEnds, 0, work);
+    if (!next) return false;
     const { from, to, length } = next;
     const head = fresh.text.slice(to);
     work.left -= old.text.length + before.length;
@@ -225,8 +229,8 @@ function goesOnBelow(old, fresh, before, at, oldEnds, freshEnds, start, work) {
 
 // Where in `old` the text of `fresh` from its row `skip` on begins, given that it
 // runs to the end of what is old: the first row that is the old copy's alone, and
-// how much of the row above it is kept, where it begins inside that one. null
-// where it is not there.
+// how much of the row above it is kept, where it begins inside that one, and how
+// much text it is. null where it is not there.
 //
 // parted: it may differ for a few rows at a time, each time after text that was
 // printed twice.
@@ -246,7 +250,7 @@ function matchFrom(old, fresh, before, skip, start, work, parted) {
     if (!goesOn || !saidTwice(at, length)) continue;
     const row = old.rowOf[at];
     const own = at - old.starts.get(row);
-    return own ? { from: row + 1, keep: own } : { from: row, keep: 0 };
+    return { ...(own ? { from: row + 1, keep: own } : { from: row, keep: 0 }), much: old.text.length - at };
   }
   return null;
 }
@@ -304,28 +308,28 @@ function staleRows(buffer, { start, base, before, again }) {
 function longCopy(old, fresh, before, start, work, again) {
   if (old.text.length < LEAST_TEXT || fresh.text.length < LEAST_TEXT) return null;
   // The copy with the most of it counts: from a later row on, a line that is like
-  // one further up is found too.
-  for (let skip = 0; skip <= HEAD_ROWS && work.left > 0; skip += 1) {
-    let parted = false;
-    let match = matchFrom(old, fresh, before, start + skip, start, work, false);
-    if (!match && again) {
-      parted = true;
-      match = matchFrom(old, fresh, before, start + skip, start, work, true);
-    }
-    if (!match) continue;
-    let { from, keep } = match;
-    const sign = fresh.text.slice(0, HEAD_SIGN);
-    // A log has rows that begin alike all over; a banner is there once.
-    const isBanner = () => [...new Set(fresh.starts.values())].filter((at) => fresh.text.startsWith(sign, at)).length === 1;
-    if (skip && !parted && isBanner()) {
-      for (let row = from - 1; row >= Math.max(0, from - 2 * HEAD_ROWS); row -= 1) {
-        const at = old.starts.get(row);
-        if (at !== undefined && old.text.startsWith(sign, at)) { from = row; keep = 0; break; }
-      }
-    }
-    return from < start || keep ? { from, to: start, keep } : null;
+  // one further up is found too. One with little text may be chance, where the old
+  // copy ends with words that the new one begins with, and so ends no search.
+  const tries = Array.from({ length: HEAD_ROWS + 1 }, (_, skip) => (again ? [[skip, false], [skip, true]] : [[skip, false]])).flat();
+  let best = null;
+  for (const [skip, parted] of tries) {
+    if (work.left <= 0 || (best && best.much >= LEAST_ABOVE)) break;
+    const match = matchFrom(old, fresh, before, start + skip, start, work, parted);
+    if (match && (!best || match.much > best.much)) best = { ...match, skip, parted };
   }
-  return null;
+  if (!best) return null;
+  const { skip, parted } = best;
+  let { from, keep } = best;
+  const sign = fresh.text.slice(0, HEAD_SIGN);
+  // A log has rows that begin alike all over; a banner is there once.
+  const isBanner = () => [...new Set(fresh.starts.values())].filter((at) => fresh.text.startsWith(sign, at)).length === 1;
+  if (skip && !parted && isBanner()) {
+    for (let row = from - 1; row >= Math.max(0, from - 2 * HEAD_ROWS); row -= 1) {
+      const at = old.starts.get(row);
+      if (at !== undefined && old.text.startsWith(sign, at)) { from = row; keep = 0; break; }
+    }
+  }
+  return from < start || keep ? { from, to: start, keep } : null;
 }
 
 // Leaves a row its first `keep` characters, blanks not counted. Gives it with

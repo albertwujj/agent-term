@@ -674,7 +674,9 @@ test('an old copy that parts from the new one in cut tool output goes too', asyn
 // recording a few rows of an overlap were left for the wide terminal, and kept the
 // next copy in; in the second a later row of the screen was like one in another
 // message, which was cut short; in the third, with output of long rows, the end of a
-// block was left below the whole of it, laid out for the other width.
+// block was left below the whole of it, laid out for the other width; in the fourth the
+// old copy ended with a few words that the screen also began with, and those were taken
+// for the whole of it.
 test('turns with tool output are there once, at one width after another', async () => {
   await Promise.all(require('./fixtures/tool-output-widths.json').map(async ({ size, cursor, rows, steps }) => {
     const terminal = new Terminal({ cols: size[0], rows: size[1], scrollback: 1000, allowProposedApi: true });
@@ -810,6 +812,26 @@ test('a screen that comes in parts is compared once it is whole', () => Promise.
     }
   }
 })));
+
+// Recorded on Windows (#64): ConPTY printed the screen from L00266 on, and then the
+// CLI from L00257, so the old copy says L00266 to L00270 twice, below its own end.
+test('what is left of a print that began further down than the next goes too', async () => {
+  const { size, cursor, rows, events } = require('./fixtures/conpty-log.json');
+  const [terminal, raw] = [0, 1].map(() => new Terminal({ cols: size[0], rows: size[1], scrollback: 1000, allowProposedApi: true }));
+  const regrid = createRegrid({ terminal });
+  const read = (data) => Promise.all([raw, terminal].map((one) => new Promise((resolve) => one.write(data, resolve))));
+  await read(`${rows.map(([text, wrapped], i) => (i && !wrapped ? '\r\n' : '') + text).join('')}\x1b[${cursor[0] + 1};${cursor[1] + 1}H`);
+  const from = Date.now();
+  for (const { ms, type, data, to } of events) {
+    await new Promise((resolve) => setTimeout(resolve, Math.max(0, from + ms - Date.now())));
+    if (type === 'resize') for (const one of [raw, terminal]) one.resize(...to);
+    else { await read(data); regrid.heard(); }
+  }
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  const linesOf = ({ buffer: { active } }) => Array.from({ length: active.length }, (_, y) => active.getLine(y).translateToString(true))
+    .map((row) => (row.match(/^L(\d{5})/) || [])[1]).filter(Boolean);
+  assert.deepEqual(linesOf(terminal), [...new Set(linesOf(raw))].sort());
+});
 
 // Its screen begins with the end of a long line, which every fifth one has. Those
 // further up were taken for the first row of a banner, with all down to the screen.
