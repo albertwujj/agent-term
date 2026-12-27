@@ -10,7 +10,7 @@
 
 AgentTerm is both a full terminal and a versatile desktop app. Designed for focus, it keeps your conversation with Claude Code, Codex or another CLI agent right there beside what you’re working on.
 
-Open a design spec and it comes to your terminal. Open a pull request and your terminal can follow you into Chrome. Comment on any text you select to discuss it with your agent. In a Markdown document, you can also type a few rough words over any passage to show your agent what to change and how.
+Open a design spec and it comes to your terminal. Click a web link and your terminal follows you into Chrome. Comment on any text you select to discuss it with your agent. In a Markdown document, you can also type a few rough words over any passage to show your agent what to change and how.
 
 Each active session has its own window and a Dock tile or taskbar button for quick switching. The built-in picker lets you return to a background session or resume one you’ve stopped.
 
@@ -102,9 +102,11 @@ Comment on a line of code or the agent’s explanation, then check the fix in pl
 
 ### Your terminal follows you into Chrome
 
-Install the [AgentTerm extension](docs/chrome-panel.md) in Chrome and open its side panel. When you click a pull request link in your terminal, the pull request opens in a tab and your terminal moves into the panel.
+Click a web link in AgentTerm and your terminal moves into [Chrome’s side panel](docs/chrome-panel.md), continuing the same conversation.
 
-Select a reviewer’s question and ask your agent, “Do we have a test for this?” AgentTerm includes the quote, the surrounding text and the page URL so your agent knows what “this” refers to.
+Someone sends you a pull request in chat? Open it in Chrome and start Claude Code or Codex right there in the panel. The link is already in the first prompt.
+
+Select a reviewer’s question and ask your agent, “Do we have a test for this?”
 
 <a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/chrome-pull-request-3bc047ef015c.png"><img src="docs/assets/readme/chrome-pull-request-ead3b59177fb.webp" width="984" alt="A sample pull request in Chrome. A reviewer asks whether reconnecting resets the request count. The selected question has a private prompt to check for a test, with the ongoing AgentTerm session alongside."></a>
 

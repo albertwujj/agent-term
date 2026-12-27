@@ -14,7 +14,8 @@ How the agents there work through this list and report is in [mac-windows-collab
   - In Chrome's panel, a right-click on a word types it into the prompt, and Chrome's menu does not come. On Windows the menu is asked for as the button comes up, on the Mac as it goes down, so this one is worth a real press where the agent can give one.
 - The tests for both: `npm test`, `waiting-bar.mjs`, `send-all.mjs`, `md-column-view.mjs`, `review-column.mjs`, `md-column-terminal-comment.mjs` (#82), `terminal-right-click.mjs`, `freeze-focus.mjs`, `queued-comment-return.mjs`, `chrome-panel-send.mjs`, `chrome-panel-surface.mjs` and `chrome-panel-comments.mjs`.
 - The README’s smaller screenshots, linked demo and section order can move with the changes above. They need no additional Windows checks.
+- The README and Chrome guide describe starting a session from a page. Move them with the Chrome panel change once the agent has checked that the first prompt includes the page link.
 
 ## stable/mac
 
-No entries.
+- The README and Chrome guide describe starting a session from a page. Move them with the Chrome panel change once the agent has checked that the first prompt includes the page link.
