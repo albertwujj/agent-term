@@ -648,8 +648,9 @@ test('an answer below tool output that is cut for each width is there once', asy
 
 // Recorded on Windows (#58). In the first the screen began inside such a block, so
 // the old copy ends in rows that the new one leaves out. In the others the output
-// is of long rows, which are many once the terminal has wrapped them. The last one
-// has turns twice from before, and in the old copy some rows of another width.
+// is of long rows, which are many once the terminal has wrapped them. The third one
+// has turns twice from before, and in the old copy some rows of another width. In
+// the fourth ConPTY and the CLI had both printed the screen before the first look.
 test('an old copy that parts from the new one in cut tool output goes too', async () => {
   await Promise.all(require('./fixtures/tool-output-cut.json').map(async ({ size, cursor, rows, events }) => {
     const terminal = new Terminal({ cols: size[0], rows: size[1], scrollback: 1000, allowProposedApi: true });
@@ -726,6 +727,110 @@ test('nothing is taken out for lines that come after the screen was printed agai
   assert.deepEqual(seen, seen.map((_, i) => i + 1), `a line every ${everyMs} ms`);
   assert.ok(seen.length > 100);
 })));
+
+// The same CLI under ConPTY. Told of a new width, the host prints the screen it has,
+// from another row and over rows that are in no other place, and the CLI goes on for
+// the old width until it hears of it (#64). A second terminal reads the same and has
+// nothing taken out: what is not in that one was never there to lose.
+test('a CLI that goes on printing under ConPTY has each line once', () => Promise.all([[25, 10, 30], [25, 20, 40], [33, 15, 55]].map(async ([everyMs, hostMs, cliMs]) => {
+  const rows = 30;
+  const [terminal, raw, host] = [2000, 4000, 0].map((scrollback) => new Terminal({ cols: 119, rows, scrollback, allowProposedApi: true }));
+  const regrid = createRegrid({ terminal });
+  const print = (data) => { raw.write(data); terminal.write(data, () => regrid.heard()); };
+  let holds = false; // what comes is on the screen the host is about to print
+  const stdout = Object.assign(new EventEmitter(), { columns: 119, rows, write: (data) => { host.write(data); if (!holds) print(data); } });
+  const stdin = Object.assign(new EventEmitter(), { setRawMode() {}, setEncoding() {} });
+  let printing = null;
+  const cli = fs.readFileSync(path.join(__dirname, 'fixtures', 'inline-cli.js'), 'utf8');
+  new Function('require', 'process', 'setInterval', cli)(require, { argv: ['', '', '', everyMs], stdout, stdin }, (again, ms) => { printing = setInterval(again, ms); });
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const hostScreen = (cols) => {
+    const { active } = host.buffer;
+    const lines = Array.from({ length: rows }, (_, y) => active.getLine(active.baseY + y));
+    const said = lines.map((line, y) => {
+      const text = line.translateToString(true);
+      const goesOn = y + 1 === rows || lines[y + 1].isWrapped;
+      return `${text}${text.length < cols ? '\x1b[K' : ''}${goesOn ? '' : '\r\n'}`;
+    });
+    return `\x1b[?25l\x1b[H${said.join('')}\x1b[${active.cursorY + 1};${active.cursorX + 1}H\x1b[?25h`;
+  };
+  const width = async (cols, stays) => {
+    for (const one of [terminal, raw, host]) one.resize(cols, rows);
+    holds = true;
+    await wait(hostMs);
+    await new Promise((resolve) => host.write('', resolve));
+    print(hostScreen(cols));
+    holds = false;
+    await wait(cliMs);
+    stdout.columns = cols;
+    stdout.emit('resize');
+    await wait(stays);
+  };
+  await wait(1200);
+  for (let i = 0; i < 5; i += 1) {
+    await width(47, 400 + 37 * i);
+    await width(119, 260 + 23 * i);
+  }
+  clearInterval(printing);
+  await wait(400);
+  const linesOf = ({ buffer: { active } }) => Array.from({ length: active.length }, (_, y) => active.getLine(y).translateToString(true))
+    .map((row) => (row.match(/^L(\d{5})/) || [])[1]).filter(Boolean);
+  assert.deepEqual(linesOf(terminal), [...new Set(linesOf(raw))].sort(), `a line every ${everyMs} ms`);
+})));
+
+// On a busy machine a print comes in parts. What is there of it by the first look
+// may say little but a phrase that is all over the conversation, and be found there.
+test('a screen that comes in parts is compared once it is whole', () => Promise.all([[24, 400], [28, 700], [32, 1000], [46, 1000], [50, 1400]].map(async ([rows, part]) => {
+  const phrase = 'wide row of words '.repeat(7).trim();
+  const turn = (k) => [
+    `> ASK${k}: run seq -f "%g ${phrase}" 9 ; seq -s " delta " 6${k} . Then say only DONE${k}.`, '',
+    `* Bash(seq -f "%g ${phrase}" 9)`, ...[1, 2, 3].map((n) => `     ${n} ${phrase}`), '     … +6 lines (ctrl+o to expand)', '',
+    `* DONE${k}`, '', `* Worked for ${k}s`, '',
+  ];
+  const said = [1, 2, 3, 4].flatMap(turn);
+  const all = (cols) => [...said.flatMap((line) => (line ? layOut([line], cols).slice(0, -1) : [''])), '─'.repeat(cols), '> ', '─'.repeat(cols), '  ? for shortcuts'];
+  const terminal = new Terminal({ cols: 175, rows, scrollback: 1000, allowProposedApi: true });
+  const regrid = createRegrid({ terminal });
+  const print = (data) => new Promise((resolve) => terminal.write(data, () => { regrid.heard(); resolve(); }));
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await print(all(175).join('\r\n'));
+  for (const cols of [47, 175, 47, 175]) {
+    terminal.resize(cols, rows);
+    const again = all(cols).slice(cols === 47 ? -2 * rows : -rows).join('\r\n'); // from inside a turn
+    const text = `\x1b[?25l\x1b[H${'\x1b[2K\x1b[1B'.repeat(rows)}\x1b[H${again}\x1b[?25h`;
+    await wait(30);
+    await print(text.slice(0, rows * 8 + 12 + part));
+    await wait(90);
+    await print(text.slice(rows * 8 + 12 + part));
+    await wait(350);
+    const left = Array.from({ length: terminal.buffer.active.length }, (_, y) => terminal.buffer.active.getLine(y).translateToString(true));
+    for (let k = 1; k <= 4; k += 1) {
+      assert.equal(left.filter((row) => row.startsWith(`  > ASK${k}`)).length, 1, `ASK${k} at ${cols}, ${rows} rows`);
+      assert.equal(left.filter((row) => row === `  * DONE${k}`).length, 1, `DONE${k} at ${cols}, ${rows} rows`);
+    }
+  }
+})));
+
+// Its screen begins with the end of a long line, which every fifth one has. Those
+// further up were taken for the first row of a banner, with all down to the screen.
+test('a row of a log that begins like the screen is not taken for a banner', async () => {
+  const cols = 38;
+  const log = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => `L${from + i} ${(from + i) % 5 ? 'short' : 'a longer line that wraps in a narrow terminal and fits in a wide one, as an answer does'}`);
+  const rowsAbove = 15 + 3 * 2 + 2; // to the last of the three rows of line 115
+  const rows = 41 + 9 * 2 - rowsAbove;
+  const terminal = new Terminal({ cols, rows, scrollback: 1000, allowProposedApi: true });
+  const write = (data) => new Promise((resolve) => terminal.write(data, resolve));
+  await write(log(100, 140).join('\r\n'));
+  const { baseY } = terminal.buffer.active;
+  assert.equal(baseY, rowsAbove);
+  const before = remember(terminal);
+  const first = terminal.buffer.active.getLine(baseY).translateToString(true);
+  await write(`\x1b[H\x1b[J${[first, ...log(116, 155)].join('\r\n')}`); // and more below since
+  dropStale(terminal, baseY, before, true);
+  const left = Array.from({ length: terminal.buffer.active.length }, (_, y) => terminal.buffer.active.getLine(y).translateToString(true))
+    .map((row) => (row.match(/^L(\d{3})/) || [])[1]).filter(Boolean).map(Number);
+  assert.deepEqual(left, Array.from({ length: 56 }, (_, i) => 100 + i));
+});
 
 test('the helper is started from any folder name, and for this extension only', () => {
   assert.match(launcher({ platform: 'darwin', electron: "/A b/it's", script: '/s' }), /exec '\/A b\/it'\\''s' '\/s'\n$/);

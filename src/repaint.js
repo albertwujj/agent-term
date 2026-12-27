@@ -10,7 +10,9 @@
 // drawn differently for each width, so where both copies run the same until
 // their last few rows, those last rows go too. So do a few rows between two parts
 // that match, where one of the copies has the … of a cut: a CLI cuts a tool's
-// output to a few rows of each width, and says how much it left out. Text laid out
+// output to a few rows of each width, and says how much it left out. And so does a
+// prompt box in the middle, drawn for the old width after the screen was printed
+// for the new one. Rows that only the new copy has are no matter. Text laid out
 // anew (a table that became a list) does not match, and stays.
 //
 // What is printed again may begin inside a row of the old copy. That row is kept
@@ -34,6 +36,7 @@ const MOST_WORK = 2e7;
 
 const BLANK = /[\s\u2500-\u257f]/;
 const CUT = '\u2026';
+const RULE = /^\u2500+$/;
 
 // The text of rows [from, to) with where each character came from, and which rows
 // the terminal wrapped from the one above.
@@ -42,18 +45,21 @@ function textOf(buffer, from, to) {
   const rowOf = [];
   const starts = new Map(); // a row to where its text starts
   const wrapped = new Set();
+  const rules = new Set(); // what a CLI has above its prompt, and below it
   for (let y = from; y < to; y += 1) {
     const line = buffer.getLine(y);
     if (!line) continue;
     starts.set(y, text.length);
     if (line.isWrapped) wrapped.add(y);
-    for (const ch of line.translateToString(true)) {
+    const said = line.translateToString(true);
+    if (RULE.test(said)) rules.add(y);
+    for (const ch of said) {
       if (BLANK.test(ch)) continue;
       for (let i = 0; i < ch.length; i += 1) rowOf.push(y);
       text += ch;
     }
   }
-  return { text, rowOf, starts, wrapped };
+  return { text, rowOf, starts, wrapped, rules };
 }
 
 // The first row that is more than CUT_ROWS below `row`. A wide row of a tool's
@@ -104,13 +110,16 @@ function weigh(old, fresh, head, before, same, work) {
   };
 }
 
+// The CLI's prompt box: a rule is right above.
+const isFrame = ({ rowOf, rules }, at) => rules.has(rowOf[at] - 1);
+
 // Tells whether two copies that are the same up to `oldEnds` and `freshEnds` are
 // so to the end of what is old, but for the CLI's frame.
 function runsOut(old, fresh, oldEnds, freshEnds, start) {
   if (oldEnds === old.text.length) return true;
   const last = fresh.rowOf[fresh.rowOf.length - 1];
   return start - old.rowOf[oldEnds] <= FRAME_ROWS
-    && (freshEnds === fresh.text.length || last - fresh.rowOf[freshEnds] < FRAME_ROWS);
+    && (isFrame(old, oldEnds) || freshEnds === fresh.text.length || last - fresh.rowOf[freshEnds] < FRAME_ROWS);
 }
 
 // Tells whether the old copy ends inside the block it parts in at `oldEnds`, since
@@ -125,6 +134,31 @@ function endsInside(old, fresh, at, oldEnds, freshEnds, start) {
   }
   const below = fresh.starts.get(beyondCut(fresh, fresh.rowOf[freshEnds]));
   return `${old.text.slice(old.starts.get(first))}${fresh.text.slice(fresh.starts.get(fresh.rowOf[freshEnds]), below)}`.includes(CUT);
+}
+
+// Where the new copy has more than the old one, which goes on without a row of its
+// own in between: all of it is in the new one, however far down. ConPTY prints the
+// screen over rows that are in no other place then, before the CLI prints them all.
+function furtherDown(old, fresh, oldEnds, freshEnds, work) {
+  if (work.left <= 0) return null;
+  const rest = old.text.slice(oldEnds);
+  work.left -= rest.length + fresh.text.length - freshEnds;
+  const same = repeats(rest, fresh.text.slice(freshEnds));
+  const length = same.reduce((most, one) => Math.max(most, one), 0); // a log has less of it in many places
+  if (!length || (length < LEAST_TEXT && length < rest.length)) return null;
+  return { from: oldEnds, to: freshEnds + same.indexOf(length), length };
+}
+
+// The same below a prompt box that the old copy has at `oldEnds`: one drawn for the
+// old width while the screen was already printed for the new one.
+function pastFrame(old, fresh, oldEnds, freshEnds, start, work) {
+  if (!isFrame(old, oldEnds)) return null;
+  const first = old.rowOf[oldEnds];
+  for (let row = first + 1; row < Math.min(start, first + FRAME_ROWS); row += 1) {
+    const next = old.starts.get(row) < old.text.length && furtherDown(old, fresh, old.starts.get(row), freshEnds, work);
+    if (next) return next;
+  }
+  return null;
 }
 
 // Tells whether two copies that are the same from `at` on and part at `oldEnds`
@@ -178,6 +212,7 @@ function goesOnBelow(old, fresh, before, at, oldEnds, freshEnds, start, work) {
       next = { from, to, length };
       break;
     }
+    next = next || furtherDown(old, fresh, oldEnds, freshEnds, work) || pastFrame(old, fresh, oldEnds, freshEnds, start, work);
     if (!next) return endsInside(old, fresh, at, oldEnds, freshEnds, start);
     const { from, to, length } = next;
     const head = fresh.text.slice(to);
@@ -279,8 +314,10 @@ function longCopy(old, fresh, before, start, work, again) {
     }
     if (!match) continue;
     let { from, keep } = match;
-    if (skip && !parted) {
-      const sign = fresh.text.slice(0, HEAD_SIGN);
+    const sign = fresh.text.slice(0, HEAD_SIGN);
+    // A log has rows that begin alike all over; a banner is there once.
+    const isBanner = () => [...new Set(fresh.starts.values())].filter((at) => fresh.text.startsWith(sign, at)).length === 1;
+    if (skip && !parted && isBanner()) {
       for (let row = from - 1; row >= Math.max(0, from - 2 * HEAD_ROWS); row -= 1) {
         const at = old.starts.get(row);
         if (at !== undefined && old.text.startsWith(sign, at)) { from = row; keep = 0; break; }
