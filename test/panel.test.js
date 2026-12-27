@@ -80,6 +80,8 @@ async function withServer(run) {
     onOver: (over) => events.push(['over', over]),
     onPress: (press) => events.push(['press', press]),
     onImage: (data) => { events.push(['image', data]); return data === 'good'; },
+    onWaiting: (comments) => { session.waiting = comments; },
+    onElsewhere: (act) => events.push(['elsewhere', act]),
     browser: () => session.browser || '',
   });
   await server.listen();
@@ -108,13 +110,38 @@ test('a panel gets the copy, then only the output the copy does not hold', () =>
   server.output('two');
   server.copy({ id: 1, cols: 45, rows: 30, data: 'screen with one', after: 1 });
   server.output('three');
-  await until(() => panel.heard.length === 7);
-  assert.deepEqual(panel.heard.map((m) => m.data || m.type), ['description', 'copy', 'screen with one', 'copied', 'in-front', 'two', 'three']);
+  await until(() => panel.heard.length === 8);
+  assert.deepEqual(panel.heard.map((m) => m.data || m.type), ['description', 'copy', 'screen with one', 'elsewhere', 'copied', 'in-front', 'two', 'three']);
   panel.say({ type: 'input', data: 'k' });
   await until(() => events.length === 2);
   panel.socket.destroy();
   await until(() => events.length === 3);
   assert.deepEqual(events, [['take', 1, 45], ['input', 'k'], ['return', 'closed']]);
+}));
+
+test('the window and the panel know what waits in the other', () => withServer(async ({ server, events, join, until }) => {
+  const one = { comment: 'one', selectedText: 'x', place: null };
+  const said = (panel) => panel.heard.filter((m) => m.type === 'elsewhere').map((m) => m.count);
+  server.tellElsewhere({ count: 2, can: 2, name: 'notes.md' });
+  const panel = join();
+  panel.say({ type: 'take', cols: 45 });
+  await until(() => events.length === 1);
+  server.copy({ id: 1, cols: 45, rows: 30, data: '', after: 0, comments: [one] });
+  await until(() => said(panel).join() === '2');
+  assert.deepEqual(session.waiting, [one], 'what went along is still known here');
+  server.tellElsewhere({ count: 3, can: 3, name: 'notes.md' });
+  await until(() => said(panel).join() === '2,3');
+  panel.say({ type: 'waiting', comments: [one, one] });
+  await until(() => session.waiting.length === 2);
+  panel.say({ type: 'elsewhere', act: 'discard' });
+  await until(() => events.length === 2);
+  assert.deepEqual(events[1], ['elsewhere', 'discard']);
+  // Sent from the window: they are gone there before the terminal is back.
+  server.dropComments();
+  await until(() => panel.heard.some((m) => m.type === 'drop'));
+  assert.deepEqual(session.waiting, []);
+  server.giveBack('sent');
+  assert.deepEqual(events[2], ['return', 'sent']);
 }));
 
 test('comments that wait are where the terminal is, whatever ends the panel', () => withServer(async ({ server, events, join, until }) => {
@@ -263,10 +290,10 @@ test('a terminal left in Chrome for another waits there, with all that goes with
   server.copy({ id: 2, cols: 45, rows: 30, data: 'screen, said meanwhile', after: 0 });
   await until(() => panel.heard.slice(before).some((m) => m.type === 'front'));
   const heard = panel.heard.slice(before).filter((m) => m.type !== 'description');
-  assert.deepEqual(heard.map((m) => m.type), ['copy', 'output', 'waiting', 'copied', 'in-front', 'front']);
+  assert.deepEqual(heard.map((m) => m.type), ['copy', 'output', 'waiting', 'elsewhere', 'copied', 'in-front', 'front']);
   assert.equal(heard[1].data, 'screen, said meanwhile');
   assert.equal(heard[2].comment, 'not sent');
-  assert.deepEqual(heard[4].state, { picker: { text: 'abc' } });
+  assert.deepEqual(heard[5].state, { picker: { text: 'abc' } });
   panel.say({ type: 'park' });
   await until(() => !server.shown());
   panel.socket.destroy(); // the panel closes with it waiting

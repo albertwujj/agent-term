@@ -217,29 +217,6 @@ function ensureBandStyles() {
       --vb-rest-bar: color-mix(in srgb, #26313f 65%, transparent);
     }
     .vb-shell.vb-unseen .vb-bar.vb-hot { background: #55585e; }
-    /* Rolled up over something of the user's that is not sent yet (the
-       viewer says so, setUnsent): the handle, which is nothing at rest,
-       flashes for as long as that is so, in the amber the md viewer marks
-       unsent work with. The refresh flash is the agent's: three pulses, in
-       blue. This one is a reminder that waits, so it is slower and softer
-       and does not stop; under the pointer it is the handle as it hovers.
-       Where motion is not wanted it is the amber, at rest. */
-    .vb-shell.hidden.vb-unsent .vb-bar:not(:hover) { animation: vb-unsent-bar 3600ms ease-in-out infinite; }
-    /* The agent's flash is the news: its three pulses first, then the
-       reminder goes on. */
-    .vb-shell.hidden.vb-unsent.vb-refreshed .vb-bar:not(:hover) {
-      animation: vb-unsent-bar 3600ms ease-in-out 9000ms infinite, vb-refresh-bar 3000ms ease-out 3;
-    }
-    /* From the handle as it rests (nothing, or the trace of unseen content)
-       to the amber and back. */
-    @keyframes vb-unsent-bar {
-      50% { background: color-mix(in srgb, #9a6700 60%, transparent); box-shadow: inset 0 2px #d4a72c; }
-    }
-    @media (prefers-reduced-motion: reduce) {
-      .vb-shell.hidden.vb-unsent .vb-bar:not(:hover) {
-        animation: none; background: color-mix(in srgb, #9a6700 45%, transparent); box-shadow: inset 0 2px #d4a72c;
-      }
-    }
     /* At golden the bar reaches up past itself (REACH_PX) into a viewer whose
        page ends in an empty margin (reachAbove: the doc's), so it is easy to
        hit. Not over a review or web page, whose bottom edge is live (its
@@ -659,7 +636,6 @@ function createViewerBand({
     dropAgentWait();
     if (!(state === 'open' && sizeMode === 'golden')) sizeMode = userAway ? 'golden' : 'full';
     heldUp = false;
-    setUnsent(false); // said of a band rolled up; the viewer says it again at the next roll-up
     applyOpenSize();
     shell.classList.remove('hidden');
     shell.classList.add('open');
@@ -970,7 +946,6 @@ function createViewerBand({
     heldUp = false;
     guestWriting = false;
     setUnseen(false);
-    setUnsent(false);
     shell.classList.remove('open', 'hidden', 'vb-full');
     state = 'closed';
     syncBarTargets();
@@ -981,25 +956,12 @@ function createViewerBand({
   function isOpen() { return state === 'open'; }
   function isHidden() { return state === 'hidden'; }
   function setTitle(t) { if (titleEl) titleEl.textContent = t || ''; }
-  // What the bar says of what is behind it: the agent's content not yet
-  // seen, and the user's own not yet sent (a viewer's word for each).
-  function describeBar() {
-    const said = [shell.classList.contains('vb-unseen') ? 'Unseen updates' : '', shell.classList.contains('vb-unsent') ? 'Unsent changes' : '']
-      .filter(Boolean).join(', ');
-    if (said) bar.setAttribute('aria-description', said);
-    else bar.removeAttribute('aria-description');
-  }
+  // There is content of the agent's behind the bar that was not seen yet.
   function setUnseen(on) {
     if (!shell) return;
     shell.classList.toggle('vb-unseen', !!on);
-    describeBar();
-  }
-  // The viewer holds something of the user's that is not sent: rolled up,
-  // the handle flashes slowly until it is (the stylesheet says how).
-  function setUnsent(on) {
-    if (!shell) return;
-    shell.classList.toggle('vb-unsent', !!on);
-    describeBar();
+    if (on) bar.setAttribute('aria-description', 'Unseen updates');
+    else bar.removeAttribute('aria-description');
   }
 
   // Fire-and-forget refresh pulse for simple viewers (e.g. the review webview after
@@ -1040,7 +1002,7 @@ function createViewerBand({
 
   const api = {
     mount, open, hide, withdraw, show, toggle, toggleFullSize, pagesFull, pagesSplit, stepped, close, isOpen, isHidden, isFull,
-    setTitle, makeBtn, makeCopyBtn, flash, setUnseen, setUnsent,
+    setTitle, makeBtn, makeCopyBtn, flash, setUnseen,
     userSent, recede, contentArrived, agentWrote, setWriting,
     get shell() { return shell; },
     get bar() { return bar; },
@@ -1052,4 +1014,7 @@ function createViewerBand({
   return api;
 }
 
-module.exports = { createViewerBand, userIsTyping, setTypingProbe, setUserAway, userIsAway };
+// By when a band shown or rolled up has its height: the transition and a beat.
+const SHOWN_MS = 320;
+
+module.exports = { SHOWN_MS, createViewerBand, userIsTyping, setTypingProbe, setUserAway, userIsAway };

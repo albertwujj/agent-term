@@ -38,6 +38,13 @@ contextBridge.exposeInMainWorld('pty', {
   onPanelInput: (callback) => ipcRenderer.on('panel-input', (_event, data) => callback(data)),
   onPanelReturned: (callback) => ipcRenderer.on('panel-returned', (_event, back) => callback(back)),
   panelCopy: (copy) => ipcRenderer.send('panel-copy', copy),
+  // What waits to be sent, there and here, and a Send there that takes both.
+  onPanelWaiting: (callback) => ipcRenderer.on('panel-waiting', (_event, comments) => callback(comments)),
+  onPanelElsewhere: (callback) => ipcRenderer.on('panel-elsewhere', (_event, act) => callback(act)),
+  onPanelComment: (callback) => ipcRenderer.on('panel-comment', (_event, asked) => callback(asked)),
+  panelCommented: (n, result) => ipcRenderer.send('panel-commented', n, result),
+  panelTellElsewhere: (what) => ipcRenderer.send('panel-tell-elsewhere', what),
+  panelDropComments: () => ipcRenderer.send('panel-drop-comments'),
   onPanelOver: (callback) => ipcRenderer.on('panel-over', (_event, over) => callback(over)),
   onPanelPress: (callback) => ipcRenderer.on('panel-press', (_event, press) => callback(press)),
   onPanelPressOff: (callback) => ipcRenderer.on('panel-press-off', () => callback()),

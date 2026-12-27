@@ -4,8 +4,8 @@
 // terminal's own, in the window and in Chrome's panel (terminal-comments.js),
 // the bar of a document or a review as pages (markdown-viewer.js,
 // web-viewer.js), and the bar of a view with the terminal in it
-// (full-view.js, web-column-view.js), which counts what waits on the terminal
-// beside it too. All three buttons act on what is counted.
+// (full-view.js, web-column-view.js). Each counts what waits in the other
+// places too, and all three buttons act on what is counted.
 //
 // Discard asks when it would take back more than one: most of it is off
 // screen. The button itself asks, and a second press is the answer; left
@@ -23,15 +23,14 @@ const DOUBLE_CLICK_MS = 400; // the second press of a double click is no answer
 const WORDS_SHARE = 1 / 3;
 const CHAR_PX = 7; // at the bars' 13 px
 
-// In the order they are said. A decision to confirm is the reader's to act
-// on, and no Send takes it.
+// In the order they are said.
 const KINDS = [
-  ['confirm', 'decision to confirm', 'decisions to confirm'],
   ['confirmed', 'decision confirmed', 'decisions confirmed'],
   ['comments', 'comment', 'comments'],
   ['edits', 'edit', 'edits'],
   ['replies', 'reply', 'replies'],
   ['terminal', 'on the terminal', 'on the terminal'],
+  ['pages', 'on a web page', 'on web pages'],
 ];
 
 const countOf = (counts, kind) => {
@@ -44,9 +43,14 @@ function waitingWords(counts) {
     .filter(([n]) => n > 0).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
 }
 
-// How many of them a Send takes.
 function unsentCount(counts) {
-  return KINDS.reduce((sum, [kind]) => sum + (kind === 'confirm' ? 0 : countOf(counts, kind)), 0);
+  return KINDS.reduce((sum, [kind]) => sum + countOf(counts, kind), 0);
+}
+
+// What a view's bar says of the comments that are with the terminal, from what
+// the window says of it (renderer.js, terminalStateForView).
+function countsOnTerminal({ comments = 0, pages = 0 } = {}) {
+  return { terminal: comments - pages, pages };
 }
 
 let styled = false;
@@ -58,9 +62,14 @@ function ensureStyles() {
     .at-waiting { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; white-space: nowrap; }
     .at-waiting[hidden], .at-waiting button[hidden] { display: none; }
     .at-waiting button:disabled:not(.at-waiting-count) { opacity: 0.45; cursor: default; }
+    /* Send, the same in every bar and over each bar's own rules for its buttons:
+       told apart by its line and its words alone. The bar is there for as long
+       as something waits, so nothing in it calls for the eye. */
+    .at-waiting.at-waiting.at-waiting button.at-waiting-send { border-color: rgba(138, 180, 248, 0.6); color: #d7e3fc; }
+    .at-waiting.at-waiting.at-waiting button.at-waiting-send:hover:not(:disabled) { background: rgba(138, 180, 248, 0.2); }
     .at-paused { display: flex; flex: 0 1 auto; min-width: 0; align-items: center; gap: 8px; white-space: nowrap; color: #dbe6fb; }
     .at-paused[hidden] { display: none; }
-    .at-paused > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .at-paused > span { min-width: 0; overflow-x: clip; text-overflow: ellipsis; } /* sideways alone: some fonts' letters are taller than a bar's line */
     .at-paused > button { flex: 0 0 auto; }
     @media (max-width: 70em) { .at-paused-more { display: none; } } /* what else is in the bar needs the room */
     .at-paused::before { content: ''; flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: #8ab4f8; }
@@ -75,8 +84,6 @@ function ensureStyles() {
     .vb-shell.vb-full:not(.hidden) .vb-bar :is(.at-paused, .at-waiting) .vb-btn { padding: 3px 9px; }
     .vb-shell .vb-bar .at-waiting button.at-waiting-count { border-color: transparent; background: none; }
     .vb-shell .vb-bar .at-waiting button.at-waiting-count:hover { background: rgba(255, 255, 255, 0.1); }
-    .vb-shell .vb-bar .at-waiting button.at-waiting-send { border-color: #2c974b; background: #1f883d; color: #f0f2f5; }
-    .vb-shell .vb-bar .at-waiting button.at-waiting-send:hover { background: #2c974b; }
   `;
   document.head.appendChild(style);
   // The bars there are, when the window's width changes.
@@ -182,15 +189,18 @@ function createWaiting({ el = null, button, classes = {}, onNext, onSend, onDisc
   };
 
   // counts: how many wait, by kind (KINDS). can: how many of them Discard can
-  // take back, when not all: the agent has the rest. next: what the count's
-  // press does, or '' for nothing.
-  function set(counts, { can, next = 'Go to the next one waiting' } = {}) {
-    const unsent = unsentCount(counts);
-    const drops = Number.isFinite(can) ? Math.min(can, unsent) : unsent;
-    const said = waitingWords(counts);
+  // take back, when not all: the agent has the rest. elsewhere: { count, can,
+  // name } of what waits in a document or a review that is not on screen. next:
+  // what the count's press does, or '' for nothing.
+  function set(counts, { can, elsewhere = null, next = 'Go to the next one waiting' } = {}) {
+    const here = unsentCount(counts);
+    const there = elsewhere && elsewhere.count > 0 ? elsewhere : { count: 0, can: 0 };
+    const unsent = here + there.count;
+    const drops = (Number.isFinite(can) ? Math.min(can, here) : here) + Math.min(there.can, there.count);
+    const said = [...waitingWords(counts), ...(there.count ? [`${there.count} in ${there.name}`] : [])];
     const changed = drops !== droppable || said.join() !== words.join();
     words = said;
-    total = unsent + countOf(counts, 'confirm');
+    total = unsent;
     droppable = drops;
     if (changed) settle(); // it asked about others
     root.hidden = !words.length;
@@ -207,4 +217,4 @@ function createWaiting({ el = null, button, classes = {}, onNext, onSend, onDisc
   return { el: root, count, set };
 }
 
-module.exports = { createPaused, createWaiting, waitingWords, unsentCount };
+module.exports = { countsOnTerminal, createPaused, createWaiting, waitingWords, unsentCount };

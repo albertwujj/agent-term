@@ -2530,16 +2530,10 @@ moving the keyboard to the docked terminal. Both made the column's two
 ways out do different things, and the first made leaving a thing to think
 about.
 
-**A document rolled up over unsent work says so** (`band.setUnsent`,
-`.vb-unsent` in `src/viewer-band.js`, set in the viewer's `onHide`): the
-handle, which is nothing at rest, flashes slowly in the amber the viewer
-marks unsent work with, for as long as it is rolled up and something is
-queued, pending, drafted or open. The agent's flash on the same handle is
-three pulses in blue and is news; this one is a reminder, slower, softer,
-and without end. When both apply the agent's runs first. Under the pointer
-the handle is the handle; where motion is not wanted it is the amber at
-rest. The bar's accessible description says it too, beside "Unseen
-updates".
+**A document rolled up over unsent work says so**: the terminal's row counts
+it, by the document's name, and its Send takes it ("What waits is the same in
+every bar"). The handle flashed slowly in amber for it until 2026-12-27; the
+row says the same in words, and is there for as long.
 
 **A table alone has the terminal under it** (`.md-table-focus` in
 `src/full-view.js`; `planUnder`, the `under` side in
@@ -2576,12 +2570,11 @@ Costs, and what is still not there.
 Tests: `test/markdown-column-view.test.js` (one way out per view, the
 roll-up over unsent work, the terminal under a table and its two changes
 of width), `test/markdown-table-fullscreen.test.js` (a table's way out),
-`test/terminal-dock.test.js` (`planUnder`, the under layout and back) and
-`test/viewer-band.test.js` (the unsent state and its flash). In the app,
-`test/e2e/md-table-fullscreen.mjs` and `test/e2e/md-column-terminal.mjs`
+and `test/terminal-dock.test.js` (`planUnder`, the under layout and back). In
+the app, `test/e2e/md-table-fullscreen.mjs` and `test/e2e/md-column-terminal.mjs`
 measure the halves and leave a table for the column from the pages and
 from the column, `test/e2e/md-column-view.mjs` leaves the column with a
-comment queued and reads the handle, and `test/e2e/md-image-column.mjs`
+comment queued and reads the terminal's row, and `test/e2e/md-image-column.mjs`
 closes an image to the column from both views.
 
 ## The terminal is commented on from the column (2026-12-07)
@@ -3829,22 +3822,36 @@ beside their fixtures.
 Asked for: some bars had Send and no Discard, the terminal's had both, and a
 document or a review as pages had neither, nor a count.
 
-**One piece** (`src/waiting-bar.js`): the count by kind ("1 decision to
-confirm · 2 comments · 1 edit · 1 reply · 1 on the terminal"), whose press goes
-to the next one, then Send, To prompt and Discard, each for all that is
-counted.
+**One piece** (`src/waiting-bar.js`): the count by kind ("2 comments · 1 edit ·
+1 reply · 1 on the terminal"), whose press goes to the next one, then Send, To
+prompt and Discard, each for all that is counted. Send is told apart by a blue
+line and its words alone: the bar is there for as long as something waits, and a
+filled green button in it drew the eye all that time. A composer keeps its filled
+one, where sending is what comes next.
 
-**One bar on screen has it**, and counts everything a Send from there takes:
+**A Send takes everything that waits in the session, wherever it is pressed**:
+what is on the terminal, on web pages, and in the one document or review that is
+open, on screen or rolled up. So each bar counts all of it, and names what is not
+on the screen it is in:
 
-| On screen | Where |
-|---|---|
-| A document or a review, as pages or with the terminal in its view | that view's bar, the comments on the terminal in it |
-| The terminal alone, a view rolled up or none open | a row at the terminal's top (`src/terminal-row.js`) |
-| Chrome's panel | a row at the panel's top, comments on web pages in it |
+| On screen | The bar | Says |
+|---|---|---|
+| A document or a review, as pages or with the terminal in its view | that view's | "2 comments · 1 on the terminal · 1 on a web page" |
+| The terminal alone, a view rolled up or none open | a row at the terminal's top (`src/terminal-row.js`) | "1 comment · 2 in notes.md" |
+| Chrome's panel | a row at the panel's top | the same, of the view open in the window |
+
+It is one message. A view with something of its own to send sends it, with what it
+asks the window for of the rest (`takeForView` in `src/renderer.js`); with nothing
+in a view, the terminal's comments send themselves. What waits in another document
+than the one open stays with that one, in its store.
 
 Before, the terminal had a bar of its own that floated over its text, so that
 with pages open there were two, each with its Send; and going from one view to
 another changed what a Send took.
+
+**A decision of a review counts once it is confirmed**, and is then as a comment
+is: a Send takes it and a Discard takes it back. One still to be confirmed is
+plain on the page, and is not counted.
 
 **The terminal's row covers whole rows**, from the title bar down, so no line
 is cut through, and the text does not move. In the title bar itself, tried
@@ -3855,7 +3862,7 @@ written about in the rows it would cover.
 **A rolled-up view's bar is in the very same place**, and the two are one:
 that bar takes the row's place and height and lies between the row's ground
 and its buttons. A press beside the buttons brings the document back, its
-flash is seen through the row, what it says under the pointer is at the left
+flash for news is seen through the row, what it says under the pointer is at the left
 end and its ✕ at the right.
 
 - **Discard asks when more than one would go**, by turning into "Discard all
@@ -3869,7 +3876,9 @@ end and its ✕ at the right.
 - **A review says kinds, not "unsent"**, as a document does. The kinds give
   way to "4 waiting" when they would take more than a third of the bar.
 - **The count's press goes to all of it.** From pages at full, which cover the
-  terminal, it takes them up to the split for a comment on the terminal.
+  terminal, it takes them up to the split for a comment on the terminal; from the
+  terminal's row or the panel it shows the document or the review, and from a view
+  it goes to Chrome while the terminal is there.
 - **"Output paused" is in the same bar**, before the count, with Resume: one
   place for what the terminal is doing and what waits on it. In Chrome's
   panel, too narrow for both in a line, it stays a pill under the row.
@@ -3878,7 +3887,8 @@ end and its ✕ at the right.
 Tests: `test/waiting-bar.test.js` (the piece, and which rows it covers),
 `test/thread-drafts.test.js`
 (what can be taken back), `test/e2e/waiting-bar.mjs` (every bar in the app,
-with the store on disk), `test/e2e/chrome-panel-surface.mjs` (the panel's).
+with the store on disk), `test/e2e/send-all.mjs` (one Send from each place for
+what waits in all), `test/e2e/chrome-panel-surface.mjs` (the panel's).
 
 ## Open questions
 

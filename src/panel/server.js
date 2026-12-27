@@ -45,7 +45,7 @@ const OPEN_MS = 2000; // a panel that has not opened the page by then will not
 function createPanelServer({
   dir, platform = process.platform, pid = process.pid, describe, onTake, onInput, onComment, onReturn,
   onFront = () => {}, onMissed = () => {}, onUse = () => {}, onOver = () => {}, onPress = () => {}, onHelp = () => {}, onImage = () => false,
-  sessionId = () => null, browser = () => '', log = () => {},
+  onWaiting = () => {}, onElsewhere = () => {}, sessionId = () => null, browser = () => '', log = () => {},
 }) {
   const pages = createPages({ dir: path.join(dir, 'pages'), sessionId, log });
   const token = crypto.randomBytes(24).toString('hex');
@@ -66,8 +66,14 @@ function createPanelServer({
   let linkInChrome = false; // and whether Chrome got it, where no panel did
   let named = ''; // what `last` was told this window is
   let waiting = null; // the comments the panel with the terminal has; null until it got the window's
+  let elsewhere = { count: 0, can: 0, name: '' }; // what waits in the window's document or review
 
   const send = (socket, message) => { if (!socket.destroyed) socket.write(line(message)); };
+
+  function setWaiting(comments) {
+    waiting = comments;
+    onWaiting(comments || []);
+  }
 
   // A session is picked, gets its first prompt or ends while a panel has it.
   function tellName() {
@@ -117,7 +123,7 @@ function createPanelServer({
 
   function handBack(reason) {
     const [comments, front, missed] = [waiting, inFront, toFront];
-    waiting = null;
+    setWaiting(null);
     inFront = null;
     toFront = null;
     onReturn(reason, comments, front);
@@ -156,7 +162,8 @@ function createPanelServer({
       Promise.resolve(onComment(message.text, { toPrompt: message.toPrompt === true }))
         .then(({ ok, error }) => send(socket, { type: 'commented', ok, error }));
     }
-    else if (message.type === 'waiting') { if (mine && Array.isArray(message.comments)) waiting = message.comments; }
+    else if (message.type === 'waiting') { if (mine && Array.isArray(message.comments)) setWaiting(message.comments); }
+    else if (message.type === 'elsewhere') { if (mine) onElsewhere(message.act); }
     else if (message.type === 'front') { if (mine && message.state) inFront = message.state; }
     else if (message.type === 'act') { if (mine && Array.isArray(message.args)) onFront(message.name, message.args); }
     else if (message.type === 'used') { if (mine) onUse(); }
@@ -245,17 +252,29 @@ function createPanelServer({
     // To the panel that shows the terminal: what is under its pointer, or what
     // the window has to say.
     say(message) { if (owner && !owner.parked) send(owner.socket, message); },
+    // What waits in the window's document or review, which a Send there takes too.
+    tellElsewhere(what) {
+      elsewhere = what;
+      if (owner && !owner.held && !owner.parked) send(owner.socket, { type: 'elsewhere', ...elsewhere });
+    },
+    // The panel's comments were sent from the window, or taken back there.
+    dropComments() {
+      if (!owner) return;
+      setWaiting([]);
+      if (!owner.parked) send(owner.socket, { type: 'drop' });
+    },
     // The panel with the terminal goes to another window's.
     go(id) { if (owner) send(owner.socket, { type: 'go', id: String(id) }); },
     copy({ id, cols, rows, data, after, links = [], comments, front = null, picker = null }) {
       if (!owner || owner.id !== id || !owner.held) return; // taken again, or given back, meanwhile
       const later = owner.held.slice(after);
       owner.held = null;
-      if (!waiting) waiting = comments || [];
+      if (!waiting) setWaiting(comments || []);
       send(owner.socket, { type: 'copy', cols, rows });
       for (const part of parts(data)) send(owner.socket, { type: 'output', data: part });
       for (let i = 0; i < links.length; i += LINKS_AT_ONCE) send(owner.socket, { type: 'links', links: links.slice(i, i + LINKS_AT_ONCE) });
       for (const comment of waiting) send(owner.socket, { type: 'waiting', comment }); // one at a time, for Chrome's limit
+      send(owner.socket, { type: 'elsewhere', ...elsewhere });
       send(owner.socket, { type: 'copied' });
       if (toFront) {
         if (!inFront) inFront = front;

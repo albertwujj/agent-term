@@ -469,8 +469,6 @@ function ensureStyles() {
     .md-full-view-bar button.vb-btn:hover { background: #565e6a; }
     .md-full-view-bar button.md-full-view-count { border-color: transparent; background: none; }
     .md-full-view-bar button.md-full-view-count:hover { background: #454b55; }
-    .md-full-view-bar button.md-full-view-send { border-color: #2c974b; background: #1f883d; }
-    .md-full-view-bar button.md-full-view-send:hover { background: #2c974b; }
     /* The floating composer's grip, as on the terminal's bubble. */
     .${FOCUS_CLASS} .md-card-grip {
       display: flex; align-items: center; justify-content: center;

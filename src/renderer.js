@@ -66,7 +66,7 @@ const {
 const { isReviewPackagePath } = require('./review-package-path');
 const { isConversationDocPath } = require('./conversation-doc-path');
 const { gitDiffSidePath } = require('./git-diff-header');
-const { userIsTyping, setTypingProbe, setUserAway } = require('./viewer-band');
+const { SHOWN_MS: VIEWER_SHOWN_MS, userIsTyping, setTypingProbe, setUserAway } = require('./viewer-band');
 const { createTerminalDock } = require('./terminal-dock');
 const { createRefLineLight } = require('./ref-line-light');
 const { createRefLineWatch } = require('./ref-line-watch');
@@ -221,26 +221,8 @@ function getWebViewer() {
         passages: () => terminalPassages(),
         pageInput: () => pageInputInView(),
       },
-      terminalComments: {
-        state: () => terminalStateForView(),
-        next: (options) => nextOnTerminal(options),
-        send: (options) => comments.submit(options),
-        discard: () => comments.discard({ focus: false }),
-        resume: () => cancelTerminalFreeze('view-bar'),
-        // The comments waiting on the terminal beside the review, for a Send
-        // from its bar that takes them along in the review's message (as
-        // submitMarkdownThreadsWithTerminal does for a document): their
-        // words, and what to do once the message has gone.
-        take: () => {
-          const waiting = countingView() ? comments.pending() : [];
-          if (!waiting.length) return null;
-          return {
-            lead: comments.messageOf(waiting),
-            count: waiting.length,
-            done: () => comments.finish(waiting),
-          };
-        },
-      },
+      terminalComments: terminalForViews,
+      waitingChanged: tellWaitingInView,
       closeSearch: () => { if (searchState.isOpen) closeSearchBar({ restoreFocus: false }); },
       openDoc: (request) => openReviewDoc(request),
       // Closing the viewer (GC) → tell main to stop the review auto-refresh.
@@ -1311,6 +1293,8 @@ const panelHold = createPanelHold({
     terminalDock.cover();
     panelCover.look();
     if (taken) dropSetupNotice('panel');
+    comments.syncBar(); // the panel's bar has what waits in a view rolled up
+    window.pty.panelTellElsewhere(waitingInView());
     // Under a view that covers it the terminal is back out of sight, and the
     // keyboard stays with the view.
     if (seen && !quiet) { try { terminal.focus(); } catch {} }
@@ -1583,15 +1567,17 @@ function syncTerminalPauseNotice() {
   } else pausedInRow.el.remove();
 }
 // What a view's bar says of the terminal: whether its output is held, whether
-// more has come since, and how many comments on it wait to be sent. The view
-// reads it when it draws its bar
+// more has come since, and how many comments wait with it to be sent, those on
+// web pages among them. The view reads it when it draws its bar
 // (markdown-viewer.js, terminalComments) and is told when it changes.
 function terminalStateForView() {
   const counts = !!countingView();
+  const away = panelHold.isTaken() ? inPanel : null;
   return {
     paused: counts && terminalOutputFrozen,
     waiting: counts && terminalOutputFrozen && frozenTerminalChars > 0,
-    comments: counts ? comments.pendingCount() : 0,
+    comments: counts ? (away ? away.length : comments.pendingCount()) : 0,
+    pages: counts && away ? away.filter((one) => one.page).length : 0,
   };
 }
 let publishedTerminalState = '';
@@ -1969,18 +1955,19 @@ const comments = createTerminalComments({
     terminalDock.repaint(); // a mark may have come or gone in the rows the dock draws
   },
   marksChanged: () => terminalDock.repaint(),
-  send: (text, options) => window.pty.submitInlineComment(text, options),
-  sendWithOthers: sendWithView,
-  othersWaiting: () => {
-    const view = countingView();
-    return view && view.waitingCount ? view.waitingCount() : 0;
+  others: () => (panelHold.isTaken() ? NOTHING : waitingInView()),
+  showOthers: () => openView().nextWaiting(),
+  discardOthers: () => openView().discardWaiting({ alone: true }),
+  async send(text, { toPrompt, alone }) {
+    if (!alone && (await sendView({ toPrompt })) !== 'nothing') return { dealt: true };
+    return window.pty.submitInlineComment(text, { toPrompt });
   },
   toast: showToast,
 });
 
 // The document or review on screen, as pages or with the terminal in its view, or
-// null. Its bar counts the comments waiting on the terminal with its own, and a
-// Send from either takes both; with none, they are in the terminal's own row.
+// null. Its bar counts the comments waiting on the terminal with its own; with
+// none, the terminal's own row counts them, with what waits in a view rolled up.
 function countingView() {
   for (const view of [markdownViewer, webViewer]) {
     if (view && view.countsWaiting && view.countsWaiting()) return view;
@@ -1988,29 +1975,109 @@ function countingView() {
   return null;
 }
 
+// ---- one Send for all that waits ----
+//
+// It can wait in three places: on the terminal, in the one document or review
+// that is open, shown or rolled up, and in a Chrome panel that has the terminal.
+// Every bar counts all of it, and a Send from any of them takes it in one
+// message, which that view sends, if anything waits there: it asks for the rest
+// (takeForView), and main puts that before the view's pointer.
+const NOTHING = { count: 0, can: 0, name: '' };
+let inPanel = []; // the comments a panel has, as it tells them (server.js)
+let panelSend = null; // { text }: the Send that is on its way was made in the panel
+
+const openView = () => [markdownViewer, webViewer].find((view) => view && view.waitingHere && view.isOpen()) || null;
+function waitingInView() {
+  const view = openView();
+  return view ? view.waitingHere() : NOTHING;
+}
+let toldInView = '';
+function tellWaitingInView() {
+  const waiting = waitingInView();
+  const now = JSON.stringify(waiting);
+  if (now === toldInView) return;
+  toldInView = now;
+  comments.syncBar();
+  window.pty.panelTellElsewhere(waiting);
+}
+document.addEventListener('input', () => setTimeout(tellWaitingInView, 0), true); // in its composer, which is in no count of its bar
+
+// 'sent', 'failed' or 'nothing', for it to send. It says itself how it went,
+// where it is on screen to say it.
+async function sendView({ toPrompt }) {
+  const view = openView();
+  const { count, name } = waitingInView();
+  if (!count) return 'nothing';
+  const outOfSight = view === webViewer && !countingView();
+  const went = await view.sendWaiting({ toPrompt });
+  if (outOfSight && went === 'sent') showToast(`Sent what waited in ${name}`);
+  if (outOfSight && went === 'failed') view.show();
+  return went;
+}
+
+// What goes with the view's own, or null: the message, how many comments are in
+// it and what the view says of them. inPanel, ofPanel: main.js, pasteAgentPing.
+function takeForView() {
+  if (panelSend || panelHold.isTaken()) {
+    const count = inPanel.length;
+    if (!count && !panelSend) return null;
+    return {
+      lead: panelSend ? panelSend.text : comments.messageOfTold(inPanel),
+      said: count ? `${count} in Chrome` : '',
+      inPanel: !!panelSend,
+      ofPanel: !panelSend,
+      done() {}, // the panel is told by main, or knows
+    };
+  }
+  const waiting = comments.pending();
+  if (!waiting.length) return null;
+  return { lead: comments.messageOf(waiting), said: `${waiting.length} on the terminal`, done: () => comments.finish(waiting) };
+}
+
+const terminalForViews = {
+  state: terminalStateForView,
+  next: nextOnTerminal,
+  take: takeForView,
+  // With nothing of the view's to send.
+  async send({ toPrompt }) {
+    if (!panelHold.isTaken()) { comments.submit({ toPrompt, alone: true }); return; }
+    const { lead, said } = takeForView() || {};
+    if (!lead) return;
+    const { success, error } = await window.pty.submitInlineComment(lead, { toPrompt, ofPanel: true });
+    if (!success) showToast(error || 'Could not send comments');
+    else if (!toPrompt) showToast(`Sent ${said}`);
+  },
+  discard() { if (panelHold.isTaken()) window.pty.panelDropComments(); else comments.discard({ focus: false }); },
+  resume: () => cancelTerminalFreeze('view-bar'),
+  asking() { if (panelSend) window.pty.panelShowWindow(); },
+};
+
+window.pty.onPanelWaiting((list) => { inPanel = list; publishTerminalState(); });
+window.pty.onPanelElsewhere((act) => {
+  const view = openView();
+  if (!view) return;
+  if (act === 'show') view.nextWaiting();
+  else if (act === 'discard') view.discardWaiting({ alone: true });
+});
+window.pty.onPanelComment(async ({ n, text, toPrompt }) => {
+  let result = { success: false, error: 'Could not send comments' };
+  panelSend = { text };
+  try {
+    const went = await sendView({ toPrompt });
+    result = went === 'nothing' ? await window.pty.submitInlineComment(text, { toPrompt, inPanel: true })
+      : { success: went === 'sent', error: 'Not sent: see AgentTerm' };
+  } finally {
+    panelSend = null;
+    window.pty.panelCommented(n, result);
+  }
+});
+
 // The count's press in a view's bar, come to the terminal's. uncovering: the pages
 // were over all of it, and are going up to the split.
 function nextOnTerminal({ uncovering = false } = {}) {
-  if (uncovering) setTimeout(() => comments.next(), VIEWER_BAND_TRANSITION_MS);
+  if (panelHold.isTaken()) window.pty.panelToTab();
+  else if (uncovering) setTimeout(() => comments.next(), VIEWER_SHOWN_MS);
   else comments.next();
-}
-
-// With a document on screen a Send is a Send all for both: what waits in the
-// document goes with it, in the one message (submitMarkdownThreadsWithTerminal).
-// With a review the same: the page sends what waits in it with the terminal's
-// comments before its pointer (web-viewer.js, sendWaiting), unless it has
-// nothing to send.
-async function sendWithView({ toPrompt }) {
-  const view = countingView();
-  if (!view) return false;
-  if (view === markdownViewer && markdownViewer.hasWaiting && markdownViewer.hasWaiting()) {
-    await markdownViewer.sendWaiting({ toPrompt });
-    return true;
-  }
-  if (view === webViewer) {
-    return (await webViewer.sendWaiting({ toPrompt })) !== 'nothing';
-  }
-  return false;
 }
 
 // A thread's reference being shown from its document (revealThreadRefInTerminal).
@@ -2109,17 +2176,15 @@ function terminalRowBox(bufferRow) {
   return { left: rect.left, top, cellWidth: rect.width / Math.max(1, terminal.cols), cellHeight };
 }
 
-// A Send from a view's document takes the comments waiting on the terminal
-// beside it along, in the one message: every Send is a Send all, and the
-// view's bar counts both kinds as what a Send takes (markdown-viewer.js).
-// Main puts the terminal's part before the document's pointer (`lead`).
+// A document's Send, with the comments on the terminal before its pointer.
 async function submitMarkdownThreadsWithTerminal(payload) {
-  const waiting = countingView() ? comments.pending() : [];
-  if (!waiting.length) return window.pty.mdAddThreads(payload);
-  const result = await window.pty.mdAddThreads({ ...payload, lead: comments.messageOf(waiting) });
+  const taken = takeForView();
+  if (!taken) return window.pty.mdAddThreads(payload);
+  const { lead, said, done, ...where } = taken;
+  const result = await window.pty.mdAddThreads({ ...payload, lead, ...where });
   if (result && result.success) {
-    comments.finish(waiting);
-    result.terminalComments = waiting.length;
+    done();
+    result.sentWith = said;
   }
   return result;
 }
@@ -3658,13 +3723,8 @@ function getMarkdownViewer() {
       submitMarkdownThreads: (payload) => submitMarkdownThreadsWithTerminal(payload),
       // The terminal beside a view's document, for the view's bar: what it
       // says of it, and what its count, its Send and its Resume do there.
-      terminalComments: {
-        state: () => terminalStateForView(),
-        next: (options) => nextOnTerminal(options),
-        send: (options) => comments.submit(options),
-        discard: () => comments.discard({ focus: false }),
-        resume: () => cancelTerminalFreeze('view-bar'),
-      },
+      terminalComments: terminalForViews,
+      waitingChanged: tellWaitingInView,
       // A thread the agent took to the terminal: the way to its passage,
       // and whether the passage is there yet.
       terminalRefs: {
@@ -6021,12 +6081,12 @@ terminal.onResize(markRowsAnew);
 // Ride the band's height transition frame by frame instead of sampling once at
 // the class change: the edge is still animating then, so a single read would
 // strand the pill over the opening band and flash it back over the closing one.
-const VIEWER_BAND_TRANSITION_MS = 320; // the band's height transition, plus a beat
 let viewerBandFollowFrame = null;
 let viewerBandFollowUntil = 0;
 document.addEventListener('viewer-band-geometry', () => {
   comments.syncBar(); // in the bar of what is on screen now
-  viewerBandFollowUntil = Date.now() + VIEWER_BAND_TRANSITION_MS;
+  tellWaitingInView();
+  viewerBandFollowUntil = Date.now() + VIEWER_SHOWN_MS;
   if (viewerBandFollowFrame) return;
   const step = () => {
     // Direct, not the debounced schedule: the debounce exists to keep the pill

@@ -341,7 +341,7 @@ async function run() {
     // Here the document's row has no box to go to, so the terminal's is next.
     count().click();
     check('the count\'s press opens the comment waiting on the terminal', terminalCalls.join() === 'resume,next', terminalCalls);
-    check('the viewer says something of the document\'s would go with a Send', viewer.hasWaiting() === true);
+    check('the viewer says something of the document\'s would go with a Send', viewer.waitingHere().count === 1, viewer.waitingHere());
     terminalSays = { paused: false, waiting: false, comments: 0, reachable: 0 };
     viewer.terminalChanged();
     check('with the terminal\'s sent or let go, the bar is the document\'s alone', waiting() === '1 comment' && paused() === '', [waiting(), paused()]);
@@ -633,17 +633,16 @@ async function run() {
     check('a comment is queued and not sent', queued().join('|').includes('not sent yet'), queued());
     await pressBar();
     check('a press on the column\'s bar rolls the document up: it is not closed', !inColumn() && rolledUp());
-    check('and the handle says something waits to be sent', band.classList.contains('vb-unsent')
-      && document.querySelector('.vb-bar').getAttribute('aria-description').includes('Unsent changes'), band.className);
+    check('and it says what waits in it, for the bar of the terminal', JSON.stringify(viewer.waitingHere()) === JSON.stringify({ count: 1, can: 1, name: 'column.md' }), viewer.waitingHere());
     viewer.toggle();
     await sleep(20);
-    check('shown again, the column has the comment as it was left, and the handle is quiet', inColumn() && !band.classList.contains('vb-unsent')
+    check('shown again, the column has the comment as it was left', inColumn()
       && queued().join('|').includes('not sent yet'), [band.className, queued()]);
     // The document is closed from outside the column (the band's own close).
     viewer.close();
     await sleep(20);
-    check('closed, the viewer is gone and nothing waits on its handle', !inColumn() && !band.classList.contains('open') && !band.classList.contains('hidden')
-      && !band.classList.contains('vb-unsent'), band.className);
+    check('closed, the viewer is gone and nothing waits in it', !inColumn() && !band.classList.contains('open') && !band.classList.contains('hidden')
+      && viewer.waitingHere().count === 0, [band.className, viewer.waitingHere()]);
     check('and the band\'s buttons are in its bar again', !!document.querySelector('.vb-bar .md-copy-body') && !!document.querySelector('.vb-bar .md-expand-table'));
     disk = source({ lead: ['A paragraph the agent wrote above.'] }); // the file as it was before the last section
     mtime += 1;

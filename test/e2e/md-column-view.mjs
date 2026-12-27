@@ -416,9 +416,8 @@ try {
   // --- Esc backs out of what is armed, then leaves for the terminal; the band shown again is the column, where it was ---
   const terminalOnly = () => page.evaluate(() => ({
     rolledUp: document.querySelector('.vb-shell.vb-md').classList.contains('hidden'),
-    // What the rolled-up handle is doing: flashing for unsent work, or at rest.
-    handle: getComputedStyle(document.querySelector('.vb-shell.vb-md .vb-bar')).animationName,
-    unsent: document.querySelector('.vb-shell.vb-md').classList.contains('vb-unsent'),
+    // What the terminal's row says waits, the rolled-up document's in it.
+    waits: [...document.querySelectorAll('.at-terminal-row-controls .at-waiting-count')].filter((el) => el.getClientRects().length).map((el) => el.textContent).join(),
     keyboard: document.getElementById('terminal').contains(document.activeElement),
     home: document.getElementById('terminal').parentNode === document.body,
   }));
@@ -496,7 +495,7 @@ try {
   await shot('terminal-after-column');
   assert.ok(!v.column && !v.fullscreen && alone.rolledUp && alone.home, `Esc leaves the column for the terminal: the band is rolled up (${JSON.stringify([v, alone])})`);
   assert.ok(alone.keyboard, 'and the keyboard is the terminal\'s');
-  assert.ok(!alone.unsent && !alone.handle.includes('vb-unsent-bar'), `with everything sent, the handle does not say something waits (${JSON.stringify(alone)})`);
+  assert.equal(alone.waits, '', 'with everything sent, nothing says something waits');
   assert.equal((await underBar()).drawn, barOverPages, 'and the bar is as it was, over the terminal too');
   await toggleChord();
   await entered();
@@ -705,7 +704,7 @@ try {
     assert.ok(!v.column && !v.table && v.secondaryShown, `the screen taken from the table leaves both views for the pages (${JSON.stringify(v)})`);
   }
 
-  // --- left with something not sent, the document is rolled up and its handle says so ---
+  // --- left with something not sent, the document is rolled up and the terminal's row says so ---
   v = await view();
   if (!v.column) {
     await page.locator('.md-three-columns').click();
@@ -720,14 +719,14 @@ try {
   alone = await terminalOnly();
   await shot('terminal-with-unsent');
   assert.ok(alone.rolledUp && alone.home && alone.keyboard, `a press on the column's bar rolls the document up: it is not closed (${JSON.stringify(alone)})`);
-  assert.ok(alone.unsent && alone.handle.includes('vb-unsent-bar'), `and its handle flashes slowly while something waits to be sent (${JSON.stringify(alone)})`);
+  assert.match(alone.waits, /^1 in \S+\.md$/, 'and the terminal\'s row says what waits in it');
   await toggleChord();
   await entered();
   await settle();
   v = await view();
   assert.ok(v.column && v.count === '1 comment', `shown again, the column has the comment as it was left (${JSON.stringify(v)})`);
   alone = await terminalOnly();
-  assert.ok(!alone.unsent && !alone.handle.includes('vb-unsent-bar'), `and the flash is over (${JSON.stringify(alone)})`);
+  assert.equal(alone.waits, '', 'and only its own bar counts it');
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('ALL PASS');

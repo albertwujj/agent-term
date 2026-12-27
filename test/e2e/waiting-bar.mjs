@@ -228,9 +228,9 @@ const TESTS = {
     await offers('pages', '2 comments · 1 on the terminal'); // in the split now
     await shot('split');
     // The document rolled up: the terminal's are in a row over its first ones, whole
-    // ones, and the title over it is as it was.
+    // ones, with the document's counted too, and the title over it is as it was.
     await send('viewer-shortcut', 'toggle');
-    await offers('terminal', '1 comment');
+    await offers('terminal', '1 comment · 2 in notes.md');
     const layout = () => page.evaluate(() => {
       const at = (selector) => document.querySelector(selector).getBoundingClientRect();
       const row = at('.at-terminal-row'); const text = at('.xterm-screen'); const rolled = at('.vb-shell.hidden'); const buttons = at('.at-terminal-row-controls');
@@ -251,7 +251,7 @@ const TESTS = {
     await shot('terminal');
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 600));
     await sleep(500);
-    await offers('terminal', '1 comment');
+    await offers('terminal', '1 comment · 2 in notes.md');
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1600, 900));
     await sleep(500);
     // Its ✕ is beside the buttons, and a press left of them brings the document back.
@@ -364,7 +364,7 @@ Two requests over the limit are let through before any is refused.
     await until('the review did not draw', () => inReview('!!document.querySelector(\'[data-rv-tid="had"]\')'), 30_000);
     await until('the review is not beside the terminal', () => page.evaluate(() => !!document.querySelector('.web-column-view')), 30_000);
     await sleep(900);
-    await offers('view', '1 decision to confirm · 1 comment', true);
+    await offers('view', '1 comment', true); // and no decision that is still to be confirmed
     console.log('PASS what the agent had in an earlier session can be sent again, not taken back');
 
     await comment(2, 'Why thirty?');
@@ -374,18 +374,18 @@ Two requests over the limit are let through before any is refused.
       const box = document.querySelector('.web-column-view webview').getBoundingClientRect();
       return { x: box.left + 40, y: box.bottom - 60 };
     }));
-    await offers('view', '1 decision to confirm · 1 comment · 1 reply · 1 on the terminal');
+    await offers('view', '1 comment · 1 reply · 1 on the terminal');
     await until('a card\'s Send does not count the terminal\'s', async () => (await acts('had')).includes('Send all (3)'));
     await shot('view');
-    // A small window: how many, in place of what they are, and nothing cut.
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 720));
-    await offers('view', '4 waiting');
+    // A small window: nothing cut.
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 600));
+    await offers('view', '1 comment · 1 reply · 1 on the terminal');
     await press('view', 'Discard');
-    await until('Discard all 3? does not fit', async () => (await buttons('view')).join() === '4 waiting,Send,To prompt,Discard all 3?');
+    await until('Discard all 3? does not fit', async () => (await buttons('view')).join() === '1 comment · 1 reply · 1 on the terminal,Send,To prompt,Discard all 3?');
     await shot('small');
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1600, 900));
     await showPages(app, page);
-    await offers('pages', '1 decision to confirm · 1 comment · 1 reply · 1 on the terminal');
+    await offers('pages', '1 comment · 1 reply · 1 on the terminal');
     await shot('pages');
     console.log('PASS a review\'s two bars say the same, with all three buttons');
 
@@ -394,15 +394,15 @@ Two requests over the limit are let through before any is refused.
     assert.deepEqual(kept().sort(), ['Is two enough?', 'Why thirty?'], 'the rest of its thread stays');
     await comment(4, 'And this?');
     await followUp('Or four?');
-    await offers('pages', '1 decision to confirm · 2 comments · 1 reply · 1 on the terminal');
+    await offers('pages', '2 comments · 1 reply · 1 on the terminal');
     await discardAll('pages', 4);
-    await offers('pages', '1 decision to confirm · 1 comment', true);
+    await offers('pages', '1 comment', true);
     assert.deepEqual(kept(), ['Is two enough?'], 'what the agent has stays');
     console.log('PASS Discard takes back everything not sent, and nothing the agent has');
 
     // What waits is handed to the prompt from the pages' bar.
     await comment(2, 'Why thirty?');
-    await offers('pages', '1 decision to confirm · 2 comments');
+    await offers('pages', '2 comments');
     await app.evaluate(({ ipcMain }) => {
       const real = ipcMain._invokeHandlers.get('rv-send-to-agent');
       globalThis.__sends = [];

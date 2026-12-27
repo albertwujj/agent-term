@@ -342,9 +342,12 @@ try {
 
   // --- the bar counts what waits, steps through it, and sends it ---
   {
-    s = await waitFor(async () => { const x = await state(); return x.count === '1 decision to confirm · 1 comment' && x; },
+    s = await waitFor(async () => { const x = await state(); return x.count === '1 comment' && x; },
       'the bar does not count what waits in the page');
     assert.ok(s.send, 'with a Send for what is unsent');
+    // The decision confirmed is a tick that goes with the next Send.
+    await inReview('document.querySelector(".rv-decision-unconfirmed > .rv-decision-mark").click(); 1');
+    s = await waitFor(async () => { const x = await state(); return x.count === '1 decision confirmed · 1 comment' && x; }, 'the bar did not follow the confirm');
     // The count's press: each in the page's order, round and round. A read of the
     // store meanwhile draws the last one's pulse again, so the next is one that is not that.
     const stepped = async (last) => {
@@ -366,11 +369,10 @@ try {
       assert.ok(at.seen, `what it goes to is in sight (${at.what})`);
       order.push(at.what);
     }
-    assert.deepEqual(order, ['on-new', 'Decision: a burst of two', 'on-new', 'Decision: a burst of two'], 'the count steps through what waits, in the page\'s order');
+    const confirmed = await inReview(`document.querySelector('.rv-thread[data-rv-tid="${order[1]}"]').closest('section, .rv-decision, body').textContent.includes('Decision: a burst of two')`);
+    assert.ok(confirmed && order[1] !== 'on-new', `the second is the decision confirmed (${order})`);
+    assert.deepEqual(order, ['on-new', order[1], 'on-new', order[1]], 'the count steps through what waits, in the page\'s order');
     await shot('03b-count');
-    // The decision confirmed is a tick that goes with the next Send.
-    await inReview('document.querySelector(".rv-decision-unconfirmed > .rv-decision-mark").click(); 1');
-    s = await waitFor(async () => { const x = await state(); return x.count === '1 decision confirmed · 1 comment' && x; }, 'the bar did not follow the confirm');
     // A comment on the terminal's scrollback, beside the page.
     // (The Esc pressed in the shell above is still its line editor's prefix
     // for the next key: Ctrl+C first, for a clean line.)

@@ -424,6 +424,7 @@ function dropped() {
   if (search.state.isOpen) search.close({ restoreFocus: false });
   saidRow.hide();
   surface.drop();
+  setInWindow({});
   pageComments.off();
   front.clear();
 }
@@ -474,6 +475,11 @@ function waitingChanged(say) {
   post({ type: 'waiting', comments });
 }
 let arriving = []; // the window's, on their way here with the terminal
+let inWindow = { count: 0, can: 0, name: '' }; // what waits in the window's document or review
+function setInWindow({ count = 0, can = 0, name = '' }) {
+  inWindow = { count, can, name };
+  surface.comments.syncBar();
+}
 
 let commented = null; // called with the answer to the comment sent
 function sendComment(text, { toPrompt }) {
@@ -621,6 +627,8 @@ function heard(message) {
     send({ type: 'leave', id });
   }
   else if (message.type === 'waiting') arriving.push(message.comment);
+  else if (message.type === 'elsewhere') setInWindow(message);
+  else if (message.type === 'drop') surface.comments.discard({ focus: false });
   else if (message.type === 'commented') { if (commented) commented(message); }
   else if (message.type === 'pressable') { if (message.n === asks && answered) answered(message.cells); }
   else if (message.type === 'said') said(message);
@@ -806,6 +814,8 @@ const surface = createSurface({
   pressOff,
   more: search.marks,
   send: sendComment,
+  others: () => inWindow,
+  elsewhere: (act) => post({ type: 'elsewhere', act }),
 });
 const pageComments = createPageComments({
   comments: surface.comments,

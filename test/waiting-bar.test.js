@@ -9,7 +9,7 @@ global.document = dom.window.document;
 let width = 1600;
 Object.defineProperty(dom.window, 'innerWidth', { get: () => width });
 
-const { createWaiting, waitingWords, unsentCount } = require('../src/waiting-bar');
+const { countsOnTerminal, createWaiting, waitingWords, unsentCount } = require('../src/waiting-bar');
 const { placeOver } = require('../src/terminal-row');
 
 let passed = 0;
@@ -68,21 +68,28 @@ async function run() {
   check('but not with words that were not counted', discard.textContent === 'Discard all 2?' && calls.length === 1, discard.textContent);
   open = 0;
 
-  bar.set({ confirm: 2 });
-  check('a decision to confirm is counted, with nothing to send or discard', shown().join() === '2 decisions to confirm', shown());
+  const there = { count: 2, can: 2, name: 'notes.md' };
+  bar.set({ comments: 1 }, { elsewhere: there });
+  check('what waits in a document out of sight is counted with its name', shown().join() === '1 comment · 2 in notes.md,Send,To prompt,Discard', shown());
+  bar.set({}, { elsewhere: there });
+  check('and by itself', shown().join() === '2 in notes.md,Send,To prompt,Discard', shown());
+  bar.set({}, { elsewhere: { count: 2, can: 0, name: 'the review' } });
+  check('though nothing of it can be taken back', shown()[0] === '2 in the review' && discard.disabled, shown());
+  bar.set({}, { elsewhere: { count: 0, can: 0, name: '' } });
+  check('nothing anywhere is no bar', bar.el.hidden, shown());
   bar.set({ comments: 1 }, { can: 0 });
   check('what the agent has already can be sent again, not discarded', shown().join() === '1 comment,Send,To prompt,Discard' && discard.disabled && /agent has/.test(discard.title), discard.title);
   bar.set({ comments: 1 }, { next: '' });
   check('a count that leads nowhere is no button', count.disabled && !discard.disabled);
 
-  const all = { confirm: 1, confirmed: 1, comments: 12, edits: 3, replies: 2, terminal: 4 };
+  const all = { confirmed: 1, comments: 12, edits: 3, replies: 2, ...countsOnTerminal({ comments: 5, pages: 1 }) };
   bar.set(all);
   const words = waitingWords(all).join(' · ');
   check('in a narrow bar the kinds give way to how many', count.textContent === '23 waiting' && count.title.startsWith(words), [count.textContent, count.title]);
   width = 2560;
   dom.window.dispatchEvent(new dom.window.Event('resize'));
   check('and are back in a wide one', count.textContent === words && !count.title.includes(words), count.textContent);
-  check('a Send takes all but the decision to confirm', unsentCount(all) === 22, unsentCount(all));
+  check('a comment on a web page is said apart from the terminal\'s', words.endsWith('4 on the terminal · 1 on a web page') && unsentCount(all) === 23, words);
 
   // The terminal's own, over whole rows (src/terminal-row.js), under a title bar
   // of 42 and a gap of 6.

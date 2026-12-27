@@ -30,7 +30,8 @@ const para = (i) => `Paragraph ${i} of the plan, with enough words in it to wrap
 const table = ['| Service | Owner | Status |', '| --- | --- | --- |', ...Array.from({ length: 12 }, (_, r) => `| svc-${r + 1} | team-${r % 5} | ${r % 3 ? 'Ready' : 'Planned'} |`), ''];
 const source = ['# Reading plan', '', ...Array.from({ length: 30 }, (_, k) => [para(k + 1), '', ...(k === 5 ? table : [])]).flat(), 'The end.'].join('\n');
 
-const app = await launchElectron({ executablePath: ELECTRON_BIN, args: ['--no-sandbox', APP_DIR], timeout: 45_000 });
+// --disable-gpu: the terminal's rows as text (electron.mjs).
+const app = await launchElectron({ executablePath: ELECTRON_BIN, args: ['--no-sandbox', '--disable-gpu', APP_DIR], timeout: 45_000 });
 try {
   const page = await app.firstWindow();
   const errors = [];
@@ -39,7 +40,7 @@ try {
   await page.waitForTimeout(1200);
   if (await page.locator('.at-picker-overlay').count()) await page.keyboard.press('Escape');
   // Room for both sides: the scrollback on the left, the terminal on the right.
-  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.setViewportSize({ width: 1800, height: 900 }); // wide enough for a line of the output in a side, in Linux's fonts too
   await app.evaluate(({ ipcMain }, [doc, source]) => {
     globalThis.__store = { version: 1, turn: 0, threads: [] };
     globalThis.__threads = []; // what a Send of the document's sent: the payloads

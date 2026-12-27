@@ -45,8 +45,6 @@ function ensureStyles() {
     }
     .at-terminal-row-controls button:hover:not(:disabled), .at-terminal-row-controls .terminal-comment-footer button:hover:not(:disabled) { background: #363a41; }
     .at-terminal-row-controls .terminal-comment-footer button.terminal-comment-footer-count { background: none; border-color: transparent; color: #c9d1d9; }
-    .at-terminal-row-controls .terminal-comment-footer button.terminal-comment-footer-send { background: #1f883d; border-color: #2c974b; color: #f0f2f5; }
-    .at-terminal-row-controls .terminal-comment-footer button.terminal-comment-footer-send:hover:not(:disabled) { background: #2c974b; }
     .at-terminal-row-controls .at-paused-more { display: inline; } /* there is the room */
     body:has(.at-terminal-row:not([hidden])) .vb-shell.hidden { top: var(--at-terminal-row-top); --vb-collapsed-h: var(--at-terminal-row-height) !important; transition: none; } /* which it sets on itself */
     body:has(.vb-shell.hidden) .at-terminal-row-controls { padding-right: 40px; } /* its ✕ */

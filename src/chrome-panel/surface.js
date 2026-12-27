@@ -28,8 +28,10 @@ const IDLE_MS = 4000; // output is let go under a selection nothing is done with
 // pressOff(): that press was the first of a double one, or of a drag. more(mark):
 // marks of others in the rows drawn here, by mark(row, { start, end, cls }).
 // send(text, { toPrompt }) gives a promise of { success, error }.
+// The window sends it, with what waits in its document or review: others() is
+// how much, and elsewhere(act) has it shown there or taken back.
 // waitingChanged(say): what say() gives, the comments not sent, is other now.
-export function createSurface({ terminal, room, cellSize, isLive, darwin, openLink, ask, press, pressOff, more, hold, release, isHeld, send, waitingChanged, redraw }) {
+export function createSurface({ terminal, room, cellSize, isLive, darwin, openLink, ask, press, pressOff, more, hold, release, isHeld, send, others, elsewhere, waitingChanged, redraw }) {
   let idle = 0;
 
   const at = document.createElement('div'); // the link under the pointer
@@ -196,8 +198,9 @@ export function createSurface({ terminal, room, cellSize, isLive, darwin, openLi
     changed: () => { waitingChanged(comments.say); redraw(); },
     marksChanged: redraw,
     send,
-    sendWithOthers: async () => false,
-    othersWaiting: () => 0,
+    others,
+    showOthers: () => elsewhere('show'),
+    discardOthers: () => elsewhere('discard'),
     toast,
   });
 

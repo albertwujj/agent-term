@@ -1512,14 +1512,11 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   // In the page each is a circle on a heading or a card under its line, and
   // most of a long review is off screen: the host's bar keeps the count in
   // sight and steps through it, as a document's view does (markdown-viewer.js,
-  // syncWaiting). Two kinds, in the page's order: a decision not
-  // confirmed, and a thread holding words no Send has taken (what sendLabel
-  // counts), said by what it is. What the agent asks is in the terminal.
+  // syncWaiting): each thread holding words no Send has taken (what sendLabel
+  // counts), in the page's order, said by what it is. A decision not confirmed
+  // is none of them: the page says that. What the agent asks is in the terminal.
   function waitingItems() {
     const items = [];
-    document.querySelectorAll('.md-render :is(h1,h2,h3,h4,h5,h6).rv-decision-live.rv-decision-unconfirmed').forEach(function (h) {
-      items.push({ kind: 'confirm', key: 'decision ' + (h.id || normWS(h.textContent)), el: h });
-    });
     ((store && store.threads) || []).forEach(function (t) {
       if (!threadNeedsSend(t)) return;
       const sel = (window.CSS && CSS.escape) ? CSS.escape(String(t.id)) : t.id;
@@ -1557,7 +1554,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   function reportPending() {
     if (!commentsUrl) return;
     writingSaid = writingNow();
-    const counts = { confirm: 0, confirmed: 0, comments: 0, edits: 0, replies: 0, can: 0, writing: writingSaid };
+    const counts = { confirmed: 0, comments: 0, edits: 0, replies: 0, can: 0, writing: writingSaid };
     waitingItems().all.forEach(function (item) { counts[item.kind] += 1; if (item.can) counts.can += 1; });
     try { ipcRenderer.sendToHost('rv-pending', Object.assign({ review: commentsUrl }, counts)); } catch {}
   }
@@ -1620,11 +1617,10 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
   function sendFailed() { try { ipcRenderer.sendToHost('rv-send-failed', {}); } catch {} }
   function sendNothing() { try { ipcRenderer.sendToHost('rv-send-failed', { nothing: true }); } catch {} }
 
-  // Every Send asks the host first for the comments waiting on the terminal
-  // beside the page (the three columns), which go in the same message before
-  // the review's pointer, as a Send beside a document takes them
-  // (renderer.js, submitMarkdownThreadsWithTerminal). The host answers at
-  // once; with no answer in time the Send goes without them, and they wait.
+  // Every Send asks the host first for the comments on the terminal, which go in
+  // the same message before the review's pointer, as a document's Send takes
+  // them (renderer.js, takeForView). The host answers at once; with no answer
+  // in time the Send goes without them, and they wait.
   let leadAsked = 0;
   const leadWaits = new Map();
   function askLead() {
@@ -1639,7 +1635,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     const resolve = said && leadWaits.get(said.token);
     if (!resolve) return;
     leadWaits.delete(said.token);
-    resolve(said.lead ? { lead: String(said.lead), count: Number(said.count) || 0 } : null);
+    resolve(said);
   }
 
   // Writing — a comment, a reply, the commit message — tells the host, whose
@@ -2352,10 +2348,10 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
     const toPrompt = !!(opts && opts.toPrompt);
     const failed = sendFailed;
     askLead().then(function (taken) {
-      const lead = taken ? taken.lead : '';
+      const { lead = '', said: along = '', inPanel = false, ofPanel = false } = taken || {};
       const said = toPrompt ? 'In the prompt — finish and press Enter'
-        : (okMsg || 'Sent to agent') + (taken && taken.count ? ', with ' + taken.count + ' on the terminal' : '');
-      return ipcRenderer.invoke('rv-send-to-agent', { commentsUrl: commentsUrl, toPrompt: toPrompt, lead: lead }).then(function (res) {
+        : (okMsg || 'Sent to agent') + (along ? ', with ' + along : '');
+      return ipcRenderer.invoke('rv-send-to-agent', { commentsUrl: commentsUrl, toPrompt: toPrompt, lead: lead, inPanel: inPanel, ofPanel: ofPanel }).then(function (res) {
       const landed = pingFinished(res, toPrompt ? 'rv-to-prompt' : 'rv-sent', said, { lead: !!lead });
       if (!landed) { failed(); return; }
       // The boundary moved: re-derive the cards now, so the just-covered threads

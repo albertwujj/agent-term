@@ -84,16 +84,6 @@ function ensureStyles() {
     .terminal-comment-footer button.terminal-comment-footer-count:disabled {
       cursor: default;
     }
-    /* Send is the one that finishes the work, so it carries the accent while
-       Discard stays neutral — the destructive control should never be the
-       most inviting thing in the row. */
-    .terminal-comment-footer button.terminal-comment-footer-send {
-      border-color: rgba(138, 180, 248, 0.55);
-      color: #d7e3fc;
-    }
-    .terminal-comment-footer button.terminal-comment-footer-send:hover:not(:disabled) {
-      background: rgba(138, 180, 248, 0.16);
-    }
     .terminal-comment-footer button {
       border: 1px solid rgba(255, 255, 255, 0.14);
       border-radius: 5px;
@@ -216,10 +206,14 @@ function makeBubbleDraggable(bubble, handle) {
 //   engaged()        the reader is at it: a hold that would end by itself goes on
 //   changed()        what waits is something else now
 //   marksChanged()   a mark has come or gone
-//   send(text, { toPrompt })  a promise of { success, error }
-//   sendWithOthers({ toPrompt })  a promise of whether it is dealt with: what
-//                    waits in the view beside goes in the one message
-//   othersWaiting()  how many wait there
+//   others()         { count, can, name } of what waits in the open document or
+//                    review, which a Send from here takes along and a Discard
+//                    takes back: can is how many of them it can
+//   showOthers()     goes to the next of them
+//   discardOthers()
+//   send(text, { toPrompt, alone })  a promise of { success, error }, or of
+//                    { dealt: true } where what waits in the view went, with the
+//                    text, and said how it went. alone: without them
 //   toast(text)
 //   barIn            the element that gets the bar as a row, where it is not to
 //                    float over the page
@@ -491,6 +485,8 @@ function createTerminalComments(host) {
   // The buffer is read once, and only if it has to be.
   const reading = () => { let read = null; return () => (read = read || readBuffer(terminal.buffer.active)); };
 
+  const about = (one, read) => (one.page ? aboutPage(one) : aboutPlace(one, read));
+  const isTold = (one) => !!one && typeof one.comment === 'string' && !!one.comment.trim() && typeof one.selectedText === 'string';
   const told = ({ comment, selectedText, place, page }) => ({ comment, selectedText, ...(page ? { page } : { place }) });
   const byAge = (a, b) => a.createdAt - b.createdAt;
 
@@ -545,12 +541,18 @@ function createTerminalComments(host) {
   // And comes from one.
   function accept(list) {
     const read = reading();
-    for (const one of Array.isArray(list) ? list : []) {
-      if (!one || typeof one.comment !== 'string' || !one.comment.trim() || typeof one.selectedText !== 'string') continue;
-      const context = one.page ? aboutPage(one) : aboutPlace(one, read);
+    for (const one of (list || []).filter(isTold)) {
+      const context = about(one, read);
       queued.push(record(context, one.comment, marks.highlight(context.visualRange, { ruler: true })));
     }
     syncBar();
+  }
+
+  // The message of those another terminal has, with the text around each as it
+  // is here.
+  function messageOfTold(list) {
+    const read = reading();
+    return commentsMessage(list.filter(isTold).map((one) => record(about(one, read), one.comment, null)));
   }
 
   // This terminal's text is about to be written anew, or has been (`done`).
@@ -592,27 +594,47 @@ function createTerminalComments(host) {
     bar = createWaiting({
       el,
       classes: { count: 'terminal-comment-footer-count', send: 'terminal-comment-footer-send' },
-      onNext: () => next(),
+      onNext: step,
       onSend: (options) => submit(options),
-      onDiscard: () => discard(),
+      onDiscard: () => {
+        if (host.others().count) host.discardOthers();
+        discard();
+      },
     });
     for (const type of ['mousedown', 'click', 'dblclick']) el.addEventListener(type, (e) => e.stopPropagation());
     host.barIn.append(el);
     return bar;
   }
 
+  // The count's press: through the comments here, and then to what waits in the
+  // document or the review, round and round.
+  let stepsHere = null;
+  function step() {
+    if (!host.others().count) { stepsHere = null; next(); return; }
+    if (stepsHere === null) stepsHere = reachable();
+    if (stepsHere === 0) {
+      stepsHere = null;
+      if (!setAside()) close({ focus: false, restore: true });
+      host.showOthers();
+      return;
+    }
+    stepsHere -= 1;
+    next();
+  }
+
   // Comments on a web page wait with the terminal's in Chrome's panel: with both,
   // each kind is said, as in a view's bar.
   function countInBar() {
+    const others = host.others();
     const all = pendingCount();
     const onPage = queued.filter((one) => one.page).length + (writtenText() && writing.context.page ? 1 : 0);
     bar.set(onPage && onPage < all ? { comments: onPage, terminal: all - onPage } : { comments: all },
-      { next: reachable() ? 'Open the next unsent comment' : '' });
+      { elsewhere: others, next: reachable() || others.count ? 'Go to the next one waiting' : '' });
   }
 
   function syncBar() {
     host.changed();
-    if (!(queued.length > 0 || (writing && writing.queueMode)) || host.countedElsewhere()) {
+    if (!(queued.length > 0 || (writing && writing.queueMode) || host.others().count) || host.countedElsewhere()) {
       if (bar) bar.el.remove();
       bar = null;
       return;
@@ -624,22 +646,25 @@ function createTerminalComments(host) {
   // ---- sending ----
 
 
-  // refused(why): says so where it was sent from.
-  async function submit({ toPrompt = false, refused = host.toast } = {}) {
+  // Every Send: the comments here, the one being written among them, and what
+  // waits in the document or the review. alone: called by that view, which has
+  // nothing to send. refused(why): says so where it was sent from.
+  async function submit({ toPrompt = false, alone = false, refused = host.toast } = {}) {
     const comments = pending();
-    if (comments.length === 0) return;
-    // Called from the composer's Enter (which already disabled its own button) and
-    // not from a footer button anymore, so there's nothing here to toggle.
+    const others = alone ? 0 : host.others().count;
+    const all = comments.length + others;
+    if (!all) return;
     try {
-      const result = await host.send(commentsMessage(comments), { toPrompt });
+      const result = await host.send(comments.length ? commentsMessage(comments) : '', { toPrompt, alone });
+      if (result && result.dealt) return;
       if (!result || !result.success) {
-        refused((result && result.error) || 'Could not send comments');
+        refused((result && result.error) || (all === 1 ? 'Could not send comment' : 'Could not send comments'));
         return;
       }
       finish(comments);
-      host.toast(toPrompt
-        ? 'In the prompt — finish and press Enter'
-        : (comments.length === 1 ? 'Comment sent' : `${comments.length} comments sent`));
+      if (toPrompt) host.toast('In the prompt — finish and press Enter');
+      else if (others) host.toast(`${all} sent`);
+      else host.toast(all === 1 ? 'Comment sent' : `${all} comments sent`);
       focusTerminal();
     } catch (error) {
       refused(error && error.message ? error.message : 'Could not send comments');
@@ -718,10 +743,9 @@ function createTerminalComments(host) {
     bubble.className = 'terminal-comment-bubble';
 
     // Enter always sends; queueing happens by moving away from the composer. So the
-    // primary flushes everything — this comment plus anything already queued.
-    // Beside a view's document, or a review's page, that takes what waits
-    // there too.
-    const waiting = queued.length + host.othersWaiting();
+    // primary flushes everything: this comment, anything already queued, and what
+    // waits in the document or the review.
+    const waiting = queued.length + host.others().count;
     // Two exits: Escape backs out of the session (a revisited queued comment
     // survives as its mark); Discard destroys the comment — the typed draft,
     // and on a revisit the queued original too. Same grammar as the md bubble.
@@ -802,39 +826,12 @@ function createTerminalComments(host) {
     document.addEventListener('keydown', onKey, true);
 
     const send = async ({ toPrompt = false } = {}) => {
-      const about = writing ? writing.context : context; // moved since, perhaps
-      const text = composer.textarea.value.trim();
       if (composer.primaryButton.disabled) return;
-      // An empty box is no comment, but "Send all" still means the queued ones:
-      // flush them and let the empty draft close with the batch (the md
-      // viewer's rule). Empty with nothing queued has nothing to send.
-      if (!text && queued.length === 0) return;
-      composer.primaryButton.disabled = true; // also guards against a double Enter
-      const notSent = () => { if (writing) composer.primaryButton.disabled = false; }; // still open
-
-      if (await host.sendWithOthers({ toPrompt })) { notSent(); return; }
-
-      // If earlier comments were queued (by moving away from them), flush the
-      // whole batch with this one; otherwise send this one alone.
-      if (queued.length > 0) {
-        await submit({ toPrompt });
-        notSent();
-        return;
-      }
-      try {
-        const result = await host.send(commentsMessage([{ ...about, comment: text }]), { toPrompt });
-        if (!result || !result.success) {
-          host.toast((result && result.error) || 'Could not send comment');
-          notSent();
-          return;
-        }
-        close();
-        host.release('comment-sent');
-        host.toast(toPrompt ? 'In the prompt — finish and press Enter' : 'Comment sent');
-      } catch (error) {
-        host.toast(error && error.message ? error.message : 'Could not send comment');
-        notSent();
-      }
+      composer.primaryButton.disabled = true; // guards against a double Enter
+      // An empty box is no comment, but "Send all" still means the others: the
+      // empty draft closes with the batch (the md viewer's rule).
+      await submit({ toPrompt });
+      if (writing) composer.primaryButton.disabled = false; // still open: not sent
     };
 
     syncBar();
@@ -914,7 +911,7 @@ function createTerminalComments(host) {
     syncBar();
     const isHere = () => writing === own;
     return {
-      others: queued.length,
+      others: queued.length + host.others().count,
       typed(text) { if (isHere()) { said = text; syncBar(); } },
       leave() { if (isHere() && !setAside()) close({ focus: false }); },
       drop() { if (isHere()) close({ focus: false }); },
@@ -934,6 +931,7 @@ function createTerminalComments(host) {
     pending,
     writeElsewhere,
     messageOf: commentsMessage,
+    messageOfTold,
     say,
     give,
     accept,

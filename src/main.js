@@ -814,7 +814,8 @@ function setViewerAutoOpenArmed(armed) {
 // the terminal comes back, once the CLI has drawn the message. Before that, the
 // change of width has it clear the screen and print only its last rows, the
 // message among them, and the rows that pushed off are nowhere. inPanel: sent there.
-function pasteAgentPing(body, { toPrompt = false, words = '', inPanel = false } = {}) {
+// ofPanel: sent from this window, with the comments the panel has.
+function pasteAgentPing(body, { toPrompt = false, words = '', inPanel = false, ofPanel = false } = {}) {
   const landed = () => {
     if (inPanel || !keptInChrome()) return;
     onceDrawn(() => {
@@ -824,6 +825,7 @@ function pasteAgentPing(body, { toPrompt = false, words = '', inPanel = false } 
     });
   };
   if (!pasteCommentMessage(body, { toPrompt, landed })) return false;
+  if (ofPanel && chromePanel) chromePanel.dropComments(); // before the terminal comes back with them
   if (words && promptCapture) promptCapture.handleSend(words, { submit: !toPrompt });
   setViewerAutoOpenArmed(true);
   pendingResumeIntercept = false;
@@ -3563,9 +3565,16 @@ function startChromePanel() {
         if (imagePath) sendHint('panel-image', imagePath);
         return !!imagePath;
       },
-      onComment: async (text, options) => {
-        const { success, error } = await submitInlineComment(text, { ...options, inPanel: true });
-        return { ok: success, error };
+      // Sent by the window's page, which has what else goes along.
+      onComment: (text, { toPrompt }) => new Promise((resolve) => {
+        panelSends += 1;
+        panelSendsAsked.set(panelSends, resolve);
+        sendHint('panel-comment', { n: panelSends, text, toPrompt });
+      }),
+      onWaiting: (comments) => sendHint('panel-waiting', comments),
+      onElsewhere: (act) => {
+        if (act === 'show') comeFromChrome();
+        sendHint('panel-elsewhere', act);
       },
       onReturn: (reason, comments, front) => {
         log('[panel] back: ' + reason + (comments && comments.length ? ' with ' + comments.length + ' unsent comment(s)' : ''));
@@ -3586,6 +3595,15 @@ function startChromePanel() {
     panelOffer = null;
   }
 }
+let panelSends = 0;
+const panelSendsAsked = new Map(); // by number, what is called with how it went
+ipcMain.on('panel-commented', (_event, n, result) => {
+  const answer = panelSendsAsked.get(n);
+  panelSendsAsked.delete(n);
+  if (answer) answer({ ok: !!result && result.success === true, error: result && result.error });
+});
+ipcMain.on('panel-tell-elsewhere', (_event, what) => { if (chromePanel) chromePanel.tellElsewhere(what); });
+ipcMain.on('panel-drop-comments', () => { if (chromePanel) chromePanel.dropComments(); });
 // The user pressed something in the panel that is to be seen here.
 function comeFromChrome() {
   foreground.claim();
@@ -3945,17 +3963,17 @@ async function whyNotSent(text) {
   return idle || (idle === null && !detectedCli) ? 'No agent is running here to read it' : '';
 }
 
-async function submitInlineComment(body, { toPrompt = false, inPanel = false } = {}) {
+async function submitInlineComment(body, { toPrompt = false, inPanel = false, ofPanel = false } = {}) {
   const text = normalizeInlineCommentSubmission(body);
   if (!text) return { success: false, error: 'Empty comment' };
   const error = await whyNotSent(text);
   if (error) return { success: false, error };
 
-  const ok = pasteAgentPing(text, { toPrompt, inPanel, words: terminalCommentWords(text) });
+  const ok = pasteAgentPing(text, { toPrompt, inPanel, ofPanel, words: terminalCommentWords(text) });
   if (!ok) return { success: false, error: 'No active terminal process' };
   return { success: true };
 }
-ipcMain.handle('submit-inline-comment', (_event, body, { toPrompt } = {}) => submitInlineComment(body, { toPrompt }));
+ipcMain.handle('submit-inline-comment', (_event, body, options) => submitInlineComment(body, options));
 
 ipcMain.on('pty-resize', (event, { cols, rows }) => {
   if (ptyProcess) {
@@ -6838,10 +6856,9 @@ ipcMain.handle('rv-regenerate', async (event, { kind } = {}) => {
 ipcMain.handle('rv-clipboard-text', () => clipboard.readText());
 
 // lead: what goes to the agent in the same message, before the pointer: the
-// comments waiting on the terminal beside the review in its three columns,
-// which the view's Send takes along (web-viewer.js, sendFromBar), as a
-// document's does (pasteMdPointer).
-ipcMain.handle('rv-send-to-agent', async (event, { commentsUrl, toPrompt = false, lead = '' } = {}) => {
+// comments on the terminal, which every Send takes along, as a document's does
+// (pasteMdPointer). inPanel, ofPanel: pasteAgentPing.
+ipcMain.handle('rv-send-to-agent', async (event, { commentsUrl, toPrompt = false, lead = '', inPanel = false, ofPanel = false } = {}) => {
   const p = commentsPathFromUrl(commentsUrl);
   if (!validCommentsPath(p)) return { success: false, error: 'not a comments store' };
   const refused = await whyNotSent(lead);
@@ -6874,6 +6891,7 @@ ipcMain.handle('rv-send-to-agent', async (event, { commentsUrl, toPrompt = false
   // the user, exactly like the md preflight — nothing is written before a
   // Cancel.
   const runbook = await resolveReviewRunbook(agentPath);
+  if (!runbook && inPanel) comeFromChrome();
   if (!runbook && !(await askSendWithoutRunbook(event.sender,
     `${runbookMissingError(REVIEW_THREADS_RUNBOOK, 'store')}\n\nSend anyway? The agent `
       + 'handles your comments from the store, without the shared contract.'))) {
@@ -6883,7 +6901,7 @@ ipcMain.handle('rv-send-to-agent', async (event, { commentsUrl, toPrompt = false
   const pointer = [commentHeader(`review://${pkg}`, n || 1), addressLine].join('\n');
   const before = normalizeInlineCommentSubmission(lead);
   const ok = pasteAgentPing(before ? `${before}\n\n${pointer}` : pointer, {
-    toPrompt, words: words || terminalCommentWords(before),
+    toPrompt, inPanel, ofPanel, words: words || terminalCommentWords(before),
   });
   if (!ok) return { success: false, error: 'No active terminal process' };
   // Record the send IN the store, after the ping actually went out: tick the
@@ -7149,14 +7167,14 @@ function buildMdPointerText(doc, storePosix, runbook, batchKind) {
 }
 
 // lead: what goes to the agent in the same message, before the pointer: the
-// comments waiting on the terminal beside the document, which a Send from
-// its view takes along (renderer.js, submitMarkdownThreadsWithTerminal).
+// comments on the terminal, which every Send takes along (renderer.js,
+// submitMarkdownThreadsWithTerminal). inPanel, ofPanel: pasteAgentPing.
 // threads: the ones the send hands over, whose words the prompt capture takes.
-function pasteMdPointer(doc, storePosix, runbook, batchKind, { toPrompt = false, lead = '', threads = [] } = {}) {
+function pasteMdPointer(doc, storePosix, runbook, batchKind, { toPrompt = false, lead = '', inPanel = false, ofPanel = false, threads = [] } = {}) {
   const pointer = buildMdPointerText(doc, storePosix, runbook, batchKind);
   const before = normalizeInlineCommentSubmission(lead);
   return pasteAgentPing(before ? `${before}\n\n${pointer}` : pointer, {
-    toPrompt, words: threadSendWords(threads) || terminalCommentWords(before),
+    toPrompt, inPanel, ofPanel, words: threadSendWords(threads) || terminalCommentWords(before),
   });
 }
 
@@ -7212,7 +7230,7 @@ ipcMain.handle('md-sync-drafts', async (event, { docPath, drafts, replies, drop,
 // is the send recorded, as a review's is: the turn ticks, every message the
 // batch hands over is stamped with it, and each thread gets its number. A
 // pointer that fails to go leaves the drafts unsent, never claiming a send.
-ipcMain.handle('md-add-threads', async (event, { docPath, threads, followUps, batchKind, allowMissingRunbook, toPrompt = false, lead = '' } = {}) => {
+ipcMain.handle('md-add-threads', async (event, { docPath, threads, followUps, batchKind, allowMissingRunbook, toPrompt = false, lead = '', inPanel = false, ofPanel = false } = {}) => {
   const doc = mdDocOrError(docPath);
   if (!doc) return { success: false, error: 'Not a markdown document path' };
   const items = (Array.isArray(threads) ? threads : [])
@@ -7252,7 +7270,7 @@ ipcMain.handle('md-add-threads', async (event, { docPath, threads, followUps, ba
       if (!sending.length) return { success: false, error: 'Empty comment batch' };
       await saveCommentStore(p, store);
       const handing = sending.map((id) => store.threads.find((x) => x.id === id)).filter(Boolean);
-      if (!pasteMdPointer(doc, storePosix, runbook, batchKind, { toPrompt, lead, threads: handing })) {
+      if (!pasteMdPointer(doc, storePosix, runbook, batchKind, { toPrompt, lead, inPanel, ofPanel, threads: handing })) {
         // The drafts stay, unsent, under the ids they now have (`t<i>`, the
         // batch's order), so the viewer's next write does not add them again.
         return { success: false, error: 'No active terminal process', ids };

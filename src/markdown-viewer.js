@@ -23,9 +23,9 @@ const { copyImageToClipboard } = require('./image-clipboard');
 const { createFullscreenViewer } = require('./fullscreen-viewer');
 const { openImageInspector } = require('./image-inspector');
 const { COLUMN_VIEW_CLASSES, createFullView, ensureViewStyles, signViewButton } = require('./full-view');
-const { createPaused, createWaiting, unsentCount } = require('./waiting-bar');
+const { countsOnTerminal, createPaused, createWaiting, unsentCount } = require('./waiting-bar');
 const { PAGE_LEAST, columnRoom } = require('./terminal-dock');
-const { createViewerBand } = require('./viewer-band');
+const { SHOWN_MS, createViewerBand } = require('./viewer-band');
 const { createUnseenTracker, elementIsShown } = require('./viewer-updates');
 const { createComposer, toPromptAction, shiftModEnterLabel, modKeyLabel, isModKey, isMac, isPasteCommentShortcut } = require('./comment-ui');
 const { threadAwaitsAgent, threadIsAnswered, threadHasBeenAnswered, passageToCome } = require('./agent-journal');
@@ -1592,11 +1592,13 @@ function createMarkdownViewer({
   syncMarkdownDrafts,
   addMarkdownThreadMessage,
   // terminalRefs: reveal(number) shows a reference in the terminal.
-  // The terminal beside a view's document (renderer.js): state() is what
-  // the view's bar says of it, { paused, waiting, comments };
+  // The terminal, for the document's bar (renderer.js, terminalForViews):
+  // state() is what the bar says of it, { paused, waiting, comments, pages };
   // next() opens the next comment waiting on it, send() sends them when
   // nothing of the document's goes with them, resume() lets held output go.
   terminalComments,
+  // What waits in the document is something else now.
+  waitingChanged = () => {},
   terminalRefs,
   // Is the agent in the terminal at work on a turn (main's isWorking)?
   agentWorking = () => false,
@@ -1841,7 +1843,6 @@ function createMarkdownViewer({
     // What the bar's hint calls a reveal's view and the band's own page.
     viewNames: () => ({ first: 'three columns', pages: 'two columns' }),
     onShow: ({ byAgent = false, pages = false } = {}) => {
-      band.setUnsent(false);
       updateBottomSpacer();
       scheduleSpreadLayout();
       scheduleArticleImageSettle();
@@ -1858,10 +1859,6 @@ function createMarkdownViewer({
     // show — close it (clearing its highlights) so Ctrl-F targets the terminal.
     onHide: () => {
       fullscreenViewer.close(false);
-      // Rolled up over what is typed and not sent (queued comments, edits,
-      // reply drafts, a comment or an edit still open): the handle says so
-      // for as long as it is rolled up.
-      band.setUnsent(pendingBatchCount() > 0 || !!getActiveMarkdownCommentText() || !!state.editing);
       // Rolled up from the column, the band comes back in it where it was
       // (resumeColumn); rolled up from the pages, in it as well, where the
       // left page is: the pages were the reader's until now (state.layout).
@@ -8742,12 +8739,21 @@ function createMarkdownViewer({
   }
 
   // New threads and standalone replies share the same choice before any send.
+  // What a Send asks is asked in the document: one made from elsewhere, with the
+  // document rolled up or its window behind Chrome, brings it into sight.
+  function showToAsk() {
+    if (terminalComments && terminalComments.asking) terminalComments.asking();
+    if (band.isOpen()) return Promise.resolve();
+    band.show();
+    return new Promise((resolve) => setTimeout(resolve, SHOWN_MS));
+  }
   async function prepareMarkdownSend(host, doc) {
     let allowMissingRunbook = false;
     if (typeof preflightMarkdownRunbook === 'function') {
       const pf = await preflightMarkdownRunbook({ docPath: doc });
       if (!pf || pf.canceled) return null;
       if (!pf.runbook) {
+        await showToAsk();
         const choice = await askRunbookDecision(host, doc, pf.clonePrompt);
         if (choice === 'cancel') return null;
         allowMissingRunbook = choice === 'send';
@@ -8795,7 +8801,7 @@ function createMarkdownViewer({
       const batch = [...editThreads, ...comments, ...unplaced];
       const threads = batch.map(({ ref, ...payload }) => ({ ...payload, threadId: payload.threadId || ref.threadId || '' }));
       const followUps = [...drafts, ...(reply ? [reply] : [])].map((f) => withUnseen(f, replyUnseen(f.threadId)));
-      let sentWithTerminal = 0;
+      let sentWithTerminal = '';
       if (threads.length || followUps.length) {
         const batchKind = editCount && threads.length + followUps.length > editCount
           ? 'mixed'
@@ -8806,7 +8812,7 @@ function createMarkdownViewer({
           if (result && result.ids && state.draftCtx) bindDraftIds(state.draftCtx, batch, result.ids, 't');
           throw new Error((result && result.error) || 'Could not send the batch');
         }
-        sentWithTerminal = Number(result.terminalComments) || 0;
+        sentWithTerminal = result.sentWith || '';
         adoptThreadStore(result.data);
         // A Send leaves the band where it is: the user may be reading on
         // (viewer-band.js). To prompt is the user taking the terminal
@@ -8835,8 +8841,7 @@ function createMarkdownViewer({
         if (editCount) bits.push(`${editCount} edit${editCount === 1 ? '' : 's'}`);
         if (commentCount) bits.push(`${commentCount} comment${commentCount === 1 ? '' : 's'}`);
         if (followUps.length) bits.push(followUps.length === 1 ? 'a reply' : `${followUps.length} replies`);
-        // What went along from the terminal beside the document.
-        if (sentWithTerminal) bits.push(`${sentWithTerminal} on the terminal`);
+        if (sentWithTerminal) bits.push(sentWithTerminal); // the comments on the terminal
         showToast(`Sent ${bits.join(' and ')}`);
       }
       return true;
@@ -11885,20 +11890,21 @@ function createMarkdownViewer({
   // The bar's count of what is yours to act on: what a Send would take. At
   // rest each is a corner mark on its cell or a row under its block, and
   // most of a long table or document is off screen. What the agent asks is
-  // in the terminal, and the comments waiting there are counted too: a Send
-  // takes both.
-  function waitingCounts() {
+  // in the terminal.
+  function waitingHere() {
     const unplacedEdits = state.unplacedDrafts
       .filter((t) => parseEditEnvelope(String((t.messages[0] && t.messages[0].body) || ''))).length;
     return {
       comments: state.queuedComments.length + state.unplacedDrafts.length - unplacedEdits,
       edits: state.blockOverlays.size + unplacedEdits,
       replies: restingReplyDrafts().length,
-      terminal: terminalState().comments,
     };
   }
+  // With the comments waiting on the terminal, which a Send takes too.
+  const waitingCounts = () => ({ ...waitingHere(), ...countsOnTerminal(terminalState()) });
 
   function syncWaiting() {
+    waitingChanged();
     const counts = waitingCounts();
     if (state.waitingInBand) state.waitingInBand.set(counts);
     if (state.pausedInBand) state.pausedInBand.set(terminalState());
@@ -11907,17 +11913,20 @@ function createMarkdownViewer({
     fullView.setTerminal(terminalState());
   }
 
-  // What the bar's Discard takes back: what is counted, and the words of an
-  // open composer or edit, which a Send there would take too.
-  function discardCount() {
+  // All that is unsent in the document: what is counted, and the words of an
+  // open composer or edit, which a Send takes too.
+  function unsentHere() {
     const reply = state.threadReply;
-    return unsentCount(waitingCounts())
+    return unsentCount(waitingHere())
       + (getActiveMarkdownCommentText() ? 1 : 0)
       + (reply && reply.composer.textarea.value.trim() ? 1 : 0)
       + (state.editing && !state.blockOverlays.has(state.editing.key) ? 1 : 0);
   }
+  // What the bar's Discard takes back.
+  const discardCount = () => unsentHere() + terminalState().comments;
 
-  function discardWaiting() {
+  // alone: the document's only.
+  function discardWaiting({ alone = false } = {}) {
     closeThreadReply({ render: false, discard: true });
     closeActiveCard();
     revertBlockEditor();
@@ -11932,7 +11941,7 @@ function createMarkdownViewer({
     applyPendingMarkdownRefreshIfReady();
     syncDrafts();
     scheduleThreadLayerRender();
-    if (terminalComments && typeof terminalComments.discard === 'function') terminalComments.discard();
+    if (!alone && terminalComments && typeof terminalComments.discard === 'function') terminalComments.discard();
     syncWaiting();
   }
 
@@ -11985,6 +11994,10 @@ function createMarkdownViewer({
   // The count's press: through what waits in the document, in its order,
   // and then through the comments waiting on the terminal in the view, each
   // opened where it is, round and round.
+  function nextWaiting() {
+    band.show();
+    setTimeout(stepWaiting, SHOWN_MS);
+  }
   function stepWaiting() {
     const view = state.tableFocus || state.columnFocus || state.pagesStep || (state.pagesStep = {});
     const terminal = terminalState();
@@ -12021,16 +12034,11 @@ function createMarkdownViewer({
     return sendEditBatch({ toPrompt });
   }
 
-  // Something of the document's would go with a Send: the composer of a
-  // comment on the terminal beside it asks, since its Send is a Send all.
-  function hasWaitingToSend() {
-    return !!state.shell && band.isOpen()
-      && (pendingBatchCount() > 0 || !!getActiveMarkdownCommentText() || !!state.editing);
-  }
-
-  function sendWaiting({ toPrompt = false } = {}) {
+  // A Send made elsewhere: how it went, 'sent' or 'failed', which was said here.
+  async function sendWaiting({ toPrompt = false } = {}) {
+    if (state.threadReply) collapseThreadReply();
     if (state.editing) commitBlockEditor();
-    return sendEditBatch({ toPrompt });
+    return (await sendEditBatch({ toPrompt })) ? 'sent' : 'failed';
   }
 
   // Scroll the full-screen view until `rect` (a cell's words, the caret, a
@@ -13174,10 +13182,15 @@ function createMarkdownViewer({
     // On screen, so its bar counts the terminal's comments too (renderer.js,
     // countingView).
     countsWaiting: () => !!state.shell && band.isOpen(),
-    hasWaiting: () => hasWaitingToSend(),
-    // How many things of the document's a Send would take.
-    waitingCount: () => (state.shell && band.isOpen() ? pendingBatchCount() : 0),
-    sendWaiting: (options) => sendWaiting(options),
+    // What waits in it, shown or rolled up, for the bars of other places: how
+    // many, how many of them can be taken back, and where that is.
+    waitingHere() {
+      const count = state.shell ? unsentHere() : 0;
+      return { count, can: count, name: String(state.resolvedPath || state.filePath || '').split(/[\\/]/).pop() };
+    },
+    nextWaiting,
+    discardWaiting,
+    sendWaiting,
     hide: () => band.hide(),
     withdraw: () => band.withdraw(),
     isOpen,

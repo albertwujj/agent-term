@@ -14,14 +14,14 @@
 // reviews from when it is asked for until the band's page is asked for
 // again: the band comes back in it, and the next review opens in it.
 
-const { createViewerBand } = require('./viewer-band');
+const { SHOWN_MS, createViewerBand } = require('./viewer-band');
 const { bandViewableKind } = require('./band-viewable');
 const { copyImageToClipboard } = require('./image-clipboard');
 const { createUnseenTracker } = require('./viewer-updates');
 const { isFindShortcut } = require('./search-shortcut');
 const { createWebColumnView } = require('./web-column-view');
 const { VIEW_NAMES, signViewButton } = require('./full-view');
-const { createPaused, createWaiting, unsentCount } = require('./waiting-bar');
+const { countsOnTerminal, createPaused, createWaiting, unsentCount } = require('./waiting-bar');
 
 function normalizeHttpUrl(raw) {
   if (typeof raw !== 'string') return null;
@@ -58,12 +58,13 @@ function ensureWebStyles() {
 
 // terminalDock: the shell's terminal, to show either side of a review
 // (terminal-dock.js). terminalComments: what the view's bar says of that
-// terminal and does for it (renderer.js: state, next, send, resume).
+// terminal and does for it (renderer.js, terminalForViews). waitingChanged():
+// what waits in the review is something else now.
 // closeSearch: closes the window's search bar, which a view over the window
 // has inside it.
 function createWebViewer({
   onOpen, onClose, onDeviceAuthBlock, onShortcut, getTerminalGrid, getPreloadUrl, focusTerminal, platform,
-  terminalDock, terminalComments, terminalRefs, closeSearch, openDoc,
+  terminalDock, terminalComments, terminalRefs, closeSearch, openDoc, waitingChanged = () => {},
 } = {}) {
   let view = null;
   let viewPreloadKind = null;
@@ -338,11 +339,11 @@ function createWebViewer({
     return !!(target && target.closest && target.closest('.terminal-comment-bubble, #search-bar'));
   }
 
-  // What waits in the review, as its page says ('rv-pending'): the decisions
-  // not confirmed and the threads no Send has taken, by kind, and how many of
+  // What waits in the review, as its page says ('rv-pending'): the threads no
+  // Send has taken, by kind, and how many of
   // those can be taken back. The bar counts them, in the three columns with the
   // comments waiting on the terminal beside the page, as a document's does.
-  const PAGE_COUNTS = ['confirm', 'confirmed', 'comments', 'edits', 'replies', 'can', 'writing'];
+  const PAGE_COUNTS = ['confirmed', 'comments', 'edits', 'replies', 'can', 'writing'];
   const pageCounts = (said) => Object.fromEntries(PAGE_COUNTS.map((kind) => [kind, Math.max(0, Math.floor(Number(said && said[kind]) || 0))]));
   let pendingInPage = pageCounts(null);
   let pendingOf = ''; // the page that said so
@@ -356,13 +357,22 @@ function createWebViewer({
     column.setPending(pendingInPage);
     countInBand();
     if (said) tellBeside();
+    waitingChanged();
   }
+  const terminalState = () => (terminalComments && terminalComments.state()) || {};
   function countInBand() {
-    const terminal = terminalWaiting();
-    if (pausedInBand) pausedInBand.set((terminalComments && typeof terminalComments.state === 'function' && terminalComments.state()) || {});
-    if (waitingInBand) waitingInBand.set({ ...pendingInPage, terminal }, { can: pendingInPage.can + terminal });
+    if (pausedInBand) pausedInBand.set(terminalState());
+    if (waitingInBand) waitingInBand.set({ ...pendingInPage, ...countsOnTerminal(terminalState()) }, { can: pendingInPage.can + terminalWaiting() });
   }
   const countsWaiting = () => isReview() && band.isOpen();
+  // As the window has it for the bars of other places (renderer.js). What the
+  // agent had in an earlier session, and could be sent again, waits only with
+  // something it has not had: by itself it would be counted there for good.
+  function waitingHere() {
+    const { can, writing } = pendingInPage;
+    if (!isReview() || !(can + writing)) return { count: 0, can: 0, name: '' };
+    return { count: unsentCount(pendingInPage) + writing, can: can + writing, name: 'the review' };
+  }
   // The page's Send buttons count the comments waiting on the terminal, which
   // go with them.
   let toldBeside = 0;
@@ -375,15 +385,11 @@ function createWebViewer({
   function discardCount() {
     return pendingInPage.can + pendingInPage.writing + terminalWaiting();
   }
-  function discardWaiting() {
+  function discardWaiting({ alone = false } = {}) {
     try { view.send('rv-discard-all'); } catch {}
-    if (terminalComments && typeof terminalComments.discard === 'function') terminalComments.discard();
+    if (!alone && terminalComments) terminalComments.discard();
   }
-  const terminalWaiting = () => {
-    let said = null;
-    try { said = terminalComments && typeof terminalComments.state === 'function' ? terminalComments.state() : null; } catch {}
-    return said && said.comments > 0 ? said.comments : 0;
-  };
+  const terminalWaiting = () => terminalState().comments || 0;
   // The count's press: through what waits in the page, in its order, and
   // then through the comments waiting on the terminal, round and round
   // (markdown-viewer.js, stepWaiting). The page shows its next one and says
@@ -396,10 +402,14 @@ function createWebViewer({
     if (uncovering) band.pagesSplit();
     terminalComments.next({ uncovering });
   }
+  function nextWaiting() {
+    band.show();
+    setTimeout(stepWaiting, SHOWN_MS);
+  }
   function stepWaiting() {
     const canStep = terminalWaiting() > 0 && typeof terminalComments.next === 'function';
     if (canStep && terminalLeft > 0) { stepTerminal(); return; }
-    const inPage = pendingInPage.confirm + unsentCount(pendingInPage);
+    const inPage = unsentCount(pendingInPage);
     if (!inPage || !view) { if (canStep) stepTerminal(); return; }
     try { view.send('rv-step-waiting'); } catch {}
   }
@@ -409,11 +419,10 @@ function createWebViewer({
     if (left < 0) stepTerminal();
     else if (left === 0) terminalLeft = terminalWaiting();
   }
-  // A Send beside the terminal takes everything a Send can, wherever it is
-  // pressed, as beside a document: the page's unsent threads and the
-  // comments waiting on the terminal, in one message. The page sends; every
-  // Send of its asks for the terminal's part first ('rv-want-lead', answered
-  // here while the terminal is beside it), puts it before the review's
+  // A Send takes everything a Send can, wherever it is pressed, as with a
+  // document: the page's unsent threads and the comments waiting on the
+  // terminal, in one message. The page sends; every Send of its asks for the
+  // terminal's part first ('rv-want-lead'), puts it before the review's
   // pointer (main, rv-send-to-agent), and says how it went: 'rv-sent' or
   // 'rv-to-prompt' takes the comments off the terminal, 'rv-send-failed'
   // leaves them waiting.
@@ -421,11 +430,12 @@ function createWebViewer({
   let sendWaits = []; // { acked, done(outcome) }: Sends asked of the page (sendWaiting)
   function giveLead(token) {
     let taken = null;
-    if (countsWaiting() && terminalComments && typeof terminalComments.take === 'function') {
+    if (isReview() && terminalComments) {
       try { taken = terminalComments.take(); } catch { taken = null; }
     }
     leadSent = taken && taken.lead ? taken : null;
-    try { view.send('rv-lead', { token, lead: leadSent ? leadSent.lead : '', count: leadSent ? leadSent.count : 0 }); } catch { leadSent = null; }
+    const { lead = '', said = '', inPanel = false, ofPanel = false } = taken || {};
+    try { view.send('rv-lead', { token, lead, said, inPanel, ofPanel }); } catch { leadSent = null; }
   }
   function pageSent(detail, outcome) {
     const taken = leadSent;
@@ -1061,7 +1071,9 @@ function createWebViewer({
     countsWaiting,
     // The page's threads no Send has taken: the count a Send all adds (the
     // terminal's composer says it).
-    waitingCount: () => (countsWaiting() ? unsentCount(pendingInPage) : 0),
+    waitingHere,
+    nextWaiting,
+    discardWaiting,
     focusFullView: () => { if (column.isOn()) focusPage(); },
     getSearchHost: () => column.host,
     terminalChanged: () => { column.terminalChanged(); countInBand(); tellBeside(); },

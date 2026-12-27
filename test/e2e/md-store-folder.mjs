@@ -123,8 +123,11 @@ async function main() {
     await page.locator('.primary .md-thread-resolved-line[data-md-keep-key="thread:edit-refine"]').click();
     await page.locator('.primary .md-thread-card button').filter({ hasText: /^Reply$/ }).click();
     await page.locator('.primary .md-thread-reply textarea').fill('Refine that wording further.');
+    const before = mainLog.text.length;
     await page.locator('.primary .md-thread-reply textarea').press('Enter');
     await page.waitForSelector('.vb-md .primary .md-thread-waiting-line');
+    // The Enter that ends the message, which would go into what is typed next.
+    for (let i = 0; i < 100 && !mainLog.text.slice(before).includes('[submit] terminator sent'); i += 1) await sleep(50);
     const readRefinement = await page.evaluate(async (docPath) => window.pty.mdReadThreads({ docPath }), refineDoc);
     check('the follow-up sends the conversation again through real IPC', readRefinement.success
       && !readRefinement.data.threads[0].status

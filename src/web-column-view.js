@@ -26,7 +26,7 @@ const {
   bindViewBar, viewBarHint,
 } = require('./full-view');
 const { raiseAll } = require('./top-layer');
-const { createPaused, createWaiting } = require('./waiting-bar');
+const { countsOnTerminal, createPaused, createWaiting } = require('./waiting-bar');
 const { documentColumnRoom } = require('./markdown-viewer');
 const { PAGE_LEAST, PAGE_WIDTH } = require('./terminal-dock');
 
@@ -169,9 +169,8 @@ function createWebColumnView({ host: hostOf, view: viewOf, terminal, terminalSta
     // What is the reader's to act on, in the words a document's view has
     // for it (waiting-bar.js): the page's first, then the comments waiting
     // on the terminal beside it.
-    const terminal = state.comments > 0 ? state.comments : 0;
     const page = waiting || { can: 0 };
-    current.pending.set({ ...page, terminal }, { can: page.can + terminal });
+    current.pending.set({ ...page, ...countsOnTerminal(state) }, { can: page.can + state.comments });
   }
 
   // The page's count of what waits in it, by kind, and how many of them can
