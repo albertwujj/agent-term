@@ -37,3 +37,13 @@ test('oversized title withdraws evidence and parser recovers at the next title',
   write('\x1b[23;2t');
   assert.deepEqual(titles, [null, 'ready', null]);
 });
+
+test('a write says whether it printed text', () => {
+  const write = createOscTitleWatcher(() => {});
+  // What an idle Codex answers a click into its window with (0.180.0).
+  assert.equal(write('\x1b[?2026h\x1b[39m\x1b[49m\x1b[0m\x1b[33;3H\x1b[?25h\x1b[?2026l'), false);
+  assert.equal(write('\x1b]0;a title\x07\x1b(B\x1b[K \r\n\x07'), false);
+  assert.equal(write('\x1b[2'), false);
+  assert.equal(write('mq'), true, 'the rest of a sequence, and a letter');
+  assert.equal(write('\x1b[33m⠋\x1b[0m'), true);
+});

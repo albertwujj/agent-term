@@ -50,9 +50,38 @@ function textBeforeCaret(line, col) {
 function promptHoldsInput(terminal) {
   const buffer = terminal && terminal.buffer && terminal.buffer.active;
   if (!buffer || typeof buffer.getLine !== 'function') return false;
+  const { line, col, drawn } = composerCaret(terminal, buffer);
+  if (!line) return false;
+  return drawn ? textBeforeCaret(line, col) : typedAfterGutter(line, buffer.getNullCell());
+}
+
+// Whether the composer is on screen with nothing in it, so that the CLI could
+// close and lose nothing typed there. A caret on an empty row under earlier
+// text is not that, nor is the list of answers to a question, whose rows have a
+// marker too: the row must be the composer's first, and all that follows its
+// gutter a placeholder.
+function promptIsEmpty(terminal) {
+  const buffer = terminal && terminal.buffer && terminal.buffer.active;
+  if (!buffer || typeof buffer.getLine !== 'function') return false;
+  const { line, row } = composerCaret(terminal, buffer);
+  if (!line || line.isWrapped) return false;
+  const text = line.translateToString(false);
+  if (!GUTTERED_ROW.test(text)) return false;
+  // An edge with no marker is on every row of a box.
+  const above = buffer.getLine(row - 1);
+  if (!PROMPT_START.test(text) && above && GUTTERED_ROW.test(above.translateToString(false))) return false;
+  // Under an empty first row, a draft goes on in the next.
+  const below = buffer.getLine(row + 1);
+  if (below && /^[ \t]+[^ \t]/.test(below.translateToString(true))) return false;
+  return !typedAfterGutter(line, buffer.getNullCell());
+}
+
+// The row of the caret and its column. drawn: false where the CLI shows no caret,
+// and the row is the one its composer should be on.
+function composerCaret(terminal, buffer) {
   if (!terminal._core?.coreService?.isCursorHidden) {
-    const line = buffer.getLine(buffer.baseY + buffer.cursorY);
-    return !!line && textBeforeCaret(line, buffer.cursorX);
+    const row = buffer.baseY + buffer.cursorY;
+    return { line: buffer.getLine(row), row, col: buffer.cursorX, drawn: true };
   }
   // A CLI can hide the terminal's cursor and draw its own caret, an inverted
   // cell in the composer. Unfocused it may show neither, as Cursor Agent and
@@ -64,22 +93,31 @@ function promptHoldsInput(terminal) {
     const line = buffer.getLine(row);
     if (line && GUTTERED_ROW.test(line.translateToString(false))) anchor = row;
   }
-  if (anchor < 0) return false;
+  if (anchor < 0) return {};
   const cell = buffer.getNullCell();
   for (let row = anchor; row < end; row++) {
     const line = buffer.getLine(row);
     for (let col = 0; line && col < line.length; col++) {
       line.getCell(col, cell);
-      if (cell.isInverse()) return textBeforeCaret(line, col);
+      if (cell.isInverse()) return { line, row, col, drawn: true };
     }
   }
-  const line = buffer.getLine(anchor);
+  return { line: buffer.getLine(anchor), row: anchor, drawn: false };
+}
+
+// Text of the row that is no placeholder or box edge. A placeholder is dim, but
+// for its first letter where the CLI's own caret stands on it.
+function typedAfterGutter(line, cell) {
   const gutter = PROMPT_GUTTER.exec(line.translateToString(false))[0].length;
   let typed = '';
+  let underCaret = '';
   for (let col = gutter; col < line.length; col++) {
     line.getCell(col, cell);
-    if (!cell.isDim()) typed += cell.getChars();
+    if (cell.isDim()) underCaret = '';
+    else if (cell.isInverse()) underCaret += cell.getChars();
+    else typed += cell.getChars();
   }
+  typed = underCaret + typed;
   return /\S/.test(typed.replace(/[│┃|▎][ \t]*$/, ''));
 }
 
@@ -227,6 +265,6 @@ function dropUnrecoveredMentions(typed, tokens, snapshot, completion = null) {
 }
 
 module.exports = {
-  readPromptSnapshot, promptHoldsInput, beginMentionCompletion, recoverMentionCompletion,
+  readPromptSnapshot, promptHoldsInput, promptIsEmpty, beginMentionCompletion, recoverMentionCompletion,
   mentionTokenAt, dropUnrecoveredMentions,
 };

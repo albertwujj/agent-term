@@ -5,15 +5,18 @@
 // starts the successor itself, with the environment the click asked for.
 //
 //   1. the notice carries the restart, and a click launches a window that is
-//      told which session to carry on; the old window stays up meanwhile
+//      told which session to carry on; the old window stays up meanwhile. A
+//      comment not sent holds it
 //   2. that window takes the session over: the old one closes, the session
 //      resumes there through its CLI, and no picker shows
-//   3. a working agent keeps its window: the click is refused and says why
+//   3. a working agent: the click holds, the notice says until when, and Cancel
+//      calls it off. Pressed again, it goes on by itself once the agent is idle,
+//      after a prompt typed meanwhile is gone too, without taking the keyboard
 //   4. an agent that starts working before the new window is up keeps its
-//      window too, and the new window closes
-//   5. Claude has a command running in the background: the click asks once more,
-//      and so does one started before the new window is up; the second click
-//      restarts, and the session goes over
+//      window, the new window closes, and another comes once it is idle
+//   5. Claude has an agent at work in the background: the click holds. With a command
+//      running there, the click asks once more, and so does one started before
+//      the new window is up; the second click restarts, and the session goes over
 //
 // Run: node test/e2e/restart-on-current-code.mjs
 
@@ -45,13 +48,24 @@ fs.writeFileSync(BOOTSTRAP, `
   const { EventEmitter } = require('node:events');
   globalThis.__newInstanceLaunches = [];
   require(${JSON.stringify(path.join(APP_DIR, 'src/relaunch.js'))}).spawnNewInstance = (argv, execPath, options) => {
-    globalThis.__newInstanceLaunches.push({ resume: (options.env || {}).AGENT_TERM_RESUME_SESSION || null });
+    globalThis.__newInstanceLaunches.push({ resume: (options.env || {}).AGENT_TERM_RESUME_SESSION || null, over: (options.env || {}).AGENT_TERM_OVER || null });
     const child = new EventEmitter();
     child.pid = 12345;
     return child;
   };
   require(${JSON.stringify(path.join(APP_DIR, 'src/main.js'))});
 `);
+
+// An agent of no name that shows an empty prompt when idle, and works for as many
+// seconds as it is told.
+const AGENT = path.join(T, 'agent');
+fs.writeFileSync(AGENT, `#!/bin/sh
+n=$1
+while :; do
+  i=0; while [ $i -lt "$n" ]; do i=$((i+1)); echo "work $i"; sleep 1; done
+  printf '❯ '; read -r n || exit
+done
+`, { mode: 0o755 });
 
 for (const [id, prompt] of [[6, 'idle one'], [8, 'working one'], [9, 'one with a command in the background']]) {
   sessionsLog.appendEvent(UD, { e: 'started', id, hue: id * 30, token: 'tok' + id });
@@ -101,6 +115,8 @@ const newCode = (w) => w.app.evaluate(({ BrowserWindow }) => {
 });
 const launches = (w) => w.app.evaluate(() => globalThis.__newInstanceLaunches);
 const button = (w) => w.page.locator('.at-notice-standalone .at-notice-action');
+const text = (w) => w.page.locator('.at-notice-standalone .at-notice-text').textContent();
+const says = (w, what, ms = 8000) => waitFor(async () => what.test(await text(w)), ms);
 const shot = async (w, name) => { if (SHOTS) await w.page.screenshot({ path: path.join(SHOTS, name) }); };
 const cleanup = [];
 const claude = standInClaude();
@@ -114,6 +130,21 @@ try {
   await button(a).waitFor({ timeout: 5000 });
   check('the notice offers the restart', (await button(a).textContent()) === 'Restart on the new code');
   await shot(a, 'restart-notice.png');
+  const cell = await a.page.evaluate(() => { const r = document.querySelector('.xterm-screen').getBoundingClientRect(); return { x: r.left + 40, y: r.top + 50 }; });
+  await a.page.mouse.dblclick(cell.x, cell.y);
+  await sleep(500);
+  await a.page.keyboard.type('why this');
+  check('a comment is being written', !!(await waitFor(() => a.page.evaluate(() => (document.querySelector('.terminal-comment-bubble textarea') || {}).value === 'why this'), 3000)));
+  await button(a).click();
+  check('and holds the restart', !!(await says(a, /once your comments are sent or discarded/)) && !(await launches(a)).length, await text(a));
+  await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 600));
+  await sleep(600);
+  await shot(a, 'restart-waits-comment.png');
+  const ends = await a.page.evaluate(() => ['.at-notice-standalone', '.terminal-comment-footer'].map((s) => document.querySelector(s).getBoundingClientRect()).map((r) => [r.top, r.bottom]));
+  check('the bar of the comments is under the notice', ends[1][0] >= ends[0][1], JSON.stringify(ends));
+  await button(a).click();
+  await a.page.click('.terminal-comment-footer button:has-text("Discard")');
+  check('and the bar goes', !(await a.page.locator('.terminal-comment-footer').count()) && !!(await says(a, /code changed/)));
   await button(a).click();
   const asked = await waitFor(async () => (await launches(a)).length, 5000);
   check('one window is launched', asked === 1, JSON.stringify(await launches(a)));
@@ -143,26 +174,48 @@ try {
   await b.app.close();
   cleanup.length = 0;
 
-  console.log('3 — a working agent keeps its window');
+  console.log('3 — a working agent: the restart waits for it');
   const c = await launch({ entry: BOOTSTRAP }); cleanup.push(c);
-  await session(c, 8, '(for i in $(seq 60); do echo work $i; sleep 1; done)');
+  await session(c, 8, `${AGENT} 14`);
   await sleep(1500);
   await newCode(c);
-  await button(c).waitFor({ timeout: 5000 });
   await button(c).click();
-  const toast = await waitFor(() => c.page.evaluate(() => document.body.innerText.includes('The agent is working. Restart once it is idle.')), 5000);
-  check('the click says why it did not restart', !!toast);
-  check('nothing is launched', (await launches(c)).length === 0);
-  check('the button is back', !(await button(c).isDisabled()) && (await button(c).textContent()) === 'Restart on the new code');
+  check('the notice says until when', !!(await says(c, /restarts on the new code once its agent is idle/)), await text(c));
+  check('and stays, with a way to call it off', (await button(c).textContent()) === 'Cancel' && !(await c.page.locator('.at-notice-standalone .at-notice-close').count()));
+  await shot(c, 'restart-waits.png');
+  await button(c).click();
+  check('Cancel does', !!(await says(c, /code changed/)) && (await button(c).textContent()) === 'Restart on the new code');
+  await button(c).click();
+  await says(c, /once its agent is idle/);
+  check('nothing is launched meanwhile', (await launches(c)).length === 0);
+  await waitFor(() => c.page.evaluate(() => window.unsentHere().emptyPrompt), 20_000);
+  await c.page.keyboard.type('not sent');
+  check('idle, it waits for the prompt typed', !!(await says(c, /once your prompt is sent or cleared/, 25_000)), await text(c));
+  await shot(c, 'restart-waits-prompt.png');
+  await sleep(4000);
+  check('for as long as it is there', (await launches(c)).length === 0);
+  for (let i = 0; i < 8; i++) await c.page.keyboard.press('Backspace');
+  check('and goes on by itself once it is deleted', !!(await waitFor(async () => (await launches(c)).length === 1, 10_000)));
+  const went = (await launches(c))[0];
+  const focused = await c.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFocused());
+  check('with the session', went.resume === '8', JSON.stringify(went));
+  check('and no keyboard, unless the user is there', focused ? went.over === null : /^window:/.test(went.over), JSON.stringify({ focused, went }));
 
   console.log('4 — an agent that started working before the new window is up');
-  const d = await launch({ env: { AGENT_TERM_RESUME_SESSION: '8' } }); cleanup.push(d);
-  check('the old window keeps the session', !!(await waitFor(() => /session 8 keeps its window: its agent started working/.test(c.log), 8000)));
-  check('and says so', !!(await waitFor(() => c.page.evaluate(() => document.body.innerText.includes('The agent started working, so this window stays.')), 3000)));
-  const dCode = await Promise.race([d.exited, sleep(15_000).then(() => 'timeout')]);
-  check('the new window closes', dCode !== 'timeout', String(dCode));
+  await c.page.keyboard.type('9\n');
+  const over = await c.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getMediaSourceId());
+  const d = await launch({ env: { AGENT_TERM_RESUME_SESSION: '8', AGENT_TERM_OVER: over } }); cleanup.push(d);
+  check('opened without the keyboard, the new window has none', !(await d.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFocused())));
+  check('the old window keeps the session', !!(await waitFor(() => /session 8 keeps its window for now: work/.test(c.log), 8000)), c.log.slice(-300));
+  check('and says it waits again', !!(await says(c, /once its agent is idle/)));
   const cPid = await c.app.evaluate(() => process.pid);
   check('the session is still the old window\'s', (sessionsLog.readActiveFile(UD, 8) || {}).pid === cPid);
+  const dCode = await Promise.race([d.exited, sleep(15_000).then(() => 'timeout')]);
+  check('the new window closes', dCode !== 'timeout', String(dCode));
+  check('another comes once the agent is idle', !!(await waitFor(async () => (await launches(c)).length === 2, 20_000)));
+  const d2 = await launch({ env: { AGENT_TERM_RESUME_SESSION: '8' } }); cleanup.push(d2);
+  check('and has the session', (await Promise.race([c.exited, sleep(10_000).then(() => 'timeout')])) !== 'timeout', c.log.slice(-300));
+  await d2.app.close();
 
   console.log('5 — a command in the background is asked about');
   const e = await launch({ entry: BOOTSTRAP }); cleanup.push(e);
@@ -170,17 +223,22 @@ try {
   check('Claude runs', !!(await waitFor(claude.running, 5000)));
   await sleep(6000);
   const asks = () => waitFor(async () => (await button(e).textContent()) === 'Stop it and restart' && !(await button(e).isDisabled()), 8000);
-  const text = () => e.page.locator('.at-notice-standalone .at-notice-text').textContent();
   await newCode(e);
   await button(e).click();
   check('idle, it restarts at the first click', !!(await waitFor(async () => (await launches(e)).length === 1, 8000)));
   claude.is('shell'); // it starts one before the new window is up
   const f = await launch({ env: { AGENT_TERM_RESUME_SESSION: '9' } }); cleanup.push(f);
-  check('the old window keeps the session, and asks', !!(await asks()) && /session 9 keeps its window: a command runs in the background/.test(e.log), e.log.slice(-400));
-  check('saying what ends', /still running in the background\. Restarting stops it\./.test(await text()), await text());
+  check('the old window keeps the session, and asks', !!(await asks()) && /session 9 keeps its window for now: command/.test(e.log), e.log.slice(-400));
+  check('saying what ends', /still running in the background\. Restarting stops it\./.test(await text(e)), await text(e));
   await shot(e, 'restart-ends-command.png');
   check('the new window closes', (await Promise.race([f.exited, sleep(15_000).then(() => 'timeout')])) !== 'timeout');
+  claude.is('busy');
   await newCode(e); // as a later commit would say it
+  await button(e).click();
+  check('with an agent at work there, the click holds', !!(await says(e, /once its agent is idle/)) && (await launches(e)).length === 1);
+  claude.is('shell');
+  check('and the command it leaves is asked about', !!(await asks()));
+  await newCode(e);
   await button(e).click();
   check('with the command running, the first click asks', !!(await asks()) && (await launches(e)).length === 1, JSON.stringify(await launches(e)));
   await button(e).click();

@@ -56,10 +56,10 @@ function createTitleActivityTracker({ multiplexer = false } = {}) {
 // Add an explicit-idle veto to the existing predicate. A busy title never
 // latches activity forever after a CLI crashes or stops producing output.
 // Unknown/disabled status formats retain the original five-second timing.
-function isAgentWorking({ iconLocked, now, lastPtyOutputTime, lastTypingTime,
+function isAgentWorking({ iconLocked, now, lastPrintedTime, lastTypingTime,
   titleWorking = null, idleMs = 5000, userQuietMs = 5000 }) {
   return !!iconLocked && titleWorking !== false
-    && now - lastPtyOutputTime < idleMs
+    && now - lastPrintedTime < idleMs
     && now - lastTypingTime > userQuietMs;
 }
 

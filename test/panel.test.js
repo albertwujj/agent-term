@@ -248,6 +248,7 @@ test('a terminal left in Chrome for another waits there, with all that goes with
   await until(() => events.length === 1);
   server.copy({ id: 1, cols: 45, rows: 30, data: 'screen', after: 0, comments: [], front: { strip: null } });
   panel.say({ type: 'waiting', comments: ['not sent'] });
+  await until(() => server.commentsWait());
   panel.say({ type: 'front', state: { picker: { text: 'abc' } } });
   await until(() => panel.heard.some((m) => m.type === 'in-front'));
   panel.say({ type: 'park' });

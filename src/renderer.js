@@ -29,7 +29,7 @@ const { isBandFilePath } = require('./band-viewable');
 const { FILE_EXTENSION_NAMES } = require('./file-extensions');
 const chromeBar = require('./chrome-bar');
 const { offerReviewDepInstall } = require('./review-dep-offer');
-const { readPromptSnapshot, promptHoldsInput } = require('./prompt-completion');
+const { readPromptSnapshot, promptHoldsInput, promptIsEmpty } = require('./prompt-completion');
 const { isTerminalProtocol } = require('./terminal-input');
 const streamWatch = require('./stream/renderer-watch');
 const streamIndicator = require('./stream/stream-indicator');
@@ -130,6 +130,7 @@ const front = createSessionFront({
   pillOff: () => dismissHandoffPill(),
   fit: () => fitTerminal(),
   focus: () => { try { terminal.focus(); } catch {} },
+  changed: () => comments.placeBar(),
   opening: quietComments,
   // Hand keyboard focus back to the terminal so the user can interact with
   // whatever the CLI launches (prompts, "do you trust this dir?", etc.)
@@ -1016,6 +1017,13 @@ if (typeof window.pty.onToPrompt === 'function') {
 // Main asks before that paste: it cannot see the screen, and whether the
 // composer holds text decides if the batch starts on a new line.
 window.promptHoldsInput = () => promptHoldsInput(terminal);
+// And before it closes this window by itself, for a restart: a comment being
+// written, wherever that is, counts with those that wait.
+window.unsentHere = () => {
+  const at = document.activeElement;
+  const writing = !!at && at.tagName === 'TEXTAREA' && at !== terminal.textarea && /\S/.test(at.value);
+  return { emptyPrompt: promptIsEmpty(terminal), comments: writing || comments.pending().length > 0 };
+};
 if (typeof window.pty.onViewerShortcut === 'function') {
   window.pty.onViewerShortcut((action) => { handleViewerShortcut(action); });
 }
@@ -1909,7 +1917,7 @@ const comments = createTerminalComments({
   terminal,
   rowBox: (row) => terminalRowBox(row),
   textBox: () => screenElement.getBoundingClientRect(),
-  top: () => (terminalDock.isDocked() ? 0 : getVisibleTerminalTop()),
+  top: () => (terminalDock.isDocked() ? 0 : Math.max(getVisibleTerminalTop(), front.noticeBottom())),
   beside: () => terminalDock.isDocked(),
   drawsMore: () => terminalDock.isDocked(),
   blocked: () => front.pickerOpen(),

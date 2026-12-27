@@ -181,6 +181,8 @@ picker shows that as a drift line.
 A recognized ready/input-wait title suppresses the raw-output signal even
 while an idle prompt animation keeps emitting bytes. Busy and unknown
 states retain the existing five-second output-recency and typing rules.
+Only output with text in it counts there: an idle Codex 0.180.0 answers its
+window getting the keyboard by placing the cursor again, and a click is no work.
 The title does not latch "working" after a process falls silent. This is
 still a heuristic: a completely silent long-running turn can become idle
 under the existing timeout.

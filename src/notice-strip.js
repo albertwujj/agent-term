@@ -106,7 +106,7 @@ function injectNoticeStyles() {
   document.head.appendChild(style);
 }
 
-function noticeElement(message, { action = null, link = null, onClose = null } = {}) {
+function noticeElement(message, { action = null, link = null, onClose = null, stays = false } = {}) {
   injectNoticeStyles();
   const el = document.createElement('div');
   el.className = 'at-notice';
@@ -139,12 +139,12 @@ function noticeElement(message, { action = null, link = null, onClose = null } =
     button.addEventListener('click', () => action.onClick(button));
     el.append(button);
   }
-  el.append(close);
+  if (!stays) el.append(close);
   return el;
 }
 
-function showNotice(message, { top = '0px', action = null, link = null, onClose = null } = {}) {
-  const el = noticeElement(message, { action, link, onClose });
+function showNotice(message, { top = '0px', ...options } = {}) {
+  const el = noticeElement(message, options);
   el.classList.add('at-notice-standalone');
   el.style.top = top;
   document.body.appendChild(el);

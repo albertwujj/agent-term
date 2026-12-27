@@ -53,7 +53,7 @@ function ensureStyles() {
     /* The composer (textarea + Cancel/Send) is the shared comment-ui widget
        (.cu-composer.cu-dark); the bubble above is the only terminal-local chrome. */
     /* Over the top rows, since what is newest is at the bottom, and below a
-       viewer's band (placeBar). In the upper half, the word that output is held goes
+       viewer's band or a notice (placeBar). In the upper half, the word that output is held goes
        below it (--at-comments-bottom), and so do messages; the picker and a
        list to choose from cover it. */
     .terminal-comment-footer {

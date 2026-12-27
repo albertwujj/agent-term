@@ -1,6 +1,8 @@
 // Observe OSC 0/2 titles before the renderer can pause output for commenting.
 // PTY chunks may split anywhere, including inside ESC/ST. Other control
 // strings (DCS/APC/PM/SOS) must not expose their payload as terminal titles.
+// Each write answers whether it printed text: an idle CLI places its cursor again
+// when its window gets the keyboard, and that is all control sequences.
 function createOscTitleWatcher(onTitle) {
   let state = 'text';
   let payload = '';
@@ -19,9 +21,10 @@ function createOscTitleWatcher(onTitle) {
     if (ch === ']') start('osc');
     else if (ch === '[') start('csi');
     else if ('P_^X'.includes(ch)) start('string');
-    else state = ch === '\x1b' ? 'escape' : 'text';
+    else state = ch === '\x1b' || (ch >= ' ' && ch <= '/') ? 'escape' : 'text'; // ESC ( B is one
   };
   return (chunk) => {
+    let printed = false;
     for (const ch of String(chunk)) {
       if (ch === '\x18' || ch === '\x1a') { start('text'); continue; }
       if (state === 'string') {
@@ -49,7 +52,9 @@ function createOscTitleWatcher(onTitle) {
       else if (ch === '\x9d') start('osc');
       else if (ch === '\x9b') start('csi');
       else if ('\x90\x98\x9e\x9f'.includes(ch)) start('string');
+      else if (ch > '\xa0' || (ch > ' ' && ch < '\x7f')) printed = true;
     }
+    return printed;
   };
 }
 

@@ -90,15 +90,15 @@ test('Copilot intent/name ambiguity retains fallback, including its turn-start b
 });
 
 test('explicit idle veto is additive to all existing timing and typing rules', () => {
-  const state = { iconLocked: true, now: 100_000, lastPtyOutputTime: 99_999, lastTypingTime: 0 };
+  const state = { iconLocked: true, now: 100_000, lastPrintedTime: 99_999, lastTypingTime: 0 };
   // A sparkle can produce bytes for hours; explicit Ready still wins.
   for (let now = state.now; now < state.now + 3_600_000; now += 1000) {
-    assert.equal(isAgentWorking({ ...state, now, lastPtyOutputTime: now, titleWorking: false }), false);
+    assert.equal(isAgentWorking({ ...state, now, lastPrintedTime: now, titleWorking: false }), false);
   }
   for (const titleWorking of [null, true]) {
     assert.equal(isAgentWorking({ ...state, titleWorking }), true);
     assert.equal(isAgentWorking({ ...state, titleWorking, iconLocked: false }), false);
     assert.equal(isAgentWorking({ ...state, titleWorking, lastTypingTime: state.now - 4999 }), false);
-    assert.equal(isAgentWorking({ ...state, titleWorking, lastPtyOutputTime: state.now - 5000 }), false);
+    assert.equal(isAgentWorking({ ...state, titleWorking, lastPrintedTime: state.now - 5000 }), false);
   }
 });

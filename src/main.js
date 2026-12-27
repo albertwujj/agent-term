@@ -580,13 +580,14 @@ const readyFileAtStart = (() => {
   delete process.env.AGENT_TERM_READY_FILE;
   return file;
 })();
-// And one opened while the other's terminal is in Chrome takes its place there
-// too: which process that was, for the panel, and which window, to open over.
-const replacesAtStart = (() => {
+// One that the user is not at opens right over the other window, without the
+// keyboard: `over`, which window that is. If the other's terminal is in Chrome,
+// this one takes its place there too: `replaces`, which process that was.
+const placeAtStart = (() => {
   const { AGENT_TERM_REPLACES: pid, AGENT_TERM_OVER: over } = process.env;
   delete process.env.AGENT_TERM_REPLACES;
   delete process.env.AGENT_TERM_OVER;
-  return pid && over ? { pid: Number(pid), over } : null;
+  return { over: over || null, replaces: pid ? Number(pid) : null };
 })();
 function announceWindowReady() {
   if (!readyFileAtStart) return;
@@ -826,6 +827,7 @@ function pasteAgentPing(body, { toPrompt = false, words = '', inPanel = false } 
 
 // "AI working" indicator state — drives the taskbar progress bar.
 let lastPtyOutputTime = 0;
+let lastPrintedTime = 0; // of output that has text in it (osc-title-watch.js)
 const titleActivity = createTitleActivityTracker({
   multiplexer: !!(process.env.TMUX || process.env.STY || process.env.ZELLIJ),
 });
@@ -1068,13 +1070,13 @@ function refreshTooltip() {
 // Single source of truth for the "AI working" flag used by the taskbar
 // progress bar, the chrome-bar dot, and the thumbnail header. Requires:
 //   · A CLI is locked (so shell-only output never fires).
-//   · PTY produced output recently (within PROGRESS_IDLE_MS).
+//   · The CLI printed text recently (within PROGRESS_IDLE_MS).
 //   · No recognized CLI title explicitly reports idle or waiting for input.
 //   · User isn't at the keyboard (within USER_QUIET_MS of the last
 //     keystroke). Submit-Enter resets lastTypingTime to 0 so this check
 //     passes immediately after the user hits Enter.
 function computeIsWorking() {
-  return isAgentWorking({ iconLocked, now: Date.now(), lastPtyOutputTime,
+  return isAgentWorking({ iconLocked, now: Date.now(), lastPrintedTime,
     lastTypingTime, titleWorking: titleActivity.working,
     idleMs: PROGRESS_IDLE_MS, userQuietMs: USER_QUIET_MS });
 }
@@ -1087,7 +1089,7 @@ function computeIsWorking() {
 // terminalPassages). Typing to an idle agent can read as work here where the
 // CLI's title does not say; nothing is waited for from before that began.
 function computeIsAtWork() {
-  return isAgentWorking({ iconLocked, now: Date.now(), lastPtyOutputTime,
+  return isAgentWorking({ iconLocked, now: Date.now(), lastPrintedTime,
     lastTypingTime: 0, titleWorking: titleActivity.working,
     idleMs: PROGRESS_IDLE_MS, userQuietMs: USER_QUIET_MS });
 }
@@ -2327,7 +2329,7 @@ async function outOfDate() {
   const news = newCode && await newCode.news();
   return !!news && !news.uncommitted;
 }
-const canTellNewCode = () => sessionIndex !== null && activeFileWritten && !agentBusy()
+const canTellNewCode = () => sessionIndex !== null && activeFileWritten && !restart && !agentBusy()
   && ((!!mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused()) || inChrome());
 async function tellNewCode() {
   const news = newCode && await newCode.toTell(canTellNewCode);
@@ -2454,14 +2456,9 @@ async function comeBack(message) {
   bringForward(message);
 }
 
-// The new-code notice's restart, in one click: a window on the current code
-// opens, and once it is up it asks this one for the session ('handover'). Until
-// then this window stays as it is, so a launch that fails costs nothing. An
-// agent that is working keeps its window, as it does when picked back. One that is
-// idle with a command in the background is asked about, and `endCommand` is the
-// answer that the command may end.
+// Whether the agent works, also while the user types a word to it.
 function agentBusy() {
-  return computeIsWorking() || titleActivity.working === true;
+  return computeIsAtWork() || titleActivity.working === true;
 }
 
 // What this session has under way that ends when its CLI does: 'work', 'command'
@@ -2482,40 +2479,125 @@ async function underway() {
   return agentBusy() ? 'work' : readClaudeUnderway(stdout);
 }
 
-let mayEndCommand = false;
-async function restartOnCurrentCode({ endCommand = false } = {}) {
-  if (sessionIndex === null || !activeFileWritten) {
-    sendFront('restart-cancelled', 'This window has no session to resume.');
-    return;
+// The new-code notice's restart, in one press: a window on the current code
+// opens, and once it is up it asks this one for the session ('handover'). Until
+// then this window stays as it is, so a launch that fails costs nothing.
+//
+// What the restart would cut short holds it back: the agent at work, and a prompt or
+// comments not sent. It goes on by itself once nothing does, and the notice says
+// what it waits for. An agent that is idle with a command in the background is
+// asked about instead, and `endCommand` is the answer that the command may end.
+//
+// byItself: it has waited, so nobody may be looking any more. Then the screen has to
+// show an empty prompt too, which a question of the agent's to the user does not,
+// and which no title tells for every CLI.
+const RESTART_POLL_MS = 3000;
+const HANDOVER_LATEST_MS = 90_000; // a window on Windows takes half a minute
+const RESTART_LAUNCHES = 3; // that found the agent at work again
+let restart = null; // { endCommand, byItself, at, launches, timer }
+
+function sayRestart(at) {
+  if (restart) {
+    if (restart.at === at) return;
+    restart.at = at;
   }
+  if (at !== 'starting') log('[restart] session ' + sessionIndex + (at === 'offered' ? ' is not restarting' : ' waits: ' + at));
+  sendFront('restart', at);
+}
+
+function dropRestart() {
+  if (restart) clearTimeout(restart.timer);
+  restart = null;
+}
+
+async function unsentHere() {
+  const unknown = { emptyPrompt: false, comments: false };
+  if (!mainWindow || mainWindow.isDestroyed()) return unknown;
+  const here = await Promise.race([
+    mainWindow.webContents.executeJavaScript('window.unsentHere()'),
+    new Promise((resolve) => setTimeout(resolve, PROMPT_READ_TIMEOUT_MS, unknown)),
+  ]).catch(() => unknown);
+  return { ...here, comments: here.comments || (!!chromePanel && chromePanel.commentsWait()) };
+}
+
+// What a restart would cut short now: 'work', 'prompt', 'comments', 'command' or null.
+async function inRestartsWay(byItself) {
+  const unsent = async () => {
+    const { emptyPrompt, comments } = await unsentHere();
+    if (comments) return 'comments';
+    if (emptyPrompt) return null;
+    return userComposing() ? 'prompt' : byItself ? 'work' : null;
+  };
+  const first = agentBusy() ? 'work' : await unsent();
+  if (first) return first;
   const going = await underway();
-  if (going === 'work') {
-    sendFront('restart-cancelled', 'The agent is working. Restart once it is idle.');
+  return going === 'work' ? going : await unsent() || going;
+}
+
+function restartOnCurrentCode({ endCommand = false } = {}) {
+  if (sessionIndex === null || !activeFileWritten) {
+    sendFront('restart-failed', 'This window has no session to resume.');
     return;
   }
-  if (going === 'command' && !endCommand) {
-    sendFront('restart-ends-command');
-    return;
-  }
-  mayEndCommand = endCommand;
+  dropRestart();
+  restart = { endCommand, byItself: false, at: 'starting', launches: 0, timer: null };
+  goOnWithRestart();
+}
+function cancelRestart() {
+  dropRestart();
+  sayRestart('offered');
+}
+
+async function goOnWithRestart() {
+  const mine = restart;
+  // Hidden, it waits as it is: the user goes on with this session by picking it.
+  const way = windowHidden && !inChrome() ? mine.at : await inRestartsWay(mine.byItself);
+  if (restart !== mine || quitting) return;
+  if (way && !(way === 'command' && mine.endCommand)) { holdRestart(way); return; }
+  mine.launches += 1;
   log('[restart] session ' + sessionIndex + ' restarts on the current code');
-  launchNewInstance({ resumeSession: sessionIndex });
+  sayRestart('starting');
+  mine.timer = setTimeout(() => {
+    if (restart !== mine) return;
+    log('[restart] no window asked for session ' + sessionIndex);
+    cancelRestart();
+  }, HANDOVER_LATEST_MS);
+  launchNewInstance({
+    resumeSession: sessionIndex, behind: mine.byItself, onFail: () => { if (restart === mine) dropRestart(); },
+  });
+}
+
+function holdRestart(way) {
+  clearTimeout(restart.timer);
+  if (way === 'command') {
+    dropRestart();
+    sayRestart('command');
+    return;
+  }
+  if (restart.launches >= RESTART_LAUNCHES) {
+    dropRestart();
+    sendFront('restart-failed', 'The agent started working each time, so this window stays.');
+    return;
+  }
+  restart.byItself = true;
+  sayRestart(way);
+  restart.timer = setTimeout(goOnWithRestart, RESTART_POLL_MS);
 }
 
 async function handOverSession() {
-  const going = await underway();
-  if (going === 'work') {
-    log('[restart] session ' + sessionIndex + ' keeps its window: its agent started working');
-    sendFront('restart-cancelled', 'The agent started working, so this window stays. Restart once it is idle.');
+  const mine = restart;
+  const way = mine && await inRestartsWay(mine.byItself);
+  if (!mine || restart !== mine) {
+    log('[restart] session ' + sessionIndex + ' keeps its window: the restart was called off');
     return;
   }
-  if (going === 'command' && !mayEndCommand) {
-    log('[restart] session ' + sessionIndex + ' keeps its window: a command runs in the background');
-    sendFront('restart-ends-command');
+  if (!way || (way === 'command' && mine.endCommand)) {
+    log('[restart] session ' + sessionIndex + ' closes; its new window resumes it');
+    app.quit();
     return;
   }
-  log('[restart] session ' + sessionIndex + ' closes; its new window resumes it');
-  app.quit();
+  log('[restart] session ' + sessionIndex + ' keeps its window for now: ' + way);
+  holdRestart(way);
 }
 
 // The agent finished a turn. In view, the window gets a full interval from now.
@@ -2740,11 +2822,16 @@ function successorStartCwd() {
 // The child follows successorStartCwd(): an established agent session carries
 // its recorded cwd; a pre-session launcher/shell carries the original launch
 // directory even if someone manually cd'd in that shell.
+//
+// behind: it comes by itself, so it opens without the keyboard unless the user is
+// at this window.
 function launchNewInstance({
   announce: announceToWindow = true, resumeSession = null, cwd: cwdOverride = null, readyFile = null, onFail = null,
-  why = null,
+  why = null, behind = false,
 } = {}) {
   const inPlace = resumeSession !== null || !!readyFile; // of this one, wherever its terminal is
+  const over = inPlace && mainWindow && !mainWindow.isDestroyed() && (keptInChrome() || (behind && !mainWindow.isFocused()))
+    ? mainWindow.getMediaSourceId() : null;
   const announce = (name, payload) => {
     if (announceToWindow) (inPlace ? sendFront : sendWindowFront)(name, payload);
   };
@@ -2776,7 +2863,8 @@ function launchNewInstance({
         ...(cwd ? { AGENT_TERM_START_CWD: cwd } : {}),
         ...(resumeSession !== null ? { AGENT_TERM_RESUME_SESSION: String(resumeSession) } : {}),
         ...(readyFile ? { AGENT_TERM_READY_FILE: readyFile } : {}),
-        ...(inPlace && keptInChrome() ? { AGENT_TERM_REPLACES: String(process.pid), AGENT_TERM_OVER: placeOver().over } : {}),
+        ...(over ? { AGENT_TERM_OVER: over } : {}),
+        ...(inPlace && keptInChrome() ? { AGENT_TERM_REPLACES: String(process.pid) } : {}),
       } : undefined,
       consoleLog: newConsoleLogPath(),
     });
@@ -3176,7 +3264,7 @@ function createWindow() {
   // Windows ends the session by closing windows; those closes are real.
   mainWindow.on('session-end', () => { quitting = true; });
   mainWindow.once('ready-to-show', () => {
-    if (replacesAtStart) showOver(replacesAtStart.over); else mainWindow.show();
+    if (placeAtStart.over) showOver(placeAtStart.over); else mainWindow.show();
     announceWindowReady();
     if (resumeSessionAtStart !== null) takeOverSession(resumeSessionAtStart);
     else showSessionsPicker();
@@ -3450,11 +3538,12 @@ function createPty(cols, rows) {
   ptyProcess.onData((data) => {
    try {
     // Preserve the raw clock for output recency, submit echoes and window-cap
-    // scoring. Only the activity indicator gains optional title evidence;
-    // the job-watch clock still uses classified screen changes below.
+    // scoring. Only the activity indicator goes by printed text and optional
+    // title evidence; the job-watch clock still uses classified screen changes
+    // below.
     lastPtyOutputTime = Date.now();
     scheduleCursorChatProbe();
-    watchTitle(data); // remains live while the renderer is frozen for comments
+    if (watchTitle(data)) lastPrintedTime = Date.now(); // remains live while the renderer is frozen for comments
     // A shell back at its prompt turns bracketed paste on again.
     if (cliSeenRunning && typeof data === 'string' && data.includes('\x1b[?2004h')) scheduleCliProbe(300);
     if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
@@ -3527,7 +3616,7 @@ function startChromePanel() {
       browser: () => app.getApplicationNameForProtocol('https://'),
       describe: () => ({
         title: firstPrompt || null, cli: detectedCli || null, cwd: sessionCwd || shellStartCwd() || null,
-        session: sessionIndex, hue: lockedHue, usedAt: lastInputTime, replaces: replacesAtStart ? replacesAtStart.pid : null,
+        session: sessionIndex, hue: lockedHue, usedAt: lastInputTime, replaces: placeAtStart.replaces,
       }),
       onTake: (take) => { log('[panel] taken cols=' + take.cols); sendHint('panel-take', take); tellNewCode(); },
       onUse: () => { noteUserInput(); notePresence(); },
@@ -4450,6 +4539,7 @@ const frontActs = {
   startHiddenPromptSearch,
   cancelHiddenPromptSearch,
   restartOnCurrentCode,
+  cancelRestart,
 };
 function frontAct(name, args) {
   if (Object.hasOwn(frontActs, name)) frontActs[name](...args);
@@ -5970,6 +6060,7 @@ async function endSessionInPlace() {
   log('[cli] ' + detectedCli + ' exited; session ' + sessionIndex + ' ends and the picker opens');
   writeClosedSessionEvent(); // releases the record; nothing to write for a CLI that never got a prompt
   stopCapMachinery();
+  dropRestart();
   sessionIndex = null;
   iconLocked = false;
   lockedTitle = null;
