@@ -27,6 +27,13 @@ const until = async (what, fn, ms = 10_000) => {
   throw new Error(`timed out: ${what}`);
 };
 
+// Windows of this process's, in view: with one, hiding session 1 opens no fresh
+// window, which would outlive the test.
+function openOthers(UD, count) {
+  const record = { pid: process.pid, bootTime: sessionsLog.currentBootTime(), guiSession: guiSession.currentGuiSession(), lastWorkingAt: 0, touchedClock: 0, touchedAt: 0, hiddenAt: null };
+  for (let i = 0; i < count; i += 1) sessionsLog.writeActiveFile(UD, 20 + i, record);
+}
+
 // Session 1 resumes in a window of its own and runs Claude; `then` hides it and sees
 // how it ends.
 async function withSession(name, closedBy, then) {
@@ -64,6 +71,7 @@ async function withSession(name, closedBy, then) {
     };
     const closes = (ms) => Promise.race([exited, sleep(ms).then(() => false)]);
     await then({ UD, claude, said, hide, closes });
+    assert.doesNotMatch(log.text, /opening a fresh one/, 'no window is left behind');
     assert.ok(sessionsLog.readLog(UD).some((event) => event.id === 1 && event.e === 'closed' && event.by === name), `closed as ${name}`);
     return log.text;
   } finally {
@@ -75,11 +83,7 @@ async function withSession(name, closedBy, then) {
 
 const pastTheCap = () => withSession('cap', 'unused', async ({ UD, claude, said, hide, closes }) => {
   assert.match(said, /closed this session after it was hidden and unused for a long time/);
-  // The others are this process's, and in view, so session 1 is the one to close.
-  const others = { pid: process.pid, bootTime: sessionsLog.currentBootTime(), guiSession: guiSession.currentGuiSession(), lastWorkingAt: 0 };
-  for (let i = 0; i < MAX_LIVE; i += 1) {
-    sessionsLog.writeActiveFile(UD, 20 + i, { ...others, touchedClock: 0, touchedAt: 0, hiddenAt: null });
-  }
+  openOthers(UD, MAX_LIVE); // so session 1 is the one to close
   await sleep(5500); // past the output that reads as working
   await hide();
   assert.equal(await closes(4500), false, 'it stays while the command runs');
@@ -94,6 +98,7 @@ const unused = () => withSession('unused', 'cap', async ({ UD, said, hide, close
   // Untouched for longer than the limit while in view, which does not count.
   const hidAt = 10 * CLOSE_AFTER_MINUTES;
   setClock(hidAt);
+  openOthers(UD, 1);
   await hide();
   setClock(hidAt + CLOSE_AFTER_MINUTES - 1);
   assert.equal(await closes(3500), false, 'it stays up to the limit, counted from when it hid');
