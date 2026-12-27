@@ -127,6 +127,7 @@ const { createForeground } = require('./win-foreground');
 const { StreamState } = require('./stream/stream-state');
 const { cleanAiTitle, aiTitleDedupeKey, isConversationTitle, aiCliLaunchCommand, codexThreadName } = require('./ai-title');
 const { detectCli, launchOptions, leftOutNote, commandRunsCli } = require('./cli-detect');
+const { pageToStart, pageLaunch } = require('./page-launch');
 const { conversationProbe, readClaudeUnderway, resumeLaunch, sameConversation, codexThreadScript, readCodexThread } = require('./cli-conversation');
 const { aiCliRendererEnv } = require('./cli-renderer-env');
 const { inheritableEnv } = require('./inheritable-env');
@@ -597,6 +598,12 @@ function opensBehind() {
   const other = placeAtStart.replaces === null && sessionsLog.readActiveFile(app.getPath('userData'), resumeSessionAtStart);
   return !(other && other.inFront);
 }
+// A window opened for a session on a web page, which the Chrome panel asked for.
+const pageAtStart = (() => {
+  const raw = process.env.AGENT_TERM_START_PAGE;
+  delete process.env.AGENT_TERM_START_PAGE;
+  try { return raw ? pageToStart(JSON.parse(raw)) : null; } catch { return null; }
+})();
 function announceWindowReady() {
   if (!readyFileAtStart) return;
   try {
@@ -1642,7 +1649,10 @@ async function tryLockIcon(title) {
     })();
   }
 
-  if (promptCapture) promptCapture.notifyCliStarted();
+  if (promptCapture) {
+    promptCapture.notifyCliStarted();
+    noteStartWords();
+  }
   // Push the initial activity card (just the title, until prompts arrive).
   renderAndPushIconicBitmaps();
   refreshTooltip();
@@ -1897,9 +1907,10 @@ function onShellCommandTyped(cmd) {
   // so the title is the CLI name alone). A launch typed by hand and one
   // typed by the picker both arrive here, so both start the same way.
   const cli = detectCli(cmd);
+  startWords = null; // of a CLI that did not start
   // A plain shell command is a turn; a CLI launch may reprint a conversation.
   setViewerAutoOpenArmed(!cli);
-  if (!cli) return;
+  if (!cli) { noteShellFolder(); return; }
   detectedCli = cli;
   startOptions = launchOptions(cmd);
   pickerOpen = false; // the page closes it at the state below
@@ -2750,13 +2761,13 @@ function successorStartCwd() {
 // directory even if someone manually cd'd in that shell.
 function launchNewInstance({
   announce: announceToWindow = true, resumeSession = null, cwd: cwdOverride = null, readyFile = null, onFail = null,
-  why = null,
+  why = null, page = null,
 } = {}) {
   const inPlace = resumeSession !== null || !!readyFile; // of this one, wherever its terminal is
-  const over = inPlace && mainWindow && !mainWindow.isDestroyed() && (keptInChrome() || resumeSession !== null)
+  const over = (inPlace || page) && mainWindow && !mainWindow.isDestroyed() && (keptInChrome() || resumeSession !== null)
     ? mainWindow.getMediaSourceId() : null;
   const announce = (name, payload) => {
-    if (announceToWindow) (inPlace ? sendFront : sendWindowFront)(name, payload);
+    if (announceToWindow) (inPlace || page ? sendFront : sendWindowFront)(name, payload);
   };
   const fail = (message) => {
     log('[new-instance] ' + message);
@@ -2781,12 +2792,13 @@ function launchNewInstance({
   try {
     child = spawnNewInstance(process.argv, target.execPath || successorExecPath, {
       cwd: target.execPath ? path.dirname(target.execPath) : undefined,
-      env: (cwd || inPlace) ? {
+      env: (cwd || inPlace || page) ? {
         ...process.env,
         ...(cwd ? { AGENT_TERM_START_CWD: cwd } : {}),
         ...(resumeSession !== null ? { AGENT_TERM_RESUME_SESSION: String(resumeSession) } : {}),
         ...(readyFile ? { AGENT_TERM_READY_FILE: readyFile } : {}),
         ...(over ? { AGENT_TERM_OVER: over } : {}),
+        ...(page ? { AGENT_TERM_START_PAGE: JSON.stringify(page) } : {}),
         ...(inPlace && keptInChrome() ? { AGENT_TERM_REPLACES: String(process.pid) } : {}),
       } : undefined,
       consoleLog: newConsoleLogPath(),
@@ -3198,7 +3210,10 @@ function createWindow() {
     }
     announceWindowReady();
     if (resumeSessionAtStart !== null) takeOverSession(resumeSessionAtStart);
-    else showSessionsPicker();
+    else {
+      if (!pageAtStart || !pageAtStart.cli) showSessionsPicker();
+      if (pageAtStart) startOnPage(pageAtStart);
+    }
     tidyStaleWindows();
   });
 
@@ -3546,13 +3561,15 @@ function startChromePanel() {
       log,
       browser: () => app.getApplicationNameForProtocol('https://'),
       describe: () => ({
-        title: firstPrompt || null, cli: detectedCli || null, cwd: sessionCwd || shellStartCwd() || null,
-        session: sessionIndex, hue: lockedHue, usedAt: lastInputTime, replaces: placeAtStart.replaces,
+        title: firstPrompt || null, cli: detectedCli || null, cwd: sessionCwd || shellFolder() || shellStartCwd() || null,
+        session: sessionIndex, shell: shellFolder(), hue: lockedHue, usedAt: lastInputTime, replaces: placeAtStart.replaces,
       }),
       onTake: (take) => { log('[panel] taken cols=' + take.cols); sendHint('panel-take', take); tellNewCode(); },
       onUse: () => { noteUserInput(); notePresence(); },
       sessionId: () => sessionIndex,
       onFront: (name, args) => frontAct(name, args),
+      onStart: startFromPage,
+      startsIn: pageStartFolder,
       onMissed: sendWindowFront, // told to a panel that was gone before it had the terminal
       onInput: (data) => sendHint('panel-input', data),
       onOver: (over) => sendHint('panel-over', over),
@@ -4547,6 +4564,63 @@ function startFromPicker(command, { typeOnly = false } = {}) {
   // recorded and shown as starting; a shell command is not a session start.
   clearPendingLaunchLine();
   writeTyped(line + '\r');
+}
+
+// The folder of the shell, while no CLI runs in it: at the picker, or in the shell
+// itself, where the user may go to another.
+const shellFolder = () => (detectedCli || iconLocked ? null : pickerCwd || shellStartCwd());
+const CD_TAKES_MS = [300, 1500];
+function noteShellFolder() {
+  for (const ms of CD_TAKES_MS) {
+    setTimeout(async () => {
+      const cwd = await getPrimaryCwd().catch(() => null);
+      if (!cwd || detectedCli || cwd === pickerCwd) return;
+      pickerCwd = cwd;
+      if (chromePanel) chromePanel.tellName();
+    }, ms);
+  }
+}
+// Where a session on a page starts: here if no CLI runs here, or else the folder a
+// session was used in last.
+function pageStartFolder() {
+  if (shellFolder()) return shellFolder();
+  const there = (cwd) => cwd && (process.platform === 'win32' || fs.existsSync(cwd));
+  const last = sessionsLog.listSessions(app.getPath('userData')).find(({ cwd }) => there(cwd));
+  return last ? last.cwd : sessionCwd || shellStartCwd();
+}
+// A session on the web page beside the Chrome panel: in this window's shell if no CLI
+// runs in it, or else in a window of its own, which opens behind Chrome. With no CLI
+// asked for, that window has its picker, for another folder or a session without the
+// page.
+function startFromPage(asked) {
+  const page = pageToStart(asked);
+  if (!page) return;
+  const here = !!page.cli && !!shellFolder();
+  log('[launch] ' + (page.cli || 'picker') + ' on a page' + (here ? '' : ', in a new window'));
+  if (here) startOnPage(page);
+  else launchNewInstance({ page, cwd: pageStartFolder() });
+}
+// The panel comes to the page with this terminal first, as for a link clicked here,
+// so that the CLI draws at the panel's width once. With no panel after all it starts
+// in the window.
+const PAGE_PANEL_MS = 8000;
+let startWords = null; // what the page puts in the CLI's prompt, for the capture once it runs
+async function startOnPage(page) {
+  const end = Date.now() + PAGE_PANEL_MS;
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  while (chromePanel && Date.now() < end && !(await chromePanel.open(page.url))) await sleep(200);
+  while (chromePanel && Date.now() < end && !chromePanel.settled()) await sleep(50);
+  if (!page.cli) return;
+  const { line, words, sent } = pageLaunch(page);
+  startFromPicker(line);
+  startWords = { words, sent };
+}
+function noteStartWords() {
+  if (!startWords) return;
+  const { words, sent } = startWords;
+  startWords = null;
+  promptCapture.handleSend(words, { submit: sent });
+  if (!sent) promptCapture.handleInput(' ');
 }
 
 // Right-click on the chrome bar copies the full captured prompt.

@@ -45,7 +45,7 @@ const OPEN_MS = 2000; // a panel that has not opened the page by then will not
 function createPanelServer({
   dir, platform = process.platform, pid = process.pid, describe, onTake, onInput, onComment, onReturn,
   onFront = () => {}, onMissed = () => {}, onUse = () => {}, onOver = () => {}, onPress = () => {}, onHelp = () => {}, onImage = () => false,
-  onWaiting = () => {}, onElsewhere = () => {}, sessionId = () => null, browser = () => '', log = () => {},
+  onWaiting = () => {}, onElsewhere = () => {}, onStart = () => {}, startsIn = () => null, sessionId = () => null, browser = () => '', log = () => {},
 }) {
   const pages = createPages({ dir: path.join(dir, 'pages'), sessionId, log });
   const token = crypto.randomBytes(24).toString('hex');
@@ -78,11 +78,11 @@ function createPanelServer({
   // A session is picked, gets its first prompt or ends while a panel has it.
   function tellName() {
     if (!last) return;
-    const { title, cli, cwd, session } = describe();
-    const name = JSON.stringify([title, cli, cwd, session]);
+    const { title, cli, cwd, session, shell } = describe();
+    const name = JSON.stringify([title, cli, cwd, session, shell]);
     if (name === named) return;
     named = name;
-    send(last, { type: 'description', title, cli, cwd, session });
+    send(last, { type: 'description', title, cli, cwd, session, shell });
   }
 
   function take(socket, { cols }) {
@@ -138,7 +138,7 @@ function createPanelServer({
     }
     const mine = owner && owner.socket === socket;
     if (message.type === 'describe') {
-      send(socket, { type: 'description', ...describe(), linkAt, linkInChrome, page: message.url ? pages.of(message.url) : null, pages: pages.recent() });
+      send(socket, { type: 'description', ...describe(), linkAt, linkInChrome, page: message.url ? pages.of(message.url) : null, pages: pages.recent(), startsIn: startsIn() });
     }
     else if (message.type === 'take') take(socket, message);
     else if (message.type === 'yield') { if (mine) giveBack('yield'); }
@@ -167,6 +167,7 @@ function createPanelServer({
     else if (message.type === 'front') { if (mine && message.state) inFront = message.state; }
     else if (message.type === 'act') { if (mine && Array.isArray(message.args)) onFront(message.name, message.args); }
     else if (message.type === 'used') { if (mine) onUse(); }
+    else if (message.type === 'start') onStart(message); // from a panel that may have another window's terminal
     else if (message.type === 'opened') { if (socket === asked && answered) answered(message.ok === true); }
     else if (message.type === 'near') { if (Number.isFinite(message.at)) socket.near = message.at; }
   }
@@ -219,6 +220,8 @@ function createPanelServer({
     listen,
     taken: () => !!owner,
     shown: () => !!owner && !owner.parked,
+    // The terminal has the panel's width, and the panel has it all.
+    settled: () => !!owner && !owner.parked && !owner.held,
     mentioned: pages.mentioned,
     output(data) {
       if (!owner || owner.parked) return;

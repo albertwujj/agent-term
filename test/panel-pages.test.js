@@ -14,6 +14,7 @@ const folder = (t) => {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return path.join(dir, 'pages');
 };
+const { createOpenedFrom } = require('../src/panel/opened-from');
 
 test('a page is the session\'s own by a link or a choice, and only named by the conversation', (t) => {
   const pages = createPages({ dir: folder(t) });
@@ -77,4 +78,30 @@ test('a session that only names the page, or was given back, is offered', () => 
   assert.equal(whosePage([a, { ...b, page: { at: 0 } }], { current: '2' }), null, 'the one shown names it too');
   const own = { id: '1', page: { at: 5 } };
   assert.deepEqual(whosePage([own, b], { current: '2', away: new Set(['1']) }), { win: own, take: false });
+});
+
+test('a tab is from the page in front, unless Chrome came to the front with it', () => {
+  let time = 1000;
+  const not = [];
+  const from = createOpenedFrom({ now: () => time, notFrom: (id) => not.push(id) });
+  const link = { active: true, pendingUrl: 'https://example.com/a' };
+  from.focused();
+  time += 5000;
+  assert.equal(from.created({ ...link, id: 1 }), true, 'a new tab from the page, in front');
+  time += 400;
+  from.focused(); // later, and nothing to do with it
+  assert.deepEqual(not, []);
+  time += 5000;
+  assert.equal(from.created({ ...link, id: 2 }), true, 'nothing tells yet');
+  time += 5;
+  from.focused();
+  assert.deepEqual(not, [2], 'another app opened it, and Chrome came with it');
+  time += 5000;
+  from.focused();
+  time += 5;
+  assert.equal(from.created({ ...link, id: 3 }), false, 'or came just before it');
+  assert.equal(from.created({ id: 4, active: false, pendingUrl: link.pendingUrl }), true, 'opened behind the page');
+  assert.equal(from.created({ id: 5, active: true }), true, 'opened by the page itself');
+  from.focused();
+  assert.deepEqual(not, [2]);
 });

@@ -35,12 +35,28 @@ The panel stays when the tab changes, and it shows the session the page in front
 
 - **A page is a session's own** if its link was clicked there, if the user chose that session beside it, or if they typed in the session beside it while its address was in the conversation. The session is shown at once. Of several, the one it was made the own of last has it.
 - **A page a session only names** in its conversation is offered, in a row over the terminal. So is one whose session was given back to AgentTerm, since the user has it there.
-- **Any other page** goes with its tab, if a link led on to it from a session's page, in the same tab or into a new one, or if it is where the address of a clicked link led. A link that no panel took went to the default browser, so the tab in front of a panel opened soon after counts as that only where Chrome is the default. While it is open, the panel remembers which session each tab was with, at each page, so the way back brings that one.
-- **A page and tab of no session** change nothing. Typing beside a page the conversation does not have makes it nobody's own, or a mail tab would call up whichever session was typed in there.
+- **Any other page** goes with its tab, if a link led on to it from a session's page, in the same tab or into a new one, or if it is where the address of a clicked link led. A link that no panel took went to the default browser, so the tab in front of a panel opened soon after counts as that only where Chrome is the default. While it is open, the panel remembers which session each tab was with, at each page, so the way back brings that one. A link in another app, such as a chat, is not from the page in front, though Chrome says so: Chrome comes to the front with that one (`src/panel/opened-from.js`).
+- **A page and tab of no session** change nothing, and a new session is offered in the same row ([below](#a-session-started-on-the-page)). Typing beside a page the conversation does not have makes it nobody's own, or a mail tab would call up whichever session was typed in there.
 
 The pages are kept by the session's id, in `chrome-panel/pages/` in AgentTerm's app data, so they go along when the session resumes in another window.
 
 The session that was shown stays in Chrome when the panel goes to another (`parked` in `server.js`). Its window keeps the panel's grid and goes on reading the output, and has the comments and the picker it had. So the way back is a new copy, with no change of width for the CLI to answer: some 30 ms after the wait, measured on 2026-12-23 with two Claude Code sessions. The helper holds a connection to each of these windows, which is also how a session that is not shown can open a link or have a page refreshed. For hiding idle windows it counts as any window that is not in use ([auto-hide.md](auto-hide.md)).
+
+## A session started on the page
+
+A web page that no session has, such as a pull request opened from a chat, has a row over the terminal that names a folder and has a button for each of Claude Code and Codex. One press starts a session there, with the page's address and title in its first prompt (`src/page-launch.js`).
+
+- **The folder** is the shell's own while no CLI runs in the window shown, at its picker or in the shell, and follows a `cd` there. Otherwise it is the one a session was used in last (`pageStartFolder` in `main.js`), and the row has a third button, **picker**: a new window comes beside the page with its picker, for a session without the page, or for the shell, to go to another folder and press the same button. A list of folders to choose from would be a second way to say what `cd` does.
+- **The row goes** when it is closed, or when something is sent in the session shown, and stays away for that tab while the panel is open; a tab for reading mail would have it at each message. A page that a link led to from a session's page is with that session and has none. **Sessions** has it for every page.
+- **A session that runs already** has no button for it: **Comment to agent** on the page's title sends it the title and the address.
+
+What the first prompt is depends on the CLI:
+
+- **Claude Code** has the text in its prompt, where the user goes on with what they want. This is `--prefill`, which `claude --help` does not list. It drops spaces at the end of the text, so the address comes before the title and what is typed next cannot run into it.
+- **Codex** can only be sent a first prompt, so the text also asks it to wait.
+- **The title is someone else's text.** It is typed at a shell and read by an agent, so what could end the quoted string, act as a key or name a file is taken out of it, in AgentTerm and not in the extension. What it says is left as it is: in Claude Code the user sees it before it is sent, and Codex has it at once.
+
+A window in which no CLI runs takes the session itself, or else a new one opens behind Chrome. Either asks for a panel as for a link clicked in it (`startOnPage` in `main.js`), so the page is the session's own, and it starts the CLI once the panel has the terminal, so that it draws at the panel's width. If no panel takes it within eight seconds, the CLI starts in the window. The session is named by the page's title and what the user adds.
 
 ## Picked in a picker
 
@@ -94,4 +110,4 @@ What stands in front of the terminal between sessions is the window's own code t
 
 A serialized terminal has no link addresses, so they go with the copy (`links.js`). Neither system lets an app put itself in front of the one in use. On macOS the helper brings Chrome forward; on Windows AgentTerm, in front at the click, lets Chrome come forward, and takes the front back at **Give back** (`win-foreground.js`).
 
-`test/e2e/chrome-panel.mjs`, `chrome-panel-links.mjs`, `chrome-panel-refresh.mjs`, `chrome-panel-text.mjs`, `chrome-panel-comments.mjs`, `chrome-panel-page-comments.mjs`, `chrome-panel-picker.mjs` and `send-all.mjs` run the app, the helper and the extension with the installed Chrome, on a profile of its own. They run without windows, so Chrome coming to the front is not covered, and they open the panel's page as a tab, but for five that use Chrome's real side panel: `chrome-panel-surface.mjs`, taller than the terminal, `chrome-panel-follow.mjs`, over several tabs and with two sessions, `chrome-panel-one.mjs`, in two Chrome windows, `chrome-panel-page-comments.mjs`, and `chrome-panel-theme.mjs`. None of them covers Windows; what it still has to show is in [stable-pending.md](stable-pending.md).
+`test/e2e/chrome-panel.mjs`, `chrome-panel-links.mjs`, `chrome-panel-refresh.mjs`, `chrome-panel-text.mjs`, `chrome-panel-comments.mjs`, `chrome-panel-page-comments.mjs`, `chrome-panel-picker.mjs` and `send-all.mjs` run the app, the helper and the extension with the installed Chrome, on a profile of its own. They run without windows, so Chrome coming to the front is not covered, and they open the panel's page as a tab, but for six that use Chrome's real side panel: `chrome-panel-surface.mjs`, taller than the terminal, `chrome-panel-follow.mjs` and `chrome-panel-start.mjs`, over several tabs and with two sessions, `chrome-panel-one.mjs`, in two Chrome windows, `chrome-panel-page-comments.mjs`, and `chrome-panel-theme.mjs`. None of them covers Windows; what it still has to show is in [stable-pending.md](stable-pending.md).

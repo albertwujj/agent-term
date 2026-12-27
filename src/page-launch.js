@@ -1,0 +1,56 @@
+// A session started on a web page, from the Chrome panel: the line that starts its
+// CLI with the page in the first prompt.
+//
+// Claude Code has the text in its prompt and waits, for the user to say what they
+// want and press Enter. It drops a space at the end, so the title comes last: what is
+// typed next would run into an address. Codex has no such option: it is sent the
+// text, which asks it to wait.
+//
+// The title is whatever the page's author wrote, and the line is typed at a shell.
+// So the title and the address have nothing in them that ends a quoted string in any
+// shell (fish reads a backslash there), no control character, which a shell acts on
+// as a key, and no @, which in a prompt names a file to read. Nor does either begin
+// the prompt, where a / or a ! is a command.
+
+const { pageOf } = require('./panel/page-match');
+
+const PAGE_CLIS = ['claude', 'codex'];
+const LONGEST_TITLE = 120;
+const LONGEST_URL = 2000;
+
+function cleanTitle(title) {
+  const text = String(title || '').replace(/[\p{C}\p{Z}\\@]+/gu, ' ').replace(/['`]/g, '’').replace(/"/g, '”').trim();
+  const letters = Array.from(text);
+  return letters.length > LONGEST_TITLE ? `${letters.slice(0, LONGEST_TITLE).join('').trim()}…` : text;
+}
+
+function cleanUrl(raw) {
+  if (!pageOf(raw)) return null;
+  const url = new URL(raw);
+  url.username = '';
+  url.password = '';
+  const text = url.href.replace(/'/g, '%27').replace(/\\/g, '%5C');
+  return text.length > LONGEST_URL ? null : text;
+}
+
+// What a panel asks for, or a window is started with. null: it is no page, or no
+// CLI this is for. With a cli of null it is for the picker, beside the page.
+function pageToStart({ cli, url, title } = {}) {
+  const address = cleanUrl(url);
+  if (!address || (cli !== null && !PAGE_CLIS.includes(cli))) return null;
+  const words = cleanTitle(title);
+  return { cli, url: address, title: words === address ? '' : words };
+}
+
+// words: what the session is named by, the page's title first of all. sent: whether
+// the CLI starts on it, or has it wait in the prompt.
+function pageLaunch({ cli, url, title }) {
+  const words = title || url;
+  const page = title ? `${url} "${title}"` : url;
+  if (cli === 'codex') {
+    return { line: `codex 'This session is about the web page ${page} - wait for what I ask about it.'`, words, sent: true };
+  }
+  return { line: `claude --prefill 'Web page ${page}${title ? '' : ' '}:'`, words, sent: false };
+}
+
+module.exports = { PAGE_CLIS, pageToStart, pageLaunch };

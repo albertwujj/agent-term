@@ -82,6 +82,8 @@ async function withServer(run) {
     onImage: (data) => { events.push(['image', data]); return data === 'good'; },
     onWaiting: (comments) => { session.waiting = comments; },
     onElsewhere: (act) => events.push(['elsewhere', act]),
+    onStart: ({ cli, url }) => events.push(['start', cli, url]),
+    startsIn: () => '/work/last',
     browser: () => session.browser || '',
   });
   await server.listen();
@@ -117,6 +119,31 @@ test('a panel gets the copy, then only the output the copy does not hold', () =>
   panel.socket.destroy();
   await until(() => events.length === 3);
   assert.deepEqual(events, [['take', 1, 45], ['input', 'k'], ['return', 'closed']]);
+}));
+
+test('a session on a page can be asked of a window whose terminal is elsewhere, and the folder of its shell is told', () => withServer(async ({ server, events, join, until }) => {
+  const panel = join();
+  panel.say({ type: 'describe' });
+  await until(() => panel.heard.length === 1);
+  assert.equal(panel.heard[0].startsIn, '/work/last');
+  panel.say({ type: 'start', cli: 'claude', url: 'https://example.com/pull/1' });
+  await until(() => events.length);
+  assert.deepEqual(events, [['start', 'claude', 'https://example.com/pull/1']]);
+  const stranger = join('another key');
+  stranger.say({ type: 'start', cli: 'claude', url: 'https://example.com/pull/1' });
+  await new Promise((resolve) => stranger.socket.once('close', resolve));
+  assert.equal(events.length, 1);
+
+  panel.say({ type: 'take', cols: 40 });
+  await until(() => events.some(([name]) => name === 'take'));
+  const told = () => panel.heard.filter(({ type }) => type === 'description').at(-1).shell;
+  try {
+    for (const shell of ['/work/a', '/work/b', null]) {
+      session.shell = shell;
+      server.tellName();
+      await until(() => told() === shell);
+    }
+  } finally { delete session.shell; }
 }));
 
 test('the window and the panel know what waits in the other', () => withServer(async ({ server, events, join, until }) => {

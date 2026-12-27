@@ -13,6 +13,8 @@ import { FitAddon } from '@xterm/addon-fit';
 import { putLinks } from '../panel/links';
 import { pageOf, tabFor } from '../panel/page-match';
 import { isWith, whosePage } from '../panel/whose-page';
+import { PAGE_CLIS, pageToStart } from '../page-launch';
+import { createOpenedFrom } from '../panel/opened-from';
 import { altArrowInput, handleTerminalKeydown } from '../terminal-keyboard';
 import { emptyRowsBelow } from '../terminal-dock';
 import { paletteOf, rowsHtml } from '../terminal-rows';
@@ -107,7 +109,8 @@ function showName() {
   byId('title').textContent = shown ? nameOf(shown) : 'AgentTerm';
   byId('title').title = shown ? nameOf(shown) : '';
 }
-const nameOf = (win) => win.title || win.cli || (win.cwd ? win.cwd.split(/[\\/]/).filter(Boolean).pop() : '') || 'Terminal';
+const folderName = (folder) => folder.split(/[\\/]/).filter(Boolean).pop() || folder;
+const nameOf = (win) => win.title || win.cli || (win.cwd ? folderName(win.cwd) : '') || 'Terminal';
 
 // A panel just opened goes to the session of the page in front, or the one the
 // panel of another Chrome window had, or the window a link was just opened from,
@@ -194,6 +197,8 @@ async function showSessions(windows) {
       const here = win.id === shown.id;
       press(el, nameOf(win) + (here ? ' (shown now)' : ''), about(win, tabs), () => { if (here) sheet(null); else choose(win); });
     }
+    const from = windows.find(({ id }) => id === shown.id) || windows[0];
+    if (startsOn(inFront.url).length) press(el, 'New session on this page', '', () => { sheet(null); showStart(from); });
     press(el, 'Cancel', '', () => sheet(null));
   });
   choosing = true;
@@ -218,6 +223,8 @@ let inFront = { tab: null, url: '' }; // the tab in front, and its address
 let following = 0;
 let besideTold = ''; // the page and session last said to go together
 const declined = new Set(); // pages whose offer was closed
+const noStart = new Set(); // tabs whose offer of a new session was closed, or passed over
+let start = null; // that offer, while it is there: its tab, and the window it would start from
 const tabSessions = new Map(); // by tab, the session ({ id, session }) at each page it was on, the last one last
 const whose = createRow(byId('whose'));
 const theme = createTheme({ changed: (dark) => pageComments.lookIs(dark) });
@@ -248,6 +255,7 @@ async function follow() {
   inFront = await tabInFront();
   if (inFront.tab === was.tab && keyOf(inFront.url) === keyOf(was.url)) return; // another place in the page
   besideTold = '';
+  start = null;
   whose.hide();
   askWhose();
   lookAtPage(inFront.tab);
@@ -262,6 +270,7 @@ function showWhose(windows, url) {
   if (!found) {
     const here = windows.find(({ id }) => id === current);
     if (here && ((here.page && here.page.at) || (tab && isWith(tab, here)))) withTab(inFront.tab, here);
+    offerStart(windows, here || windows[0], tab, url);
     return;
   }
   if (found.take) {
@@ -270,17 +279,59 @@ function showWhose(windows, url) {
     return;
   }
   if (declined.has(key)) return;
+  start = null;
   whose.show(`This page is from: ${nameOf(found.win)}`, {
     buttons: [['Switch', () => choose(found.win)]],
     onClose: () => declined.add(key),
   });
+}
+// A page no session has yet, as one opened from a chat: one press starts a session on
+// it. That is in the shell that is shown, or else in the folder a session was used in
+// last; for another folder, or a session without the page, there is the picker, and
+// the shell behind it. Closed once, or gone past by going on with the session shown,
+// it is not offered again in that tab, where one page follows another. The list of
+// sessions still has it.
+const startsOn = (url) => PAGE_CLIS.filter((cli) => pageToStart({ cli, url }));
+function offerStart(windows, from, tab, url) {
+  if (!from || !startsOn(url).length || noStart.has(inFront.tab)) return;
+  if (!windows.some((win) => !win.shell && (win.page || (tab && isWith(tab, win))))) showStart(from);
+}
+function showStart(from) {
+  start = { tab: inFront.tab, from };
+  const folder = folderName(from.shell || from.startsIn || from.cwd || '');
+  whose.show('New session on this page', {
+    note: folder && `in ${folder}`,
+    buttons: [
+      ...startsOn(inFront.url).map((cli) => [cli, () => startOnPage(cli, from)]),
+      ...(from.shell ? [] : [['picker', () => startOnPage(null, from)]]),
+    ],
+    onClose: passStart,
+  });
+}
+function passStart() {
+  if (!start) return;
+  noStart.add(start.tab);
+  start = null;
+  whose.hide();
+}
+// cli: null opens the picker of a new window beside the page, which offers it still.
+async function startOnPage(cli, win) {
+  if (cli) passStart();
+  else noStart.delete(inFront.tab);
+  const { title } = await chrome.tabs.get(inFront.tab);
+  toast(cli ? `Starting ${cli}…` : 'Opening the picker…', { dwell: SAID_MS });
+  send({ type: 'connect', id: win.id });
+  send({ type: 'start', cli, url: inFront.url, title, to: win.id });
 }
 // The session shown and the page go together: by the user's choice, or because
 // they type in it here, which counts if the page is in the conversation.
 function beside(chosen, url = inFront.url) {
   const now = `${shown.id} ${keyOf(url)}`;
   if (!keyOf(url) || (!chosen && now === besideTold)) return;
-  if (url === inFront.url) besideTold = now;
+  if (url === inFront.url) {
+    besideTold = now;
+    if (chosen) passStart();
+  }
   post({ type: 'beside', url, chosen });
   if (!chosen) askWhose(); // whether it counted
 }
@@ -302,11 +353,21 @@ chrome.windows.getCurrent().then(({ id: mine }) => {
     if (id !== mine) return;
     nearAt = Date.now();
     send({ type: 'near', at: nearAt });
+    openedFrom.focused();
   });
 });
 // A link opened in a tab of its own is with the session of the page it was on.
-// An empty tab counts the one in front as its opener too, and is with none.
-chrome.tabs.onCreated.addListener(({ id, openerTabId, pendingUrl, url }) => {
+// An empty tab counts the one in front as its opener too, and is with none, and so
+// does one that another app opened.
+const openedFrom = createOpenedFrom({
+  notFrom: (id) => {
+    if (tabSessions.has(id)) tabSessions.get(id).delete('');
+    if (id === inFront.tab) askWhose();
+  },
+});
+chrome.tabs.onCreated.addListener((tab) => {
+  const { id, openerTabId, pendingUrl, url } = tab;
+  if (!openedFrom.created(tab)) return;
   if (tabSessions.has(openerTabId) && !tabSessions.has(id) && !/^chrome:/.test(pendingUrl || url || '')) {
     withTab(id, sessionOf(openerTabId), '');
   }
@@ -433,6 +494,7 @@ const known = new Map(); // the windows whose terminals are here or were, by id
 function take(win, { quiet = false } = {}) {
   clearTimeout(looking);
   kept.set('left', '');
+  start = null;
   whose.hide();
   away.delete(win.id);
   if (taking && shown.id === win.id) return;
@@ -448,6 +510,7 @@ function take(win, { quiet = false } = {}) {
   showName();
   send({ type: 'connect', id: win.id });
   post({ type: 'take', cols: columns() });
+  askWhose(); // it may be no session's, and this one's to start on
 }
 
 // Output held back while a passage is being read for a comment (surface.js).
@@ -590,7 +653,7 @@ function heardAside(message) {
   else if (type === 'updated') refresh.updated(message.url);
   else if (type === 'gone') known.delete(from);
   else if (type === 'returned') noteReturned(from, message.reason);
-  else if (type === 'description') known.set(from, { ...known.get(from), title: message.title, cli: message.cli, cwd: message.cwd, session: message.session });
+  else if (type === 'description') known.set(from, { ...known.get(from), title: message.title, cli: message.cli, cwd: message.cwd, session: message.session, shell: message.shell });
 }
 // Given back by the user, it is not taken again for a page: only for a press.
 function noteReturned(id, reason) {
@@ -622,9 +685,10 @@ function heard(message) {
     else showList(message.windows || []);
   }
   else if (message.type === 'description') {
-    const { title, cli, cwd, session } = message;
-    shown = { ...shown, title, cli, cwd, session };
+    const { title, cli, cwd, session, shell } = message;
+    shown = { ...shown, title, cli, cwd, session, shell };
     known.set(shown.id, shown);
+    if (start && start.from.id === shown.id) showStart(shown);
     showName();
     if (cli) front.cliRuns();
   }
@@ -708,6 +772,7 @@ terminal.onData((data) => {
   if (!live) return;
   post({ type: 'input', data });
   if (!FOCUS_RE.test(data)) beside(false);
+  if (data === '\r' && !shown.shell) passStart();
 });
 terminal.attachCustomKeyEventHandler((event) => {
   // Left to the browser: xterm takes text from its own field, and an image is below.

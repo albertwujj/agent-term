@@ -1,0 +1,313 @@
+// A session started on the page in front, from Chrome's real side panel. A page
+// that no session has, as one opened from a chat, is offered one: one press opens an
+// AgentTerm window for it, in the folder used last, the panel goes there, and the CLI
+// has the page's title and address in its first prompt. Claude Code has them wait in
+// the prompt; Codex starts on them. The picker of a new window is there too, for a
+// session without the page, or for the shell: after a cd there, the same press starts
+// the session in it.
+//
+// Run after npm run build: node test/e2e/chrome-panel-start.mjs
+
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { chromium } from 'playwright-core';
+import { launchElectron, followMainLog, CHECKOUT_DIR } from './electron.mjs';
+import { ownCheckout } from './own-checkout.mjs';
+
+const require = createRequire(import.meta.url);
+const sessionsLog = require(path.join(CHECKOUT_DIR, 'src', 'sessions-log.js'));
+const CHROME = process.env.AGENT_TERM_CHROME || {
+  darwin: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  linux: '/usr/bin/google-chrome',
+}[process.platform];
+if (!CHROME || !fs.existsSync(CHROME)) { console.log('SKIP chrome panel start: no Google Chrome here'); process.exit(0); }
+
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'at-start-')));
+const userData = path.join(tmp, 'app');
+const profile = path.join(tmp, 'chrome');
+const home = path.join(tmp, 'home');
+const bin = path.join(tmp, 'bin');
+const work = path.join(tmp, 'parser');
+const shots = process.env.AGENT_TERM_SHOTS;
+const reader = path.join(tmp, "the reader's");
+for (const dir of [home, bin, work, reader]) fs.mkdirSync(dir);
+for (const rc of ['.bashrc', '.zshrc', '.profile']) fs.writeFileSync(path.join(home, rc), `export PATH='${bin}':"$PATH"\n`);
+// Each says what it was started with, a line for each argument.
+const argsOf = (cli) => { try { return fs.readFileSync(path.join(tmp, `${cli}.args`), 'utf8').split('\n').slice(0, -1); } catch { return null; } };
+for (const [cli, title] of [['claude', '✳ Claude Code'], ['codex', 'codex']]) {
+  fs.writeFileSync(path.join(bin, cli), `#!/bin/sh
+pwd > '${tmp}/${cli}.cwd'
+for one in "$@"; do printf '%s\\n' "$one"; done > '${tmp}/${cli}.args'
+printf '\\033]0;${title}\\007'
+echo "${cli} is here, $(tput cols) wide"
+while IFS= read -r line; do
+  [ "$line" = /exit ] && exit 0
+  echo "heard: $line"
+done
+`, { mode: 0o755 });
+}
+// The window for the session is this test's to open, with what it was to be opened with.
+const boot = path.join(tmp, 'boot.cjs');
+fs.writeFileSync(boot, `
+  const { EventEmitter } = require('node:events');
+  globalThis.__launches = [];
+  require(${JSON.stringify(path.join(CHECKOUT_DIR, 'src/relaunch.js'))}).spawnNewInstance = (argv, execPath, { env = {} }) => {
+    globalThis.__launches.push(Object.fromEntries(Object.entries(env).filter(([name]) => /^AGENT_TERM_(START_CWD|START_PAGE|RESUME_SESSION|REPLACES|OVER)$/.test(name))));
+    return Object.assign(new EventEmitter(), { pid: 12345 });
+  };
+  require(${JSON.stringify(path.join(CHECKOUT_DIR, 'src/main.js'))});
+`);
+const checkout = ownCheckout();
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+async function until(what, check, ms = 12_000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const value = await check();
+    if (value) return value;
+    if (Date.now() > end) throw new Error(`timed out: ${what}`);
+    await sleep(50);
+  }
+}
+
+const TITLES = {
+  '/acme/parser/pull/12': "Fix the parser's `end` by $(touch owned) · Pull Request #12",
+  '/acme/parser/pull/13': 'Faster tables · Pull Request #13',
+  '/acme/parser/pull/14': 'Not now · Pull Request #14',
+  '/news/today': 'The news',
+  '/notes': 'Notes',
+  '/plan': 'The plan',
+};
+const site = http.createServer((request, response) => {
+  response.setHeader('content-type', 'text/html; charset=utf-8');
+  response.end(`<title>${TITLES[request.url] || request.url}</title><h1>${TITLES[request.url] || ''}</h1>`);
+});
+await new Promise((resolve) => site.listen(0, '127.0.0.1', resolve));
+const origin = `http://127.0.0.1:${site.address().port}`;
+const pull = (n) => `${origin}/acme/parser/pull/${n}`;
+
+const apps = [];
+const errors = [];
+async function openWindow(env = {}) {
+  const app = await launchElectron({
+    executablePath: require('electron'),
+    args: ['--no-sandbox', '--disable-gpu', `--user-data-dir=${userData}`, boot],
+    env: {
+      ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), AGENT_TERM_START_CWD: work, ...checkout.env,
+      AGENT_TERM_CHROME_PANEL: '1', AGENT_TERM_CHROME_HOSTS_DIR: path.join(profile, 'NativeMessagingHosts'), ...env,
+    },
+    timeout: 45_000,
+  });
+  apps.push(app);
+  const log = await followMainLog(app);
+  const win = { app, log, over: false, pid: app.process().pid };
+  app.process().once('exit', () => { win.over = true; });
+  win.page = await app.firstWindow();
+  win.page.on('pageerror', (error) => errors.push(`window: ${error.message}`));
+  await win.page.waitForSelector('.xterm-helper-textarea', { state: 'attached', timeout: 30_000 });
+  await until('panel server', () => /\[panel\] ready/.test(log.text));
+  return win;
+}
+const folderOf = (cli) => fs.readFileSync(path.join(tmp, `${cli}.cwd`), 'utf8').trim();
+const launches = (win) => win.app.evaluate(() => globalThis.__launches);
+const prompts = () => sessionsLog.readLog(userData).filter((event) => event.e === 'prompt').map(({ prompt }) => prompt);
+
+let context;
+try {
+  const one = await openWindow();
+  await one.page.waitForSelector('.at-picker-input');
+  await one.page.keyboard.press('Escape');
+  await one.page.click('.at-launcher-chip[data-cli="claude"]');
+  await until('a session', () => argsOf('claude'));
+  assert.deepEqual(argsOf('claude'), [], 'started with no page, it has none');
+  await sleep(1000);
+  await one.page.keyboard.type('the first task');
+  await one.page.keyboard.press('Enter');
+  await until('its prompt', () => prompts().includes('the first task'));
+
+  context = await chromium.launchPersistentContext(profile, {
+    executablePath: CHROME, headless: !process.env.AGENT_TERM_E2E_WINDOW, viewport: null,
+    ignoreDefaultArgs: ['--disable-extensions'], args: ['--enable-unsafe-extension-debugging', '--window-size=1400,900'],
+  });
+  const cdp = await context.browser().newBrowserCDPSession();
+  const { id } = await cdp.send('Extensions.loadUnpacked', { path: path.join(userData, 'chrome-panel', 'extension') });
+  const tab = await context.newPage();
+  // Chrome's side panel, as in chrome-panel-surface.mjs.
+  await tab.goto(`chrome-extension://${id}/panel.html`);
+  await tab.evaluate(() => {
+    document.body.innerHTML = '<button id="open">open</button>';
+    document.getElementById('open').onclick = async () => chrome.sidePanel.open({ windowId: (await chrome.windows.getCurrent()).id });
+  });
+  await tab.click('#open');
+  await tab.goto(pull(12));
+  const target = await until('the side panel', async () => (await cdp.send('Target.getTargets')).targetInfos.find((one) => one.url.endsWith('/panel.html')));
+  const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: false });
+  const answers = new Map();
+  let asked = 0;
+  cdp.on('Target.receivedMessageFromTarget', ({ message }) => {
+    const answer = JSON.parse(message);
+    if (answers.has(answer.id)) { answers.get(answer.id)(answer); answers.delete(answer.id); }
+  });
+  const tell = (method, params = {}) => new Promise((resolve) => {
+    asked += 1;
+    answers.set(asked, resolve);
+    cdp.send('Target.sendMessageToTarget', { sessionId, message: JSON.stringify({ id: asked, method, params }) });
+  });
+  const inPanel = async (expression) => {
+    const { result } = await tell('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception.description);
+    return result.result.value;
+  };
+  await inPanel(`window.wrong = []; addEventListener('error', (e) => wrong.push(e.message)); addEventListener('unhandledrejection', (e) => wrong.push(String(e.reason))); 0`);
+  const text = () => inPanel(`(() => { const b = agentTermPanel.terminal.buffer.active; return Array.from({ length: b.length }, (_, y) => b.getLine(y).translateToString(true)).join('\\n'); })()`);
+  const title = () => inPanel(`document.getElementById('title').textContent`);
+  const row = () => inPanel(`(() => { const row = document.getElementById('whose'); return row.hidden ? '' : [...row.children].map((one) => one.textContent).join('|'); })()`);
+  const press = (label) => until(`a button: ${label}`, () => inPanel(`(() => {
+    const button = [...document.querySelectorAll('#sheet button, .row:not([hidden]) button, #others')].find((one) => one.firstChild.textContent === ${JSON.stringify(label)});
+    if (button) button.click();
+    return !!button;
+  })()`));
+  const type = (keys) => inPanel(`agentTermPanel.terminal.input(${JSON.stringify(keys)}, true)`);
+  const shot = async (name) => {
+    if (!shots) return;
+    const { result } = await tell('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(shots, `start-${name}.png`), Buffer.from(result.data, 'base64'));
+  };
+  const OFFER = 'New session on this page|in parser|claude|codex|picker|✕';
+
+  // A pull request beside a session that has nothing to do with it.
+  await until('the first session in the panel', async () => (await title()) === 'the first task');
+  assert.equal(await until('it is offered a session', row), OFFER);
+  const cut = await inPanel(`[...document.querySelectorAll('#whose > *')].filter((one) => one.scrollWidth > one.clientWidth + 1 || one.getBoundingClientRect().right > innerWidth).map((one) => one.textContent)`);
+  assert.deepEqual(cut, [], 'in words that fit the panel');
+  await sleep(300);
+  await shot('offer');
+
+  fs.rmSync(path.join(tmp, 'claude.args'));
+  await press('claude');
+  const [launch] = await until('a window is opened for it', async () => { const all = await launches(one); return all.length && all; });
+  assert.equal(await row(), '', 'the offer goes');
+  assert.equal(launch.AGENT_TERM_START_CWD, work, 'in the folder of the session shown');
+  assert.ok(launch.AGENT_TERM_OVER, 'behind Chrome');
+  assert.deepEqual([launch.AGENT_TERM_REPLACES, launch.AGENT_TERM_RESUME_SESSION], [undefined, undefined], 'and the other session stays');
+  const two = await openWindow(launch);
+  const args = await until('Claude Code starts', () => argsOf('claude'));
+  const clean = 'Fix the parser’s ’end’ by $(touch owned) · Pull Request #12';
+  assert.deepEqual(args, ['--prefill', `Web page ${pull(12)} "${clean}":`]);
+  assert.ok(!fs.existsSync(path.join(work, 'owned')), 'a title is no command');
+  await until('it is in the panel', async () => /claude is here, (\d+) wide/.test(await text()));
+  const wide = Number((await text()).match(/here, (\d+) wide/)[1]);
+  assert.equal(wide, await inPanel('agentTermPanel.terminal.cols'), 'at the panel\'s width from the start');
+  assert.equal(await two.page.evaluate(() => !!document.querySelector('.at-picker-input')), false, 'with no picker before it');
+  await sleep(1000);
+  await shot('started');
+  await type(' review this');
+  await type('\r');
+  await until('it is named by the page, and what the user asked', () => prompts().some((prompt) => prompt.replace(/ +/g, ' ') === `${clean} review this`));
+  console.log('PASS one press on a pull request starts Claude Code with the page in its prompt, unsent');
+
+  // The page is that session's now, and the other session is still there.
+  await tab.goto(`${origin}/news/today`);
+  await sleep(1200);
+  assert.equal(await row(), '', 'a page the session\'s tab went on to is with that session');
+  await press('Sessions');
+  const list = await until('the list', () => inPanel(`(() => { const all = [...document.querySelectorAll('#sheet > button')].map((one) => one.firstChild.textContent); return all.length && all; })()`));
+  assert.deepEqual(list.slice(-2), ['New session on this page', 'Cancel']);
+  await shot('list');
+  await press('New session on this page');
+  assert.equal(await until('it is offered here too', row), OFFER);
+  await press('✕');
+  await press('Sessions');
+  await press('the first task');
+  await until('the first session', async () => (await title()) === 'the first task');
+  await tab.goto(pull(12));
+  await until('back at the pull request, its own session', async () => (await title()).startsWith('Fix the parser'));
+  await sleep(800);
+  assert.equal(await row(), '', 'with no offer of another');
+
+  // Each from a chat, and so in a tab of its own. One that is not wanted is not
+  // offered again in its tab, on that page or the next.
+  // Chrome tells such a tab by coming to the front with it, which one without a window
+  // does not (opened-from.js): here it has no opener.
+  const opened = async (url) => {
+    const opens = context.waitForEvent('page');
+    await inPanel(`chrome.tabs.create({ url: ${JSON.stringify(url)}, active: true }).then(() => 0)`);
+    return opens;
+  };
+  const other = await opened(pull(14));
+  assert.equal(await until('it is offered', row), OFFER);
+  await press('✕');
+  await tab.bringToFront();
+  await sleep(600);
+  await other.bringToFront();
+  await sleep(1200);
+  assert.equal(await row(), '', 'closed once');
+  await other.goto(`${origin}/closed/next`);
+  await sleep(1200);
+  assert.equal(await row(), '', 'and for the pages that follow in the tab');
+
+  // Any page has it, until the user goes on with the session shown.
+  await opened(`${origin}/notes`);
+  assert.equal(await until('it is offered', row), OFFER);
+  await type('so');
+  await sleep(600);
+  assert.equal(await row(), OFFER, 'typing alone leaves it');
+  await type('\r');
+  await until('it goes', async () => !(await row()));
+  await sleep(1200);
+  assert.equal(await row(), '', 'and stays away');
+
+  // The picker of a new window comes beside the page, which is offered there still.
+  const key = async (name, code) => { for (const type of ['keyDown', 'keyUp']) await tell('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: code }); };
+  const atPicker = () => inPanel(`!!document.querySelector('.at-picker-input')`);
+  await opened(`${origin}/plan`);
+  assert.equal(await until('it is offered', row), OFFER);
+  await press('picker');
+  const [plain] = await until('a window is opened', async () => { const all = await launches(two); return all.length && all; });
+  assert.deepEqual([plain.AGENT_TERM_START_CWD, !!plain.AGENT_TERM_OVER], [work, true]);
+  const three = await openWindow(plain);
+  await until('its picker in the panel', atPicker);
+  const HERE = 'New session on this page|in parser|claude|codex|✕';
+  await until('offered over the picker', async () => (await row()) === HERE);
+  await sleep(500);
+  await shot('picker');
+
+  // From the shell, in the folder the user goes to.
+  await key('Escape', 27);
+  await until('the shell', async () => !(await atPicker()));
+  await type(`cd "${reader}"\r`);
+  await until('the folder follows', async () => (await row()) === HERE.replace('parser', "the reader's"));
+  assert.equal(await title(), "the reader's");
+  await sleep(300);
+  await shot('shell');
+  await press('codex');
+  assert.deepEqual(await until('Codex starts', () => argsOf('codex')),
+    ['--no-alt-screen', `This session is about the web page ${origin}/plan "The plan" - wait for what I ask about it.`]);
+  assert.equal(folderOf('codex'), reader);
+  await until('and is named by the page', () => prompts().includes('The plan'));
+  assert.equal((await launches(three)).length, 0, 'in the window that was there');
+  assert.equal(await row(), '');
+  console.log('PASS and Codex, from the shell of a new window, in the folder gone to');
+
+  // Without the page.
+  fs.rmSync(path.join(tmp, 'claude.args'));
+  await sleep(1500);
+  await type('/exit');
+  await type('\r');
+  await until('the picker again', atPicker);
+  await inPanel(`document.querySelector('.at-launcher-chip[data-cli="claude"]').click()`);
+  assert.deepEqual(await until('Claude Code starts', () => argsOf('claude')), []);
+
+  assert.deepEqual(await inPanel('wrong'), []);
+  assert.deepEqual(errors, []);
+  console.log('PASS a session started on the page in front');
+} finally {
+  if (context) await context.close().catch(() => {});
+  for (const app of apps) await app.close().catch(() => {});
+  site.close();
+  checkout.remove();
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
+}
