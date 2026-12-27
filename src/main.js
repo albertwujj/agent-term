@@ -126,7 +126,7 @@ const { createPanelOffer } = require('./panel/offer');
 const { createForeground } = require('./win-foreground');
 const { StreamState } = require('./stream/stream-state');
 const { cleanAiTitle, aiTitleDedupeKey, isConversationTitle, aiCliLaunchCommand, codexThreadName } = require('./ai-title');
-const { detectCli, commandRunsCli } = require('./cli-detect');
+const { detectCli, launchOptions, leftOutNote, commandRunsCli } = require('./cli-detect');
 const { conversationProbe, readClaudeUnderway, resumeLaunch, sameConversation, codexThreadScript, readCodexThread } = require('./cli-conversation');
 const { aiCliRendererEnv } = require('./cli-renderer-env');
 const { inheritableEnv } = require('./inheritable-env');
@@ -556,6 +556,7 @@ const hiddenPromptSearches = new Map();
 const viewerDiskSearches = new Map();
 let dwmIconicEnabled = false;
 let detectedCli = null;
+let startOptions = []; // the names of those it runs with; a resume leaves them out
 let activeFileWritten = false;
 // Resume flow: when a past session is picked, arm this flag. The user's
 // first \r keystroke is intercepted and replaced with a "/resume" submission
@@ -1703,7 +1704,7 @@ function assignSessionIdentity() {
     activeFileWritten = true;
     sessionsLog.appendEvent(userDataDir, { e: 'started', id: sessionIndex, hue, token: agentSessionId });
     if (detectedCli) {
-      sessionsLog.appendEvent(userDataDir, { e: 'cli', id: sessionIndex, cli: detectedCli });
+      sessionsLog.appendEvent(userDataDir, { e: 'cli', id: sessionIndex, cli: detectedCli, options: startOptions });
     }
     // The CLI runs as the shell's foreground child, so the shell's cwd is
     // frozen at the directory the CLI was launched from — sample it now
@@ -1897,6 +1898,7 @@ function onShellCommandTyped(cmd) {
   setViewerAutoOpenArmed(!cli);
   if (!cli) return;
   detectedCli = cli;
+  startOptions = launchOptions(cmd);
   pickerOpen = false; // the page closes it at the state below
   clearTerminalForNextSession();
   watchCliStart();
@@ -1930,6 +1932,7 @@ function resumeFromSession(picked) {
   sessionCwd = picked.cwd || shellStartCwd();
   sessionConversation = picked.conversation || null;
   detectedCli = picked.cli || null;
+  startOptions = [];
   titleActivity.reset(); // a saved title describes the old process, not its new run
   setViewerAutoOpenArmed(false); // the CLI is about to reprint this conversation
   sessionStartTime = Date.now();
@@ -2336,13 +2339,13 @@ async function outOfDate() {
   const news = newCode && await newCode.news();
   return !!news && !news.uncommitted;
 }
-const canTellNewCode = () => sessionIndex !== null && activeFileWritten && !restart && !agentBusy()
+const canTellNewCode = () => sessionIndex !== null && activeFileWritten && !agentBusy()
   && ((!!mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused()) || inChrome());
 async function tellNewCode() {
   const news = newCode && await newCode.toTell(canTellNewCode);
   if (!news) return;
   log('[new-code] the code changed since this window started' + (news.uncommitted ? '; some of it is not committed' : ''));
-  sendFront('new-code', news);
+  sendFront('new-code', { ...news, options: startOptions });
 }
 
 // over: another window (its getMediaSourceId) to come right in front of, and
@@ -2447,18 +2450,10 @@ async function goToItsTab(why) {
   return true;
 }
 // A picker brings this session back ('show' control message). From one that is in
-// Chrome too, the panel goes there by itself (leaveFor). Hidden, idle and out of
-// date, it ends here instead, and the picker resumes it on the new code. With work
-// under way it comes back as it is, and the notice says the rest.
+// Chrome too, the panel goes there by itself (leaveFor). Whatever the code has become
+// meanwhile, it comes back as it is, and the notice offers the restart.
 async function comeBack(message) {
   if (!message.over && await goToItsTab('was picked')) return;
-  const going = underway(); // asked along with the code, which takes as long
-  if (windowHidden && await outOfDate() && !(await going) && windowHidden && !agentBusy()) {
-    log('[auto-hide] session ' + sessionIndex + ' started before the code changed; '
-      + 'closing so it resumes on the current code');
-    app.quit();
-    return;
-  }
   bringForward(message);
 }
 
@@ -2469,11 +2464,10 @@ function agentBusy() {
 
 // What this session has under way that ends when its CLI does: 'work', 'command'
 // (the agent is idle, and a command it started runs on in the background) or null.
-// Whatever closes a session to resume it asks this first: the restart on new
-// code, a hidden session picked, and the live cap. The repair of a spinning
-// wsl.exe judges by the same record (src/wsl-spin-watch.js). A Claude Code is
-// looked for whatever was typed to start it, such as an alias.
-const UNDERWAY_TIMEOUT_MS = 5000; // below HANDOVER_CONFIRM_MS
+// The live cap asks this before it closes a session, as nobody asked for that. The
+// repair of a spinning wsl.exe judges by the same record (src/wsl-spin-watch.js). A
+// Claude Code is looked for whatever was typed to start it, such as an alias.
+const UNDERWAY_TIMEOUT_MS = 5000;
 async function underway() {
   if (agentBusy()) return 'work';
   let stdout = null;
@@ -2485,140 +2479,37 @@ async function underway() {
   return agentBusy() ? 'work' : readClaudeUnderway(stdout);
 }
 
-// The new-code notice's restart, in one press: a window on the current code
-// opens, and once it is up it asks this one for the session ('handover'). Until
-// then this window stays as it is, so a launch that fails costs nothing.
-//
-// What the restart would cut short holds it back: the agent at work or at a question
-// to the user, and a prompt or comments not sent. It goes on by itself once nothing
-// does, and the notice says what it waits for. An agent that is idle with a command
-// in the background is asked about instead, and `endCommand` is the answer that the
-// command may end.
-//
-// byItself: it has waited, so nobody may be looking any more. Then the screen has to
-// show an empty prompt too: no title says for every CLI that it is at work, and not
-// every question is known by its look.
-const RESTART_POLL_MS = 3000;
-const HANDOVER_LATEST_MS = 90_000; // a window on Windows takes half a minute
-const RESTART_LAUNCHES = 3; // that found the agent at work again
-let restart = null; // { endCommand, byItself, at, launches, timer }
+// The new-code notice's restart: a window on the current code opens, and once it is
+// up it asks this one for the session ('handover'). Until then this window stays as
+// it is, so a launch that fails costs nothing. Nothing holds it back: the notice says
+// what ends with this window, and the press is the user's word.
+let restarting = false;
 
-function sayRestart(at) {
-  if (restart) {
-    if (restart.at === at) return;
-    restart.at = at;
-  }
-  if (at !== 'starting') log('[restart] session ' + sessionIndex + (at === 'offered' ? ' is not restarting' : ' waits: ' + at));
-  sendFront('restart', at);
-}
-
-function dropRestart() {
-  if (restart) clearTimeout(restart.timer);
-  restart = null;
-}
-
-async function unsentHere() {
-  const unknown = { emptyPrompt: false, question: false, comments: false };
-  if (!mainWindow || mainWindow.isDestroyed()) return unknown;
-  const here = await Promise.race([
-    mainWindow.webContents.executeJavaScript('window.unsentHere()'),
-    new Promise((resolve) => setTimeout(resolve, PROMPT_READ_TIMEOUT_MS, unknown)),
-  ]).catch(() => unknown);
-  return { ...here, comments: here.comments || (!!chromePanel && chromePanel.commentsWait()) };
-}
-
-// What a restart would cut short now: 'work', 'question', 'prompt', 'comments',
-// 'command' or null.
-async function inRestartsWay(byItself) {
-  const unsent = async () => {
-    const { emptyPrompt, question, comments } = await unsentHere();
-    if (comments) return 'comments';
-    if (emptyPrompt) return null;
-    if (question) return 'question';
-    return userComposing() ? 'prompt' : byItself ? 'work' : null;
-  };
-  const first = agentBusy() ? 'work' : await unsent();
-  if (first) return first;
-  const going = await underway();
-  return going === 'work' ? going : await unsent() || going;
-}
-
-function restartOnCurrentCode({ endCommand = false } = {}) {
+function restartOnCurrentCode() {
   if (sessionIndex === null || !activeFileWritten) {
     sendFront('restart-failed', 'This window has no session to resume.');
     return;
   }
-  dropRestart();
-  restart = { endCommand, byItself: false, at: 'starting', launches: 0, timer: null };
-  goOnWithRestart();
-}
-function cancelRestart() {
-  dropRestart();
-  sayRestart('offered');
+  log('[restart] session ' + sessionIndex + ' restarts on the current code');
+  restarting = true;
+  recordInFront();
+  launchNewInstance({ resumeSession: sessionIndex, onFail: () => { restarting = false; } });
 }
 
-async function goOnWithRestart() {
-  const mine = restart;
-  // Hidden, it waits as it is: the user goes on with this session by picking it.
-  const way = windowHidden && !inChrome() ? mine.at : await inRestartsWay(mine.byItself);
-  if (restart !== mine || quitting) return;
-  if (way && !(way === 'command' && mine.endCommand)) { holdRestart(way); return; }
-  mine.launches += 1;
-  log('[restart] session ' + sessionIndex + ' restarts on the current code');
-  sayRestart('starting');
-  recordInFront();
-  mine.timer = setTimeout(() => {
-    if (restart !== mine) return;
-    log('[restart] no window asked for session ' + sessionIndex);
-    cancelRestart();
-  }, HANDOVER_LATEST_MS);
-  launchNewInstance({
-    resumeSession: sessionIndex, onFail: () => { if (restart === mine) dropRestart(); },
-  });
+function handOverSession() {
+  log('[restart] session ' + sessionIndex + ' closes; its new window resumes it');
+  app.quit();
 }
 
 // Whether the user is at this window, for the one that takes its place: that takes
 // up to half a minute to come up, and they may have gone elsewhere (opensBehind).
 function recordInFront() {
-  if (!restart || restart.at !== 'starting' || !mainWindow || mainWindow.isDestroyed()) return;
+  if (!restarting || !mainWindow || mainWindow.isDestroyed()) return;
   try {
     sessionsLog.updateActiveFile(app.getPath('userData'), sessionIndex, { inFront: mainWindow.isFocused() }, process.pid);
   } catch (err) {
     log('[restart] could not record whether the window is in front: ' + (err && err.message));
   }
-}
-
-function holdRestart(way) {
-  clearTimeout(restart.timer);
-  if (way === 'command') {
-    dropRestart();
-    sayRestart('command');
-    return;
-  }
-  if (restart.launches >= RESTART_LAUNCHES) {
-    dropRestart();
-    sendFront('restart-failed', 'The agent started working each time, so this window stays.');
-    return;
-  }
-  restart.byItself = true;
-  sayRestart(way);
-  restart.timer = setTimeout(goOnWithRestart, RESTART_POLL_MS);
-}
-
-async function handOverSession() {
-  const mine = restart;
-  const way = mine && await inRestartsWay(mine.byItself);
-  if (!mine || restart !== mine) {
-    log('[restart] session ' + sessionIndex + ' keeps its window: the restart was called off');
-    return;
-  }
-  if (!way || (way === 'command' && mine.endCommand)) {
-    log('[restart] session ' + sessionIndex + ' closes; its new window resumes it');
-    app.quit();
-    return;
-  }
-  log('[restart] session ' + sessionIndex + ' keeps its window for now: ' + way);
-  holdRestart(way);
 }
 
 // The agent finished a turn. In view, the window gets a full interval from now.
@@ -3793,7 +3684,7 @@ function healSpinningShell(shellPty, seen, session) {
     command: resumeCommand(session, shellEscape),
     notice: `This window's wsl.exe was spinning at ${seen.cores.toFixed(1)} cores, a WSL leak that `
       + `stops only when its shell exits, so AgentTerm started a new shell and resumed `
-      + `Claude session ${session.sessionId}.`,
+      + `Claude session ${session.sessionId}.` + leftOutNote(startOptions),
   };
   try {
     process.kill(seen.pid);
@@ -4348,9 +4239,8 @@ function leaveForChrome() {
   sendFront('resume-up');
   showSessionsPicker(pickerCwd);
 }
-// Its window answers by coming back to the front, by having Chrome come there, or
-// by ending because it was hidden and out of date (comeBack), and then the session
-// resumes here.
+// Its window answers by coming back to the front, or by having Chrome come there. If
+// it ends instead, the session resumes here.
 function bringForwardFromPicker(id) {
   const userDataDir = app.getPath('userData');
   log('[resume] session ' + id + ' is live in another window; bringing it back');
@@ -4366,7 +4256,7 @@ function bringForwardFromPicker(id) {
     const rec = sessionsLog.readActiveFile(userDataDir, id);
     if (!sessionsLog.isSessionActive(rec)) {
       clearInterval(poll);
-      resumeHere(id, { onCurrentCode: true });
+      resumeHere(id);
     } else if (rec.cameInChromeAt >= askedAt) {
       clearInterval(poll);
       log('[resume] session ' + id + ' is in Chrome, which came forward with it');
@@ -4385,8 +4275,8 @@ function bringForwardFromPicker(id) {
 
 // This window was opened to carry a session on (restartOnCurrentCode): ask the
 // window that holds it to close, then resume it here. The old window answers by
-// closing, or keeps the session because its agent started working, and then
-// this window has nothing to show and closes. A session nobody holds any more
+// closing. If it does not answer, it has the session still, and this window has
+// nothing to show and closes. A session nobody holds any more
 // resumes at once; one that is not on record leaves the picker.
 const HANDOVER_CONFIRM_MS = 8000;
 function takeOverSession(id) {
@@ -4448,19 +4338,15 @@ function pickSession(id) {
     return;
   }
   // The session is some window's, and this one has just lost its picker:
-  // until that window is back in front, or has closed and the session's CLI
-  // is launched here, this window shows a bare shell prompt and nothing else.
-  // That window looks at the code first, and its close takes seconds, so
-  // the band says a resume is under way from the pick until the launch line
-  // is typed, which says the rest.
+  // until that window is back in front, this one shows a bare shell prompt and
+  // nothing else, so the band says a resume is under way.
   sendFront('resume-pending');
   bringForwardFromPicker(id);
 }
 
 // Resume a session nobody holds in this window, through its CLI. When the
 // user expected a window back instead, the renderer is told why, and shows
-// the resume band with a banner: `onCurrentCode` marks a hidden window that
-// just closed for older code, and a session the live cap closed while it was
+// the resume band with a banner: a session the live cap closed while it was
 // hidden reads `closedBy: 'cap'` in the log. `restarted` is the user's own
 // restart on the current code, which shows the band and no banner.
 //
@@ -4474,7 +4360,7 @@ function pickSession(id) {
 // name in its titles and no conversation; its thread is looked up here, by
 // the name it last showed. The renderer showed the resume band at the pick
 // (its payload had no conversation), and drops it when the thread is found.
-async function resumeHere(id, { onCurrentCode = false, restarted = false } = {}) {
+async function resumeHere(id, { restarted = false } = {}) {
   const userDataDir = app.getPath('userData');
   const sessions = sessionsLog.listSessions(userDataDir);
   const picked = sessions.find(s => s.id === id);
@@ -4497,10 +4383,11 @@ async function resumeHere(id, { onCurrentCode = false, restarted = false } = {})
   const direct = resumeLaunch(picked);
   if (direct) sendFront('resume-direct');
   const reason = restarted ? 'restarted'
-    : onCurrentCode ? 'older-code' : (picked.closedBy === 'cap' ? 'closed-while-hidden' : null);
+    : picked.closedBy === 'cap' ? 'closed-while-hidden' : leftOutNote(picked.options) ? 'picked' : null;
   if (reason) {
     sendFront('resume-with-reason', {
       cli: picked.cli, prompt: picked.prompt, title: picked.title, conversation: picked.conversation, reason,
+      options: picked.options,
     });
   }
   // Inherit the picked session's identity (id, hue, prompt, active-file) so
@@ -4565,7 +4452,6 @@ const frontActs = {
   startHiddenPromptSearch,
   cancelHiddenPromptSearch,
   restartOnCurrentCode,
-  cancelRestart,
 };
 function frontAct(name, args) {
   if (Object.hasOwn(frontActs, name)) frontActs[name](...args);
@@ -6086,7 +5972,7 @@ async function endSessionInPlace() {
   log('[cli] ' + detectedCli + ' exited; session ' + sessionIndex + ' ends and the picker opens');
   writeClosedSessionEvent(); // releases the record; nothing to write for a CLI that never got a prompt
   stopCapMachinery();
-  dropRestart();
+  restarting = false;
   sessionIndex = null;
   iconLocked = false;
   lockedTitle = null;
@@ -6098,6 +5984,7 @@ async function endSessionInPlace() {
   sessionCwd = null;
   sessionConversation = null;
   detectedCli = null;
+  startOptions = [];
   closedBy = null;
   pendingResumeIntercept = false;
   cursorChatReports = 0;

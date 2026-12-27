@@ -5,7 +5,7 @@
 //   sessions.jsonl
 //     Append-only newline-delimited JSON event log. Events:
 //       { e:"started",  id, hue,    t }
-//       { e:"cli",      id, cli,    t }
+//       { e:"cli",      id, cli, options, t }   // the options it was started with, by name (cli-detect.js)
 //       { e:"title",    id, title,  t }
 //       { e:"prompt",   id, prompt, attachments?, t }
 //         attachments: [{ kind:"image", path }] for newly captured clipboard
@@ -217,7 +217,7 @@ function listSessions(userDataDir) {
       // owner record and agent-jobs' events carry it). 'started' records it for
       // new sessions; 'token' backfills one recorded before tokens were stored.
       case 'token':   if (ev.token) s.token = ev.token; break;
-      case 'cli':     if (ev.cli) s.cli = ev.cli; break;
+      case 'cli':     if (ev.cli) { s.cli = ev.cli; s.options = ev.options || []; } break;
       // Title fold: `s.title` is the session's identity title — the FIRST
       // title the CLI emitted after the first prompt, i.e. the name it gave
       // this conversation. It always agrees with `s.prompt`. Titles before

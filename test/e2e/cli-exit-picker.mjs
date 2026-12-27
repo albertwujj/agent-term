@@ -11,7 +11,8 @@
 //   3. a session started with that picker up, from the Chrome panel, is a new one, under a token of its
 //      own, on a cleared screen, and `/exit` ends it the same way
 //   4. a CLI suspended with Ctrl+Z is still the window's: nothing ends
-//   5. the ended session picked from the picker resumes in the same window
+//   5. the ended session picked from the picker resumes in the same window, which
+//      says that the options it was started with are left out
 //   6. a change of the code that is not committed leaves the picker here. Once
 //      all of it is committed, the picker opens in a new window instead, and
 //      this one closes once that window says it is up; a launch that fails
@@ -137,7 +138,7 @@ try {
   if (found !== path.join(BIN, 'claude')) throw new Error(`the shell finds ${JSON.stringify(found)}, not the fake; stopping before anything runs it`);
 
   console.log('1 — a running CLI keeps its window');
-  await typeLine(page, 'claude');
+  await typeLine(page, 'claude --permission-mode default');
   await sleep(800);
   await typeLine(page, 'first task of the day');
   const first = await waitFor(() => events('started')[0], 5000);
@@ -210,6 +211,7 @@ try {
   const pid = await app.evaluate(() => process.pid);
   const rec = await waitFor(() => { const r = sessionsLog.readActiveFile(UD, first.id); return r && r.pid === pid ? r : null; }, 5000);
   check('this window holds it again', !!rec, JSON.stringify(sessionsLog.readActiveFile(UD, first.id)));
+  check('and says which options it leaves out', !!(await waitFor(() => page.evaluate(() => document.body.innerText.includes('The options it was started with (--permission-mode) are not used again.')), 5000)));
   check('under the token it started with', !!(await waitFor(() => tokens().at(-1) === first.token, 5000)), JSON.stringify(tokens()));
   check('and shows its prompt', (await chromeText(page) || '').includes('first task of the day'), JSON.stringify(await chromeText(page)));
   await sleep(2500);

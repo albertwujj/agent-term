@@ -1,5 +1,5 @@
 const assert = require('assert');
-const { detectCli, parseLaunch, commandRunsCli } = require('../src/cli-detect');
+const { detectCli, parseLaunch, launchOptions, leftOutNote, commandRunsCli } = require('../src/cli-detect');
 
 let testsPassed = 0;
 let testsFailed = 0;
@@ -48,6 +48,30 @@ test('an ambiguous prefix or a shell command is not a launch', () => {
   for (const text of ['c', 'co --model x', 'make test', 'cd ~/repo', 'echo claude', '', '   ']) {
     assert.strictEqual(parseLaunch(text), null, JSON.stringify(text));
   }
+});
+
+test('the options a launch line names, which a resume leaves out', () => {
+  for (const [line, options] of [
+    ['claude', []],
+    ['claude "why does --force fail?"', []],
+    ['claude --permission-mode default --model=haiku "fix it"', ['--permission-mode', '--model']],
+    ["claude --append-system-prompt 'use --dry-run' --allowedTools \"Bash(ls *)\" Read", ['--append-system-prompt', '--allowedTools']],
+    ['claude --settings \'{"a":"-x --y"}\' -- --not-one', ['--settings']],
+    ['claude -c', []],
+    ['claude --resume 9f8e7d6c --permission-mode plan', ['--permission-mode']],
+    ['claude --verbose && ls --all --color', ['--verbose']],
+    ['codex --no-alt-screen', []],
+    ['codex --no-alt-screen resume --last -s read-only -c model=x -c a=b', ['-s', '-c']],
+    ['make --jobs 4', []],
+    ['', []],
+  ]) assert.deepStrictEqual(launchOptions(line), options, line);
+});
+
+test('and what is said of them', () => {
+  assert.strictEqual(leftOutNote(['--permission-mode', '--model']),
+    ' The options it was started with (--permission-mode, --model) are not used again.');
+  assert.strictEqual(leftOutNote([]), '');
+  assert.strictEqual(leftOutNote(undefined), '');
 });
 
 test('the process holding the terminal is the CLI when its command line names it', () => {

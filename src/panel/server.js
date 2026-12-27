@@ -211,7 +211,6 @@ function createPanelServer({
   return {
     listen,
     taken: () => !!owner,
-    commentsWait: () => !!owner && !!waiting && waiting.length > 0,
     shown: () => !!owner && !owner.parked,
     mentioned: pages.mentioned,
     output(data) {

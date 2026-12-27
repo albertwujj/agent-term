@@ -106,7 +106,7 @@ function injectNoticeStyles() {
   document.head.appendChild(style);
 }
 
-function noticeElement(message, { action = null, link = null, onClose = null, stays = false } = {}) {
+function noticeElement(message, { action = null, link = null, onClose = null } = {}) {
   injectNoticeStyles();
   const el = document.createElement('div');
   el.className = 'at-notice';
@@ -139,7 +139,7 @@ function noticeElement(message, { action = null, link = null, onClose = null, st
     button.addEventListener('click', () => action.onClick(button));
     el.append(button);
   }
-  if (!stays) el.append(close);
+  el.append(close);
   return el;
 }
 

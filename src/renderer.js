@@ -29,7 +29,7 @@ const { isBandFilePath } = require('./band-viewable');
 const { FILE_EXTENSION_NAMES } = require('./file-extensions');
 const chromeBar = require('./chrome-bar');
 const { offerReviewDepInstall } = require('./review-dep-offer');
-const { readPromptSnapshot, promptHoldsInput, promptIsEmpty, asksToChoose } = require('./prompt-completion');
+const { readPromptSnapshot, promptHoldsInput } = require('./prompt-completion');
 const { isTerminalProtocol } = require('./terminal-input');
 const streamWatch = require('./stream/renderer-watch');
 const streamIndicator = require('./stream/stream-indicator');
@@ -1017,13 +1017,6 @@ if (typeof window.pty.onToPrompt === 'function') {
 // Main asks before that paste: it cannot see the screen, and whether the
 // composer holds text decides if the batch starts on a new line.
 window.promptHoldsInput = () => promptHoldsInput(terminal);
-// And before it closes this window by itself, for a restart: a comment being
-// written, wherever that is, counts with those that wait.
-window.unsentHere = () => {
-  const at = document.activeElement;
-  const writing = !!at && at.tagName === 'TEXTAREA' && at !== terminal.textarea && /\S/.test(at.value);
-  return { emptyPrompt: promptIsEmpty(terminal), question: asksToChoose(terminal), comments: writing || comments.pending().length > 0 };
-};
 if (typeof window.pty.onViewerShortcut === 'function') {
   window.pty.onViewerShortcut((action) => { handleViewerShortcut(action); });
 }
@@ -5951,7 +5944,7 @@ terminal.onScroll(() => {
   search.altScreenChanged();
 });
 
-window.addEventListener('resize', () => comments.scheduleHint());
+window.addEventListener('resize', () => { comments.scheduleHint(); comments.placeBar(); });
 
 // The rows have another width, whatever gave it to them (the window, a view the
 // terminal stands beside, Chrome's panel), or some were taken out from among

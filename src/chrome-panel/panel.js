@@ -530,7 +530,7 @@ const act = (name) => (...args) => post({ type: 'act', name, args });
 window.pty = {
   platform,
   ...Object.fromEntries(['pickerPick', 'pickerBringForward', 'pickerStartNew', 'pickerClose', 'cancelResumeIntercept',
-    'startHiddenPromptSearch', 'cancelHiddenPromptSearch', 'restartOnCurrentCode', 'cancelRestart'].map((name) => [name, act(name)])),
+    'startHiddenPromptSearch', 'cancelHiddenPromptSearch', 'restartOnCurrentCode'].map((name) => [name, act(name)])),
 };
 let pill = null;
 const pillOff = () => { if (pill) pill.remove(); pill = null; };

@@ -55,6 +55,25 @@ function parseLaunch(text) {
   return null;
 }
 
+// The options a launch line names, for the user to know that a resume leaves them
+// out: AgentTerm resumes a conversation by its id alone. Repeating them would take a
+// table of every CLI's options, to tell them from their values and the prompt. Names
+// only, as a value can be long or private. Which conversation to open is not one,
+// nor is what AgentTerm adds itself (ai-title.js).
+const NOT_THE_USERS = new Set(['--resume', '--continue', '--session-id', '--fork-session', '--last', '--all', '--no-alt-screen']);
+function launchOptions(line) {
+  const cli = detectCli(line);
+  if (!cli) return [];
+  const [own] = String(line).replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, 'quoted').split(/[;&|<>]|\s--\s/);
+  const names = own.split(/\s+/).map((word) => (word.match(/^(?:--[a-z][\w-]*|-[a-z])/i) || [])[0]);
+  return [...new Set(names)].filter((name) => name && !NOT_THE_USERS.has(name)
+    && !(cli === 'claude' && (name === '-r' || name === '-c')));
+}
+// The sentence that says so, after another; '' where there are none.
+function leftOutNote(options) {
+  return options && options.length ? ` The options it was started with (${options.join(', ')}) are not used again.` : '';
+}
+
 // Whether a running process's command line is the CLI a launch named: the
 // name appears in it, as the program or the script a runtime was handed
 // ("node /usr/lib/node_modules/@openai/codex/bin/codex.js"). Cursor's `agent`
@@ -69,4 +88,4 @@ function commandRunsCli(commandLine, cli) {
   return (CLI_PROCESS_NAMES[cli] || [String(cli).toLowerCase()]).some((name) => line.includes(name));
 }
 
-module.exports = { CLI_PATTERNS, KNOWN_CLIS, detectCli, parseLaunch, commandRunsCli };
+module.exports = { CLI_PATTERNS, KNOWN_CLIS, detectCli, parseLaunch, launchOptions, leftOutNote, commandRunsCli };

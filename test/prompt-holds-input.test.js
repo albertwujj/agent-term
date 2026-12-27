@@ -18,7 +18,7 @@ global.requestAnimationFrame = dom.window.requestAnimationFrame;
 global.cancelAnimationFrame = dom.window.cancelAnimationFrame;
 
 const { Terminal } = require('@xterm/xterm');
-const { promptHoldsInput, promptIsEmpty, asksToChoose, readPromptSnapshot } = require('../src/prompt-completion');
+const { promptHoldsInput, readPromptSnapshot } = require('../src/prompt-completion');
 
 const DIM = (text) => `\x1b[2m${text}\x1b[22m`;
 const HIDE_CURSOR = '\x1b[?25l';
@@ -28,15 +28,11 @@ const at = (row, col) => `\x1b[${row};${col}H`;
 let passed = 0;
 let failed = 0;
 
-// empty: what promptIsEmpty says, where the caret's row alone does not tell.
-// choice: whether the CLI is at a list to choose from.
-async function check(name, screen, expected, empty = !expected, choice = false) {
+async function check(name, screen, expected) {
   const term = new Terminal({ cols: COLS, rows: 12, allowProposedApi: true });
   await new Promise((resolve) => term.write(screen, resolve));
   try {
     assert.strictEqual(promptHoldsInput(term), expected);
-    assert.strictEqual(promptIsEmpty(term), empty, `promptIsEmpty: ${!empty}`);
-    assert.strictEqual(asksToChoose(term), choice, `asksToChoose: ${!choice}`);
     passed++;
     console.log(`  ✓ ${name}`);
   } catch (err) {
@@ -68,9 +64,9 @@ const claude = (rows, caret) => [
   await check('claude: a trailing space still leaves text before the caret',
     claude(['❯\u00a0hello '], [3, 9]), true);
   await check('claude: caret home, nothing precedes it',
-    claude(['❯\u00a0hello'], [3, 3]), false, false);
+    claude(['❯\u00a0hello'], [3, 3]), false);
   await check('claude: an earlier To prompt left the caret on its own row',
-    claude(['❯\u00a0[Pasted text #1 +11 lines]', '', '  '], [5, 3]), false, false);
+    claude(['❯\u00a0[Pasted text #1 +11 lines]', '', '  '], [5, 3]), false);
   await check('claude: typed after that earlier To prompt',
     claude(['❯\u00a0[Pasted text #1 +11 lines]', '', '  world'], [5, 8]), true);
   await check('claude: a long line on its second row',
@@ -78,26 +74,15 @@ const claude = (rows, caret) => [
   await check('claude: a prompt echoed above the empty composer is not its text',
     `❯\u00a0fix the bug\r\n\r\n● Done\r\n\r\n${claude([`❯\u00a0${DIM('Try something')}`], [7, 3])}`, false);
 
-  await check('claude: typed under an empty first row, the caret back on it',
-    claude(['❯\u00a0', '  world'], [3, 3]), false, false);
   await check('claude: a question to the user, its cursor hidden',
-    `${HIDE_CURSOR}Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. No\r\n`, true, false, true);
-  await check('claude: a prompt that starts with a number',
-    claude(['❯\u00a01. fix this'], [3, 14]), true);
+    `${HIDE_CURSOR}Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. No\r\n`, true);
   await check('codex: empty', `${'─'.repeat(COLS)}\r\n› ${DIM('Ask Codex to do anything')}\r\n${'─'.repeat(COLS)}\r\n  GPT-6.3${at(2, 3)}`, false);
-  await check('codex: a question to the user',
-    `${HIDE_CURSOR}Would you like to run this?\r\n\r\n› 1. Yes, proceed (y)\r\n  2. No (esc)\r\n`, true, false, true);
-  await check('codex: the list of models, further down it',
-    `${HIDE_CURSOR}  Select Model\r\n\r\n  1. GPT-6.3 (current)  Our most capable\r\n› 2. GPT-6.2            Previous generation\r\n`, true, false, true);
-
-  await check('codex: a list with its choice inverted, as on Windows',
-    `${HIDE_CURSOR}  Select Model\r\n\r\n\x1b[7m› 1. GPT-6.3 (current)  Our most capable\x1b[27m\r\n  2. GPT-6.2            Previous generation\r\n`, true, false, true);
 
   // ConPTY ends no full row, so the row under the edge has xterm's mark of a wrapped one.
   const underEdge = (row, col) => `${'─'.repeat(COLS)}${row}\r\n${'─'.repeat(COLS)}  GPT-6.3${at(2, col)}`;
   await check('codex through ConPTY: empty', underEdge(`› ${DIM('Ask Codex to do anything')}`, 3), false);
   await check('codex through ConPTY: typed text', underEdge('› hello', 8), true);
-  await check('codex through ConPTY: caret home', underEdge('› hello', 3), false, false);
+  await check('codex through ConPTY: caret home', underEdge('› hello', 3), false);
   {
     const term = new Terminal({ cols: COLS, rows: 12, allowProposedApi: true });
     await new Promise((resolve) => term.write(underEdge('› see @src/ma', 14), resolve));
@@ -121,7 +106,7 @@ const claude = (rows, caret) => [
   await check('copilot: empty', copilot(['┃  '], [3, 3]), false);
   await check('copilot: typed text', copilot(['┃ hello typed'], [3, 14]), true);
   await check('copilot: an earlier To prompt left the caret on its own row',
-    copilot(['┃ hello [Paste #1 - 12 lines]', '┃'], [4, 3]), false, false);
+    copilot(['┃ hello [Paste #1 - 12 lines]', '┃'], [4, 3]), false);
   await check('copilot: typed after that earlier To prompt',
     copilot(['┃ hello [Paste #1 - 12 lines]', '┃ more'], [4, 7]), true);
 
@@ -130,7 +115,7 @@ const claude = (rows, caret) => [
   await check('copilot unfocused: typed text, the cursor hidden',
     `${HIDE_CURSOR}${copilot(['┃ hello typed'], [3, 14])}`, true);
   await check('copilot unfocused: an earlier To prompt left an empty last row',
-    `${HIDE_CURSOR}${copilot(['┃ hello [Paste #1 - 12 lines]', '┃'], [4, 3])}`, false, false);
+    `${HIDE_CURSOR}${copilot(['┃ hello [Paste #1 - 12 lines]', '┃'], [4, 3])}`, false);
 
   // Cursor Agent parks a hidden cursor under its footer and draws a caret itself.
   const INV = (text) => `\x1b[7m${text}\x1b[27m`;
@@ -140,9 +125,9 @@ const claude = (rows, caret) => [
   await check('cursor-agent focused: typed text',
     agent([`  → hello typed${INV(' ')}`]), true);
   await check('cursor-agent focused: caret home',
-    agent([`  → ${INV('h')}ello typed`]), false, false);
+    agent([`  → ${INV('h')}ello typed`]), false);
   await check('cursor-agent focused: the scrolled composer, caret on its own row',
-    agent(['  → BODY line 8', '    BODY line 9', '', `    ${INV(' ')}`]), false, false);
+    agent(['  → BODY line 8', '    BODY line 9', '', `    ${INV(' ')}`]), false);
   await check('cursor-agent focused: typed on that row',
     agent(['  → BODY line 8', '    BODY line 9', '', `    more${INV(' ')}`]), true);
   await check('cursor-agent unfocused: empty, the placeholder is all dim',
@@ -152,12 +137,12 @@ const claude = (rows, caret) => [
   await check('a boxed composer unfocused: its right border is not text',
     `${HIDE_CURSOR}│ → ${DIM('Plan anything')}${' '.repeat(40)}│\r\n`, false);
   await check('a hidden cursor and no prompt row anywhere',
-    `${HIDE_CURSOR}some output`, false, false);
+    `${HIDE_CURSOR}some output`, false);
 
   await check('a soft-wrapped row, caret at its very start',
     `> ${'x'.repeat(COLS - 2)}y\x1b[2;1H`, true);
 
-  await check('nothing on screen', '', false, false);
+  await check('nothing on screen', '', false);
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);

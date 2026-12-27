@@ -1,5 +1,5 @@
-// A Claude Code for the tests: it holds the terminal, shows Claude's title and an
-// empty prompt, and writes the record of its session that Claude does, with the status a test says.
+// A Claude Code for the tests: it holds the terminal, shows Claude's title and
+// writes the record of its session that Claude does, with the status a test says.
 // Launch the app with `env`, and run `command` in its shell.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -13,7 +13,7 @@ export function standInClaude(status = 'idle') {
   fs.mkdirSync(sessions, { recursive: true });
   const write = () => fs.writeFileSync(command, `#!/bin/sh
 printf '{"pid":%s,"sessionId":"9f8e7d6c-5b4a-4321-8fed-cba987654321","cwd":"%s","kind":"interactive","status":"${now}"}\\n' $$ "$PWD" > '${sessions}/'$$.json
-printf '\\033]0;Claude Code\\007❯ '
+printf '\\033]0;Claude Code\\007'
 while read -r line; do :; done
 `, { mode: 0o755 });
   write();

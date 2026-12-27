@@ -16,7 +16,7 @@
 //      arguments and the id, from that directory, and no band shows; a later
 //      prompt on the same conversation logs nothing new
 // Then once:
-//   3. a resume the user did not ask for (older code, the live cap) on a
+//   3. a resume the user did not ask for (the live cap) on a
 //      session that resumes by id: the reason stands alone, with no band
 //   4. a Codex session recorded before its thread could be found (a name in
 //      its titles, no conversation): the pick finds the thread by name,
@@ -273,7 +273,7 @@ try {
       console.log('3 — a resume the user did not ask for: the reason stands alone');
       await b.app.evaluate(({ BrowserWindow }, payload) => {
         BrowserWindow.getAllWindows()[0].webContents.send('front', 'resume-with-reason', payload);
-      }, { cli: c.cli, prompt: 'x', title: null, conversation: { id: c.id, dir: '/w' }, reason: 'older-code' });
+      }, { cli: c.cli, prompt: 'x', title: null, conversation: { id: c.id, dir: '/w' }, reason: 'closed-while-hidden' });
       const notice = await waitFor(() => b.page.evaluate(() => {
         const el = document.querySelector('.at-notice-standalone');
         return el ? el.textContent : null;

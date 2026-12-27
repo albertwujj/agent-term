@@ -37,11 +37,11 @@ for (const rc of ['.bashrc', '.zshrc', '.profile']) fs.writeFileSync(path.join(h
 fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh
 # At work and idle in the title, as Claude Code says it.
 printf '\\033]0;✳ Claude Code\\007'
-printf 'claude is here\\n❯ '
+echo "claude is here"
 while IFS= read -r line; do
   [ "$line" = /exit ] && exit 0
   printf '\\033]0;⠂ Claude Code\\007'; sleep 1.5
-  printf 'heard: %s\\n\\033]0;✳ Claude Code\\007❯ ' "$line"
+  echo "heard: $line"; printf '\\033]0;✳ Claude Code\\007'
 done
 `, { mode: 0o755 });
 // The window that takes another's place is this test's to open, with what it was
@@ -263,18 +263,8 @@ try {
     assert.equal(await win.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFocused()), false, 'it does not come to the front');
     if (inFront) assert.ok(await isInFront(), 'and what was there stays');
   };
-  // It waits for what is typed here and not sent, and then for the agent's answer.
-  await panel.click('.xterm-screen');
-  await panel.keyboard.type('one more thing');
   await panel.click('.at-notice-action');
-  const says = (what) => until(String(what), () => panel.evaluate((source) => new RegExp(source).test((document.querySelector('.at-notice-standalone') || {}).textContent), what.source));
-  await says(/once your prompt is sent or cleared.*Cancel$/);
-  await shot('waits');
-  assert.deepEqual(await two.app.evaluate(() => globalThis.__launches), []);
-  await panel.click('.xterm-screen');
-  await panel.keyboard.press('Enter');
   let asked = await asksFor(two, 1);
-  assert.match(await screen(), /heard: one more thing/);
   assert.equal(asked.AGENT_TERM_REPLACES, String(two.pid));
   assert.equal(asked.AGENT_TERM_RESUME_SESSION, String(second));
   const three = await openWindow(asked);

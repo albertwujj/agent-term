@@ -44,7 +44,6 @@ Hidden means gone from every surface a click or keystroke could reach: the scree
 ## Coming back
 
 - **From the picker, instantly.** The picker lists a hidden session like any past one, since hiding only puts it away; choosing it brings its window back in front. A session whose window is open comes to the front the same way, since a new window can cover it completely; the picker marks it as active and selects it only when you move to it, because a picker opens to find what has no window yet. The window the picker opened in closes, since it was opened only to find that session, and stays open if that session never answers.
-- **On new code**, when AgentTerm's code changed meanwhile and all of the change is committed ([below](#when-agentterms-code-changes)). The hidden window closes, and its session resumes in the picker's window through its CLI, with a banner saying why, since the window the user expected back did not come. That path is slower and leaves the old window's own state behind (scrollback, viewer band), so it is taken only when the code did change, and never while [work is under way](#work-under-way).
 - **In Chrome**, when its terminal is in the [panel there](chrome-panel.md#picked-in-a-picker). Choosing the session brings Chrome forward, and its window stays hidden; **Give back** in the panel brings the window itself.
 - **From the shortcut, pressed twice.** Cmd/Ctrl+Shift+N opens the picker; pressed again with the picker in front, it brings back the hidden session used most recently in the picker's place, as if chosen from the list. With nothing hidden, the picker says so and stays.
 
@@ -52,24 +51,24 @@ These are the only ways back. A hidden window takes no prompts, so any turn it r
 
 ## When AgentTerm's code changes
 
-A window runs the code it started with. It goes over to newer code by itself only when all of the change is committed: files on their way to a commit are in any state, so running them is the user's choice. A commit that cannot be taken that way is told instead, with a restart to press. A window the user opens always runs the checkout as it is, uncommitted edits included, which is how an edit is tried.
+A window runs the code it started with, and a session moves to newer code only at the user's press. Between sessions the picker goes there by itself, when all of the change is committed: files on their way to a commit are in any state, so running them is the user's choice. A window the user opens always runs the checkout as it is, uncommitted edits included, which is how an edit is tried.
 
 | | The change is committed | Committed, with more edits that are not | Only edits, not committed |
 |---|---|---|---|
 | **The CLI exits** | The picker opens in a new window, and the old one closes once that is up. A launch that fails leaves the picker in the old one. | The picker opens in the same window | The picker opens in the same window |
-| **A hidden session is brought back, its agent idle** | Its window closes, and the session resumes in the picker's window | It comes back as it is, with the notice | It comes back as it is |
-| **A hidden session is brought back, with work under way** | It comes back as it is, with the notice once the agent is idle | The same | It comes back as it is |
-| **A session in use** | The notice, when its agent next finishes a turn or you come back to its window | The same, and it says that a restart loads the edits too | Nothing |
+| **A session in use, or brought back from hiding** | The notice, once its agent is idle: when it next finishes a turn, or you come back to its window | The same, and it says that a restart loads the edits too | Nothing |
 
 The notice is where the terminal is, in the window or in Chrome's panel, and comes once for each commit. Its restart opens a window on the new code, which resumes the session, and the old one closes only once that window is up, so a launch that fails costs nothing.
 
-One press is enough. A restart that would cut something short waits: for the agent to finish, for the answer to a question of its, and for a prompt or comments not sent. The notice says which, with a way to call it off, and the restart goes on by itself once nothing is in its way. As nobody may be looking by then, it also wants to see an empty prompt on the screen first: a question leaves the CLI as quiet as a finished turn. Both are read off the screen (`promptIsEmpty` and `asksToChoose` in `src/prompt-completion.js`). The new window takes the keyboard only if the user is at the old one when it comes up, which on Windows is up to half a minute after the press. An agent that starts working before the new window is up keeps its window, and the restart waits again. Where the agent is idle with a command in the background, the notice says that a restart stops it and asks once more.
+One press restarts, whatever is under way. The notice says beforehand that work under way stops and that a prompt or comments not sent are lost, and nothing is looked for or waited for: what a CLI is doing can only be guessed from its screen and title, and the user sees both. The new window takes the keyboard only if the user is at the old one when it comes up, which on Windows can be half a minute after the press.
+
+A resume opens the conversation by its id alone, without the options the CLI was started with, such as a permission mode, so the CLI's own defaults may apply. The notice names them before the restart, and a session picked in a picker says it as it resumes (`launchOptions` in `src/cli-detect.js`). They are not repeated: that would take a table of every CLI's options, kept up with each release, to tell them from their values and the prompt.
 
 Edits alone are not told: while an agent works on AgentTerm, every open window would say so at each save, with nothing to do about it. A commit counts by what it changes in `src` and the lockfile, so one of the docs alone is no news, and a window that started on an edit before it was committed has it already (`src/new-code.js`).
 
 ## Work under way
 
-Closing a session ends what its CLI has going. The restart on new code, a hidden session brought back and the live limit all ask `underway()` in `src/main.js` first: whether the agent works, by its output and title, and for Claude Code what its own record says too. That record tells an agent in the background (`busy`) and a command left running there while Claude is idle (`shell`), which its title and output do not; the repair of a spinning `wsl.exe` waits on the same statuses. Codex needs none of it: its commands run in its daemon and go on when the window closes. Measured on 2026-12-26 with Claude Code 2.1.358 and Codex 0.180.0. Exiting Claude Code by hand asks about its commands itself.
+Closing a session ends what its CLI has going. The live limit, which closes it without the user's word, asks `underway()` in `src/main.js` first: whether the agent works, by its output and title, and for Claude Code what its own record says too. That record tells an agent in the background (`busy`) and a command left running there while Claude is idle (`shell`), which its title and output do not; the repair of a spinning `wsl.exe` waits on the same statuses. Codex needs none of it: its commands run in its daemon and go on when the window closes. Measured on 2026-12-26 with Claude Code 2.1.358 and Codex 0.180.0. Exiting Claude Code by hand asks about its commands itself.
 
 ## Cost
 

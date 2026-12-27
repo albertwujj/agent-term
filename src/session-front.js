@@ -15,36 +15,23 @@
 // that wants it: what state() says may be other now.
 
 const { createPicker } = require('./sessions-picker');
-const { parseLaunch } = require('./cli-detect');
+const { parseLaunch, leftOutNote } = require('./cli-detect');
 const { resumeLaunch } = require('./cli-conversation');
 const launcherBand = require('./launcher-band');
 const resumeHint = require('./resume-hint');
 const bandRows = require('./band-rows');
 const { showNotice } = require('./notice-strip');
 
-// A session resumes here through its CLI where the user expected its window
-// back: it was hidden, and its window started before the code changed or was
-// closed by the live-session cap. The resume band shows as for a picked row
-// (again, when the row pick already showed it), with a note under it saying
-// why. A session that resumes by id has no band, so the note stands alone. A
-// restart the user asked for needs no note.
+// Why a session resumes here through its CLI. Where the user expected its window
+// back, as the live-session cap closed it while it was hidden, that is said: under
+// the resume band, which shows as for a picked row (again, when the row pick already
+// showed it), or alone for a session that resumes by id and has no band. One
+// started with options says that they are left out, but for a restart the user asked
+// for, whose notice said so before the press.
 const RESUME_REASONS = {
-  'older-code': "AgentTerm's code changed. This session is re-established on the new code",
+  picked: '',
   'closed-while-hidden': 'AgentTerm closed this session while it was hidden, to keep at most 8 running',
   restarted: '',
-};
-const ONCE = 'This session restarts on the new code once ';
-const RESTART = {
-  offered: { button: 'Restart on the new code', press: 'restart' },
-  starting: { button: 'Restarting…' },
-  work: { says: `${ONCE}its agent is idle.`, button: 'Cancel', press: 'cancel' },
-  question: { says: `${ONCE}its question is answered.`, button: 'Cancel', press: 'cancel' },
-  prompt: { says: `${ONCE}your prompt is sent or cleared.`, button: 'Cancel', press: 'cancel' },
-  comments: { says: `${ONCE}your comments are sent or discarded.`, button: 'Cancel', press: 'cancel' },
-  command: {
-    says: 'A command the agent started is still running in the background. Restarting stops it.',
-    button: 'Stop it and restart', press: 'restart',
-  },
 };
 const LAUNCH_PILL_MS = 20000;
 
@@ -130,36 +117,31 @@ function createSessionFront({ top, toast, pill, pillOff, fit, focus, opening = (
     });
   }
 
-  // news: { uncommitted, restart }, the last as main says it is with the restart
-  // ('offered' until it is pressed). A new window opens and resumes the session, and
-  // this one closes once that is up, so the button waits meanwhile. One that waits
-  // for the agent or the user stays in sight, with the way to call it off.
+  // news: { uncommitted, options, restarting }, the last once it is pressed: a new
+  // window opens and resumes the session, and this one closes when that is up, so the
+  // button waits. What ends with this window is said here, and nothing asks again.
   function showNewCode(news) {
     const inSight = !!code;
     dropNewCode();
-    const at = RESTART[news.restart] || RESTART.offered;
-    const el = showNotice(at.says || "AgentTerm's code changed since this session's window opened. "
-      + 'Restarting resumes the session in a new window'
-      + (news.uncommitted ? ', and also loads changes that are not committed yet.' : '.'), {
+    const el = showNotice("AgentTerm's code changed. Restarting resumes this session in a new window"
+      + (news.uncommitted ? ', and also loads changes that are not committed yet.' : '.') + leftOutNote(news.options)
+      + ' Work under way stops, and a prompt or comments not sent are lost.', {
       top,
-      stays: at.press === 'cancel',
       onClose: () => { code = null; tell(); },
       action: {
-        label: at.button,
+        label: news.restarting ? 'Restarting…' : 'Restart on the new code',
         onClick: () => {
-          if (at.press === 'cancel') { window.pty.cancelRestart(); return; }
-          if (!at.press) return;
-          showNewCode({ ...news, restart: 'starting' });
+          restartingIs(true);
           tell();
-          window.pty.restartOnCurrentCode({ endCommand: at === RESTART.command });
+          window.pty.restartOnCurrentCode();
         },
       },
     });
-    el.querySelector('.at-notice-action').disabled = !at.press;
+    el.querySelector('.at-notice-action').disabled = !!news.restarting;
     if (inSight) el.style.animation = 'none'; // it only says something else now
     code = { el, news };
   }
-  const restartIs = (at) => showNewCode({ ...(code && code.news), restart: at });
+  const restartingIs = (restarting) => { if (code) showNewCode({ ...code.news, restarting }); };
   function dropNewCode() {
     if (code) code.el.remove();
     code = null;
@@ -182,13 +164,15 @@ function createSessionFront({ top, toast, pill, pillOff, fit, focus, opening = (
       closePicker();
       if (!picked || !(picked.reason in RESUME_REASONS)) return;
       const why = RESUME_REASONS[picked.reason];
+      const leftOut = picked.reason === 'restarted' ? '' : leftOutNote(picked.options);
       if (resumeLaunch(picked)) {
-        if (why) showNotice(`${why}, so it resumed through the CLI.`, { top });
+        const said = why ? `${why}, so it resumed through the CLI.` : leftOut && 'This session was resumed.';
+        if (said) showNotice(said + leftOut, { top });
         return;
       }
       resumeHint.show({
         cli: picked.cli, prompt: picked.prompt, title: picked.title,
-        note: why && `${why}, so it needs to resume through the CLI.`,
+        note: ((why && `${why}, so it needs to resume through the CLI.`) + leftOut).trim(),
       });
     },
     // Main resumes the pick by id: its launch line is being typed, and no band
@@ -213,13 +197,9 @@ function createSessionFront({ top, toast, pill, pillOff, fit, focus, opening = (
       dropNewCode();
     },
     'new-code': (news) => showNewCode(news),
-    restart: (at) => {
-      if (at !== 'starting') pillOff();
-      restartIs(at);
-    },
     'restart-failed': (message) => {
       pillOff();
-      if (code) restartIs('offered');
+      restartingIs(false);
       toast(message, { variant: 'warn' });
     },
     // A window opens in this one's place, for a restart or the next session.
@@ -228,7 +208,7 @@ function createSessionFront({ top, toast, pill, pillOff, fit, focus, opening = (
       pill(why ? `${why} ${starting}` : starting, LAUNCH_PILL_MS);
     },
     'window-failed': (message) => {
-      if (code && code.news.restart === 'starting') restartIs('offered');
+      restartingIs(false);
       pillOff();
       toast(`New AgentTerm failed to start: ${message || 'unknown error'}`, { variant: 'error' });
     },
