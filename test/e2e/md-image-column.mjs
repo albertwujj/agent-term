@@ -146,8 +146,8 @@ try {
     });
     await page.mouse.move(spot.x - 20, spot.y);
     await page.mouse.move(spot.x, spot.y);
-    await page.waitForTimeout(450);
-    const says = await page.evaluate(() => (document.querySelector('.md-image-toolbar .md-full-view-hover.on') || {}).textContent || '');
+    const says = await page.waitForFunction(() => (document.querySelector('.md-image-toolbar .md-full-view-hover.on') || {}).textContent, null, { timeout: 5000 })
+      .then((said) => said.jsonValue(), () => '');
     if (modifier) await page.keyboard.down('ControlOrMeta');
     await page.mouse.click(spot.x, spot.y);
     if (modifier) await page.keyboard.up('ControlOrMeta');

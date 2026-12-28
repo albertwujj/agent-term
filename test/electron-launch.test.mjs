@@ -46,7 +46,7 @@ test('an unavailable probe fails explicitly without attempting a GUI launch', as
   assert.equal(launches, 0);
 });
 
-test('an allowed macOS launch opens without taking the keyboard, and as it is to be watched', async (t) => {
+test('an allowed macOS launch opens unseen, and as it is to be watched', async (t) => {
   const options = { args: ['--no-sandbox', '.'], env: { CODEX_CI: '1' }, timeout: 1234 };
   const app = {};
   let passed;
@@ -61,7 +61,7 @@ test('an allowed macOS launch opens without taking the keyboard, and as it is to
   assert.equal(await launch(options), app);
   const [flag, file, ...args] = passed.args;
   assert.equal(flag, '-r');
-  assert.match(file, /no-focus\.cjs$/);
+  assert.match(file, /unseen\.cjs$/);
   assert.deepEqual({ ...passed, args }, options);
   process.env.AGENT_TERM_E2E_WINDOW = '1';
   assert.equal(await launch(options), app);

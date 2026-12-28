@@ -63,6 +63,7 @@ try {
   await page.evaluate(async ({ source, docPath, imageLayoutSource }) => {
     const noop = () => {};
     const sourceFor = (file) => file === '/image-layout.md' ? imageLayoutSource : source;
+    window.pty = { viewsFillWindow: true }; // as preload.js has it: a view stays in the window
     window.viewer = MarkdownViewer.createMarkdownViewer({
       readMarkdownFile: async (file) => ({
         success: true, path: file === '/image-layout.md' ? file : docPath,
@@ -290,24 +291,8 @@ try {
   assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), imageBlock);
   console.log('PASS modifier-copy writes the containing block source');
 
-  // A viewer that takes the screen moves the window, where it does not fill
-  // the window as it is (preload.js, viewsFillWindow). On macOS that is an
-  // animation, whose end lays the page out once more and takes the pointer's
-  // capture, so what measures or drags next waits for the window to say it
-  // arrived, and for the element to hold its size.
-  const fillsWindow = await page.evaluate(() => !!(window.pty && window.pty.viewsFillWindow));
-  await app.evaluate(({ BrowserWindow }) => {
-    const win = BrowserWindow.getAllWindows()[0];
-    win.on('enter-full-screen', () => { globalThis.__windowFullscreen = true; });
-    win.on('leave-full-screen', () => { globalThis.__windowFullscreen = false; });
-  });
-  const windowArrived = async (fullscreen, selector) => {
-    if (process.platform === 'darwin' && !fillsWindow) {
-      for (let tries = 0; (await app.evaluate(() => globalThis.__windowFullscreen)) !== fullscreen; tries++) {
-        assert.ok(tries < 100, `the window ${fullscreen ? 'enters' : 'leaves'} full screen`);
-        await page.waitForTimeout(100);
-      }
-    }
+  // What measures or drags next waits for the element to hold its size.
+  const settled = async (selector) => {
     await page.waitForFunction((selector) => {
       const el = document.querySelector(selector);
       const rect = el && el.getBoundingClientRect();
@@ -322,7 +307,7 @@ try {
   await page.mouse.dblclick(x, y);
   await page.waitForFunction(() => !!document.querySelector('.md-image-inspector:is(:fullscreen, :popover-open)'));
   assert.equal(await expanded.locator('img').getAttribute('alt'), 'Wide diagram');
-  await windowArrived(true, '.md-image-stage');
+  await settled('.md-image-stage');
   const stage = expanded.locator('.md-image-stage');
   const { frame, image } = await stage.evaluate((el) => ({
     frame: el.getBoundingClientRect().toJSON(),
@@ -364,17 +349,17 @@ try {
     }
   }
   assert.ok(panned !== null && Math.abs(panned - 100) < 1, `panning follows the entire drag (${panned})`);
-  // This page has no preload, so its views take the screen itself and an
-  // image closes to the pages it was expanded from; in the app it closes to
-  // the three columns (md-image-column.mjs).
+  // An image closes to the three columns (md-image-column.mjs), with the keyboard.
   await page.keyboard.press('Escape');
   await expanded.waitFor({ state: 'detached' });
   assert.equal(await page.locator('img.md-copy-image').getAttribute('alt'), 'Wide diagram');
-  assert.equal(await page.locator('.vb-shell.vb-md').evaluate((el) => el === document.activeElement), true);
+  assert.equal(await page.locator('.md-viewer-scroll.md-column-focus').evaluate((el) => el === document.activeElement), true);
   console.log('PASS double-click fits the exact image, zooms further, and Escape returns to its selection');
 
   // What follows measures the pages: they have their size again first.
-  await windowArrived(false, '.vb-md.open .primary .md-page-viewport');
+  await page.getByRole('button', { name: 'Two columns', exact: true }).click();
+  await page.waitForFunction(() => !document.querySelector('.md-viewer-scroll').classList.contains('md-full-view'));
+  await settled('.vb-md.open .primary .md-page-viewport');
 
   // Let the user turn the page before the image above it gets its dimensions.
   let releaseImage;

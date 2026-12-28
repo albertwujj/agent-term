@@ -10,7 +10,7 @@
 // The code that changes is a checkout of the test's own (own-checkout.mjs).
 // Run: node test/e2e/unhide-older-code.mjs
 
-import { followMainLog, launchFocused as launchElectron } from './electron.mjs';
+import { followMainLog, launchElectron } from './electron.mjs';
 import { ownCheckout } from './own-checkout.mjs';
 import fs from 'node:fs';
 import path from 'node:path';

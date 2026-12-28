@@ -28,7 +28,7 @@
 // once-a-minute health timer, so the last step waits up to ~70s.
 // Run: node test/e2e/auto-hide.mjs
 
-import { followMainLog, launchFocused as launchElectron } from './electron.mjs';
+import { followMainLog, launchElectron } from './electron.mjs';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -106,8 +106,9 @@ sessionsLog.writeActiveFile(UD, 8, heldHere({ token: 'tok8', touchedClock: 500, 
 // focus follows the active app: blur() leaves AgentTerm active, and once its
 // window hides, macOS alone picks what comes to the front, so whether a
 // return took focus would depend on the desktop. Elsewhere blur() hands focus
-// to the window manager, as a click on another window does.
-const foreground = process.platform === 'darwin' ? await launchElectron({
+// to the window manager, as a click on another window does, and so it does in a
+// window nobody sees (unseen.cjs).
+const foreground = process.platform === 'darwin' && process.env.AGENT_TERM_E2E_WINDOW ? await launchElectron({
   executablePath: ELECTRON_BIN,
   args: ['--no-sandbox', `--user-data-dir=${fs.mkdtempSync(path.join(os.tmpdir(), 'agent-term-foreground-e2e-'))}`,
     path.join(APP_DIR, 'test/fixtures/foreground-app.js')],
@@ -177,8 +178,8 @@ try {
     return waitForLog(/hiding session 6|staying: [a-z ]+/, 5000, from);
   };
   await sleep(7000);                     // past the 5s idle and the 2s grace since the shell's last output
-  const tilesUp = BUNDLE_CLONE ? dockTiles() : null;
-  if (BUNDLE_CLONE && tilesUp === null) console.log('  - Dock tile checks skipped: System Events cannot read the Dock (grant this terminal Accessibility)');
+  const tilesUp = BUNDLE_CLONE && foreground ? dockTiles() : null; // a window nobody sees has none
+  if (BUNDLE_CLONE && foreground && tilesUp === null) console.log('  - Dock tile checks skipped: System Events cannot read the Dock (grant this terminal Accessibility)');
   let hid = await hideNow();
   check('stale window hides when asked', hid && /hiding/.test(hid[0]), hid && hid[0]);
   await sleep(500);
