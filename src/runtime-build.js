@@ -1,4 +1,5 @@
 const path = require('path');
+const { writeFileAtomicSync } = require('./atomic-file');
 
 // These are the only generated JavaScript files loaded at runtime. Keep their
 // build definitions together so `npm run build` and an in-place dev relaunch
@@ -70,21 +71,26 @@ function runtimeBundleSpecs(srcDir, distDir) {
   ];
 }
 
-function rebuildBundleSpecs({ esbuild, fs, distDir, specs }) {
-  fs.mkdirSync(distDir, { recursive: true });
-
-  // Remove every prior runtime artifact before compiling either one. If a
-  // build fails, no later launch can accidentally fall through to old code.
-  for (const spec of specs) fs.rmSync(spec.options.outfile, { force: true });
-  for (const spec of specs) esbuild.buildSync(spec.options);
-  return specs.map((spec) => spec.options.outfile);
+// Every bundle is compiled before any is replaced, and each is replaced whole: a page
+// that opens meanwhile, of a test beside this one, always finds them.
+function rebuildBundleSpecs({ esbuild, fs, specs }) {
+  const outputs = specs.map((spec) => spec.options.outfile);
+  try {
+    const built = specs.flatMap((spec) => esbuild.buildSync({ ...spec.options, write: false }).outputFiles);
+    for (const file of outputs) fs.mkdirSync(path.dirname(file), { recursive: true });
+    for (const { path: file, contents } of built) writeFileAtomicSync(file, contents);
+  } catch (err) {
+    // No later launch can fall through to old code, or to old beside new.
+    for (const file of outputs) fs.rmSync(file, { force: true });
+    throw err;
+  }
+  return outputs;
 }
 
 function rebuildRuntimeBundles({ esbuild, fs, srcDir, distDir }) {
   return rebuildBundleSpecs({
     esbuild,
     fs,
-    distDir,
     specs: runtimeBundleSpecs(srcDir, distDir),
   });
 }
@@ -93,7 +99,6 @@ function rebuildWebViewerPreloads({ esbuild, fs, srcDir, distDir }) {
   return rebuildBundleSpecs({
     esbuild,
     fs,
-    distDir,
     specs: runtimeBundleSpecs(srcDir, distDir).filter((spec) =>
       spec.name.includes('web-viewer preload')),
   });

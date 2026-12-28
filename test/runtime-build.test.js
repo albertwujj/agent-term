@@ -20,158 +20,90 @@ function test(name, fn) {
 
 console.log('runtime-build');
 
-test('removes all stale artifacts before rebuilding every runtime bundle', () => {
-  const events = [];
-  const fakeFs = {
-    mkdirSync(dir, options) { events.push(['mkdir', dir, options]); },
-    rmSync(file, options) { events.push(['remove', file, options]); },
+const RENDERER = 'renderer.js';
+const PRELOADS = ['web-viewer-remote-preload.js', 'web-viewer-preload.js'];
+const PANEL = ['panel.js', 'page.js', 'box.js', 'ground.js', 'host.js'].map((name) => path.join('chrome-panel', name));
+const ALL = [RENDERER, ...PRELOADS, ...PANEL];
+
+// A dist folder with old code in it, and an esbuild that compiles each bundle to 'new'.
+function withDist(fn) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-term-runtime-build-'));
+  const srcDir = path.join(root, 'src');
+  const distDir = path.join(root, 'dist');
+  const read = (name) => { try { return fs.readFileSync(path.join(distDir, name), 'utf8'); } catch { return null; } };
+  const builds = [];
+  const esbuild = {
+    buildSync(options) {
+      builds.push(options);
+      return { outputFiles: [{ path: options.outfile, contents: Buffer.from('new') }] };
+    },
   };
-  const fakeEsbuild = {
-    buildSync(options) { events.push(['build', options]); },
-  };
-  const srcDir = path.join('/repo', 'src');
-  const distDir = path.join('/repo', 'dist');
+  fs.mkdirSync(path.join(distDir, 'chrome-panel'), { recursive: true });
+  for (const name of ALL) fs.writeFileSync(path.join(distDir, name), 'old');
+  try { fn({ srcDir, distDir, read, builds, esbuild }); }
+  finally { fs.rmSync(root, { recursive: true, force: true }); }
+}
 
-  const outputs = rebuildRuntimeBundles({
-    esbuild: fakeEsbuild,
-    fs: fakeFs,
-    srcDir,
-    distDir,
-  });
+test('replaces every runtime bundle, and says which', () => withDist(({ srcDir, distDir, read, builds, esbuild }) => {
+  const outputs = rebuildRuntimeBundles({ esbuild, fs, srcDir, distDir });
+  assert.deepStrictEqual(outputs, ALL.map((name) => path.join(distDir, name)));
+  assert.deepStrictEqual(ALL.map(read), ALL.map(() => 'new'));
+  assert.deepStrictEqual(fs.readdirSync(distDir).sort(), ['chrome-panel', RENDERER, ...PRELOADS].sort()); // nothing left over
 
-  assert.deepStrictEqual(outputs, [
-    path.join(distDir, 'renderer.js'),
-    path.join(distDir, 'web-viewer-remote-preload.js'),
-    path.join(distDir, 'web-viewer-preload.js'),
-    path.join(distDir, 'chrome-panel', 'panel.js'),
-    path.join(distDir, 'chrome-panel', 'page.js'),
-    path.join(distDir, 'chrome-panel', 'box.js'),
-    path.join(distDir, 'chrome-panel', 'ground.js'),
-    path.join(distDir, 'chrome-panel', 'host.js'),
-  ]);
-  assert.deepStrictEqual(events.map((event) => event[0]), [
-    'mkdir', ...Array(8).fill('remove'), ...Array(8).fill('build'),
-  ]);
-
-  const builds = events.filter((event) => event[0] === 'build').map((event) => event[1]);
   assert.deepStrictEqual(builds[0], {
     entryPoints: [path.join(srcDir, 'renderer.js')],
     bundle: true,
     outfile: path.join(distDir, 'renderer.js'),
     platform: 'browser',
     format: 'iife',
+    write: false,
   });
-  assert.deepStrictEqual(builds[1], {
-    entryPoints: [path.join(srcDir, 'web-viewer-remote-preload.js')],
-    bundle: true,
-    outfile: path.join(distDir, 'web-viewer-remote-preload.js'),
-    platform: 'node',
-    format: 'cjs',
-    external: ['electron'],
-  });
-  assert.deepStrictEqual(builds[2], {
-    entryPoints: [path.join(srcDir, 'web-viewer-preload.js')],
-    bundle: true,
-    outfile: path.join(distDir, 'web-viewer-preload.js'),
-    platform: 'node',
-    format: 'cjs',
-    external: ['electron'],
-  });
-});
-
-test('the preload-only build rebuilds both webview preload modes', () => {
-  const events = [];
-  const fakeFs = {
-    mkdirSync(dir, options) { events.push(['mkdir', dir, options]); },
-    rmSync(file, options) { events.push(['remove', file, options]); },
-  };
-  const fakeEsbuild = {
-    buildSync(options) { events.push(['build', options.outfile]); },
-  };
-  const srcDir = path.join('/repo', 'src');
-  const distDir = path.join('/repo', 'dist');
-
-  const outputs = rebuildWebViewerPreloads({
-    esbuild: fakeEsbuild,
-    fs: fakeFs,
-    srcDir,
-    distDir,
-  });
-
-  assert.deepStrictEqual(outputs, [
-    path.join(distDir, 'web-viewer-remote-preload.js'),
-    path.join(distDir, 'web-viewer-preload.js'),
-  ]);
-  assert.deepStrictEqual(events.map((event) => event[0]), [
-    'mkdir', 'remove', 'remove', 'build', 'build',
-  ]);
-});
-
-test('a failed build leaves no stale runtime artifact to fall back to', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-term-runtime-build-'));
-  const srcDir = path.join(root, 'src');
-  const distDir = path.join(root, 'dist');
-  fs.mkdirSync(srcDir);
-  fs.mkdirSync(distDir);
-  const outputs = [
-    path.join(distDir, 'renderer.js'),
-    path.join(distDir, 'web-viewer-remote-preload.js'),
-    path.join(distDir, 'web-viewer-preload.js'),
-  ];
-  for (const output of outputs) fs.writeFileSync(output, 'old code');
-
-  try {
-    assert.throws(
-      () => rebuildRuntimeBundles({
-        esbuild: { buildSync() { throw new Error('synthetic build failure'); } },
-        fs,
-        srcDir,
-        distDir,
-      }),
-      /synthetic build failure/,
-    );
-    for (const output of outputs) assert.strictEqual(fs.existsSync(output), false);
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
+  for (const [i, name] of PRELOADS.entries()) {
+    assert.deepStrictEqual(builds[i + 1], {
+      entryPoints: [path.join(srcDir, name)],
+      bundle: true,
+      outfile: path.join(distDir, name),
+      platform: 'node',
+      format: 'cjs',
+      external: ['electron'],
+      write: false,
+    });
   }
-});
+}));
 
-test('a preload failure cannot leave old preloads beside a new renderer', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-term-runtime-build-'));
-  const srcDir = path.join(root, 'src');
-  const distDir = path.join(root, 'dist');
-  fs.mkdirSync(srcDir);
-  fs.mkdirSync(distDir);
-  const rendererOut = path.join(distDir, 'renderer.js');
-  const remotePreloadOut = path.join(distDir, 'web-viewer-remote-preload.js');
-  const reviewPreloadOut = path.join(distDir, 'web-viewer-preload.js');
-  fs.writeFileSync(rendererOut, 'old renderer');
-  fs.writeFileSync(remotePreloadOut, 'old remote preload');
-  fs.writeFileSync(reviewPreloadOut, 'old review preload');
+test('a page that opens while they compile finds every bundle', () => withDist(({ srcDir, distDir, read, esbuild }) => {
+  const seen = [];
+  rebuildRuntimeBundles({
+    esbuild: { buildSync(options) { seen.push(ALL.map(read)); return esbuild.buildSync(options); } },
+    fs, srcDir, distDir,
+  });
+  assert.strictEqual(seen.length, ALL.length);
+  for (const files of seen) assert.deepStrictEqual(files, ALL.map(() => 'old'));
+}));
 
-  try {
-    let buildCount = 0;
-    assert.throws(
-      () => rebuildRuntimeBundles({
-        esbuild: {
-          buildSync(options) {
-            buildCount++;
-            if (buildCount === 2) throw new Error('synthetic preload failure');
-            fs.writeFileSync(options.outfile, 'new renderer');
-          },
-        },
-        fs,
-        srcDir,
-        distDir,
-      }),
-      /synthetic preload failure/,
-    );
-    assert.strictEqual(fs.readFileSync(rendererOut, 'utf8'), 'new renderer');
-    assert.strictEqual(fs.existsSync(remotePreloadOut), false);
-    assert.strictEqual(fs.existsSync(reviewPreloadOut), false);
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
+test('builds into a folder that is not there yet', () => withDist(({ srcDir, distDir, read, esbuild }) => {
+  fs.rmSync(distDir, { recursive: true });
+  rebuildRuntimeBundles({ esbuild, fs, srcDir, distDir });
+  assert.deepStrictEqual(ALL.map(read), ALL.map(() => 'new'));
+}));
+
+test('the preload-only build replaces both webview preloads and nothing else', () => withDist(({ srcDir, distDir, read, esbuild }) => {
+  const outputs = rebuildWebViewerPreloads({ esbuild, fs, srcDir, distDir });
+  assert.deepStrictEqual(outputs, PRELOADS.map((name) => path.join(distDir, name)));
+  assert.deepStrictEqual(ALL.map(read), ALL.map((name) => (PRELOADS.includes(name) ? 'new' : 'old')));
+}));
+
+test('a failed build leaves no bundle, old or new, to fall back to', () => {
+  for (const failing of [1, 2, ALL.length]) withDist(({ srcDir, distDir, read, builds, esbuild }) => {
+    assert.throws(() => rebuildRuntimeBundles({
+      esbuild: { buildSync(options) {
+        if (builds.length === failing - 1) throw new Error('synthetic build failure');
+        return esbuild.buildSync(options);
+      } },
+      fs, srcDir, distDir,
+    }), /synthetic build failure/);
+    assert.deepStrictEqual(ALL.map(read), ALL.map(() => null));
+  });
 });
 
 console.log(`\n${testsPassed} passed, ${testsFailed} failed`);
