@@ -603,11 +603,20 @@ try {
     console.log('PASS Esc closes what is open first, in the page and on the terminal, then the view, as beside a document');
   }
 
-  // --- out to the terminal alone, and back in the columns ---
+  // --- out to the terminal alone, by the bar of the page and by the columns', and back in them ---
+  await pressViewBar(page, { modifier: true });
+  await waitFor(async () => { const x = await state(); return !x.column && x.open && x.keyboard === 'page'; }, 'the bar with the modifier did not give the page the window and the keyboard');
+  await page.locator('.vb-shell.vb-web .vb-bar').click({ position: { x: 640, y: 10 }, delay: 90 }); // once it has slid into place
+  await waitFor(async () => { const x = await state(); return x.hidden && x.keyboard === 'terminal'; }, 'a press on the page\'s bar did not leave the terminal alone, with the keyboard');
+  await send('viewer-shortcut', 'toggle');
+  await waitFor(async () => (await state()).open, 'the page did not come back');
+  if (!(await state()).column) await page.locator('.vb-shell.vb-web .web-three-columns').click();
+  await waitFor(async () => (await state()).column, 'the three columns did not come back');
+  if ((await state()).keyboard !== 'page') await send('viewer-shortcut', 'toggle');
+  await waitFor(async () => (await state()).keyboard === 'page', 'the page did not get the keyboard back');
   await sleep(600);
   await pressViewBar(page);
-  s = await waitFor(async () => { const x = await state(); return x.hidden && !x.column && !x.surface && x; }, 'a press on the columns\' bar did not leave the terminal alone');
-  assert.equal(s.keyboard, 'terminal', 'with the keyboard in the terminal');
+  s = await waitFor(async () => { const x = await state(); return x.hidden && !x.column && !x.surface && x.keyboard === 'terminal' && x; }, 'a press on the columns\' bar did not leave the terminal alone, with the keyboard');
   await send('viewer-shortcut', 'toggle');
   s = await waitFor(async () => { const x = await state(); return x.column && x.open && x.docked && x; }, 'the review did not come back in the three columns');
   assert.equal((await layout()).mark, 7);
@@ -731,7 +740,14 @@ try {
     assert.equal(await inReview('String(getSelection())'), '', 'nothing is selected by it');
     // On its words, a double click is the word's: selected to comment on,
     // as on a document, and the page where it was.
-    const scrolled = await inReview('scrollY');
+    let scrolled;
+    await waitFor(async () => { // the glide to the middle has ended
+      const now = await inReview('scrollY');
+      const still = now === scrolled;
+      scrolled = now;
+      await sleep(100);
+      return still;
+    }, 'the page did not come to rest');
     const word = await inReview(`(() => {
       const el = document.querySelector('${SHORT}');
       const range = document.createRange();

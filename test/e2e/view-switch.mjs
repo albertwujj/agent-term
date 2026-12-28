@@ -38,7 +38,7 @@ export async function pressViewBar(page, { modifier = false } = {}) {
   });
   if (!at) throw new Error('no view bar to press');
   if (modifier) await page.keyboard.down('ControlOrMeta');
-  await page.mouse.click(at.x, at.y);
+  await page.mouse.click(at.x, at.y, { delay: 90 }); // as long as a hand's: focus moves meanwhile
   if (modifier) await page.keyboard.up('ControlOrMeta');
   await page.mouse.move(at.x, Math.max(0, at.y - 300));
 }

@@ -621,11 +621,12 @@ function createViewerBand({
   // A band that leaves the screen must not keep the keyboard: focus inside it
   // (the shell itself, a bar button, a composer, a webview guest) would make the
   // window read as frozen — every key lands on something that is no longer
-  // there. Hand it to the terminal, the one surface always underneath.
+  // there. Hand it to the terminal, the one surface always underneath. So too when
+  // nothing has it: a webview loses it to the window as the press that leaves begins.
   function releaseFocus() {
     if (!shell || typeof focusTerminal !== 'function') return;
     const active = document.activeElement;
-    if (!active || !shell.contains(active)) return;
+    if (active && active !== document.body && !shell.contains(active)) return;
     try { focusTerminal(); } catch {}
   }
 
