@@ -2612,13 +2612,19 @@ window.pty.onPanelOver((over) => {
   const cells = match ? matchCells(match).map(({ row, start, end }) => ({ by: row - bufferRow, start, end })) : [];
   window.pty.panelSay({ type: 'pressable', n: over.n, cells });
 });
+const PLACE_READY_MS = 1000;
 // What a press in the panel opened in a view of this window is read here: the
 // window comes forward, and the terminal comes back to stand beside it. It does
-// so once the view is up, so the CLI answers one change of width and not two.
-function goOnHere(opened) {
+// so once its place there is ready, so the CLI answers one change of width and not two.
+async function goOnHere(opened) {
   if (opened !== true || !panelHold.isTaken()) return;
   window.pty.panelShowWindow();
-  window.pty.panelTakeBack();
+  const until = Date.now() + PLACE_READY_MS;
+  const later = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  // A document has its view in the frame after it opened. A window out of sight draws none.
+  await Promise.race([new Promise((resolve) => requestAnimationFrame(resolve)), later(PLACE_READY_MS)]);
+  while (terminalDock.isComing() && Date.now() < until) await later(16);
+  if (panelHold.isTaken()) window.pty.panelTakeBack();
 }
 window.pty.onPanelPress((press) => {
   const { match } = matchAtSpot(press);

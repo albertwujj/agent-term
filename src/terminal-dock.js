@@ -1201,6 +1201,9 @@ function createTerminalDock({ terminal, container, fit, covered, measure, fillsW
     cover,
     isHeld: () => { settle(); return !!held; },
     isDocked: () => docked,
+    // A view has the room for the terminal and has yet to put it there, once its
+    // window is still.
+    isComing: () => !!plan && !docked,
     // Over the terminal here, for what it has to say; null while it is at home.
     strip: () => (docked && sides ? sides.right.strip : null),
     // A key or a press here is the terminal's, whatever view is around it.
