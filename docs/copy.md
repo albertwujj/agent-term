@@ -13,7 +13,7 @@ The copy button at the right of the viewer's bottom bar copies the document you 
 **Copy takes what you have clicked.** With nothing clicked, the whole document. With a heading clicked, the section under it. With a paragraph, a list, or a code block clicked, that block. With text selected, the selection, formatting included.
 
 <p align="center">
-<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/copy-states-c6393cc225fe.png"><img src="assets/copy-states-c6393cc225fe.png" width="117" alt="the copy button's four states: ⧉ document with nothing clicked, ⧉ section with a heading clicked, ⧉ paragraph with a paragraph clicked, and ✓ md after a markdown copy"></a>
+<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/copy-states-c6393cc225fe.png"><img src="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/copy-states-c6393cc225fe.png" width="117" alt="the copy button's four states: ⧉ document with nothing clicked, ⧉ section with a heading clicked, ⧉ paragraph with a paragraph clicked, and ✓ md after a markdown copy"></a>
 </p>
 
 **Markdown, for GitHub or Reddit.** `Ctrl/Cmd`-click the button to copy the markdown source. For a selected image, this copies the image's markdown reference.

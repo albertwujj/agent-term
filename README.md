@@ -18,7 +18,7 @@ Each active session has its own window and a Dock tile or taskbar button for qui
 
 <a name="combined-view"></a>
 
-<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/combined-view-question-16559cc118f9.png"><img src="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/readme/combined-view-question-7353edc2b615.webp" width="1480" alt="A design spec with a revised request limit and an inline reply. A second comment asks whether reconnecting resets the count. The answer stays bright in the terminal while the earlier output fades."></a>
+<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/readme/combined-view-question-7353edc2b615.webp"><img src="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/readme/combined-view-question-7353edc2b615.webp" width="1480" alt="A design spec with a revised request limit and an inline reply. A second comment asks whether reconnecting resets the count. The answer stays bright in the terminal while the earlier output fades."></a>
 
 *The terminal fades while you read the spec, but the agent’s new answer lights up.*
 
@@ -66,8 +66,8 @@ Press `Cmd+Shift+N` on macOS or `Ctrl+Shift+N` on Windows to open a new window w
 Each session has its own **Dock tile on macOS** or **taskbar button on Windows**. Look for the session’s color and the first few letters of your prompt. A bar shows when the agent is working.
 
 <p align="center">
-<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/hero-session-resume.png"><img src="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/readme/hero-session-resume-7203e443ab10.webp" width="405" alt="The session picker finds prompts and titles containing the word fix."></a>
-<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/hero-session-switching.gif?v=bd822b091be5"><img src="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/hero-session-switching.gif" width="405" alt="Switching between sessions using colored Dock tiles on macOS and taskbar buttons on Windows."></a>
+<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/readme/hero-session-resume-7203e443ab10.webp"><img src="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/readme/hero-session-resume-7203e443ab10.webp" width="405" alt="The session picker finds prompts and titles containing the word fix."></a>
+<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/hero-session-switching.gif"><img src="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/hero-session-switching.gif" width="405" alt="Switching between sessions using colored Dock tiles on macOS and taskbar buttons on Windows."></a>
 </p>
 
 To focus on one session at a time, you can maximize its window or give it its own desktop.
@@ -80,7 +80,7 @@ Closing a window leaves its agent running in the background. When you’re done 
 
 [Select a few words in the terminal](docs/comment.md) and type your question. AgentTerm sends the exact quote with your comment, even if it’s hundreds of lines back.
 
-[![A question about a proposed five-minute batch window, attached to the words “every five minutes” in the terminal.](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/readme/comment-brainstorm-a2fc500f1c2c.webp)](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/comment-brainstorm.png)
+[![A question about a proposed five-minute batch window, attached to the words “every five minutes” in the terminal.](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/readme/comment-brainstorm-a2fc500f1c2c.webp)](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/readme/comment-brainstorm-a2fc500f1c2c.webp)
 
 You can comment wherever you see terminal output, even [with a document open in the same window](#combined-view).
 
@@ -108,7 +108,7 @@ Someone sends you a pull request in chat? Open it in Chrome and start Claude Cod
 
 Select a reviewer’s question and ask your agent, “Do we have a test for this?”
 
-<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/chrome-pull-request-3bc047ef015c.png"><img src="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/readme/chrome-pull-request-ead3b59177fb.webp" width="984" alt="A sample pull request in Chrome. A reviewer asks whether reconnecting resets the request count. The selected question has a private prompt to check for a test, with the ongoing AgentTerm session alongside."></a>
+<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/readme/chrome-pull-request-ead3b59177fb.webp"><img src="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/readme/chrome-pull-request-ead3b59177fb.webp" width="984" alt="A sample pull request in Chrome. A reviewer asks whether reconnecting resets the request count. The selected question has a private prompt to check for a test, with the ongoing AgentTerm session alongside."></a>
 
 [Set up the optional Chrome extension and check its permissions](docs/chrome-panel.md#add-the-extension-to-chrome)
 

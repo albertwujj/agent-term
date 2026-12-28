@@ -1,13 +1,13 @@
 # Comment on the agent's output
 
 <p align="center">
-<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/comment-brainstorm.png"><img src="assets/comment-brainstorm.png" alt="select a claim in the agent's brainstorm and ask, right on the output"></a>
+<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/readme/comment-brainstorm-a2fc500f1c2c.webp"><img src="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/readme/comment-brainstorm-a2fc500f1c2c.webp" alt="select a claim in the agent's brainstorm and ask, right on the output"></a>
 <br><strong>Select anything on screen and comment</strong>
 </p>
 
 Select the passage, then write your note: precise feedback, with the exact text quoted. Commenting works across **terminal output, markdown documents, and curated reviews**: your note goes to the agent tied to the passage or code line you are responding to, without copying it into the prompt yourself. With the terminal [in Chrome's side panel](chrome-panel.md), you can comment on the web page beside it too.
 
-[![the sent message carries the quoted selection, and the agent acts on it](assets/comment-sent-brainstorm.png)](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/comment-sent-brainstorm.png)
+[![the sent message carries the quoted selection, and the agent acts on it](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/comment-sent-brainstorm.png)](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/comment-sent-brainstorm.png)
 
 ## Choose what to comment on
 

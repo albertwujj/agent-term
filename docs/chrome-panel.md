@@ -1,6 +1,6 @@
 # Take your terminal into Chrome
 
-[![A pull request on the left and the AgentTerm terminal in Chrome’s side panel on the right. The author selects a reviewer’s question and asks the agent to check for a test.](assets/chrome-pull-request-3bc047ef015c.png)](assets/chrome-pull-request-3bc047ef015c.png)
+[![A pull request on the left and the AgentTerm terminal in Chrome’s side panel on the right. The author selects a reviewer’s question and asks the agent to check for a test.](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/readme/chrome-pull-request-ead3b59177fb.webp)](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/readme/chrome-pull-request-ead3b59177fb.webp)
 
 Chrome’s **side panel** is a column next to the web page. After you [add the AgentTerm extension](#add-the-extension-to-chrome), open its panel in one Chrome window and leave it open while you work. Use your usual Chrome profile so you stay signed in.
 

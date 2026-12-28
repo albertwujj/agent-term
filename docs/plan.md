@@ -8,7 +8,7 @@ Ask your agent to save the draft as a Markdown file. [Click the filename in the 
 
 Select “60 requests per minute” and [ask your question](comment.md) right there. Your agent can check the code, clarify the limit in the spec and reply below the sentence.
 
-[![A spec with the per-account limit clarified. The terminal shows why switching networks leaves 18 requests available.](assets/combined-view-question-16559cc118f9.png)](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/combined-view-question-16559cc118f9.png)
+[![A spec with the per-account limit clarified. The terminal shows why switching networks leaves 18 requests available.](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/readme/combined-view-question-7353edc2b615.webp)](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/readme/combined-view-question-7353edc2b615.webp)
 
 The next paragraph raises another question. When a phone switches networks and starts a new session, does the count reset? Your agent can walk through the numbers in the terminal while you keep the spec open.
 
@@ -24,14 +24,14 @@ Here’s one way the revised paragraph could read.
 
 You can keep reading and mark other passages while the agent works. To suggest a new section, use Shift+Enter for a new line. The agent can turn rough notes into headings, paragraphs and lists.
 
-[![An agent turns a few lines typed on the page into a heading and a list.](assets/doc-edit-loop.gif)](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/doc-edit-loop.gif)
+[![An agent turns a few lines typed on the page into a heading and a list.](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/doc-edit-loop.gif)](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/doc-edit-loop.gif)
 
 ## Read it as a reviewer
 
 Hover over a marked paragraph or table cell to see the exact words the agent changed.
 
 <p align="center">
-<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/change-highlight-framed-78e94b782e20.svg"><img src="assets/change-highlight-framed-78e94b782e20.svg" width="65%" alt="A revised paragraph with the changed words highlighted."></a>
+<a href="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/change-highlight-framed-78e94b782e20.svg"><img src="https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/change-highlight-framed-78e94b782e20.svg" width="65%" alt="A revised paragraph with the changed words highlighted."></a>
 </p>
 
 Earlier threads collapse under each passage. Before you share the spec, try reading it in [full view](viewer.md#combined-view-and-full-view). Could a teammate who missed the conversation tell how many requests are left after switching networks?
