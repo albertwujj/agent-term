@@ -40,7 +40,7 @@ function runtimeBundleSpecs(srcDir, distDir) {
     {
       name: 'Chrome panel',
       options: {
-        entryPoints: [path.join(srcDir, 'chrome-panel', 'panel.js')],
+        entryPoints: [path.join(srcDir, 'chrome-panel', 'start.js')],
         bundle: true,
         outfile: path.join(distDir, 'chrome-panel', 'panel.js'), // and panel.css, xterm's
         platform: 'browser',

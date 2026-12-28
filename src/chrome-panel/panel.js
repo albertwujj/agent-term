@@ -25,6 +25,7 @@ import { piecer } from '../panel/wire';
 import { createSearch } from '../search';
 import { isFindShortcut } from '../search-shortcut';
 import { createSessionFront } from '../session-front';
+import { askToLoad, newerIn } from './newer';
 import { createOnePanel } from './one-panel';
 import { createPageComments } from './page-comments';
 import { createRefresh } from './refresh';
@@ -122,30 +123,14 @@ const kept = {
   set: (name, value) => (value ? sessionStorage.setItem(name, value) : sessionStorage.removeItem(name)),
 };
 
-// AgentTerm writes the extension's folder at each start (src/panel/setup.js),
-// so the code there may be newer than what is running here. The page is Chrome's
-// to read again whenever it loads. The manifest and the background script are
-// read when the extension is, and loading that closes the panel, which only a
-// press can open: that one is asked for.
+// An AgentTerm of newer code started while the panel was open.
 async function isUpdated() {
-  const fromFolder = async (name) => (await fetch(chrome.runtime.getURL(name), { cache: 'no-store' })).text();
-  const buildIn = (html) => (html.match(/<meta name="build" content="([^"]*)">/) || [])[1];
   try {
-    const { version_name: version } = JSON.parse(await fromFolder('manifest.json'));
-    if (version !== chrome.runtime.getManifest().version_name) {
-      sheet((el) => {
-        words(el, 'AgentTerm has a newer version of this panel. Loading it closes the panel: open it again from the toolbar.');
-        press(el, 'Load it', '', () => chrome.runtime.reload());
-      });
-      return true;
-    }
-    const build = buildIn(await fromFolder('panel.html'));
-    if (build && build !== document.querySelector('meta[name="build"]').content) {
-      location.reload();
-      return true;
-    }
-  } catch {} // the folder is being written, or is gone: what is here goes on
-  return false;
+    const newer = newerIn(await (await fetch(chrome.runtime.getURL('panel.html'), { cache: 'no-store' })).text());
+    if (newer === 'extension') sheet(askToLoad);
+    else if (newer) location.reload();
+    return !!newer;
+  } catch { return false; } // the folder is being written, or is gone: what is here goes on
 }
 
 async function showList(windows) {

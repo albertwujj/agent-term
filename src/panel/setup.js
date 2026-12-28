@@ -5,10 +5,10 @@
 //
 // Written at each start, so the copy is the running code's, and only where it
 // differs, since several windows start at once. Each copy says which build it
-// is, so a panel that is open can tell that the folder has moved on
-// (panel.js, isUpdated): the page, the helper and what Chrome reads from the
-// folder each time (the page's comments) in the page itself, and what it reads
-// only when it loads the extension in the manifest.
+// is, so a panel can tell that the folder has moved on (chrome-panel/newer.js):
+// the page, the helper and what Chrome reads from the folder each time (the
+// page's comments) in the page itself, and what it reads only when it loads the
+// extension in the manifest, which the page names too.
 
 const crypto = require('crypto');
 const fs = require('fs');
@@ -78,7 +78,9 @@ function setUpPanel({
   const page = buildOf([files['panel.html'], files['panel.js'], files['panel.css'], files['page.js'], files['box.html'], files['box.js'], files['ground.js'], helper]);
   manifest.version_name = `${manifest.version} (${buildOf([files['manifest.json'], files['background.js'], files['typing.js'], ...icons.map(([, image]) => image)])})`;
   files['manifest.json'] = JSON.stringify(manifest, null, 2) + '\n';
-  files['panel.html'] = files['panel.html'].replace('<meta name="build" content="">', `<meta name="build" content="${page}">`);
+  files['panel.html'] = files['panel.html']
+    .replace('<meta name="build" content="">', `<meta name="build" content="${page}">`)
+    .replace('<meta name="extension" content="">', `<meta name="extension" content="${manifest.version_name}">`);
 
   const script = path.join(dir, 'host.js');
   put(script, helper);

@@ -1,7 +1,8 @@
 // The extension follows AgentTerm's code: a start of newer code writes the
 // extension's folder, and a panel that is open takes it from there. A newer
 // page is loaded by itself. A newer manifest or background script is asked for,
-// since loading it closes the panel.
+// since loading it closes the panel, and by a panel opened after the update too,
+// whose code may count on a permission that the extension does not have yet.
 //
 // No window of the app is needed: the folder is written as a start writes it, and
 // the one window that crashes is its panel server in a process of its own.
@@ -34,9 +35,14 @@ const start = () => setUpPanel({
   registerIn: path.join(profile, 'NativeMessagingHosts'),
 });
 
+const manifestFile = path.join(code, 'src/chrome-panel/manifest.json');
+const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+const putManifest = (permissions) => fs.writeFileSync(manifestFile, JSON.stringify({ ...manifest, permissions }));
+
 let context;
 let crashing;
 try {
+  putManifest(['sidePanel', 'nativeMessaging']); // the least there was
   const { extension } = start();
   context = await chromium.launchPersistentContext(profile, {
     executablePath: CHROME, headless: !process.env.AGENT_TERM_E2E_WINDOW, viewport: { width: 380, height: 700 },
@@ -58,7 +64,29 @@ try {
   const build = (page) => page.evaluate(() => document.querySelector('meta[name="build"]').content);
   const version = (page) => page.evaluate(() => chrome.runtime.getManifest().version_name);
 
-  let panel = await open();
+  const openAgain = async () => {
+    for (let i = 0; ; i += 1) { // Chrome is loading it again
+      try { return await open(); } catch (error) { if (i > 15) throw error; await new Promise((r) => setTimeout(r, 300)); }
+    }
+  };
+
+  // A panel opened after an update that asks for more.
+  putManifest(manifest.permissions);
+  start();
+  let panel = await context.newPage();
+  const wrong = [];
+  panel.on('pageerror', (error) => wrong.push(error.message));
+  await panel.goto(`chrome-extension://${id}/panel.html`);
+  const loadIt = await panel.waitForSelector('button:has-text("Load it")', { timeout: 8000 });
+  assert.equal(await panel.evaluate(() => typeof window.agentTermPanel), 'undefined', 'nothing else of it runs');
+  assert.deepEqual(wrong, []);
+  if (process.env.AGENT_TERM_SHOTS) await panel.screenshot({ path: path.join(process.env.AGENT_TERM_SHOTS, 'panel-update-opened.png') });
+  const gone = panel.waitForEvent('close', { timeout: 15_000 });
+  await loadIt.click().catch(() => {}); // which closes the panel
+  await gone;
+  panel = await openAgain();
+  assert.ok(await panel.evaluate((permissions) => chrome.permissions.contains({ permissions }), manifest.permissions), 'with all it counts on');
+
   const first = { build: await build(panel), version: await version(panel) };
   assert.match(first.build, /^[0-9a-f]{10}$/);
 
@@ -90,10 +118,7 @@ try {
 
   // Newer code in the background script, and a permission more in the manifest.
   fs.appendFileSync(path.join(code, 'src/chrome-panel/background.js'), '\n// newer\n');
-  const manifestFile = path.join(code, 'src/chrome-panel/manifest.json');
-  const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
-  manifest.permissions.push('alarms', 'bookmarks');
-  fs.writeFileSync(manifestFile, JSON.stringify(manifest));
+  putManifest([...manifest.permissions, 'alarms', 'bookmarks']);
   start();
   const closed = panel.waitForEvent('close', { timeout: 15_000 });
   const load = await panel.waitForSelector('button:has-text("Load it")', { timeout: 8000 });
@@ -107,9 +132,7 @@ try {
   await panel.waitForTimeout(250);
   await panel.mouse.up().catch(() => {}); // the click closes the panel, which may be before this is answered
   await closed;
-  for (let i = 0; ; i += 1) { // Chrome is loading it again
-    try { panel = await open(); break; } catch (error) { if (i > 15) throw error; await new Promise((r) => setTimeout(r, 300)); }
-  }
+  panel = await openAgain();
   assert.notEqual(await version(panel), first.version, 'Chrome has the newer extension');
   assert.equal(await panel.locator('text=Load it').count(), 0, 'and has nothing more to load');
   assert.ok(await panel.evaluate(() => chrome.permissions.contains({ permissions: ['bookmarks'] })), 'with the permission it asks for');
