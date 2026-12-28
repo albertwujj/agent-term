@@ -208,8 +208,8 @@ try {
   const PARSER = `Fix the parser ${parser.color}`;
   const TABLES = 'Look at src/tables.js and make it faster';
   const NONE = 'AgentTerm | No session in this tab';
-  const START = 'New session on this page | parser | claude | codex';
-  const EMPTY = 'New session | parser | claude | codex';
+  const START = 'New session on this page | claude | codex | parser';
+  const EMPTY = 'New session | claude | codex | parser';
   const open = (...names) => `Open sessions | ${names.join(' | ')}`;
   const offers = (names, start = START) => `${NONE} | ${start} | ${open(...names)}`;
   let [aTables, aParser] = [`${TABLES} - parser`, 'Fix the parser - parser']; // with the folder, or its pages in Chrome

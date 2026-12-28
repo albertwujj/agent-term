@@ -87,10 +87,10 @@
     #sheet > div { display: flex; flex-wrap: wrap; gap: 8px; }
     #sheet button small { display: block; color: #8a9097; margin-top: 2px; overflow-wrap: anywhere; white-space: pre-line; }
     #sheet button small.path { white-space: nowrap; }
-    #sheet .folder { position: relative; align-self: flex-start; max-width: 100%; flex-wrap: nowrap; align-items: center; margin-top: -6px; }
-    #sheet .folder p { min-width: 0; }
+    #sheet .folder { position: relative; align-self: flex-start; max-width: 100%; flex-wrap: nowrap; align-items: center; margin-top: -2px; }
+    #sheet .folder p { min-width: 0; font-size: smaller; color: #8a9097; } /* as those of the sessions listed */
     /* Several: Chrome's menu lies over the line, which shows the one chosen. */
-    #sheet .folder:has(select) { margin-top: 0; padding: 5px 10px; border: 1px solid #3c4043; border-radius: 5px; }
+    #sheet .folder:has(select) { margin: -5px 0 0 -8px; max-width: calc(100% + 8px); padding: 3px 8px; border-radius: 5px; }
     #sheet .folder:has(select)::after { content: ''; flex: none; width: 6px; height: 6px; margin: -3px 1px 0 2px; border: solid #9aa0a6; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
     #sheet .folder:hover:has(select) { background: #26282c; }
     #sheet .folder:has(:focus-visible) { outline: 1px solid #8ab4f8; outline-offset: -1px; }

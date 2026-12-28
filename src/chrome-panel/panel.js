@@ -429,6 +429,13 @@ function startsFrom(windows) {
 const startIn = new Map(); // tab: the folder chosen there
 function startButtons(el, { from, folder, folders }) {
   words(el, startsOn()).className = 'part';
+  const choices = document.createElement('div');
+  for (const cli of PAGE_CLIS) press(choices, cli, '', () => {
+    startOnPage(cli, from, folder);
+    if (its) toast(startSays(cli), { dwell: SAID_MS });
+    render();
+  });
+  el.append(choices);
   if (folder) {
     const tab = inFront.tab;
     el.append(folderLine({ folder, folders, home: from.home, onChoose(chosen) {
@@ -437,13 +444,6 @@ function startButtons(el, { from, folder, folders }) {
       el.querySelector('select')?.focus();
     } }));
   }
-  const choices = document.createElement('div');
-  for (const cli of PAGE_CLIS) press(choices, cli, '', () => {
-    startOnPage(cli, from, folder);
-    if (its) toast(startSays(cli), { dwell: SAID_MS });
-    render();
-  });
-  el.append(choices);
 }
 const startSays = (cli) => `Starting ${cli}…`;
 const pageHere = () => pageToStart({ cli: PAGE_CLIS[0], url: inFront.url }).url;

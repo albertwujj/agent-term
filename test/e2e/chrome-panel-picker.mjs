@@ -132,12 +132,12 @@ try {
     ? [...document.querySelectorAll('#sheet p, #sheet button > span')].map((one) => one.textContent).join('|') : '')).then((said) => said.replaceAll(`${tmp}/`, ''));
 
   // A window at its picker, with something typed there: the panel has its shell.
-  await until('no session', async () => (await sheet()) === 'No session in this tab|New session|work|claude|codex|Open sessions|Shell');
+  await until('no session', async () => (await sheet()) === 'No session in this tab|New session|claude|codex|work|Open sessions|Shell');
   await shot('none');
   await panel.click('#sheet button.open:has-text("Shell")');
   await until('the shell', async () => !(await sheet()));
   assert.equal(await picker(one.page), null, 'and the window has no picker');
-  assert.equal(await panel.evaluate(() => document.getElementById('whose').innerText.replace(/\n/g, '|')).then((said) => said.replace(`${tmp}/`, '')), 'New session|work|claude|codex|✕', 'it offers one');
+  assert.equal(await panel.evaluate(() => document.getElementById('whose').innerText.replace(/\n/g, '|')).then((said) => said.replace(`${tmp}/`, '')), 'New session|claude|codex|work|✕', 'it offers one');
   await one.app.evaluate(({ BrowserWindow, app }) => { // a test takes no focus
     const win = BrowserWindow.getAllWindows()[0];
     win.show = () => {}; win.focus = () => {}; app.focus = () => {};
@@ -190,7 +190,7 @@ try {
   const first = await sessionOf('first task here');
   await until('the panel has its name', async () => /first task/.test(await panel.textContent('#title')));
   await panel.keyboard.press('Control+C');
-  await until('a CLI that exits leaves the tab with none', async () => (await sheet()) === 'No session in this tab|Resume: first task here|New session|work|claude|codex|Open sessions|Shell');
+  await until('a CLI that exits leaves the tab with none', async () => (await sheet()) === 'No session in this tab|Resume: first task here|New session|claude|codex|work|Open sessions|Shell');
   assert.equal(await picker(one.page), null, 'and the window behind Chrome with no picker');
   await shot('exited');
 
