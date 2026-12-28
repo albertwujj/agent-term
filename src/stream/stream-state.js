@@ -1,10 +1,9 @@
 // Per-agent-term-process stream orchestrator.
 //
-// Owns the runId. Forwards each renderer buffer snapshot to client.
-// pushSnapshot. Register-on-first-prompt; meta carries the session's
-// identity (cli, host, title=firstPrompt, hue). No markers, no blocks —
-// the viewer renders snapshots as a continuous stitched buffer with
-// GAPs for unstitchable transitions. Prompts are local agent-term state
+// Owns the runId. Forwards what the renderer reads of the terminal
+// (renderer-watch.js) to the client. Register-on-first-prompt; meta carries the
+// session's identity (cli, host, title=firstPrompt, hue). No markers, no blocks:
+// the viewer places rows by their number. Prompts are local agent-term state
 // (window title, icon letters) and aren't streamed.
 
 const os = require('os');
@@ -50,27 +49,32 @@ class StreamState {
     this.client.registerRun(this.lastMeta);
   }
 
-  // Renderer reports a viewport update (periodic snapshot).
-  onBufferUpdate(payload) {
+  // What is new on the terminal since the last one.
+  onBufferUpdate({ gen, oldest, first, base, rows, cols, alt }) {
     if (!this.registered) return;
     this.client.pushSnapshot({
       runId: this.runId,
-      cols: payload.cols || 0,
-      rows: payload.rows || [],
+      gen,
+      oldest,
+      first,
+      base,
+      cols,
+      rows,
+      ...(alt ? { alt } : {}),
       isWorking: !!this.getIsWorking(),
     });
   }
 
-  // Alt-screen enter/exit — just another snapshot. Stitcher handles the
-  // visual discontinuity (REPLACEs on same-size, GAPs on size-mismatch).
-  onBufferFlip(payload) {
+  // A full-screen program came or went: what was printed before it, and its
+  // screen, or the terminal's again.
+  onBufferFlip({ pushes }) {
+    for (const push of pushes) this.onBufferUpdate(push);
+  }
+
+  // Rows the hub asked for.
+  onRows({ gen, first, end, rows }) {
     if (!this.registered) return;
-    this.client.pushSnapshot({
-      runId: this.runId,
-      cols: payload.cols || 0,
-      rows: payload.newRows || [],
-      isWorking: !!this.getIsWorking(),
-    });
+    this.client.pushRows({ gen, first, end, rows });
   }
 }
 

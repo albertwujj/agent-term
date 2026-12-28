@@ -137,7 +137,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     streamBufferUpdate: (p) => updates.push(p),
     streamBufferFlip: (p) => flips.push(p),
   };
-  const stop = rendererWatch.start(term, { pollMs: POLL });
+  const watcher = rendererWatch.start(term, { pollMs: POLL });
 
   // Each step: mark, write, wait ≥2 polls, then assert over the pushes the
   // step produced (a tick can land mid-step and split one change into two
@@ -207,7 +207,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   pushes = await step('\x1b[1;1H✵');
   assertNoneSubstantial(pushes, 'TUI spinner cell is churn');
 
-  stop();
+  watcher.stop();
   console.log(`\n--- Results: ${passed} passed, ${failed} failed ---`);
   process.exit(failed ? 1 : 0);
 })();

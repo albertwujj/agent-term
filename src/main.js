@@ -2910,6 +2910,10 @@ function newPromptCapture() {
   });
 }
 
+function sendToStreamWatch(channel, payload) {
+  try { if (mainWindow) mainWindow.webContents.send(channel, payload); } catch {}
+}
+
 function newStreamState() {
   return new StreamState({
     client: streamClient,
@@ -3086,6 +3090,8 @@ function createWindow() {
     // The window's auto-hide timer, so the viewer ranks sessions the way
     // auto-hide keeps them in view (docs/dev/auto-hide.md).
     getTouchedAt: () => touchedAt,
+    onBehind: () => sendToStreamWatch('stream:begin-anew'),
+    onWant: (want) => sendToStreamWatch('stream:want', want),
     // Inputs drain from heartbeat response; write each to the PTY as
     // plain typed characters followed by a CR. NOT bracketed paste:
     // Claude's "paste-then-CR-outside-paste = submit" is Claude-specific,
@@ -3882,6 +3888,9 @@ ipcMain.on('stream:buffer-update', (event, payload) => {
     if (payload && payload.substantial) noteAgentScreenActivity();
     if (streamState) streamState.onBufferUpdate(payload);
   } catch {}
+});
+ipcMain.on('stream:rows', (event, payload) => {
+  try { if (streamState) streamState.onRows(payload); } catch {}
 });
 ipcMain.on('stream:buffer-flip', (event, payload) => {
   try {

@@ -1183,7 +1183,7 @@ const regrid = createRegrid({
     if (!done) comments.disarm();
     comments.moving(done);
   },
-  rowsMoved: () => { markRowsAnew(); terminalDock.repaint(); },
+  rowsMoved: () => { markRowsAnew(); terminalDock.repaint(); streamWatcher.renumber(); },
 });
 
 // Fit terminal to container
@@ -1345,11 +1345,13 @@ terminal.onResize(({ cols, rows }) => {
   sightings.resized();
 });
 
-// Streaming buffer watcher: polls the active xterm buffer, pushes
-// snapshots (or alt-screen flip events) to main via IPC. Quiet until
-// main starts a run (first user prompt) — pre-run snapshots are
-// dropped on the main side.
-streamWatch.start(terminal);
+// Streaming buffer watcher: polls the active xterm buffer, pushes what is
+// new (or alt-screen flip events) to main via IPC. Until main starts a run
+// (first user prompt) that is dropped on the main side; once the hub has the
+// run it gets a page, and asks for the rest as a viewer comes to it.
+const streamWatcher = streamWatch.start(terminal);
+window.pty.onStreamBeginAnew(() => streamWatcher.renumber());
+window.pty.onStreamWant((want) => streamWatcher.answer(want));
 
 // --- Freeze terminal output while commenting -------------------------------
 // When output is streaming, pressing on the terminal pauses the local display so

@@ -205,13 +205,17 @@ contextBridge.exposeInMainWorld('pty', {
   // Main found WSL refusing new sessions; the text says what to run.
   onWslNotice: (callback) => ipcRenderer.on('wsl-notice', (_event, text) => callback(text)),
   // ---- Streaming (see src/stream/, ../agent-stream-hub/stream.md) ----
-  // Renderer-side buffer watcher pushes periodic snapshots of the active
-  // xterm buffer to main, which forwards them to the hub as block updates.
+  // Renderer-side buffer watcher pushes what is new on the terminal to main,
+  // which forwards it to the hub.
   streamBufferUpdate: (payload) => ipcRenderer.send('stream:buffer-update', payload),
-  // Renderer detected an alt-screen entry/exit. Payload includes encoded
-  // rows for BOTH the previous and new buffers so main can seal the
-  // current block and open a new one in one IPC round-trip.
+  // Renderer detected an alt-screen entry/exit. Payload: { pushes }, what the
+  // buffer that is left had since the last one, and the other's screen.
   streamBufferFlip: (payload) => ipcRenderer.send('stream:buffer-flip', payload),
+  // The hub lacks what it was sent of this terminal, and gets it anew.
+  onStreamBeginAnew: (callback) => ipcRenderer.on('stream:begin-anew', () => callback()),
+  // The hub asks for rows by their numbers, { gen, from, to }, and gets them.
+  onStreamWant: (callback) => ipcRenderer.on('stream:want', (_event, want) => callback(want)),
+  streamRows: (payload) => ipcRenderer.send('stream:rows', payload),
   // Main pushes connection-state changes; renderer renders the status dot
   // and any toasts. Payload: { state, lastError, lastSuccessAt }.
   onStreamStatus: (callback) => ipcRenderer.on('stream:status', (event, payload) => callback(payload)),

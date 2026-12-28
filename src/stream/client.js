@@ -16,8 +16,8 @@
 //
 // Retry semantics: failed POSTs stay at the head of the queue and are
 // retried with exponential backoff until they succeed. The queue is
-// capped (RETRY_QUEUE_CAP) and drops oldest on overflow — viewer-visible
-// gaps are accepted as the failure mode of a sustained outage.
+// capped (RETRY_QUEUE_CAP) and drops oldest on overflow; the terminal then
+// begins anew once the hub is back (onBehind).
 
 const { session } = require('electron');
 const {
@@ -60,7 +60,7 @@ function sleep(ms) {
 }
 
 class StreamClient {
-  constructor({ onStateChange, getRegistration, getIsWorking, getTouchedAt, onInputs, onVoiceInputs } = {}) {
+  constructor({ onStateChange, getRegistration, getIsWorking, getTouchedAt, onInputs, onVoiceInputs, onBehind, onWant } = {}) {
     this.onStateChange = onStateChange || (() => {});
     // Returns the current RunMeta. Used to recover when the hub forgets
     // us (restart, eviction) and starts returning 404 — we re-register.
@@ -75,6 +75,11 @@ class StreamClient {
     // Receives voice-origin transcripts (hub /voice, kept in a separate
     // queue so the consumer can prefix the guide reference — voice.md).
     this.onVoiceInputs = onVoiceInputs || (() => {});
+    // The hub is reached, and lacks what was pushed: the run is new to it, it had
+    // forgotten the run, or it was away for so long that pushes were dropped.
+    this.onBehind = onBehind || (() => {});
+    // Receives the rows a viewer has come to that the hub lacks, { gen, from, to }.
+    this.onWant = onWant || (() => {});
     this.queue = [];
     this.state = 'idle';
     this.consecutiveFailures = 0;
@@ -90,6 +95,7 @@ class StreamClient {
     // from ack viewerAgeMs). 0 = never seen a viewer.
     this._lastViewerPollAt = 0;
     this.reregisterPending = false;
+    this._dropped = false; // a push was, since the hub was last reached
     // No hub URL configured, or one refused as unencrypted → permanent
     // "disabled" state. No requests, no retries, no heartbeats. Indicator
     // shows a hollow/grey dot with a tooltip pointing the user at the config
@@ -183,6 +189,15 @@ class StreamClient {
     if (!wasRecent && this._viewerRecent()) this._scheduleHeartbeat();
   }
 
+  // Someone reads back through the output, and is likely to go on: the next
+  // heartbeats come fast, as after an input.
+  _noteWant(body) {
+    if (!body || !body.want) return;
+    this._lastInputAt = Date.now();
+    this._scheduleHeartbeat();
+    this.onWant(body.want);
+  }
+
   // Re-POST /runs with updated meta (e.g., new entry in the prompts list).
   // Hub upserts on POST /runs; no state-machine churn unlike registerRun.
   updateMeta(meta) {
@@ -190,7 +205,7 @@ class StreamClient {
     this._enqueue({ method: 'POST', path: '/runs', body: meta });
   }
 
-  // Push a viewport snapshot. Hub compacts adjacent near-identical ones.
+  // Push what is new on the terminal (renderer-watch.js).
   pushSnapshot(payload) {
     if (this.stopped || this.disabled || !this.runId) return;
     this._enqueue({
@@ -198,6 +213,12 @@ class StreamClient {
       path: `/runs/${this.runId}/snapshot`,
       body: { seq: ++this.seq, payload },
     });
+  }
+
+  // Rows the hub asked for (onWant).
+  pushRows(body) {
+    if (this.stopped || this.disabled || !this.runId) return;
+    this._enqueue({ method: 'POST', path: `/runs/${this.runId}/rows`, body });
   }
 
   // The session behind the run ended while its window lives on: no more
@@ -238,7 +259,10 @@ class StreamClient {
 
   _enqueue(item) {
     if (this.queue.length >= RETRY_QUEUE_CAP) {
-      this.queue.shift();
+      // The oldest that is not on its way: the worker takes the first one out
+      // itself once it has arrived.
+      const [{ path }] = this.queue.splice(this.workerRunning ? 1 : 0, 1);
+      if (path.endsWith('/snapshot')) this._dropped = true;
     }
     this.queue.push(item);
     this._kickWorker();
@@ -305,8 +329,10 @@ class StreamClient {
       const res = await session.defaultSession.fetch(url, opts);
       if (res.ok) {
         if (item._isReregister) this.reregisterPending = false;
-        // The next periodic snapshot from the renderer will populate
-        // the hub's empty ring within a poll cycle; no explicit re-seed.
+        if (item.path === '/runs' || this._dropped) {
+          this._dropped = false;
+          this.onBehind();
+        }
         // Heartbeat response drains any viewer-submitted inputs queued
         // on the hub. Body parse failures are non-fatal — we'd just miss
         // this batch and pick it up on the next heartbeat. Receiving
@@ -325,6 +351,7 @@ class StreamClient {
               this._lastInputAt = Date.now();
               this.onVoiceInputs(voiceInputs);
             }
+            this._noteWant(body);
             if (body && typeof body.viewerAgeMs === 'number') this._noteViewerAge(body.viewerAgeMs);
           } catch {}
         }
@@ -334,6 +361,7 @@ class StreamClient {
         if (/^\/runs\/[^/]+\/snapshot$/.test(item.path)) {
           try {
             const body = await res.json();
+            this._noteWant(body);
             if (body && typeof body.viewerAgeMs === 'number') this._noteViewerAge(body.viewerAgeMs);
           } catch {}
         }
@@ -344,7 +372,7 @@ class StreamClient {
       // one pending re-register at a time even if many pushes 404.
       if (res.status === 404 &&
           !this.reregisterPending &&
-          /^\/runs\/[^/]+\/(snapshot|heartbeat)$/.test(item.path)) {
+          /^\/runs\/[^/]+\/(snapshot|heartbeat|rows)$/.test(item.path)) {
         const meta = this.getRegistration();
         if (meta && meta.runId === this.runId) {
           this.reregisterPending = true;
