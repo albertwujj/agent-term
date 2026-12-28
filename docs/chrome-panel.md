@@ -8,9 +8,9 @@ Chrome’s **side panel** is a column next to the web page. After you [add the A
 
 **Start in Chrome.** In a tab that has no session yet, such as a link you opened from a chat, start Claude Code or Codex with the page link already in the first prompt, or continue a session you have open in AgentTerm. The tab then stays with that session.
 
-**Switch between tabs** to return to the session you used with each page. To review a pull request and a related issue together, click both links in the same terminal. They open in **separate** tabs with the same session. Chrome groups each session’s tabs under its first prompt.
+**Several tabs can share one AgentTerm session.** Like the session’s [Dock tile or taskbar button](sessions.md#switch-to-the-right-running-session), the Chrome tab group gets its label from your first prompt.
 
-**Close the AgentTerm window when you’re done**, and its tabs can close with it. When AgentTerm [hides a session you’ve stopped using](sessions.md), it closes that session’s tabs too, unless you’ve typed something there and haven’t sent it.
+When you **close the AgentTerm window**, you choose whether to close its tabs too. If you leave the session idle, AgentTerm [hides the window](sessions.md) and closes its tabs unless one contains text you haven’t sent.
 
 ## Comment on the page
 
