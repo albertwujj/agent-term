@@ -15,6 +15,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { chromium } from 'playwright-core';
 import { launchElectron, followMainLog, CHECKOUT_DIR } from './electron.mjs';
+import { haveSession } from './panel-session.mjs';
 
 const require = createRequire(import.meta.url);
 const CHROME = process.env.AGENT_TERM_CHROME || {
@@ -304,6 +305,7 @@ try {
     const inPanel = () => panel.evaluate(() => !!window.agentTermPanel && !document.body.classList.contains('sheet'));
     const covered = () => page.locator('.at-panel-cover').count();
     const away = async () => { await until('the terminal in the panel', async () => (await inPanel()) && (await covered())); await sleep(900); };
+    await panel.evaluate(haveSession());
     await away();
 
     await says(panel, '1 in plan.md');

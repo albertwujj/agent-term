@@ -36,10 +36,8 @@ function recognize(groups, records) {
 // here: the window with the panel, where groups are made; in others they are only
 // kept right. sessionOf(tab): the session it is with, or null. state(session):
 // 'live', 'gone', or 'missing' for one that may come back, whose group stays.
-// out: the tabs the user took out of a group.
-function planGroups({ tabs, here, ours, sessionOf, state, out }) {
+function planGroups({ tabs, here, ours, sessionOf, state }) {
   const plan = { ungroup: [], join: [] };
-  const isWeb = (tab) => /^https?:/.test(tab.pendingUrl || tab.url || '');
   const free = tabs.filter((tab) => !tab.pinned && (tab.groupId === NONE || ours.has(tab.groupId)));
   for (const window of new Set(free.map((tab) => tab.windowId))) {
     const inWindow = free.filter((tab) => tab.windowId === window);
@@ -52,8 +50,6 @@ function planGroups({ tabs, here, ours, sessionOf, state, out }) {
     for (const tab of inWindow) {
       const session = sessionOf(tab);
       if (session === null || state(session) !== 'live') continue;
-      const inIts = tab.groupId !== NONE && ours.get(tab.groupId).session === session;
-      if (!inIts && (out.has(tab.id) || !isWeb(tab))) continue;
       members.set(session, [...(members.get(session) || []), tab]);
     }
     for (const [session, its] of members) {

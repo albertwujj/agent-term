@@ -14,6 +14,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { chromium } from 'playwright-core';
 import { launchElectron, followMainLog, CHECKOUT_DIR } from './electron.mjs';
+import { haveSession } from './panel-session.mjs';
 
 const require = createRequire(import.meta.url);
 const CHROME = process.env.AGENT_TERM_CHROME || {
@@ -154,6 +155,7 @@ try {
     panel.setDefaultTimeout(10_000);
     await panel.setViewportSize({ width: 380, height: 900 });
     await panel.goto(`chrome-extension://${id}/panel.html`);
+    await panel.evaluate(haveSession());
     await until('the panel has the terminal', () => panel.evaluate(() => !document.body.classList.contains('sheet')));
     return panel;
   };

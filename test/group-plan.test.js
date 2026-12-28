@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const { NONE, colorOf, indexFor, labelOf, planGroups, recognize } = require('../src/panel/group-plan');
 
 // Tabs as [id, session, group, more]: session is what the tab is with, group its groupId.
-function plan(rows, { ours = {}, out = [], states = {} } = {}) {
+function plan(rows, { ours = {}, states = {} } = {}) {
   const tabs = rows.map(([id, , groupId = NONE, more = {}]) => ({ id, groupId, windowId: 1, pinned: false, url: `https://example.com/${id}`, ...more }));
   const with_ = new Map(rows.map(([id, session]) => [id, session]));
   return planGroups({
@@ -13,7 +13,6 @@ function plan(rows, { ours = {}, out = [], states = {} } = {}) {
     ours: new Map(Object.entries(ours).map(([id, record]) => [Number(id), { id: Number(id), title: 'a name', ...record }])),
     sessionOf: ({ id }) => with_.get(id),
     state: (session) => states[session] || 'live',
-    out: new Set(out),
   });
 }
 const NOTHING = { ungroup: [], join: [] };
@@ -37,15 +36,13 @@ test('a tab that goes with another session goes to its group', () => {
   assert.deepEqual(plan([[1, 7, 50], [2, 7, 50], [3, 8, 50]], { ours }), { ungroup: [], join: [{ session: 8, group: null, tabs: [3] }] }, 'or to a new one');
 });
 
-test('the user\'s own groups, pinned tabs and tabs taken out are left alone', () => {
+test('the user\'s own groups and pinned tabs are left alone', () => {
   assert.deepEqual(plan([[1, 7, 99], [2, 7, NONE, { pinned: true }]]), NOTHING);
-  assert.deepEqual(plan([[1, 7]], { out: [1] }), NOTHING);
-  assert.deepEqual(plan([[1, 7, 50], [2, 7, 50], [3, 7]], { ours: { 50: { session: 7 } }, out: [3] }), NOTHING);
 });
 
-test('an empty tab counts only where the user opened it in the group', () => {
+test('an empty tab the user has the session on is one of its tabs', () => {
   const empty = { url: 'chrome://newtab/' };
-  assert.deepEqual(plan([[1, 7, NONE, empty]]), NOTHING);
+  assert.deepEqual(plan([[1, 7, NONE, empty]]).join, [{ session: 7, group: null, tabs: [1] }]);
   assert.deepEqual(plan([[1, 7, 50], [2, 7, 50, empty]], { ours: { 50: { session: 7 } } }), NOTHING);
 });
 

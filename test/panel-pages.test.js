@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
 const { createPages } = require('../src/panel/pages');
-const { whosePage } = require('../src/panel/whose-page');
+const { toGoOnWith, whosePage } = require('../src/panel/whose-page');
 
 const change = 'https://gerrit.example.com/c/platform/build/+/12345';
 const mail = 'https://mail.example.com/inbox';
@@ -49,35 +49,41 @@ test('pages go with the session into another window, and not to the next session
   assert.equal(first.of(change), null);
 });
 
-test('the session shown is the one the page was made the own of last', () => {
+test('a page is with the session it was made the own of last', () => {
   const win = (id, at) => ({ id, page: at === null ? null : { at } });
   const all = [win('1', 100), win('2', 200), win('3', null)];
-  assert.deepEqual(whosePage(all, { current: '1' }), { win: all[1], take: true });
-  assert.equal(whosePage(all, { current: '2' }), null, 'it is shown');
-  assert.equal(whosePage([win('3', null)], { current: '1' }), null, 'nobody\'s');
+  assert.equal(whosePage(all), all[1]);
+  assert.equal(whosePage([win('3', null)]), null, 'nobody\'s');
+  assert.equal(whosePage([win('3', 0)]), null, 'nor is one that a conversation only names');
 });
 
 test('a page that is nobody\'s goes with the tab a link led on in', () => {
   const [a, b] = [{ id: '1', session: 7, page: null }, { id: '2', session: 8, page: null }];
   const tab = { id: '1', session: 7 };
-  assert.deepEqual(whosePage([a, b], { current: '2', tab }), { win: a, take: true });
-  assert.equal(whosePage([a, b], { current: '1', tab }), null, 'it is shown');
+  assert.equal(whosePage([b, a], { tab }), a);
   const own = { ...b, page: { at: 5 } };
-  assert.deepEqual(whosePage([a, own], { current: '1', tab }), { win: own, take: true }, 'the page\'s own session before the tab\'s');
-  assert.deepEqual(whosePage([a, { ...b, page: { at: 0 } }], { current: '2', tab }), { win: a, take: true }, 'and the tab\'s before one that names it');
-  assert.deepEqual(whosePage([a, b], { current: '2', tab, away: new Set(['1']) }), { win: a, take: false });
+  assert.equal(whosePage([a, own], { tab }), own, 'the page\'s own session before the tab\'s');
+  assert.equal(whosePage([a, { ...b, page: { at: 0 } }], { tab }), a, 'and the tab\'s before one that names it');
   const moved = { ...a, id: '3' };
-  assert.deepEqual(whosePage([moved, b], { current: '2', tab }), { win: moved, take: true }, 'the session in another window');
-  assert.equal(whosePage([{ ...a, session: 9 }, b], { current: '2', tab }), null, 'and not the next session in the old one');
-  assert.deepEqual(whosePage([a, b], { current: '2', tab: { id: '1', session: null } }), { win: a, take: true }, 'one that had no prompt yet');
+  assert.equal(whosePage([moved, b], { tab }), moved, 'the session in another window');
+  assert.equal(whosePage([{ ...a, session: 9 }, b], { tab }), null, 'and not the next session in the old one');
+  assert.equal(whosePage([a, b], { tab: { id: '1', session: null } }), a, 'one that had no prompt yet');
 });
 
-test('a session that only names the page, or was given back, is offered', () => {
-  const [a, b] = [{ id: '1', page: { at: 0 } }, { id: '2', page: null }];
-  assert.deepEqual(whosePage([a, b], { current: '2' }), { win: a, take: false });
-  assert.equal(whosePage([a, { ...b, page: { at: 0 } }], { current: '2' }), null, 'the one shown names it too');
-  const own = { id: '1', page: { at: 5 } };
-  assert.deepEqual(whosePage([own, b], { current: '2', away: new Set(['1']) }), { win: own, take: false });
+test('a tab taken from a session is not with it for a page of its own, and may be with another', () => {
+  const [a, b] = [{ id: '1', session: 7, page: { at: 9 } }, { id: '2', session: 8, page: { at: 5 } }];
+  assert.equal(whosePage([a, { ...b, page: null }], { out: 7 }), null);
+  assert.equal(whosePage([a, b], { out: 7 }), b);
+  assert.equal(whosePage([{ ...a, session: null }], { out: null }).id, '1', 'one with no prompt yet is not taken for it');
+});
+
+test('to go on with: a session that names the page, or the one shown last, or used last', () => {
+  const [a, b, c, idle] = [{ id: '1' }, { id: '2' }, { id: '3', page: { at: 0 } }, { id: '4', shell: '/work' }];
+  assert.equal(toGoOnWith([a, b, c], '2'), c);
+  assert.equal(toGoOnWith([a, b], '2'), b);
+  assert.equal(toGoOnWith([idle, a, b], '4'), a, 'a window with no CLI has nothing to go on with');
+  assert.equal(toGoOnWith([idle], '4'), null);
+  assert.equal(toGoOnWith([{ ...a, usedAt: 5 }, { ...b, usedAt: 3, linkAt: 9 }]).id, '2', 'a link was clicked in it since');
 });
 
 test('a tab is from the page in front, unless Chrome came to the front with it', () => {

@@ -33,18 +33,21 @@ function cleanUrl(raw) {
   return text.length > LONGEST_URL ? null : text;
 }
 
-// What a panel asks for, or a window is started with. null: it is no page, or no
-// CLI this is for. With a cli of null it is for the picker, beside the page.
-function pageToStart({ cli, url, title } = {}) {
+// What a panel asks for, or a window is started with. null: it is no CLI this is for.
+// With a cli of null it is for the picker, beside the page. The url is null where the
+// tab has no web page, as an empty one: the CLI starts on nothing. tab: Chrome's id of
+// the tab it is for.
+function pageToStart({ cli, url, title, tab } = {}) {
+  if (cli !== null && !PAGE_CLIS.includes(cli)) return null;
   const address = cleanUrl(url);
-  if (!address || (cli !== null && !PAGE_CLIS.includes(cli))) return null;
-  const words = cleanTitle(title);
-  return { cli, url: address, title: words === address ? '' : words };
+  const words = address ? cleanTitle(title) : '';
+  return { cli, url: address, title: words === address ? '' : words, tab: Number.isInteger(tab) ? tab : null };
 }
 
 // words: what the session is named by, the page's title first of all. sent: whether
 // the CLI starts on it, or has it wait in the prompt.
 function pageLaunch({ cli, url, title }) {
+  if (!url) return { line: cli, words: '', sent: false };
   const words = title || url;
   const page = title ? `${url} "${title}"` : url;
   if (cli === 'codex') {

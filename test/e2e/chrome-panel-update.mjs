@@ -16,6 +16,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { haveSession } from './panel-session.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const { setUpPanel } = createRequire(import.meta.url)('../../src/panel/setup.js');
@@ -112,6 +113,7 @@ try {
     });
     server.listen();
   `], { stdio: 'inherit' });
+  await panel.evaluate(haveSession('crashes'));
   await panel.waitForFunction(() => document.querySelector('.xterm-rows').textContent.includes('its terminal'), null, { timeout: 8000 });
   crashing.kill('SIGKILL');
   await panel.waitForSelector('text=No AgentTerm window is open.');

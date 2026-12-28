@@ -2,7 +2,7 @@
 // AgentTerm windows and a session in each. The pages of a session are put together
 // under its first prompt, in the color nearest to its own, one page alone too, and a
 // page of no session is not. A tab the user puts in a group goes with that session, one
-// they take out stays out, and a group they rename is theirs. A panel opened anew knows
+// they take out is with no session, and a group they rename is theirs. A panel opened anew knows
 // by the groups which session a tab is with. When a session ends its group goes, and
 // its tabs stay.
 //
@@ -178,7 +178,7 @@ try {
   assert.notEqual(parser.color, tables.color, 'two sessions at a time are two colors');
 
   // Links from the two windows, by turns.
-  await until('both sessions listed', () => inPanel(`document.querySelectorAll('#sheet button').length === 2`));
+  await until('the sessions are known', () => inPanel(`document.getElementById('sheet').textContent.includes('Continue: Look at src/tables.js')`));
   await parser.click('p1');
   await until('the first session', async () => (await title()) === 'Fix the parser');
   await becomes('its page', `mail ${PARSER} [ p1 ]`);

@@ -11,6 +11,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { chromium } from 'playwright-core';
 import { launchElectron, followMainLog, CHECKOUT_DIR } from './electron.mjs';
+import { haveSession } from './panel-session.mjs';
 
 const require = createRequire(import.meta.url);
 const CHROME = process.env.AGENT_TERM_CHROME || {
@@ -116,6 +117,7 @@ try {
     return result.result.value;
   };
   await inPanel(`window.wrong = []; addEventListener('error', (e) => wrong.push(e.message)); addEventListener('unhandledrejection', (e) => wrong.push(String(e.reason))); 0`);
+  await inPanel(haveSession());
   await until('the terminal in the panel', () => inPanel(`!document.body.classList.contains('sheet')`));
   await inPanel(`window.looks = []; new MutationObserver(() => looks.push(document.documentElement.classList.contains('light') ? 'light' : 'dark'))
     .observe(document.documentElement, { attributes: true, attributeFilter: ['class'] }); 0`);

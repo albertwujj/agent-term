@@ -22,6 +22,8 @@
     #others { display: none; color: #e8eaed; }
     #bar:hover #others, #others:focus-visible, #bar:has(:focus-visible) #others { display: block; }
     body.sheet #others { display: none !important; }
+    /* What stands in front of the terminal goes with it. */
+    body.sheet > :is(.at-picker-overlay, .at-notice, .at-launcher, .at-resume-hint, .terminal-comment-bubble) { display: none !important; }
     #yield { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; text-align: left;
       color: #9aa0a6; transition: background-color 160ms ease; }
     #yield:disabled { background: none; cursor: default; }
@@ -36,7 +38,7 @@
     #rows { flex: none; display: flex; flex-direction: column; }
     .row { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 5px 36px 5px 10px;
       border-bottom: 1px solid #2a2c30; color: #e8eaed; }
-    .row[hidden], body.sheet #whose { display: none; }
+    .row[hidden] { display: none; }
     .row span { flex: 1 1 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .row small { flex: 1 1 100%; color: #9aa0a6; }
     .row.warn { background: #241d0f; box-shadow: inset 3px 0 0 #d9a441; }
@@ -76,7 +78,12 @@
     #sheet { position: absolute; inset: 0; z-index: 10; background: #0c0c0c; overflow: auto; padding: 24px 16px;
       display: flex; flex-direction: column; gap: 10px; }
     #sheet p { color: #9aa0a6; line-height: 1.45; }
+    #sheet p.head { color: #e8eaed; font-size: 14px; }
+    #sheet p.part { margin-top: 14px; }
     #sheet button { border-color: #3c4043; text-align: left; white-space: normal; padding: 9px 12px; }
+    #sheet button.plain { align-self: flex-start; border-color: transparent; padding: 4px 12px; color: #9aa0a6; }
+    #sheet button.plain:hover { color: #e8eaed; }
+    #sheet > div { display: flex; flex-wrap: wrap; gap: 8px; }
     #sheet button small { display: block; color: #8a9097; margin-top: 2px; overflow-wrap: anywhere; white-space: pre-line; }
     body:not(.sheet) #sheet { display: none; }
   </style>

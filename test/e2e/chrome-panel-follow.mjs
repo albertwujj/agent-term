@@ -17,6 +17,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { chromium } from 'playwright-core';
 import { launchElectron, followMainLog, CHECKOUT_DIR } from './electron.mjs';
+import { haveSession } from './panel-session.mjs';
 
 const require = createRequire(import.meta.url);
 const CHROME = process.env.AGENT_TERM_CHROME || {
@@ -174,12 +175,14 @@ try {
 
   const mainId = await inPanel('chrome.windows.getCurrent().then(({ id }) => id)');
 
+  // On a tab of no session the panel says so (chrome-panel-tab.mjs has the rest of it).
+  const none = () => inPanel(`document.body.classList.contains('sheet') && document.getElementById('sheet').textContent.startsWith('No session in this tab')`);
+
   // Two windows and no link: the user says which.
-  await press('alpha');
+  await inPanel(haveSession('alpha'));
   await until('alpha', () => shows('alpha'));
   await go('beta');
-  await sleep(1500);
-  assert.equal(await title(), 'alpha', 'a page of no session changes nothing');
+  await until('a page of no session', none);
 
   // A link clicked in the other window, which no panel ever had.
   const clicking = (link) => beta.page.evaluate((address) => { window.pty.openURL(address); }, link);
@@ -197,7 +200,7 @@ try {
   await sleep(800);
   await press('Sessions');
   await until('the list', () => inPanel(`document.getElementById('sheet').textContent.includes('Cancel')`));
-  assert.match(await inPanel(`document.getElementById('sheet').textContent`), /alpha \(shown now\)Change 101/, 'with the page a session is about');
+  assert.match(await inPanel(`document.getElementById('sheet').textContent`), /alphaChange 101/, 'with the page a session is about');
   await shot('list');
   await press('beta');
   await until('beta', () => shows('beta'));
@@ -229,14 +232,12 @@ try {
   await go('alpha');
   await go('mail');
   await sleep(1200);
-  assert.equal(await title(), 'beta');
+  assert.ok(await none());
   assert.equal(alpha.takes(), takes, 'not gone to');
-  await type('beside the mail'); // which does not make the mail this session's
   await go('alpha');
   await until('alpha', () => shows('alpha'));
   await go('mail');
-  await sleep(1200);
-  assert.equal(await title(), 'alpha');
+  await until('the mail is with none', none);
 
   // A comment being written on a page as the tab changes waits with the session it
   // was for, and the other has none of it.
@@ -261,14 +262,12 @@ try {
   await until('sent to it', () => read('alpha', 'typed').includes('for alpha alone'));
   assert.ok(!read('beta', 'typed').includes('for alpha alone'));
 
-  // A page in the conversation of the session that is not shown.
+  // A page that is only in a conversation, until the user has the session there.
   say('beta', `I read ${url.named}`);
   await sleep(400);
   await go('named');
-  await until('the offer', async () => (await row()).startsWith('This page is from: beta'));
-  assert.equal(await title(), 'alpha');
-  await shot('offer');
-  await press('Switch');
+  await until('with none', none);
+  await inPanel(haveSession('beta'));
   await until('beta', () => shows('beta'));
   await go('alpha');
   await until('alpha', () => shows('alpha'));
@@ -337,9 +336,9 @@ try {
   await go('beta');
   await until('beta', () => shows('beta'));
   await go('alpha');
-  await until('the offer', async () => (await row()).startsWith('This page is from: alpha'));
-  assert.equal(await title(), 'beta');
-  await press('Switch');
+  await until('its tab says where it is', () => inPanel(`document.getElementById('sheet').textContent.startsWith('This terminal is in AgentTerm.')`));
+  assert.equal(await title(), 'alpha');
+  await press('Take back');
   await until('alpha', () => shows('alpha'));
   assert.equal(await beta.page.locator('.at-panel-cover').count(), 1, 'the other stays in Chrome');
 
@@ -347,7 +346,7 @@ try {
 
   // A panel opened after a link that the default browser got: the tab in front
   // is where the link led only if that browser is this one.
-  for (const [browser, whose] of [['Microsoft Edge', 'alpha'], ['Google Chrome', 'beta']]) {
+  for (const [browser, isIts] of [['Microsoft Edge', false], ['Google Chrome', true]]) {
     await inPanel('sessionStorage.clear()');
     await tell('Page.navigate', { url: 'about:blank' });
     await until('both windows have theirs', async () => (await Promise.all([alpha, beta].map(({ page }) => page.locator('.at-panel-cover').count()))).join() === '0,0');
@@ -357,12 +356,11 @@ try {
     await until('the default browser has it', () => beta.app.evaluate(() => globalThis.handed.length === 1));
     await tell('Page.navigate', { url: `chrome-extension://${id}/panel.html` });
     await until('the panel again', () => inPanel('!!window.agentTermPanel').catch(() => false));
-    await until('beta, whose link it was', () => shows('beta'));
+    await until(`the tab in front after a link in ${browser}`, () => (isIts ? shows('beta') : none()));
     await go('alpha');
     await until('alpha', () => shows('alpha'));
     await go('mail');
-    await sleep(900);
-    assert.equal(await title(), whose, `the tab in front after a link in ${browser}`);
+    await until('and that tab again', () => (isIts ? shows('beta') : none()));
   }
 
   assert.deepEqual(errors, [], 'no exceptions');

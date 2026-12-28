@@ -15,6 +15,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { chromium } from 'playwright-core';
 import { launchElectron, followMainLog, CHECKOUT_DIR } from './electron.mjs';
+import { haveSession } from './panel-session.mjs';
 
 const require = createRequire(import.meta.url);
 const CHROME = process.env.AGENT_TERM_CHROME || {
@@ -179,7 +180,7 @@ try {
   const [{ windowId: first }] = await tabOf(pageAt(101));
   const panel = await openPanel(first);
   await one.bringToFront();
-  await panel.press('alpha');
+  await panel.inPanel(haveSession('alpha'));
   await until('alpha', () => panel.shows('alpha'));
   await clicking(beta, pageAt(202));
   await until('beta with its page', () => panel.shows('beta'));
@@ -219,17 +220,20 @@ try {
   await sleep(800);
   assert.ok(await panel.shows('alpha'));
 
-  // The panel opens in the second window, on a page of no session: it has the
-  // terminal the first one had, which closes. The CLI is not told of a change.
+  // The panel opens in the second window, on a page of no session: it says so, and
+  // has the terminal the first one had, which closes. The CLI is not told of a change.
   await sleep(1200);
   const sizes = read('alpha', 'sizes');
   const opened = Date.now();
   const moved = await openPanel(second);
-  await until('alpha there', () => moved.shows('alpha'));
+  await until('the page is with none', () => moved.inPanel(`document.getElementById('sheet').textContent.startsWith('No session in this tab')`));
   await until('the first is closed', async () => (await panels()) === 1);
   const took = Date.now() - opened;
   assert.equal(read('alpha', 'sizes'), sizes, 'no change of size');
-  assert.equal(await alpha.page.locator('.at-panel-cover').count(), 1);
+  assert.equal(await alpha.page.locator('.at-panel-cover').count(), 1, 'alpha stays in Chrome');
+  await moved.inPanel(haveSession('alpha'));
+  await until('alpha there', () => moved.shows('alpha'));
+  assert.equal(read('alpha', 'sizes'), sizes, 'nor then');
   await until('beta, which waited in the first, is back in its window', isBack(beta));
   assert.equal((await tabOf(pageAt(101)))[0].windowId, first, 'the first window stays, with its tabs');
 

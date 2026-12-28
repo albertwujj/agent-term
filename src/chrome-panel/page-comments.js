@@ -108,6 +108,15 @@ export function createPageComments({ comments, dark, isLive, used, sent, left })
       for (const { tell } of pages.values()) tell({ type: 'look', dark });
       if (open && open.port) open.port.postMessage({ type: 'look', dark });
     },
+    // The tab is with no session any more.
+    leave(tabId) {
+      for (const [documentId, page] of pages) {
+        if (page.tabId !== tabId) continue;
+        page.end();
+        pages.delete(documentId);
+        if (open && open.page === page) open.comment.leave();
+      }
+    },
     isWriting: (tabId) => !!open && open.page.tabId === tabId,
     // The terminal is gone from here.
     off() {

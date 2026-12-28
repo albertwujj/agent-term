@@ -20,11 +20,17 @@ test('Claude Code has the page in its prompt, and an address what is typed next 
 });
 
 test('only a web page, and only a CLI this is for', () => {
-  for (const page of [{ cli: 'claude' }, { cli: 'claude', url: 'chrome://settings' }, { cli: 'claude', url: 'file:///etc/passwd' },
-    { cli: 'claude', url: `https://example.com/${'a'.repeat(3000)}` }, { cli: 'rm -rf', url }, { cli: 'copilot', url }]) assert.equal(pageToStart(page), null);
+  for (const page of [{ cli: 'rm -rf', url }, { cli: 'copilot', url }, { url }]) assert.equal(pageToStart(page), null);
   assert.equal(pageToStart(), null);
-  assert.deepEqual(pageToStart({ cli: null, url, title: 'A' }), { cli: null, url, title: 'A' }, 'the picker, beside a page');
+  assert.deepEqual(pageToStart({ cli: null, url, title: 'A', tab: 12 }), { cli: null, url, title: 'A', tab: 12 }, 'the picker, beside a page');
   assert.equal(pageToStart({ cli: 'claude', url: 'https://me:secret@example.com/a' }).url, 'https://example.com/a');
+});
+
+test('a tab with no web page starts the CLI on nothing', () => {
+  for (const there of [undefined, 'chrome://newtab/', 'file:///etc/passwd', `https://example.com/${'a'.repeat(3000)}`]) {
+    assert.deepEqual(pageToStart({ cli: 'codex', url: there, title: 'New Tab', tab: '7; ls' }), { cli: 'codex', url: null, title: '', tab: null });
+    assert.deepEqual(start({ url: there }), { line: 'claude', words: '', sent: false });
+  }
 });
 
 const HOSTILE = [

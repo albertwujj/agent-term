@@ -233,12 +233,13 @@ function createPanelServer({
     // Whether a panel has it. If not, the page is the caller's to open, and
     // linkAt tells a panel opened soon after whose terminal to take, and
     // linkInChrome that the tab in front is where the link led.
-    open(url) {
+    // tab: the one it is for, where that is known.
+    open(url, { tab = null } = {}) {
       linkAt = Date.now();
-      pages.used(url, { chosen: true });
+      if (url) pages.used(url, { chosen: true });
       const panel = last || [...sockets].filter((one) => one.near).sort((a, b) => b.near - a.near)[0];
       linkInChrome = !panel && /chrom/i.test(browser());
-      return panel ? ask(panel, { type: 'open', url }) : Promise.resolve(false);
+      return panel ? ask(panel, { type: 'open', url, tab }) : Promise.resolve(false);
     },
     // Whether the panel with the terminal came to the front with it.
     comeForward() {

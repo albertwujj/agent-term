@@ -2764,7 +2764,8 @@ function launchNewInstance({
   why = null, page = null,
 } = {}) {
   const inPlace = resumeSession !== null || !!readyFile; // of this one, wherever its terminal is
-  const over = (inPlace || page) && mainWindow && !mainWindow.isDestroyed() && (keptInChrome() || resumeSession !== null)
+  const behindChrome = page || (inPlace && (keptInChrome() || resumeSession !== null)); // a page is started from there
+  const over = behindChrome && mainWindow && !mainWindow.isDestroyed()
     ? mainWindow.getMediaSourceId() : null;
   const announce = (name, payload) => {
     if (announceToWindow) (inPlace || page ? sendFront : sendWindowFront)(name, payload);
@@ -4597,7 +4598,7 @@ function pageStartFolder() {
 function startFromPage(asked) {
   const page = pageToStart(asked);
   if (!page) return;
-  const here = !!page.cli && !!shellFolder();
+  const here = !!shellFolder();
   log('[launch] ' + (page.cli || 'picker') + ' on a page' + (here ? '' : ', in a new window'));
   if (here) startOnPage(page);
   else launchNewInstance({ page, cwd: pageStartFolder() });
@@ -4610,12 +4611,15 @@ let startWords = null; // what the page puts in the CLI's prompt, for the captur
 async function startOnPage(page) {
   const end = Date.now() + PAGE_PANEL_MS;
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  while (chromePanel && Date.now() < end && !(await chromePanel.open(page.url))) await sleep(200);
+  while (chromePanel && Date.now() < end && !(await chromePanel.open(page.url, { tab: page.tab }))) await sleep(200);
   while (chromePanel && Date.now() < end && !chromePanel.settled()) await sleep(50);
-  if (!page.cli) return;
+  if (!page.cli) {
+    if (!pickerOpen) reopenSessionsPicker();
+    return;
+  }
   const { line, words, sent } = pageLaunch(page);
   startFromPicker(line);
-  startWords = { words, sent };
+  if (words) startWords = { words, sent };
 }
 function noteStartWords() {
   if (!startWords) return;

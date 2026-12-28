@@ -15,6 +15,7 @@ import { createRequire } from 'node:module';
 import { chromium } from 'playwright-core';
 import { launchElectron, followMainLog, CHECKOUT_DIR } from './electron.mjs';
 import { ownCheckout } from './own-checkout.mjs';
+import { haveSession } from './panel-session.mjs';
 
 const require = createRequire(import.meta.url);
 const CHROME = process.env.AGENT_TERM_CHROME || {
@@ -165,7 +166,7 @@ try {
   const fronts = () => inPanel('fronts');
 
   // Each session beside a page of its own, and then a page of none.
-  await press('the alpha task');
+  await inPanel(haveSession('the alpha task'));
   await shows('chosen', 'alpha', 'the alpha task');
   await tabs.beta.bringToFront();
   await sleep(800);

@@ -1,10 +1,10 @@
-// A session started on the page in front, from Chrome's real side panel. A page
-// that no session has, as one opened from a chat, is offered one: one press opens an
-// AgentTerm window for it, in the folder used last, the panel goes there, and the CLI
-// has the page's title and address in its first prompt. Claude Code has them wait in
-// the prompt; Codex starts on them. The picker of a new window is there too, for a
-// session without the page, or for the shell: after a cd there, the same press starts
-// the session in it.
+// A session started on the tab in front, from Chrome's real side panel. On a tab with
+// no session, as one opened from a chat, one press opens an AgentTerm window for it, in
+// the folder used last, the panel goes there, and the CLI has the page's title and
+// address in its first prompt. Claude Code has them wait in the prompt; Codex starts on
+// them. The picker of a new window is there too, for a session without the page, or for
+// the shell: after a cd there, one press starts the session in it. An empty tab starts
+// one on nothing.
 //
 // Run after npm run build: node test/e2e/chrome-panel-start.mjs
 
@@ -176,12 +176,13 @@ try {
     const { result } = await tell('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(shots, `start-${name}.png`), Buffer.from(result.data, 'base64'));
   };
-  const OFFER = 'New session on this page|in parser|claude|codex|picker|✕';
+  const offer = () => inPanel(`document.body.classList.contains('sheet') ? [...document.querySelectorAll('#sheet p, #sheet button')].map((one) => one.textContent).join('|') : ''`);
+  const offers = (last, folder = 'parser') => `No session in this tab|Continue: ${last}|New session here, in ${folder}|claude|codex|picker`;
+  const isOffered = (what, expected) => until(what, async () => (await offer()) === expected).catch(async (error) => { throw new Error(`${error.message}: ${await offer()}`); });
 
-  // A pull request beside a session that has nothing to do with it.
-  await until('the first session in the panel', async () => (await title()) === 'the first task');
-  assert.equal(await until('it is offered a session', row), OFFER);
-  const cut = await inPanel(`[...document.querySelectorAll('#whose > *')].filter((one) => one.scrollWidth > one.clientWidth + 1 || one.getBoundingClientRect().right > innerWidth).map((one) => one.textContent)`);
+  // A pull request that no session has.
+  await isOffered('it is offered a session', offers('the first task'));
+  const cut = await inPanel(`[...document.querySelectorAll('#sheet *')].filter((one) => one.scrollWidth > one.clientWidth + 1 || one.getBoundingClientRect().right > innerWidth).map((one) => one.textContent)`);
   assert.deepEqual(cut, [], 'in words that fit the panel');
   await sleep(300);
   await shot('offer');
@@ -189,7 +190,7 @@ try {
   fs.rmSync(path.join(tmp, 'claude.args'));
   await press('claude');
   const [launch] = await until('a window is opened for it', async () => { const all = await launches(one); return all.length && all; });
-  assert.equal(await row(), '', 'the offer goes');
+  assert.equal(await offer(), 'Starting claude…');
   assert.equal(launch.AGENT_TERM_START_CWD, work, 'in the folder of the session shown');
   assert.ok(launch.AGENT_TERM_OVER, 'behind Chrome');
   assert.deepEqual([launch.AGENT_TERM_REPLACES, launch.AGENT_TERM_RESUME_SESSION], [undefined, undefined], 'and the other session stays');
@@ -215,12 +216,9 @@ try {
   assert.equal(await row(), '', 'a page the session\'s tab went on to is with that session');
   await press('Sessions');
   const list = await until('the list', () => inPanel(`(() => { const all = [...document.querySelectorAll('#sheet > button')].map((one) => one.firstChild.textContent); return all.length && all; })()`));
-  assert.deepEqual(list.slice(-2), ['New session on this page', 'Cancel']);
+  assert.deepEqual(list.slice(1), ['the first task', 'Cancel']);
+  assert.ok((await offer()).endsWith('|New session here, in parser|claude|codex|picker|Cancel'), 'and a new one is offered there too');
   await shot('list');
-  await press('New session on this page');
-  assert.equal(await until('it is offered here too', row), OFFER);
-  await press('✕');
-  await press('Sessions');
   await press('the first task');
   await until('the first session', async () => (await title()) === 'the first task');
   await tab.goto(pull(12));
@@ -228,8 +226,7 @@ try {
   await sleep(800);
   assert.equal(await row(), '', 'with no offer of another');
 
-  // Each from a chat, and so in a tab of its own. One that is not wanted is not
-  // offered again in its tab, on that page or the next.
+  // Each from a chat, and so in a tab of its own.
   // Chrome tells such a tab by coming to the front with it, which one without a window
   // does not (opened-from.js): here it has no opener.
   const opened = async (url) => {
@@ -237,34 +234,12 @@ try {
     await inPanel(`chrome.tabs.create({ url: ${JSON.stringify(url)}, active: true }).then(() => 0)`);
     return opens;
   };
-  const other = await opened(pull(14));
-  assert.equal(await until('it is offered', row), OFFER);
-  await press('✕');
-  await tab.bringToFront();
-  await sleep(600);
-  await other.bringToFront();
-  await sleep(1200);
-  assert.equal(await row(), '', 'closed once');
-  await other.goto(`${origin}/closed/next`);
-  await sleep(1200);
-  assert.equal(await row(), '', 'and for the pages that follow in the tab');
 
-  // Any page has it, until the user goes on with the session shown.
-  await opened(`${origin}/notes`);
-  assert.equal(await until('it is offered', row), OFFER);
-  await type('so');
-  await sleep(600);
-  assert.equal(await row(), OFFER, 'typing alone leaves it');
-  await type('\r');
-  await until('it goes', async () => !(await row()));
-  await sleep(1200);
-  assert.equal(await row(), '', 'and stays away');
-
-  // The picker of a new window comes beside the page, which is offered there still.
+  // The picker of a new window comes beside the page, which has the offer over it.
   const key = async (name, code) => { for (const type of ['keyDown', 'keyUp']) await tell('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: code }); };
   const atPicker = () => inPanel(`!!document.querySelector('.at-picker-input')`);
   await opened(`${origin}/plan`);
-  assert.equal(await until('it is offered', row), OFFER);
+  await until('it is offered', async () => /^No session in this tab\|Continue: Fix the parser.*\|Other sessions…\|New session here, in parser\|claude\|codex\|picker$/.test(await offer()));
   await press('picker');
   const [plain] = await until('a window is opened', async () => { const all = await launches(two); return all.length && all; });
   assert.deepEqual([plain.AGENT_TERM_START_CWD, !!plain.AGENT_TERM_OVER], [work, true]);
@@ -304,7 +279,25 @@ try {
   // Beside a CLI, the folder is the one a session was used in last: Codex's, not the
   // first task's.
   await opened(`${origin}/later`);
-  assert.equal(await until('it is offered', row), OFFER.replace('parser', "the reader's"));
+  await until('it is offered', async () => (await offer()).endsWith("|New session here, in the reader's|claude|codex|picker"));
+
+  // A CLI left before anything was asked: its picker is there, as for any that ends.
+  await inPanel(`chrome.tabs.query({}).then((tabs) => chrome.tabs.update(tabs.find(({ url }) => url.endsWith('/plan')).id, { active: true })).then(() => 0)`);
+  await until('the CLI that was asked nothing, on its tab', async () => (await text()).includes('claude is here') && !(await offer()));
+  await type('/exit');
+  await type('\r');
+  await until('the picker', atPicker);
+
+  // An empty tab: the shell that is there has the CLI, with nothing in its prompt.
+  fs.rmSync(path.join(tmp, 'codex.args'));
+  await inPanel('chrome.tabs.create({ active: true }).then(() => 0)');
+  await until('it is offered too', async () => (await offer()).endsWith("|New session here, in the reader's|claude|codex|picker"));
+  await shot('empty');
+  await press('codex');
+  assert.deepEqual(await until('Codex starts', () => argsOf('codex')), ['--no-alt-screen']);
+  await until('on that tab', async () => (await text()).includes('codex is here') && !(await offer()));
+  assert.equal(await inPanel('chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => tab.url || tab.pendingUrl)'), 'chrome://newtab/');
+  assert.equal((await launches(three)).length, 0, 'in the window that was there');
 
   assert.deepEqual(await inPanel('wrong'), []);
   assert.deepEqual(errors, []);

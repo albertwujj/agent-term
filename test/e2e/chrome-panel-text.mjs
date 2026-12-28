@@ -17,6 +17,7 @@ import { createRequire } from 'node:module';
 import { chromium } from 'playwright-core';
 import { launchElectron, followMainLog, CHECKOUT_DIR } from './electron.mjs';
 import { helpPageShown } from './help-page.mjs';
+import { haveSession } from './panel-session.mjs';
 
 const require = createRequire(import.meta.url);
 const CHROME = process.env.AGENT_TERM_CHROME || {
@@ -130,12 +131,8 @@ try {
   panel.on('pageerror', (error) => errors.push(`panel: ${error.message}`));
   await panel.goto(`chrome-extension://${id}/panel.html`);
   await until('the panel\'s page', () => panel.evaluate(() => !!window.agentTermPanel));
-  await until('the terminal in the panel', async () => {
-    if (await panel.evaluate(() => !document.body.classList.contains('sheet'))) return true;
-    const choice = panel.locator('#sheet button').first();
-    if (await choice.count()) await choice.click({ timeout: 500 }).catch(() => {});
-    return false;
-  });
+  await panel.evaluate(haveSession());
+  await until('the terminal in the panel', () => panel.evaluate(() => !document.body.classList.contains('sheet')));
 
   const isHere = () => panel.evaluate(() => !document.body.classList.contains('sheet'));
   const takeBack = async () => {

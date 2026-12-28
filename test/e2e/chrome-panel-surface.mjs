@@ -16,6 +16,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { haveSession } from './panel-session.mjs';
 
 const require = createRequire(import.meta.url);
 const { Terminal } = require('@xterm/xterm');
@@ -122,6 +123,7 @@ try {
     fs.writeFileSync(path.join(shots, name), Buffer.from(result.data, 'base64'));
   };
   const live = () => read('!document.body.classList.contains("sheet")');
+  await read(haveSession());
   await until('the panel has the terminal', live);
 
   // Named by its folder until it has a prompt.
@@ -222,11 +224,7 @@ try {
   await until('why it was not sent', () => read('[...document.querySelectorAll(".cu-toast")].some((one) => one.textContent === "No active terminal process")'));
   refuse = false;
   await say('Page.reload');
-  await until('the list of windows', () => read('!!document.querySelector("#sheet button")').catch(() => false));
-  title = 'another prompt';
-  await until('the list to follow', () => read('document.querySelector("#sheet button").textContent.startsWith("another prompt")'));
-  await read('document.querySelector("#sheet button").click()');
-  await until('the terminal again', live);
+  await until('the terminal again, on its page', () => live().catch(() => false));
   const count = () => read('(document.querySelector(".terminal-comment-footer-count") || {}).textContent || ""');
   await until('the comment again', async () => (await count()) === '1 comment');
   assert.deepEqual(waiting.map((one) => one.comment), ['why?'], 'the window had it meanwhile');

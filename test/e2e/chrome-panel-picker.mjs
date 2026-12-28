@@ -16,6 +16,7 @@ import { createRequire } from 'node:module';
 import { chromium } from 'playwright-core';
 import { launchElectron, followMainLog, CHECKOUT_DIR } from './electron.mjs';
 import { ownCheckout } from './own-checkout.mjs';
+import { haveSession } from './panel-session.mjs';
 
 const require = createRequire(import.meta.url);
 const CHROME = process.env.AGENT_TERM_CHROME || {
@@ -133,6 +134,7 @@ try {
   });
 
   // A window on its picker, with something typed there.
+  await panel.evaluate(haveSession());
   let shown = await pickerInPanel('the picker comes with the terminal');
   assert.equal(shown.text, 'abc', 'with what was typed there');
   assert.equal(await picker(one.page), null, 'the window has none');
