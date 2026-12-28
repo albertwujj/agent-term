@@ -81,11 +81,10 @@ const url = `${base}/c/build/+/101`;
 
 const heardFile = path.join(tmp, 'heard');
 const sayFile = path.join(tmp, 'say');
-const goFile = path.join(tmp, 'go'); // until it is there, the CLI ends as it starts
 const cli = path.join(tmp, 'cli.js');
 fs.writeFileSync(cli, `
 const fs = require('fs');
-if (!fs.existsSync(${JSON.stringify(goFile)})) process.exit(0);
+process.kill(process.pid, 'SIGSTOP'); // as with Ctrl+Z, until fg
 fs.writeFileSync(${JSON.stringify(heardFile)}, '');
 fs.writeFileSync(${JSON.stringify(sayFile)}, '');
 process.stdout.write('\\x1b[?2004h');
@@ -219,7 +218,7 @@ try {
   await inPanel(haveSession());
   await until('the terminal in the panel', isLive);
 
-  // ---- a shell at its prompt gets nothing of a page: the CLI is gone, which takes a while to be sure of ----
+  // ---- a shell at its prompt gets nothing of a page: the CLI is suspended ----
 
   await pick(PASSAGE);
   await button();
@@ -241,8 +240,7 @@ try {
 
   // ---- sent ----
 
-  fs.writeFileSync(goFile, '');
-  await inPanel(`agentTermPanel.terminal.input('claude\\r', true)`);
+  await inPanel(`agentTermPanel.terminal.input('fg\\r', true)`);
   await until('the CLI', () => fs.existsSync(sayFile) && inPanel(`document.querySelector('.xterm-rows').textContent.includes('cli READY')`));
   await page.keyboard.press('Enter');
   await nothing('the box is gone');

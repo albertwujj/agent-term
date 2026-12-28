@@ -119,6 +119,7 @@ try {
     }
     return null;
   }, text);
+  await until('the CLI known', () => panel.evaluate(() => !!document.querySelector('#sheet button.open'))); // a link in a plain shell leaves the terminal there
   const press = async (text) => {
     const at = await until(`${text} in the window`, () => find(text));
     await page.mouse.move(at.x + 20, at.y - 60);

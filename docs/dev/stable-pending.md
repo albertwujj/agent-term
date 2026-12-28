@@ -6,15 +6,12 @@ What each `stable/` pointer's next moves wait for, under the rules in [developme
 
 How the agents there work through this list and report is in [mac-windows-collab.md](mac-windows-collab.md).
 
-- **Chrome's panel shows only a window with an AI CLI running** ([chrome-panel.md](chrome-panel.md#a-session-started-on-the-page)). A window at its picker or in its shell stays in AgentTerm. By the agent, without the user:
-  - A window in its shell, after a `cd` to a folder no other window is in: it is not on the list of a tab with no session. A link clicked in it opens the page without its terminal, with that folder chosen, and **claude** pressed there starts in that window.
-  - The same with `sleep 600` running in the shell, and with half a line typed at its prompt: the session has a window of its own instead, and the shell gets nothing.
-  - A real Claude Code, asked something and left with Ctrl+C twice in the panel some ten seconds later: its AgentTerm window has its terminal back, at the picker, and stays behind Chrome. **Resume** in the panel goes on with the same conversation.
-- **The fixes of #92 and #93**, by the agent, without the user:
-  - A session started with **claude** in the panel, in a window of its own: its tab is in its group soon after the first prompt, with no change of tab.
-  - A window hidden by its ✕ does not keep the keyboard: the window behind it is in front and gets what is typed. The same with a session whose terminal is in Chrome.
-- **A window hidden for being idle closes its Chrome tabs**, with no question ([chrome-panel.md](chrome-panel.md#a-window-and-its-tabs)), which was not tried in the real app yet.
-- The tests for these: `npm test`, `chrome-panel.mjs`, `chrome-panel-tab.mjs`, `chrome-panel-follow.mjs`, `chrome-panel-links.mjs`, `chrome-panel-groups.mjs`, `chrome-panel-one.mjs`, `chrome-panel-text.mjs`, `chrome-panel-comments.mjs`, `chrome-panel-page-comments.mjs`, `chrome-panel-refresh.mjs`, `chrome-panel-views.mjs`, `chrome-panel-theme.mjs`, `auto-hide.mjs` and `cli-exit-picker.mjs`. `chrome-panel-start.mjs`, `-pick.mjs` and `-picker.mjs` cannot run in the Windows start through WSL, so the steps above stand in for them. Where a window needs only some CLI, they now type `claude` for a script put first on `PATH` (`test/e2e/fake-cli.mjs`), and no longer `node <file>`.
+By the agent, without the user, in the real app:
+
+- **A session from Chrome's panel starts in the free shell** (#96). A link clicked in a window at its plain shell, after a `cd` to a folder no other window is in, and **claude** pressed in the panel: it starts in that window. With `sleep 600` running there, and with half a line typed at its prompt, it still has a window of its own, and the shell gets nothing.
+- **A window that hides leaves the keyboard where it belongs** (#93). Hidden by its ✕, with its terminal in AgentTerm and in Chrome: the window behind it is in front and gets what is typed. Hidden for being idle, with Chrome in front: Chrome stays there.
+- **The panel still knows of a session being started when it loads a newer build** (#97), as you brought it about before: it goes on saying "Starting claude…" until the terminal comes.
+- The tests for these: `npm test`, `chrome-panel-views.mjs`, `chrome-panel-follow.mjs`, `chrome-panel-update.mjs` and `auto-hide.mjs`.
 
 ## stable/mac
 

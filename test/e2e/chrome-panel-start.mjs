@@ -37,14 +37,17 @@ const work = path.join(tmp, 'parser');
 const shots = process.env.AGENT_TERM_SHOTS;
 const reader = path.join(tmp, "the reader's");
 for (const dir of [home, bin, work, reader]) fs.mkdirSync(dir);
-for (const rc of ['.bashrc', '.zshrc', '.profile']) fs.writeFileSync(path.join(home, rc), `export PATH='${bin}':"$PATH"\n`);
+// A report of the focus is nothing typed for the shell, as on Windows, where it gets none.
+for (const [rc, deaf] of [['.bashrc', `bind '"\\e[O": ""' '"\\e[I": ""'`], ['.zshrc', `bindkey -s '\\e[O' '' '\\e[I' ''`], ['.profile', '']]) {
+  fs.writeFileSync(path.join(home, rc), `export PATH='${bin}':"$PATH"\n${deaf}\n`);
+}
 // Each says what it was started with, a line for each argument.
 const argsOf = (cli) => { try { return fs.readFileSync(path.join(tmp, `${cli}.args`), 'utf8').split('\n').slice(0, -1); } catch { return null; } };
 for (const [cli, title] of [['claude', '✳ Claude Code'], ['codex', 'codex']]) {
   fs.writeFileSync(path.join(bin, cli), `#!/bin/sh
 pwd > '${tmp}/${cli}.cwd'
 for one in "$@"; do printf '%s\\n' "$one"; done > '${tmp}/${cli}.args'
-printf '\\033]0;${title}\\007'
+printf '\\033]0;${title}\\007\\033[?1004l'
 echo "${cli} is here, $(tput cols) wide"
 while IFS= read -r line; do
   [ "$line" = /exit ] && exit 0
@@ -163,7 +166,8 @@ try {
     if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception.description);
     return result.result.value;
   };
-  await inPanel(`window.wrong = []; addEventListener('error', (e) => wrong.push(e.message)); addEventListener('unhandledrejection', (e) => wrong.push(String(e.reason))); 0`);
+  const watch = () => inPanel(`window.wrong = []; addEventListener('error', (e) => wrong.push(e.message)); addEventListener('unhandledrejection', (e) => wrong.push(String(e.reason))); 0`);
+  await watch();
   const text = () => inPanel(`(() => { const b = agentTermPanel.terminal.buffer.active; return Array.from({ length: b.length }, (_, y) => b.getLine(y).translateToString(true)).join('\\n'); })()`);
   const title = () => inPanel(`document.getElementById('title').textContent`);
   const press = (label) => until(`a button: ${label}`, () => inPanel(`(() => {
@@ -201,6 +205,13 @@ try {
   await press('claude');
   const [launch] = await until('a window is opened for it', async () => { const all = await launches(one); return all.length && all; });
   assert.equal(await offer(), 'Starting claude…');
+  // The window that opens for it can bring a newer build of the panel.
+  await inPanel(`document.querySelector('meta[name="build"]').content = 'older'; 0`);
+  await until('the panel loaded again', () => inPanel('!window.wrong && !!window.agentTermPanel').catch(() => false));
+  await watch();
+  await until('it says something', offer);
+  await sleep(500);
+  assert.equal(await offer(), 'Starting claude…', 'which still knows of it');
   assert.equal(launch.AGENT_TERM_START_CWD, work, 'in the folder of the session shown');
   assert.ok(launch.AGENT_TERM_OVER, 'behind Chrome');
   assert.deepEqual([launch.AGENT_TERM_REPLACES, launch.AGENT_TERM_RESUME_SESSION], [undefined, undefined], 'and the other session stays');
@@ -247,7 +258,7 @@ try {
   const atPicker = () => three.page.evaluate(() => !!document.querySelector('.at-picker-input'));
   await three.page.waitForSelector('.at-picker-input');
   await three.page.keyboard.press('Escape');
-  await three.page.keyboard.type(`cd "${reader}"\n`);
+  await three.page.keyboard.type(`printf '\\033[?1004h'; cd "${reader}"\n`); // it reports its focus, as on Windows it always does
   await sleep(1800); // until AgentTerm has looked where that led
   const plan = context.waitForEvent('page');
   await three.page.evaluate((address) => { window.pty.openURL(address); }, `${origin}/plan`);
@@ -257,6 +268,7 @@ try {
   assert.equal(await three.page.evaluate(() => !!document.querySelector('.at-panel-cover')), false, 'and the shell stays where it was');
   await sleep(300);
   await shot('shell-link');
+  await three.page.evaluate(() => document.activeElement.blur());
   await press('codex');
   assert.deepEqual(await until('Codex starts', () => argsOf('codex')),
     ['--no-alt-screen', `This session is about the web page ${origin}/plan "The plan" - wait for what I ask about it.`]);

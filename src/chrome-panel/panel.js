@@ -150,6 +150,7 @@ async function isUpdated() {
     if (newer === 'extension') sheet(askToLoad);
     else if (newer) {
       kept.set('tabs', JSON.stringify(sessionsByTab()));
+      kept.set('starts', JSON.stringify([[...starting], [...startIn]]));
       location.reload();
     }
     return !!newer;
@@ -1121,7 +1122,10 @@ const pageComments = createPageComments({
 });
 
 tabsWere(JSON.parse(kept.get('tabs') || '[]'));
-kept.set('tabs', '');
+const [started, chosen] = JSON.parse(kept.get('starts') || '[[],[]]');
+for (const [tab, one] of started) starting.set(tab, one);
+for (const [tab, folder] of chosen) startIn.set(tab, folder);
+for (const name of ['tabs', 'starts']) kept.set(name, '');
 let before = null; // the window whose terminal the panel of another Chrome window had
 const onePanel = createOnePanel({
   state: () => {

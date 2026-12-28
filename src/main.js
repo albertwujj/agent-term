@@ -2313,7 +2313,9 @@ function setHidden(hidden, over = null) {
   hiddenClock = hidden ? getInputClock().read() : null;
   if (chromePanel) chromePanel.sightChanged();
   if (hidden) {
-    if (process.platform === 'win32') try { mainWindow.blur(); } catch {} // else Windows leaves the keyboard with it
+    // Windows would leave the keyboard with it. One that does not have it must not be
+    // told so: that brings the window behind it to the front.
+    try { if (process.platform === 'win32' && mainWindow.isFocused()) mainWindow.blur(); } catch {}
     try { mainWindow.hide(); } catch {}
     if (process.platform === 'darwin' && app.dock) {
       try { app.dock.hide(); } catch {}
@@ -4020,12 +4022,12 @@ ipcMain.on('pty-input', (event, data, promptSnapshot) => {
     } else {
       lastTypingTime = now;
     }
-  }
-  // Remember the last byte of this event so the next event's Enter check
-  // knows whether `\` immediately preceded it. Pastes / multi-char chunks
-  // leave their trailing byte here.
-  if (typeof data === 'string' && data.length > 0) {
-    lastInputByte = data[data.length - 1];
+    // Remember the last byte of this event so the next event's Enter check
+    // knows whether `\` immediately preceded it, and shellIsFree whether a line
+    // is typed. Pastes / multi-char chunks leave their trailing byte here.
+    if (typeof data === 'string' && data.length > 0) {
+      lastInputByte = data[data.length - 1];
+    }
   }
   // Feed user keystrokes/pastes through the prompt-capture state machine. The
   // renderer snapshot is used only to reconcile an @ completion in the
