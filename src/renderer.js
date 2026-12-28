@@ -4414,6 +4414,18 @@ function resolveLineRefFileContext(bufferRow, startOffset, endOffset) {
     || findFileContext(bufferRow, startOffset);
 }
 
+// The file whose path a CLI broke over rows, when it ends on `row`; with
+// `name`, only when that name is the path's last piece.
+function brokenPathEndingOn(buffer, row, name = '') {
+  const last = bufferLogicalLineStart(buffer, row);
+  const target = rendererWrappedTargetsAt(buffer, last, markedAt).find(({ entry, tailRow, lines, spans }) => {
+    if (tailRow !== last || (entry.kind !== 'md' && entry.kind !== 'file')) return false;
+    const { start, end } = spans[spans.length - 1];
+    return lines[lines.length - 1].text.slice(start, end).startsWith(name);
+  });
+  return target ? target.entry.key : null;
+}
+
 // Scan backward from bufferRow to find the nearest file context.
 // When charOffset is provided, uses position-aware resolution on the current row.
 function findFileContext(bufferRow, charOffset) {
@@ -4437,7 +4449,7 @@ function findFileContext(bufferRow, charOffset) {
       if (splitEditContext) return splitEditContext;
 
       const result = extractFileContextFromLine(text);
-      if (result) return result;
+      if (result) return brokenPathEndingOn(buffer, r, result) || result;
     }
   }
   return null;
@@ -4457,8 +4469,9 @@ function diffLineHead(match) {
 // to comment.md.
 function diffLineFileContext(match) {
   const head = diffLineHead(match);
-  const top = head && diffBodyTop(terminal.buffer.active, head.row);
-  return top == null ? null : findFileContext(top);
+  const buffer = terminal.buffer.active;
+  const top = head && diffBodyTop(buffer, head.row);
+  return top == null ? null : brokenPathEndingOn(buffer, top) || findFileContext(top);
 }
 
 // A row with no number that goes on with the diff line above it is that

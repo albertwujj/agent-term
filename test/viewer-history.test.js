@@ -543,6 +543,53 @@ test('renderer-wrapped analysis joins a path to any file the terminal knows', ()
   assert.deepStrictEqual(collectBufferViewerCandidates(buffer), []);
 });
 
+test("joins the path of Codex's change line, which it wraps at the left edge", () => {
+  const buffer = fakeBuffer([
+    { text: '• Edited ~/Documents/GitHub/agentterm-launch/reddit/codex-tip-   ' },
+    { text: 'combined-view.md (+1 -1)' },
+    { text: '    5 -Why I weave doc editing into my Codex chats' },
+  ]);
+  const analysis = analyzeRendererWrappedTarget(buffer, 0);
+  assert.deepStrictEqual(analysis.entry, {
+    kind: 'md',
+    key: '~/Documents/GitHub/agentterm-launch/reddit/codex-tip-combined-view.md',
+    rendererWrapped: true,
+  });
+  assert.deepStrictEqual(
+    analysis.segments.map(({ row, start, text }) => `${row}:${start}:${text}`),
+    ['0:9:~/Documents/GitHub/agentterm-launch/reddit/codex-tip-', '1:0:combined-view.md']
+  );
+  assert.deepStrictEqual(rendererWrappedTargetsAt(buffer, 1).map((a) => a.headRow), [0]);
+  assert.deepStrictEqual(collectBufferViewerCandidates(buffer), [analysis.entry]);
+});
+
+test('a change line names its file without a folder in front or an extension', () => {
+  const joined = (...rows) => {
+    const analysis = analyzeRendererWrappedTarget(fakeBuffer(rows.map((text) => ({ text }))), 0);
+    return analysis && `${analysis.entry.kind}:${analysis.entry.key}`;
+  };
+  assert.strictEqual(joined('• Edited docs/dev/md-', 'design.md (+3 -1)'), 'md:docs/dev/md-design.md');
+  assert.strictEqual(joined('  └ src/chrome-', '  panel.js (+3 -1)'), 'file:src/chrome-panel.js');
+  assert.strictEqual(joined('• Added docker/build-', 'image/Dockerfile (+9 -0)'), 'file:docker/build-image/Dockerfile');
+  assert.strictEqual(joined('• Deleted docs/', 'dev/very-', 'long-name.md (+0 -9)'), 'md:docs/dev/very-long-name.md');
+  // The counts can wrap too, or be a row of their own.
+  assert.strictEqual(joined('• Edited docs/dev/md-', 'design.md (+3', '-1)'), 'md:docs/dev/md-design.md');
+  assert.strictEqual(joined('• Edited docs/dev/md-', 'design.md', '(+3 -1)'), 'md:docs/dev/md-design.md');
+  // A renamed file is the one it is now.
+  assert.strictEqual(joined('• Edited docs/old.md → docs/new-', 'name.md (+1 -1)'), 'md:docs/new-name.md');
+});
+
+test('rows at the left edge join under a change line only', () => {
+  for (const rows of [
+    ['See ~/Documents/launch/codex-tip-', 'combined-view.md (+1 -1)'],
+    ['• See ~/Documents/launch/codex-tip-', 'combined-view.md for it'],
+    ['• Edited docs/notes.md', '(+1 -1)'],
+    ['• Edited 2 files (+4 -2)', '  └ docs/notes.md (+1 -1)'],
+  ]) {
+    assert.strictEqual(analyzeRendererWrappedTarget(fakeBuffer(rows.map((text) => ({ text }))), 0), null, rows[0]);
+  }
+});
+
 test('a middle row ending in a complete name ends the path there', () => {
   const buffer = fakeBuffer([
     { text: '  /Users/me/launch/' },

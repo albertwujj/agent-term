@@ -17,6 +17,11 @@
 // one logical line. The third layout asserts it is underlined on both rows it
 // covers and that hovering either row lights up both.
 //
+// Codex wraps the line above a change at the left edge ("• Edited path-",
+// then "rest.md (+1 -1)"). The fourth layout prints one for a doc and one for a
+// file named from the project's folder, and asserts that both halves are
+// underlined and that a click on either, or on a changed line below, opens it.
+//
 // Run: npm run test:e2e   (builds the renderer first, then this)
 
 import { launchElectron } from './electron.mjs';
@@ -62,6 +67,16 @@ const promptRows = [
   `  ${promptDocPath.slice(0, middleStart)}`,
   `  ${promptDocPath.slice(middleStart, tailStart)}`,
   `  ${promptDocPath.slice(tailStart)}`,
+];
+
+const changedPath = path.join(tmp, 'agentterm-launch', 'reddit', 'codex-tip-combined-view.md');
+fs.writeFileSync(changedPath, '# Changed fixture\n\n\n\nHow I weave doc editing and Codex chats together\n');
+const changeRows = (printed, at) => [
+  `• Edited ${printed.slice(0, at)}`,
+  `${printed.slice(at)} (+1 -1)`,
+  '    4',
+  '    5 -Why I weave doc editing into my Codex chats',
+  '    5 +How I weave doc editing and Codex chats together',
 ];
 
 const longUrl = `https://example.com/${'a-long-path-segment/'.repeat(12)}end`;
@@ -147,6 +162,44 @@ async function main() {
     await sleep(300);
     const lit = (await visibleDecorations(page)).filter((d) => d.background && d.background !== 'transparent');
     check('hovering its second row lights up both rows', lit.length === 2, JSON.stringify(lit));
+
+    const changes = {
+      'a doc by its whole path': [changeRows(changedPath, changedPath.indexOf('combined-view.md')), 'Changed fixture'],
+      "a doc in the project's folder": [changeRows('docs/dev/mac-windows-collab.md', 'docs/dev/mac-'.length),
+        fs.readFileSync(path.join(APP_DIR, 'docs/dev/mac-windows-collab.md'), 'utf8').match(/^# (.*)$/m)[1]],
+    };
+    for (const [name, [printed, title]] of Object.entries(changes)) {
+      await page.evaluate(() => document.querySelector('.vb-shell.vb-md.open .vb-close')?.click());
+      await sleep(400);
+      await page.mouse.move(5, 5);
+      await app.evaluate(({ BrowserWindow }, data) => BrowserWindow.getAllWindows()[0].webContents
+        .send('pty-output', data), `\x1b[2J\x1b[H${printed.join('\r\n')}\r\n\r\n`);
+      await sleep(1500);
+      const marks = await visibleDecorations(page);
+      const halves = marks.filter((d) => /dotted/.test(d.border));
+      check(`Codex's change line, ${name}: both halves are underlined`, halves.length === 2, JSON.stringify(marks));
+      if (halves.length !== 2) continue;
+      const added = marks[marks.length - 1];
+      const spots = { 'the first half': halves[0], 'the second half': halves[1], 'the changed line': added };
+      for (const [spot, d] of Object.entries(spots)) {
+        await page.evaluate(() => document.querySelector('.vb-shell.vb-md.open .vb-close')?.click());
+        await page.mouse.move(5, 5);
+        // Closing gives the terminal its width back, which moves its rows.
+        const place = (all) => JSON.stringify(all.map(({ x, y, w }) => [x, y, w]));
+        for (let i = 0; i < 40 && place(await visibleDecorations(page)) !== place(marks); i++) await sleep(100);
+        await sleep(300);
+        await page.mouse.move(d.x + d.w / 2, d.y + d.h / 2);
+        await sleep(150);
+        await page.mouse.click(d.x + d.w / 2, d.y + d.h / 2);
+        // In the page, not on screen: the changed line may land below the title.
+        const heading = await page.waitForSelector('.vb-shell.vb-md.open .md-viewer-body h1', { state: 'attached', timeout: 5_000 })
+          .then((el) => el.textContent()).catch(() => null);
+        check(`a click on ${spot} opens it`, heading?.trim() === title, `(opened ${heading})`);
+        if (spot === 'the first half' && process.env.AGENT_TERM_SHOTS) {
+          await page.screenshot({ path: path.join(process.env.AGENT_TERM_SHOTS, `change-line-${title.split(' ')[0]}.png`) });
+        }
+      }
+    }
   } finally {
     await app.close();
     fs.rmSync(tmp, { recursive: true, force: true });

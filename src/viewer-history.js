@@ -24,7 +24,8 @@ const PATH_TOKEN_SOURCE = String.raw`[a-zA-Z0-9_.+$~\/\\\u2026%-]`;
 const RENDERER_GUTTER_SOURCE = String.raw`(?:[ \t]{2,}|[ \t]*[│┃|▎][ \t]*)`;
 const RENDERER_ROW_END_SOURCE = String.raw`(?:[ \t]+[│┃|▎])?[ \t]*`;
 const RENDERER_WRAP_SOURCE = String.raw`${RENDERER_ROW_END_SOURCE}\r?\n${RENDERER_GUTTER_SOURCE}`;
-const RENDERER_WRAP_GLOBAL_RE = new RegExp(RENDERER_WRAP_SOURCE, 'g');
+// The same break inside a target already matched, where any indent will do.
+const TARGET_BREAK_RE = /(?:[ \t]+[│┃|▎])?[ \t]*\r?\n[ \t]*(?:[│┃|▎][ \t]*)?/g;
 // A wrapped target starts where any token can (the row's start, whitespace, an
 // opening bracket or quote, a box gutter) and its continuation ends where the
 // token does, so prose may surround the join on both rows. Every reconstructed
@@ -65,14 +66,28 @@ function wrappedPathSource(extensions) {
   const extension = `(?:${extensions.join('|')})`;
   return String.raw`${RENDERER_TOKEN_START_SOURCE}(?:[a-zA-Z]:[\\/]|\/|~[\\/]|\.\.?[\\/])${PATH_TOKEN_SOURCE}+(?<!\.${extension})${rendererMiddleRowsSource(extension)}${RENDERER_WRAP_SOURCE}${PATH_TOKEN_SOURCE}*\.${extension}(?:${LINE_SUFFIX_SOURCE})?${RENDERER_TOKEN_END_SOURCE}`;
 }
+// Codex heads each change with the file and its line counts, "• Edited
+// notes.md (+1 -1)", or "  └ notes.md (+1 -1)" under "• Edited 2 files", and
+// wraps that line at the line's own indent: under a "•", at the left edge.
+// What stands between the verb and the counts is the path, so its rows join
+// whatever their indent, and it needs neither a folder in front nor an
+// extension. A renamed file is the one after the arrow.
+const CHANGE_LINE_START_SOURCE = String.raw`^(?:• (?:Added|Deleted|Edited)|  └) `;
+const CHANGE_LINE_RE = new RegExp(CHANGE_LINE_START_SOURCE);
+const CHANGE_MIDDLE_ROW_RE = /^[ \t]*\S+[ \t]*$/;
+function changeLinePathSource(ending = '') {
+  const rowBreak = String.raw`[ \t]*\r?\n[ \t]*`;
+  return String.raw`(?<=${CHANGE_LINE_START_SOURCE}(?:\S+ → )?)\S+(?:${rowBreak}\S+)*?${rowBreak}\S+${ending}(?=\s+\(\+\d+(?:\s|$))`;
+}
 const MARKDOWN_PATH_WRAPPED_SOURCE = wrappedPathSource(BAND_VIEWABLE_KINDS.md);
-const MARKDOWN_PATH_SOURCE = String.raw`(?:${MARKDOWN_PATH_WRAPPED_SOURCE}|${MARKDOWN_PATH_FLAT_SOURCE})`;
+const MARKDOWN_CHANGE_LINE_SOURCE = changeLinePathSource(String.raw`(?<=\.(?:${BAND_VIEWABLE_KINDS.md.join('|')}))`);
+const MARKDOWN_PATH_SOURCE = String.raw`(?:${MARKDOWN_CHANGE_LINE_SOURCE}|${MARKDOWN_PATH_WRAPPED_SOURCE}|${MARKDOWN_PATH_FLAT_SOURCE})`;
 // The terminal joins a wrapped path to any file it knows by extension and to
 // anything the viewers render (band-viewable.js), not only the md docs the
 // selector lists.
-const FILE_PATH_WRAPPED_SOURCE = wrappedPathSource(
+const FILE_PATH_WRAPPED_SOURCE = String.raw`(?:${changeLinePathSource()}|${wrappedPathSource(
   [...new Set([...FILE_EXTENSION_NAMES, ...Object.values(BAND_VIEWABLE_KINDS).flat()])]
-);
+)})`;
 const MARKDOWN_DOCUMENT_RE = /\.(?:markdown|mdown|md)$/i;
 // One character that could still extend a candidate of each kind. The match
 // regexes trim trailing punctuation ("https://a.com." matches "https://a.com"),
@@ -127,12 +142,12 @@ function viewerIdentity(entry) {
 // auto-open rather than two.
 function canonicalViewerUrl(url) {
   return String(url || '')
-    .replace(new RegExp(RENDERER_WRAP_SOURCE, 'g'), '')
+    .replace(TARGET_BREAK_RE, '')
     .replace(/^(review:\/\/)[ \t]+/i, '$1');
 }
 
 function normalizeLocalPath(raw) {
-  let path = String(raw || '').replace(new RegExp(RENDERER_WRAP_SOURCE, 'g'), '');
+  let path = String(raw || '').replace(TARGET_BREAK_RE, '');
   const wslUnc = /^\\\\wsl(?:\.localhost|\$)\\[^\\]+/i;
   if (wslUnc.test(path)) path = path.replace(wslUnc, '').replace(/\\/g, '/');
   path = path.replace(/^(?:\.\.\.|\u2026)(?:[\\/]+|[^\\/]+[\\/]+)/, '');
@@ -142,7 +157,7 @@ function normalizeLocalPath(raw) {
 // The fragment a wrapped match shows on each line it crosses, head first: the
 // line it sits on (`lineIndex`, counted in `source`) and its columns there.
 function rendererWrappedSegments(source, matchStart, raw) {
-  const wraps = [...raw.matchAll(RENDERER_WRAP_GLOBAL_RE)];
+  const wraps = [...raw.matchAll(TARGET_BREAK_RE)];
   if (!wraps.length) return null;
   const before = source.slice(0, matchStart);
   const firstLine = (before.match(/\n/g) || []).length;
@@ -311,10 +326,11 @@ function analyzeRendererWrappedTarget(buffer, headRow, uriAt) {
   if (!head) return null;
   // The row after the head, and the next one again for as long as the last
   // read is a whole fragment that the target may run on through.
+  const middleRow = CHANGE_LINE_RE.test(head.text) ? CHANGE_MIDDLE_ROW_RE : RENDERER_MIDDLE_ROW_RE;
   const read = [head];
   while (read.length < RENDERER_WRAP_MAX_LINES) {
     const last = read[read.length - 1];
-    if (read.length > 1 && !RENDERER_MIDDLE_ROW_RE.test(last.text)) break;
+    if (read.length > 1 && !middleRow.test(last.text)) break;
     const nextFirst = buffer.getLine(last.endRow + 1);
     if (!nextFirst || nextFirst.isWrapped) break;
     const next = readBufferLogicalLine(buffer, last.endRow + 1);
@@ -393,7 +409,8 @@ function rendererWrappedRunStart(buffer, row, uriAt) {
       continue;
     }
     const line = readBufferLogicalLine(buffer, probe);
-    if (!line || !(RENDERER_MIDDLE_ROW_RE.test(line.text) || ADDRESS_MIDDLE_ROW_RE.test(line.text))) break;
+    if (!line || ![CHANGE_MIDDLE_ROW_RE, RENDERER_MIDDLE_ROW_RE, ADDRESS_MIDDLE_ROW_RE]
+      .some((middleRow) => middleRow.test(line.text))) break;
   }
   return start;
 }
