@@ -160,7 +160,9 @@ To set this up yourself, clone [agent-term](https://github.com/albertwujj/agent-
 
 ## How it works
 
-AgentTerm runs your CLI in your shell using Electron, xterm.js and node-pty. It recognizes file paths and review links in terminal output. Click a Markdown path to open the document. The terminal checks and opens `review://` links automatically.
+AgentTerm runs your CLI in your shell using Electron, xterm.js and node-pty. It recognizes file paths, review links and web links in terminal output. You can [open a document or web page with a click](docs/clicks.md). AgentTerm checks and opens `review://` links automatically.
+
+You can also [find a document in your project](docs/viewer.md#find-and-open-a-file) by name and open it directly. Or open a link someone shared in chat and [start a session right there in Chrome](docs/chrome-panel.md).
 
 <a name="a-stable-interface-between-agents-and-agentterm"></a>
 

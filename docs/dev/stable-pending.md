@@ -20,8 +20,8 @@ How the agents there work through this list and report is in [mac-windows-collab
   - After **Load it**, the extension is on, and Chrome has not turned it off for the new permissions.
   - With two real sessions, two links clicked in each: two groups, named as the taskbar buttons, and the links open next to their own session's tabs. After a restart from the notice of newer code, which takes some 25 seconds there, the group is the same one.
 - The tests for all four: `npm test`, `chrome-panel-groups.mjs`, `chrome-panel-start.mjs`, `chrome-panel-follow.mjs`, `chrome-panel-links.mjs`, `waiting-bar.mjs`, `send-all.mjs`, `md-column-view.mjs`, `review-column.mjs`, `md-column-terminal-comment.mjs` (#82), `terminal-right-click.mjs`, `freeze-focus.mjs`, `queued-comment-return.mjs`, `chrome-panel-send.mjs`, `chrome-panel-surface.mjs` and `chrome-panel-comments.mjs`.
-- The README’s smaller screenshots, linked demo and section order can move with the changes above. They need no additional Windows checks.
+- The README’s smaller screenshots, linked demo, section order and link examples can move with the changes above. They need no additional Windows checks.
 
 ## stable/mac
 
-No entries.
+- The README’s link examples can move with the next validated Mac update. No additional Mac checks are needed for the wording.
