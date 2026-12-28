@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import path from 'node:path';
@@ -47,7 +48,7 @@ test('an unavailable probe fails explicitly without attempting a GUI launch', as
 });
 
 test('an allowed macOS launch opens unseen, and as it is to be watched', async (t) => {
-  const options = { args: ['--no-sandbox', '.'], env: { CODEX_CI: '1' }, timeout: 1234 };
+  const options = { args: ['--user-data-dir=/data', '--no-sandbox', '.'], env: { CODEX_CI: '1' }, timeout: 1234 };
   const app = {};
   let passed;
   const launch = createElectronLauncher({
@@ -100,7 +101,7 @@ test('a Linux launch has WebGL unless the test asked for no GPU', async () => {
 
 test('AGENT_TERM_E2E_WINDOW shows the window, to watch a run', async () => {
   let passed;
-  const options = { args: ['.'] };
+  const options = { args: ['--user-data-dir=/data', '.'] };
   const launch = createElectronLauncher({ platform: 'linux', launch: (received) => { passed = received; } });
   process.env.AGENT_TERM_E2E_WINDOW = '1';
   try { await launch(options); } finally { delete process.env.AGENT_TERM_E2E_WINDOW; }
@@ -115,4 +116,42 @@ test('a real launch failure is preserved instead of being reported as a sandbox 
     launch: async () => { throw failure; },
   });
   await assert.rejects(launch({}), error => error === failure);
+});
+
+test('Windows opens unseen as macOS does', async () => {
+  const watched = process.env.AGENT_TERM_E2E_WINDOW;
+  delete process.env.AGENT_TERM_E2E_WINDOW;
+  try {
+    let passed;
+    await createElectronLauncher({ platform: 'win32', launch: given => { passed = given; } })({ args: ['--user-data-dir=/data', '.'] });
+    assert.equal(passed.args[0], '-r');
+    assert.match(passed.args[1], /unseen\.cjs$/);
+    assert.deepEqual(passed.args.slice(2), ['--user-data-dir=/data', '.']);
+  } finally { if (watched !== undefined) process.env.AGENT_TERM_E2E_WINDOW = watched; }
+});
+
+// docs/dev/development.md, "Tests leave the user alone".
+test('no script opens a window of its own way, where the user would see it', () => {
+  const read = (dir) => fs.readdirSync(new URL(dir, import.meta.url)).filter((name) => /\.(mjs|cjs|js)$/.test(name))
+    .map((name) => [name, fs.readFileSync(new URL(dir + name, import.meta.url), 'utf8')]);
+  for (const [name, source] of [...read('./e2e/'), ...read('./fixtures/')]) {
+    if (name !== 'electron.mjs') {
+      assert.doesNotMatch(source, /import\s*\{[^}]*\b_electron\b|[({,]\s*_electron\b[^)]*\}\s*=/, `${name} launches through launchElectron (electron.mjs)`);
+    }
+    assert.doesNotMatch(source, /headless:\s*false/, `${name} shows its browser only with AGENT_TERM_E2E_WINDOW`);
+    for (const [, first] of source.matchAll(/new BrowserWindow\(\{\s*(\w+: \w+)/g)) {
+      assert.equal(first, 'show: false', `${name} creates its window hidden, and then shows it`);
+    }
+  }
+});
+
+test('a launch that names no data folder gets one of its own, not the user\'s', async () => {
+  const folders = [];
+  const launch = createElectronLauncher({ platform: 'linux', launch: ({ args }) => { folders.push(args.find((arg) => arg.startsWith('--user-data-dir=')).slice(16)); } });
+  await launch({ args: ['.'] });
+  await launch({ args: ['.'] });
+  await launch({ args: ['--user-data-dir=/data', '.'] });
+  assert.ok(fs.statSync(folders[0]).isDirectory());
+  assert.notEqual(folders[0], folders[1]);
+  assert.equal(folders[2], '/data');
 });

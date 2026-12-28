@@ -144,6 +144,9 @@ try {
   })()`), 'diff did not render');
   const at = (b, fx) => ({ x: Math.round(b.x + b.w * fx), y: Math.round(b.y + b.h / 2) });
 
+  // The page gets the keyboard before the mouse, not at the same moment, which ends a drag.
+  await app.evaluate(({ webContents }, find) => { eval(find).focus(); }, guestOf);
+  await sleep(600);
   await drag(at(geo.new2, 0.01), at(geo.new4, 0.6));
   await sleep(200);
   const added = 'b = 20000000\nc = 30000000\nd = 40000000';

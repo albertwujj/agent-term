@@ -33,15 +33,15 @@ if (!process.env.AGENT_TERM_THREAD_REFS_DIR) {
 // test: off, but for the tests that bring a Chrome of their own.
 process.env.AGENT_TERM_CHROME_PANEL = '0';
 
-// On macOS the windows are transparent, and leave the keyboard, the Dock and the
-// clipboard alone (unseen.cjs). A hidden window would not be drawn.
+// On macOS and Windows the windows are transparent, and leave the keyboard alone, and
+// on macOS the Dock and the clipboard (unseen.cjs). A hidden window would not be drawn.
 const UNSEEN_ARGS = ['-r', path.join(path.dirname(fileURLToPath(import.meta.url)), 'unseen.cjs')];
 
 // On Linux a run has no window at all. Playwright's input reaches the page over
 // the debugging protocol, so a test needs no screen, and a real window can take
 // focus from whatever someone is typing in, whose keystrokes then land in the
-// test's shell. AGENT_TERM_E2E_WINDOW=1 has the windows as a user would, on either
-// system, to watch a run.
+// test's shell. AGENT_TERM_E2E_WINDOW=1 has the windows as a user would, on any system,
+// for what cannot be checked without them.
 const NO_WINDOW_ARGS = ['--ozone-platform=headless', '--ozone-override-screen-size=1920,1080'];
 // WebGL without a GPU, as a window has. A test passing --disable-gpu is after the
 // DOM renderer the terminal falls back to, whose text it can read.
@@ -75,12 +75,24 @@ function readBlockedMacGuiServices() {
   });
 }
 
+// The app keeps its sessions, its limits on open windows and its logs in its data folder,
+// which is the user's own unless the launch names another: a test that names none gets
+// a fresh one.
+function ownData(options) {
+  const args = options.args || [];
+  if (args.some((arg) => arg.startsWith('--user-data-dir='))) return options;
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-term-e2e-data-'));
+  process.on('exit', () => { try { fs.rmSync(folder, { recursive: true, force: true }); } catch {} });
+  return { ...options, args: [`--user-data-dir=${folder}`, ...args] };
+}
+
 export function createElectronLauncher({
   platform = process.platform,
   readBlockedServices = readBlockedMacGuiServices,
   launch = options => _electron.launch(options),
 } = {}) {
-  return async function launchElectron(options) {
+  return async function launchElectron(given) {
+    const options = ownData(given);
     if (platform === 'darwin') {
       let blocked;
       try {
@@ -105,8 +117,8 @@ export function createElectronLauncher({
         error.code = 'EMACOSSANDBOX';
         throw error;
       }
-      if (!process.env.AGENT_TERM_E2E_WINDOW) return launch({ ...options, args: [...UNSEEN_ARGS, ...(options.args || [])] });
     }
+    if (platform !== 'linux' && !process.env.AGENT_TERM_E2E_WINDOW) return launch({ ...options, args: [...UNSEEN_ARGS, ...(options.args || [])] });
     if (platform === 'linux' && !process.env.AGENT_TERM_E2E_WINDOW) {
       const args = options.args || [];
       const webgl = args.includes('--disable-gpu') ? [] : SOFTWARE_WEBGL_ARGS;

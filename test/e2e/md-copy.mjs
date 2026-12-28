@@ -47,8 +47,9 @@ try {
   fs.writeFileSync(path.join(tmp, 'main.cjs'), `
     const { app, BrowserWindow } = require('electron');
     app.whenReady().then(() => {
-      const win = new BrowserWindow({ width: 1200, height: 900 });
+      const win = new BrowserWindow({ show: false, width: 1200, height: 900 });
       win.loadFile(require('node:path').join(__dirname, 'index.html'));
+      win.show();
     });
     app.on('window-all-closed', () => app.quit());
   `);

@@ -27,10 +27,11 @@ fs.writeFileSync(path.join(tmp, 'main.cjs'), `
   ipcMain.on('pty-resize', (_event, size) => { globalThis.size = size; });
   ipcMain.handle('get-double-click-interval', () => 500);
   app.whenReady().then(() => {
-    const win = new BrowserWindow({ width: 1000, height: 650,
+    const win = new BrowserWindow({ show: false, width: 1000, height: 650,
       webPreferences: { preload: require('node:path').join(__dirname, 'preload.js'),
         backgroundThrottling: false } });
     win.loadFile(${JSON.stringify(path.join(repo, 'src/index.html'))});
+    win.show();
   });
   app.on('window-all-closed', () => app.quit());
 `);

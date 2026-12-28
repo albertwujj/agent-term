@@ -30,9 +30,10 @@ for (const platform of platforms) {
     ipcMain.on('pty-resize', (_event, size) => { globalThis.size = size; });
     ipcMain.handle('get-double-click-interval', () => 500);
     app.whenReady().then(() => {
-      const win = new BrowserWindow({ width: 1000, height: 650,
+      const win = new BrowserWindow({ show: false, width: 1000, height: 650,
         webPreferences: { preload: ${JSON.stringify(preloadPath)} } });
       win.loadFile(${JSON.stringify(path.join(repo, 'src/index.html'))});
+      win.show();
     });
     app.on('window-all-closed', () => app.quit());
   `);

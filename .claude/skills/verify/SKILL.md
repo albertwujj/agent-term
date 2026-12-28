@@ -5,31 +5,32 @@ description: Drive the real Electron app headlessly with Playwright to verify re
 
 # Verifying agent-term changes in the real app
 
-Build first (`npm run build`), then launch the shipped app via Playwright's
-Electron driver. Pattern lives in `test/e2e/freeze-focus.mjs`; a fuller
-md-viewer drive (click → edit → commit → send, screenshot per stage) was
-session-scratch — copy the recipe below.
+Build first (`npm run build`), then launch the shipped app through
+`test/e2e/electron.mjs`, which keeps it out of the user's way. Pattern lives in
+`test/e2e/freeze-focus.mjs`; a fuller md-viewer drive (click → edit → commit →
+send, screenshot per stage) was session-scratch — copy the recipe below.
 
 ## Launch
 
 ```js
-import { _electron as electron } from '<abs-path>/node_modules/playwright-core/index.mjs';
-const app = await electron.launch({
-  executablePath: process.platform === 'darwin'
-    ? '<abs-path>/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'
-    : '<abs-path>/node_modules/electron/dist/electron', // Linux, incl. WSL
-  args: ['--no-sandbox', '<abs-path-to-repo>'],
+import { createRequire } from 'node:module';
+import { launchElectron } from '<abs-path-to-repo>/test/e2e/electron.mjs';
+const app = await launchElectron({
+  executablePath: createRequire('<abs-path-to-repo>/package.json')('electron'),
+  args: ['--no-sandbox', '--user-data-dir=<a scratch directory>', '<abs-path-to-repo>'], // not among the user's sessions
 });
 const page = await app.firstWindow();
 await page.waitForSelector('.xterm-helper-textarea', { timeout: 30_000 });
 ```
 
-Under WSL the window opens through WSLg (`DISPLAY=:0`). A script importing `test/e2e/electron.mjs` instead runs with no window there, and with one nobody sees on macOS (`test/e2e/unseen.cjs`): it screenshots the same, and leaves the focus and, on macOS, the clipboard to whoever is at the machine, so launch that way. Set `AGENT_TERM_E2E_WINDOW=1` to see it.
+Nobody sees the window, and it screenshots the same. `AGENT_TERM_E2E_WINDOW=1`
+shows it, for what cannot be checked otherwise (docs/dev/development.md, "Tests
+leave the user alone").
 
-Import playwright-core by absolute path — scripts outside the repo can't
-resolve it by name. Resize via `app.evaluate(({BrowserWindow}) => ...
-setSize(1750, 980))` only AFTER the terminal selector appears (earlier, the
-window is still navigating and evaluate throws).
+Import by absolute path: scripts outside the repo can't resolve it by name.
+Resize via `app.evaluate(({BrowserWindow}) => ... setSize(1750, 980))` only
+AFTER the terminal selector appears (earlier, the window is still navigating
+and evaluate throws).
 
 ## Gotchas that cost time
 

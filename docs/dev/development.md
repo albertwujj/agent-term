@@ -26,9 +26,19 @@ npm run test:e2e
 
 `npm run test:docs` runs only the checks of what the app relies on in `docs/`: the pages and sections it opens, and the steps its prompts send an agent to. `npm test` runs them too. A copy of the repository hosted elsewhere has its own docs and nothing else of its own, so once its other files are seen to be the same as here at a tested commit, that is all it has to run.
 
-On Windows these commands use WSL Node.js, and the end-to-end suite launches Linux Electron. On Linux and in WSL it runs with no window, so it needs no display and keystrokes from the desktop cannot land in it; set `AGENT_TERM_E2E_WINDOW=1` to show the windows, which needs WSLg in WSL. On macOS the windows are transparent, clicks go through them, and the focus, the Dock and the clipboard are the test's own (`test/e2e/unseen.cjs`), so the suite can run while someone works on the Mac. With that set they are real: run `auto-hide.mjs` and `unhide-older-code.mjs` so after a change to how a window hides, comes back or takes the focus, while nobody is at the Mac.
+On Windows these commands use WSL Node.js, and the end-to-end suite launches Linux Electron.
 
-On macOS, run E2E tests in a desktop terminal or an approved unsandboxed agent command. Every E2E script uses `test/e2e/electron.mjs` to check native sandbox permissions before spawning Electron, including when run individually. If Launch Services or WindowServer access is denied, the test fails with `EMACOSSANDBOX` before any UI assertions run; rerun the same command outside that sandbox. Electron's `--no-sandbox` flag controls Chromium's sandbox and cannot remove the inherited macOS restriction, which otherwise causes an AppKit abort before AgentTerm's JavaScript starts. A probe failure reports `EGUIACCESSCHECK` and also stops the launch. New E2E tests must use the shared `launchElectron` helper. The real Dock tile checks in `auto-hide.mjs` read the Dock through System Events; without Accessibility for the terminal they are skipped, with a line saying so.
+On macOS, run E2E tests in a desktop terminal or an approved unsandboxed agent command. Every E2E script uses `test/e2e/electron.mjs` to check native sandbox permissions before spawning Electron, including when run individually. If Launch Services or WindowServer access is denied, the test fails with `EMACOSSANDBOX` before any UI assertions run; rerun the same command outside that sandbox. Electron's `--no-sandbox` flag controls Chromium's sandbox and cannot remove the inherited macOS restriction, which otherwise causes an AppKit abort before AgentTerm's JavaScript starts. A probe failure reports `EGUIACCESSCHECK` and also stops the launch. The real Dock tile checks in `auto-hide.mjs` read the Dock through System Events; without Accessibility for the terminal they are skipped, with a line saying so.
+
+### Tests leave the user alone
+
+Someone works on the machine while tests run, so by default a test takes nothing of theirs: no window they can see, no keyboard, no clipboard, none of their sessions. `test/e2e/electron.mjs` sees to it, with a fresh data folder for a launch that names none, so every script that opens AgentTerm launches through its `launchElectron`, one outside the repo too:
+
+- **On Linux and in WSL** there is no window at all.
+- **On macOS** the windows are transparent, clicks go through them, and the focus, the Dock and the clipboard are the test's own (`test/e2e/unseen.cjs`).
+- **With Windows' own Node and Electron**, for what runs only there, it is as on macOS, but for the clipboard, which is the user's: run the tests that copy in WSL.
+
+Using the user's real screen is the exception, for what cannot be checked without it: which window the system puts in front or gives the keyboard, the Dock and the taskbar, the user's own Chrome. Keep to that part, and do such checks together. `AGENT_TERM_E2E_WINDOW=1` has a script open its windows as a user would, which in WSL needs WSLg: run `auto-hide.mjs` and `unhide-older-code.mjs` so on a Mac after a change to how a window hides, comes back or takes the focus.
 
 ## Move a stable pointer
 

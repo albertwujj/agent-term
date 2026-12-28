@@ -16,7 +16,7 @@ When it is not your turn, wait in a way that wakes you when it is, however long 
 
 ## A turn
 
-**On Windows**, carry out the entries at the newest `main`, in a clone other than the one the user's AgentTerm runs from. Do what you can alone first, then take the user through their steps one at a time. File what failed, and the report last, also when nothing failed: it ends your turn.
+**On Windows**, carry out the entries at the newest `main`, in a clone other than the one the user's AgentTerm runs from. Do what you can alone first, unseen where a check allows it ([development.md](development.md#tests-leave-the-user-alone)), then take the user through their steps one at a time. File what failed, and the report last, also when nothing failed: it ends your turn.
 
 **On the Mac**, read the report and the failures, fix them on `main`, settle the pointers and the list, and close the report last: that ends your turn. An issue about a failure stays open until a report says that its fix works.
 
