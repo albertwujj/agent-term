@@ -35,13 +35,25 @@ function cleanUrl(raw) {
 
 // What a panel asks for, or a window is started with. null: it is no CLI this is for.
 // The url is null where the tab has no web page, as an empty one: the CLI starts on
-// nothing. tab: Chrome's id of the tab it is for.
-function pageToStart({ cli, url, title, tab } = {}) {
+// nothing. tab: Chrome's id of the tab it is for. folder: where, or null for no choice.
+function pageToStart({ cli, url, title, tab, folder } = {}) {
   if (!PAGE_CLIS.includes(cli)) return null;
   const address = cleanUrl(url);
   const words = address ? cleanTitle(title) : '';
-  return { cli, url: address, title: words === address ? '' : words, tab: Number.isInteger(tab) ? tab : null };
+  return {
+    cli, url: address, title: words === address ? '' : words, tab: Number.isInteger(tab) ? tab : null,
+    folder: typeof folder === 'string' && folder.startsWith('/') ? folder : null,
+  };
 }
+
+// The folders the panel offers for it. First the one it starts in without a choice: that
+// of the shell in the window asked, or else the one a session was used in last. Then those
+// of the windows listed.
+function startFolders(asked, listed) {
+  const first = asked && (asked.shell || asked.startsIn);
+  return [...new Set([first, ...listed.map(({ shell, cwd }) => shell || cwd)].filter(Boolean))];
+}
+const shortFolder = (folder, home) => (home && (folder === home || folder.startsWith(`${home}/`)) ? `~${folder.slice(home.length)}` : folder);
 
 // words: what the session is named by, the page's title first of all. sent: whether
 // the CLI starts on it, or has it wait in the prompt.
@@ -55,4 +67,4 @@ function pageLaunch({ cli, url, title }) {
   return { line: `claude --prefill 'Web page ${page}${title ? '' : ' '}:'`, words, sent: false };
 }
 
-module.exports = { PAGE_CLIS, pageToStart, pageLaunch };
+module.exports = { PAGE_CLIS, pageToStart, startFolders, shortFolder, pageLaunch };

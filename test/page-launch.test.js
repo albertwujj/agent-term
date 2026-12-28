@@ -3,7 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
-const { pageToStart, pageLaunch } = require('../src/page-launch');
+const { pageToStart, startFolders, shortFolder, pageLaunch } = require('../src/page-launch');
 const { launchOptions, detectCli } = require('../src/cli-detect');
 const { aiCliLaunchCommand } = require('../src/ai-title');
 
@@ -22,13 +22,13 @@ test('Claude Code has the page in its prompt, and an address what is typed next 
 test('only a web page, and only a CLI this is for', () => {
   for (const page of [{ cli: 'rm -rf', url }, { cli: 'copilot', url }, { url }]) assert.equal(pageToStart(page), null);
   assert.equal(pageToStart(), null);
-  assert.deepEqual(pageToStart({ cli: 'codex', url, title: 'A', tab: 12 }), { cli: 'codex', url, title: 'A', tab: 12 });
+  assert.deepEqual(pageToStart({ cli: 'codex', url, title: 'A', tab: 12 }), { cli: 'codex', url, title: 'A', tab: 12, folder: null });
   assert.equal(pageToStart({ cli: 'claude', url: 'https://me:secret@example.com/a' }).url, 'https://example.com/a');
 });
 
 test('a tab with no web page starts the CLI on nothing', () => {
   for (const there of [undefined, 'chrome://newtab/', 'file:///etc/passwd', `https://example.com/${'a'.repeat(3000)}`]) {
-    assert.deepEqual(pageToStart({ cli: 'codex', url: there, title: 'New Tab', tab: '7; ls' }), { cli: 'codex', url: null, title: '', tab: null });
+    assert.deepEqual(pageToStart({ cli: 'codex', url: there, title: 'New Tab', tab: '7; ls' }), { cli: 'codex', url: null, title: '', tab: null, folder: null });
     assert.deepEqual(start({ url: there }), { line: 'claude', words: '', sent: false });
   }
 });
@@ -67,4 +67,19 @@ test('the line is a launch of its CLI, with no option of the user\'s in it', () 
     assert.equal(detectCli(line), cli);
     assert.deepEqual(launchOptions(line), []);
   }
+});
+
+test('the folders offered: where it starts without a choice, then those of the windows, each once', () => {
+  const windows = [{ cwd: '/a/tables' }, { cwd: '/a/parser' }, { cwd: '/a/old', shell: '/a/tables' }, { cwd: null }];
+  assert.deepEqual(startFolders({ startsIn: '/a/parser' }, windows), ['/a/parser', '/a/tables']);
+  assert.deepEqual(startFolders({ shell: '/a/notes', startsIn: '/a/notes' }, windows), ['/a/notes', '/a/tables', '/a/parser']);
+  assert.deepEqual(startFolders(undefined, []), []);
+  const chosen = (folder) => pageToStart({ cli: 'claude', url, folder }).folder;
+  assert.deepEqual(['/a/parser', 'parser', ['/a'], ''].map(chosen), ['/a/parser', null, null, null]);
+});
+
+test('a folder is shown from the user\'s own', () => {
+  const shown = (folder) => shortFolder(folder, '/Users/me');
+  assert.deepEqual(['/Users/me/app', '/Users/me', '/Users/mean/app', '/srv/app'].map(shown), ['~/app', '~', '/Users/mean/app', '/srv/app']);
+  assert.equal(shortFolder('/home/me/app', null), '/home/me/app');
 });

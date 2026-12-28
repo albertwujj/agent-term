@@ -44,6 +44,8 @@
     .row.warn { background: #241d0f; box-shadow: inset 3px 0 0 #d9a441; }
     .row button { border-color: #3c4043; }
     .row button:last-child { position: absolute; top: 2px; right: 4px; border-color: transparent; color: #9aa0a6; }
+    /* A folder: its start goes if it is too long, not its name (folder.js). */
+    .path { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left; }
     #room { position: relative; flex: 1; min-height: 0; overflow: hidden; margin: calc(4px + var(--at-launcher-height, 0px)) 0 4px 8px; }
     #grid { position: absolute; left: 0; right: 0; }
     #above { position: absolute; left: 0; right: 0; white-space: pre; overflow: hidden; cursor: text;
@@ -84,6 +86,16 @@
     #sheet button.plain:hover { color: #e8eaed; }
     #sheet > div { display: flex; flex-wrap: wrap; gap: 8px; }
     #sheet button small { display: block; color: #8a9097; margin-top: 2px; overflow-wrap: anywhere; white-space: pre-line; }
+    #sheet button small.path { white-space: nowrap; }
+    #sheet .folder { position: relative; align-self: flex-start; max-width: 100%; flex-wrap: nowrap; align-items: center; margin-top: -6px; }
+    #sheet .folder p { min-width: 0; }
+    /* Several: Chrome's menu lies over the line, which shows the one chosen. */
+    #sheet .folder:has(select) { margin-top: 0; padding: 5px 10px; border: 1px solid #3c4043; border-radius: 5px; }
+    #sheet .folder:has(select)::after { content: ''; flex: none; width: 6px; height: 6px; margin: -3px 1px 0 2px; border: solid #9aa0a6; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+    #sheet .folder:hover:has(select) { background: #26282c; }
+    #sheet .folder:has(:focus-visible) { outline: 1px solid #8ab4f8; outline-offset: -1px; }
+    #sheet .folder select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; font: inherit; }
+    html.light #sheet .folder select { color-scheme: light; } /* the menu is not turned over with the panel */
     body:not(.sheet) #sheet { display: none; }
   </style>
 </head>

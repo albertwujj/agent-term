@@ -175,7 +175,7 @@ try {
   // The panel as it reads: its title, and what is over the terminal, or the terminal's
   // sign that it is seen.
   const says = () => inPanel(`(() => {
-    const sheet = document.body.classList.contains('sheet') && [...document.querySelectorAll('#sheet p, #sheet button')].map((one) => one.innerText.replace(/\\n/g, ' - '));
+    const sheet = document.body.classList.contains('sheet') && [...document.querySelectorAll('#sheet p, #sheet button')].map((one) => one.innerText.replace(/\\n/g, ' - ').replace(${JSON.stringify(`${tmp}/`)}, ''));
     return [document.getElementById('title').textContent, ...(sheet || ['(terminal)'])].join(' | ');
   })()`);
   const reads = async (what, expected) => {
@@ -208,8 +208,8 @@ try {
   const PARSER = `Fix the parser ${parser.color}`;
   const TABLES = 'Look at src/tables.js and make it faster';
   const NONE = 'AgentTerm | No session in this tab';
-  const START = 'New session on this page, in parser | claude | codex';
-  const EMPTY = 'New session, in parser | claude | codex';
+  const START = 'New session on this page | parser | claude | codex';
+  const EMPTY = 'New session | parser | claude | codex';
   const open = (...names) => `Open sessions | ${names.join(' | ')}`;
   const offers = (names, start = START) => `${NONE} | ${start} | ${open(...names)}`;
   let [aTables, aParser] = [`${TABLES} - parser`, 'Fix the parser - parser']; // with the folder, or its pages in Chrome

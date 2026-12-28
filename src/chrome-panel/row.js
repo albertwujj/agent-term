@@ -12,7 +12,8 @@ export function createRow(row) {
   const hide = () => { row.hidden = true; row.replaceChildren(); };
   return {
     hide,
-    // buttons: [label, onPress] each. onClose: the ✕ was pressed.
+    // note: words, or a folder (folder.js). buttons: [label, onPress] each. onClose: the
+    // ✕ was pressed.
     show(text, { note = '', buttons = [], onClose = () => {} }) {
       const said = document.createElement('span');
       said.textContent = text;
@@ -20,7 +21,8 @@ export function createRow(row) {
       const parts = [said];
       if (note) {
         const small = document.createElement('small');
-        small.textContent = note;
+        small.append(note);
+        small.classList.toggle('path', typeof note !== 'string');
         parts.push(small);
       }
       const close = button('✕', () => { hide(); onClose(); });

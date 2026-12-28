@@ -13,7 +13,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { putLinks } from '../panel/links';
 import { pageOf, tabFor } from '../panel/page-match';
 import { isWith, toHave, whoseHidden, whosePage } from '../panel/whose-page';
-import { PAGE_CLIS, pageToStart } from '../page-launch';
+import { PAGE_CLIS, pageToStart, startFolders } from '../page-launch';
 import { createOpenedFrom } from '../panel/opened-from';
 import { altArrowInput, handleTerminalKeydown } from '../terminal-keyboard';
 import { emptyRowsBelow } from '../terminal-dock';
@@ -26,6 +26,7 @@ import { createSearch } from '../search';
 import { isFindShortcut } from '../search-shortcut';
 import { createSessionFront } from '../session-front';
 import { createTabCloser } from './close-tabs';
+import { folderLine, folderText } from './folder';
 import { askToLoad, newerIn } from './newer';
 import { createOnePanel } from './one-panel';
 import { createPageComments } from './page-comments';
@@ -113,6 +114,7 @@ function words(el, text) {
   el.append(p);
   return p;
 }
+// small: words, or a folder (folder.js).
 function press(el, text, small, onPress) {
   const button = document.createElement('button');
   const name = document.createElement('span');
@@ -120,7 +122,8 @@ function press(el, text, small, onPress) {
   button.append(name);
   if (small) {
     const more = document.createElement('small');
-    more.textContent = small;
+    more.append(small);
+    more.classList.toggle('path', typeof small !== 'string');
     button.append(more);
   }
   button.addEventListener('click', onPress);
@@ -254,8 +257,10 @@ function showChoices() {
   const hidden = again ? null : whoseHidden(windows, { tab: with_, out: groups.outOf(inFront.tab) });
   const open = toHave(windows, shown && shown.id)
     .filter(({ id }) => atPicker || !choosing || id !== its)
-    .map((win) => ({ win, name: win.shell ? `Shell in ${folderName(win.shell)}` : nameOf(win), note: about(win) }));
+    .map((win) => ({ win, name: win.shell ? 'Shell' : nameOf(win), note: win.shell ? '' : about(win), folder: win.shell || win.cwd }));
   const from = startsFrom(windows);
+  const folders = startFolders(from, toHave(windows, shown && shown.id));
+  const folder = folders.find((one) => one === startIn.get(inFront.tab)) || folders[0];
   const asked = choosing;
   let resume = null;
   sheet((el) => {
@@ -269,11 +274,13 @@ function showChoices() {
       });
     }
     if (hidden) press(el, `Reopen: ${nameOf(hidden)}`, '', () => reopen(hidden));
-    startButtons(el, from);
+    startButtons(el, { from, folder, folders });
     if (open.length) words(el, 'Open sessions').className = 'part';
-    for (const { win, name, note } of open) press(el, name, note, () => choose(windowOf(win.id), { shell: !!win.shell })).classList.add('open');
+    for (const { win, name, note, folder: at } of open) {
+      press(el, name, note || (at && folderText(at, win.home)), () => choose(windowOf(win.id), { shell: !!win.shell })).classList.add('open');
+    }
     if (asked) press(el, 'Cancel', '', cancelChoice).className = 'plain';
-  }, JSON.stringify([asked, windows.length, again && again.id, hidden && [hidden.id, nameOf(hidden)], from && [from.id, startFolder(from)], !!pageHere(), open.map(({ win, name, note }) => [win.id, name, note])]));
+  }, JSON.stringify([asked, windows.length, again && again.id, hidden && [hidden.id, nameOf(hidden)], from && from.id, folder, folders, !!pageHere(), open.map(({ win, name, note, folder: at }) => [win.id, name, note, at])]));
   choosing = asked;
   byId('yield').disabled = !(atPicker && its === shown.id); // AgentTerm has its picker then, for any session
   if (resume && tookKeyboard) resume.focus(); // as the picker has it: Enter goes on with it
@@ -284,8 +291,7 @@ function chooseOther() {
   send({ type: 'list', why: 'choose', url: inFront.url });
 }
 // What a session is about: the page in front, if its conversation names that, or the
-// pages it has open here, or else its folder. One started on a page has that page's
-// title in its name already.
+// pages it has open here. One started on a page has that page's title in its name already.
 let tabsNow = []; // Chrome's, when the windows answered last
 const letters = (text) => text.replace(/[^\p{L}\p{N}]+/gu, '');
 function about(win) {
@@ -293,7 +299,7 @@ function about(win) {
   const titles = (win.pages || []).map((url) => tabFor(url, tabsNow)).filter(Boolean)
     .map(({ id }) => tabsNow.find((tab) => tab.id === id).title)
     .filter((title) => !letters(nameOf(win)).startsWith(letters(title)));
-  return [...new Set(titles)].join('\n') || (win.shell || !win.cwd ? '' : folderName(win.cwd));
+  return [...new Set(titles)].join('\n');
 }
 function cancelChoice() {
   choosing = false;
@@ -413,19 +419,27 @@ function lookAtPage(tab) {
 // ---- a new session on the page ----
 
 // One press starts a session on the page in front, or on nothing where the tab has no
-// web page. That is in the shell that is shown, or else in the folder a session was
-// used in last. For another folder, a shell is on the list, with the offer over it.
+// web page. It is in the shell that is shown, or else in the folder a session was used in
+// last, unless the user chooses that of another window. For any other, a shell is on the
+// list, with the offer over it.
 function startsFrom(windows) {
   const inSight = windows.filter((win) => win.inSight);
   return inSight.find(({ id }) => shown && id === shown.id) || inSight[0] || windows[0];
 }
-const startFolder = (from) => folderName(from.shell || from.startsIn || from.cwd || '');
-function startButtons(el, from) {
-  const folder = startFolder(from);
-  words(el, `${startsOn()}${folder && `, in ${folder}`}`).className = 'part';
+const startIn = new Map(); // tab: the folder chosen there
+function startButtons(el, { from, folder, folders }) {
+  words(el, startsOn()).className = 'part';
+  if (folder) {
+    const tab = inFront.tab;
+    el.append(folderLine({ folder, folders, home: from.home, onChoose(chosen) {
+      startIn.set(tab, chosen);
+      showChoices();
+      el.querySelector('select')?.focus();
+    } }));
+  }
   const choices = document.createElement('div');
   for (const cli of PAGE_CLIS) press(choices, cli, '', () => {
-    startOnPage(cli, from);
+    startOnPage(cli, from, folder);
     if (its) toast(startSays(cli), { dwell: SAID_MS });
     render();
   });
@@ -440,19 +454,19 @@ function offerStart() {
   const asked = cli && Date.now() - at < START_MS;
   if (!win.shell || asked || noStart.has(inFront.tab)) { whose.hide(); return; }
   whose.show(startsOn(), {
-    note: `in ${startFolder(win)}`,
+    note: folderText(win.shell, win.home),
     buttons: PAGE_CLIS.map((one) => [one, () => { startOnPage(one, win); whose.hide(); }]),
     onClose: () => noStart.add(inFront.tab),
   });
 }
-async function startOnPage(cli, win) {
+async function startOnPage(cli, win, folder) {
   const { tab, url } = inFront;
   starting.set(tab, { cli, at: Date.now() });
   noStart.delete(tab);
   choosing = false;
   const { title } = await chrome.tabs.get(tab);
   send({ type: 'connect', id: win.id });
-  send({ type: 'start', cli, url, title, tab, to: win.id });
+  send({ type: 'start', cli, url, title, tab, folder, to: win.id });
 }
 // The session shown and the page go together: by the user's choice, or because
 // they type in it here, which counts if the page is in the conversation.
@@ -518,7 +532,7 @@ chrome.tabs.onCreated.addListener((tab) => {
   }
 });
 chrome.tabs.onRemoved.addListener((id) => {
-  for (const by of [tabSessions, starting, noStart]) by.delete(id);
+  for (const by of [tabSessions, starting, noStart, startIn]) by.delete(id);
   letGoWithoutTabs();
 });
 

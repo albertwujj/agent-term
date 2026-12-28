@@ -22,8 +22,9 @@ export function createTabCloser({ hasUnsent, moving, leave }) {
     ]);
   }
   return {
-    // unsent: whether the tab has text not sent, or null for may have.
-    look: (tabs) => Promise.all(tabs.map(async (tab) => ({ id: tab.id, title: tab.title || urlOf(tab), unsent: await unsentIn(tab) }))),
+    // The one in front last comes first. unsent: whether the tab has text not sent, or
+    // null for may have.
+    look: (tabs) => Promise.all([...tabs].sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0)).map(async (tab) => ({ id: tab.id, title: tab.title || urlOf(tab), unsent: await unsentIn(tab) }))),
     async close(tabs) {
       if (!tabs.length) return;
       const ids = tabs.map(({ id }) => id);

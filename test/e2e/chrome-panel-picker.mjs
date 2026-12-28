@@ -129,15 +129,15 @@ try {
   const prompts = () => sessionsLog.readLog(userData).filter((event) => event.e === 'prompt');
   const sessionOf = async (text) => (await until(`the session of ${text}`, () => prompts().find((event) => event.prompt === text))).id;
   const sheet = () => panel.evaluate(() => (document.body.classList.contains('sheet')
-    ? [...document.querySelectorAll('#sheet p, #sheet button > span')].map((one) => one.textContent).join('|') : ''));
+    ? [...document.querySelectorAll('#sheet p, #sheet button > span')].map((one) => one.textContent).join('|') : '')).then((said) => said.replaceAll(`${tmp}/`, ''));
 
   // A window at its picker, with something typed there: the panel has its shell.
-  await until('no session', async () => (await sheet()) === 'No session in this tab|New session, in work|claude|codex|Open sessions|Shell in work');
+  await until('no session', async () => (await sheet()) === 'No session in this tab|New session|work|claude|codex|Open sessions|Shell');
   await shot('none');
-  await panel.click('text=Shell in work');
+  await panel.click('#sheet button.open:has-text("Shell")');
   await until('the shell', async () => !(await sheet()));
   assert.equal(await picker(one.page), null, 'and the window has no picker');
-  assert.equal(await panel.evaluate(() => document.getElementById('whose').innerText.replace(/\n/g, '|')), 'New session|in work|claude|codex|✕', 'it offers one');
+  assert.equal(await panel.evaluate(() => document.getElementById('whose').innerText.replace(/\n/g, '|')).then((said) => said.replace(`${tmp}/`, '')), 'New session|work|claude|codex|✕', 'it offers one');
   await one.app.evaluate(({ BrowserWindow, app }) => { // a test takes no focus
     const win = BrowserWindow.getAllWindows()[0];
     win.show = () => {}; win.focus = () => {}; app.focus = () => {};
@@ -190,7 +190,7 @@ try {
   const first = await sessionOf('first task here');
   await until('the panel has its name', async () => /first task/.test(await panel.textContent('#title')));
   await panel.keyboard.press('Control+C');
-  await until('a CLI that exits leaves the tab with none', async () => (await sheet()) === 'No session in this tab|Resume: first task here|New session, in work|claude|codex|Open sessions|Shell in work');
+  await until('a CLI that exits leaves the tab with none', async () => (await sheet()) === 'No session in this tab|Resume: first task here|New session|work|claude|codex|Open sessions|Shell');
   assert.equal(await picker(one.page), null, 'and the window behind Chrome with no picker');
   await shot('exited');
 

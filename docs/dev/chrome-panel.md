@@ -49,7 +49,7 @@ The session that was shown stays in Chrome when the panel goes to another (`park
 
 A session's AgentTerm window is the root of its tabs: a tab is with a session only while that window is in sight.
 
-- **The user closes the window:** a dialog asks whether its tabs close too or stay (`closeItsTabs` in `main.js`), as they may be out of sight there. It names them and says which have text that is not sent; Enter closes them. Where the terminal is makes no difference. With no panel open nothing could close them, so they stay, and nothing is asked.
+- **The user closes the window:** a dialog asks whether its tabs close too or stay (`closeItsTabs` in `main.js`), as they may be out of sight there. It names them and says which have text that is not sent; Enter closes them, and **Go to tab** leaves all as it is and shows one with such text, or else the one in front last. Where the terminal is makes no difference. With no panel open nothing could close them, so they stay, and nothing is asked.
 - **The window is hidden for being idle** ([auto-hide.md](auto-hide.md)): they close without a question, as the user is not there to answer it. One with text not sent keeps the window, since nothing can keep that text. Use of the page beside the terminal, or coming to a tab, is use of the window.
 - **The last of its tabs is closed**, or taken out of the group: the terminal goes back to the window, which stays where it is (`letGoWithoutTabs` in `panel.js`).
 
@@ -75,7 +75,7 @@ A panel that opens knows by the groups which session each tab in them is with. I
 
 A tab of no session, such as a pull request opened from a chat, names a folder and has a button for each of Claude Code and Codex. One press starts a session there, with the page's address and title in its first prompt (`src/page-launch.js`), or with nothing in it where the tab has no web page. **Sessions** has the same buttons for every tab. A window in which no CLI runs is on the list as a shell, and has the buttons in a row over it.
 
-- **The folder** is the shell's own if no CLI runs in the window shown last, at its picker or in the shell, and otherwise the one a session was used in last (`pageStartFolder` in `main.js`). For another, go to a shell and `cd`: the row over it names the folder it is in. A list of folders to choose from would be a second way to say what `cd` does.
+- **The folder** is the shell's own if no CLI runs in the window shown last, at its picker or in the shell, and otherwise the one a session was used in last (`pageStartFolder` in `main.js`). It is a menu where the windows in sight are in several (`startFolders` in `page-launch.js`). For any other, go to a shell and `cd`: the row over it names the folder it is in. In another folder than the shell's own, a session gets a window of its own.
 - **The tab is with the window from the press on**, and with its session once that has a number, at the first prompt. Its group comes then as well, since the name and the color do. A CLI that is left leaves its window at the picker, which only AgentTerm shows. The panel has its list then, with **Resume** for that session first, on Enter as in the picker, and Esc goes on to the shell.
 - **A session that runs already** has no button for the page: **Comment to agent** on the page's title sends it the title and the address.
 

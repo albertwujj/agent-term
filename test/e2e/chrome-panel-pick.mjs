@@ -250,9 +250,16 @@ try {
   await close(beta);
   const { message, detail, buttons, defaultId } = await askedOf(beta);
   assert.deepEqual([message, detail], ['Close this window’s Chrome tab too?', `${await tabs.beta.title()} (has text you haven’t sent)`]);
-  assert.deepEqual([buttons, defaultId], [['Close tab', 'Keep tab', 'Cancel'], 0]);
+  assert.deepEqual([buttons, defaultId], [['Close tab', 'Keep tab', 'Go to tab', 'Cancel'], 0]);
   await sleep(500);
   assert.ok(!isHidden(beta) && !tabs.beta.isClosed() && (await inChrome(beta)), 'nothing closes');
+  // Or the user has a look at it first.
+  await answer(beta, 'Go to tab');
+  await close(beta);
+  await shows('looked at', 'beta', 'the beta task');
+  assert.ok(!isHidden(beta) && (await inChrome(beta)), 'nothing closes');
+  await tabs.mail.bringToFront();
+  await sleep(800);
   await tabs.beta.fill('#note', '');
   await answer(beta, 'Close tab');
   await close(beta);

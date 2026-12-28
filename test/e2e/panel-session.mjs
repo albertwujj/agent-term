@@ -4,7 +4,7 @@
 // once it is pressed. name: how that window is called there, or the first.
 export const haveSession = (name = '') => `(async () => {
   for (let i = 0; i < 200; i += 1) {
-    const its = [...document.querySelectorAll('#sheet button.open')].find((one) => one.firstChild.textContent.includes(${JSON.stringify(name)}));
+    const its = [...document.querySelectorAll('#sheet button.open')].find((one) => one.textContent.includes(${JSON.stringify(name)}));
     if (its) { its.click(); return true; }
     await new Promise((resolve) => setTimeout(resolve, 50));
   }

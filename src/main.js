@@ -2728,25 +2728,30 @@ let closesForGood = false;
 let closing = null;
 
 // The window is the root of its tabs in Chrome, which may be out of sight as it is closed:
-// the user says whether they close too, or stay, with no session. False if the window is
-// to stay. With no panel open nothing could close them, and there is nothing to ask.
+// the user says whether they close too, or stay, with no session, or has a look first, at
+// one with text not sent if any has. False if the window is to stay. With no panel open
+// nothing could close them, and there is nothing to ask.
 async function closeItsTabs() {
   const tabs = chromePanel ? await chromePanel.tabsToClose() : [];
   if (!tabs.length || !mainWindow || mainWindow.isDestroyed()) return true;
   const note = ({ unsent }) => (unsent ? ' (has text you haven’t sent)' : unsent === null ? ' (may have text you haven’t sent)' : '');
   const [name, count] = tabs.length === 1 ? ['tab', ''] : ['tabs', `${tabs.length} `];
-  const [CLOSE, KEEP, CANCEL] = [0, 1, 2];
+  const [CLOSE, KEEP, GO, CANCEL] = [0, 1, 2, 3];
   const { response } = await dialog.showMessageBox(mainWindow, {
     type: 'question',
     message: `Close this window’s ${count}Chrome ${name} too?`,
     detail: tabs.map((tab) => tab.title + note(tab)).join('\n'),
-    buttons: [`Close ${name}`, `Keep ${name}`, 'Cancel'],
+    buttons: [`Close ${name}`, `Keep ${name}`, 'Go to tab', 'Cancel'],
     defaultId: CLOSE,
     cancelId: CANCEL,
     noLink: true,
   });
   if (response === CLOSE) await chromePanel.closeTabs();
-  return response !== CANCEL;
+  if (response === GO) {
+    foreground.allowOthers();
+    await chromePanel.open(null, { tab: (tabs.find(note) || tabs[0]).id });
+  }
+  return response === CLOSE || response === KEEP;
 }
 
 async function closeWindow() {
@@ -3574,6 +3579,9 @@ function createPty(cols, rows) {
   });
 }
 
+// The user's own, in the shell's terms, which the panel writes as ~.
+let homeFolder = process.platform === 'win32' ? null : process.env.HOME || os.homedir();
+
 // The terminal in a Chrome side panel, where the config asks for it.
 function startChromePanel() {
   const registerIn = process.env.AGENT_TERM_CHROME_HOSTS_DIR || null; // a test's own Chrome
@@ -3592,6 +3600,7 @@ function startChromePanel() {
     log('[panel] could not write what Chrome loads: ' + (err && err.message));
     panelOffer = null; // there may be nothing to add to Chrome
   }
+  if (!homeFolder) posixSh('printf %s "$HOME"').then(({ stdout }) => { homeFolder = stdout.trim() || null; }, () => {});
   try {
     const panel = createPanelServer({
       dir,
@@ -3599,7 +3608,7 @@ function startChromePanel() {
       browser: () => app.getApplicationNameForProtocol('https://'),
       describe: () => ({
         title: firstPrompt || null, tile: truncatePathsForTaskbar(identityString()) || null, cli: detectedCli || null, cwd: sessionCwd || shellFolder() || shellStartCwd() || null,
-        session: sessionIndex, shell: shellFolder(), hue: lockedHue, usedAt: lastInputTime, replaces: placeAtStart.replaces,
+        session: sessionIndex, shell: shellFolder(), home: homeFolder, hue: lockedHue, usedAt: lastInputTime, replaces: placeAtStart.replaces,
         inSight: !windowHidden, atPicker: pickerOpen,
         place: mainWindow && !mainWindow.isDestroyed() ? mainWindow.getMediaSourceId() : null,
       }),
@@ -4619,21 +4628,24 @@ function noteShellFolder() {
 }
 // Where a session on a page starts: here if no CLI runs here, or else the folder a
 // session was used in last, which is the first the picker lists.
+const folderIsThere = (cwd) => cwd && (process.platform === 'win32' || fs.existsSync(cwd));
 function pageStartFolder() {
   if (shellFolder()) return shellFolder();
-  const there = (cwd) => cwd && (process.platform === 'win32' || fs.existsSync(cwd));
-  const last = sessionsLog.menuList(app.getPath('userData')).find(({ cwd }) => there(cwd));
+  const last = sessionsLog.menuList(app.getPath('userData')).find(({ cwd }) => folderIsThere(cwd));
   return last ? last.cwd : sessionCwd || shellStartCwd();
 }
 // A session on the web page beside the Chrome panel: in this window's shell if no CLI
-// runs in it, or else in a window of its own, which opens behind Chrome.
+// runs in it and it is in the folder asked for, or else in a window of its own, which
+// opens behind Chrome.
 function startFromPage(asked) {
   const page = pageToStart(asked);
   if (!page) return;
-  const here = !!shellFolder();
+  const cwd = folderIsThere(page.folder) ? page.folder : pageStartFolder();
+  const shell = shellFolder();
+  const here = !!shell && cwd === shell;
   log('[launch] ' + page.cli + ' on a page' + (here ? '' : ', in a new window'));
   if (here) startOnPage(page);
-  else launchNewInstance({ page, cwd: pageStartFolder() });
+  else launchNewInstance({ page, cwd });
 }
 // The panel comes to the page with this terminal first, as for a link clicked here,
 // so that the CLI draws at the panel's width once. With no panel after all it starts
