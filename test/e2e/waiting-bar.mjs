@@ -164,23 +164,34 @@ const TESTS = {
       }
       return null;
     }, n));
-    const note = async (n, words, away) => {
+    // The last one on screen, however tall the window is on this display: a click there
+    // leaves a comment that is being written on another.
+    const elsewhere = async () => {
+      for (let n = 30; n > 4; n -= 1) {
+        const at = await page.evaluate((n) => [...document.querySelectorAll('.md-viewer-body p')].map((el) => ({ el, box: el.getBoundingClientRect() }))
+          .filter(({ el, box }) => el.textContent.startsWith(`Paragraph ${n} `) && el.contains(document.elementFromPoint(box.left + 120, box.top + 10)))
+          .map(({ box }) => ({ x: box.left + 120, y: box.top + 10 }))[0], n);
+        if (at) return at;
+      }
+      throw new Error('no paragraph after the fourth is on screen');
+    };
+    const note = async (n, words) => {
       const at = await paragraph(n);
       await page.mouse.click(at.x, at.y);
       await sleep(150);
       await page.keyboard.type(words);
       await page.waitForSelector('.md-comment-card textarea');
-      const off = await paragraph(away);
+      const off = await elsewhere();
       await page.mouse.click(off.x, off.y);
       await page.waitForSelector('.md-comment-card', { state: 'detached' });
       await page.keyboard.press('Escape');
     };
 
-    await note(2, 'first note', 5);
+    await note(2, 'first note');
     await offers('view', '1 comment');
-    await note(4, 'second note', 7);
+    await note(4, 'second note');
     await offers('view', '2 comments');
-    await noteOnTerminal(3, 'on a line', await paragraph(7));
+    await noteOnTerminal(3, 'on a line', await elsewhere());
     await page.keyboard.press('Escape');
     await offers('view', '2 comments · 1 on the terminal');
     await until('the drafts were not written', () => kept().length === 2);
@@ -295,8 +306,8 @@ const TESTS = {
     await page.waitForSelector('.md-column-focus .md-viewer-body h1');
     await sleep(900);
     await shot('columns-again');
-    await note(3, 'third note', 6);
-    await noteOnTerminal(5, 'another line', await paragraph(7));
+    await note(3, 'third note');
+    await noteOnTerminal(5, 'another line', await elsewhere());
     await page.keyboard.press('Escape');
     await offers('view', '1 comment · 1 on the terminal');
     const at = await paragraph(5);
