@@ -46,15 +46,26 @@ test('an unavailable probe fails explicitly without attempting a GUI launch', as
   assert.equal(launches, 0);
 });
 
-test('an allowed macOS launch preserves options and the Playwright application', async () => {
+test('an allowed macOS launch opens without taking the keyboard, and as it is to be watched', async (t) => {
   const options = { args: ['--no-sandbox', '.'], env: { CODEX_CI: '1' }, timeout: 1234 };
   const app = {};
+  let passed;
   const launch = createElectronLauncher({
     platform: 'darwin',
     readBlockedServices: () => [],
-    launch: passed => { assert.equal(passed, options); return app; },
+    launch: given => { passed = given; return app; },
   });
+  const watched = process.env.AGENT_TERM_E2E_WINDOW;
+  t.after(() => { if (watched === undefined) delete process.env.AGENT_TERM_E2E_WINDOW; else process.env.AGENT_TERM_E2E_WINDOW = watched; });
+  delete process.env.AGENT_TERM_E2E_WINDOW;
   assert.equal(await launch(options), app);
+  const [flag, file, ...args] = passed.args;
+  assert.equal(flag, '-r');
+  assert.match(file, /no-focus\.cjs$/);
+  assert.deepEqual({ ...passed, args }, options);
+  process.env.AGENT_TERM_E2E_WINDOW = '1';
+  assert.equal(await launch(options), app);
+  assert.equal(passed, options);
 });
 
 for (const platform of ['linux', 'win32']) {

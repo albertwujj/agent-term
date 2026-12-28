@@ -33,10 +33,15 @@ if (!process.env.AGENT_TERM_THREAD_REFS_DIR) {
 // test: off, but for the tests that bring a Chrome of their own.
 process.env.AGENT_TERM_CHROME_PANEL = '0';
 
+// On macOS the windows open without taking the keyboard (no-focus.cjs), and stay on
+// screen, since a hidden one would not be drawn.
+const NO_FOCUS_ARGS = ['-r', path.join(path.dirname(fileURLToPath(import.meta.url)), 'no-focus.cjs')];
+
 // On Linux a run has no window at all. Playwright's input reaches the page over
 // the debugging protocol, so a test needs no screen, and a real window can take
 // focus from whatever someone is typing in, whose keystrokes then land in the
-// test's shell. AGENT_TERM_E2E_WINDOW=1 shows the windows, to watch a run.
+// test's shell. AGENT_TERM_E2E_WINDOW=1 has the windows as a user would, on either
+// system, to watch a run.
 const NO_WINDOW_ARGS = ['--ozone-platform=headless', '--ozone-override-screen-size=1920,1080'];
 // WebGL without a GPU, as a window has. A test passing --disable-gpu is after the
 // DOM renderer the terminal falls back to, whose text it can read.
@@ -74,6 +79,7 @@ export function createElectronLauncher({
   platform = process.platform,
   readBlockedServices = readBlockedMacGuiServices,
   launch = options => _electron.launch(options),
+  takesFocus = false,
 } = {}) {
   return async function launchElectron(options) {
     if (platform === 'darwin') {
@@ -100,6 +106,7 @@ export function createElectronLauncher({
         error.code = 'EMACOSSANDBOX';
         throw error;
       }
+      if (!takesFocus && !process.env.AGENT_TERM_E2E_WINDOW) return launch({ ...options, args: [...NO_FOCUS_ARGS, ...(options.args || [])] });
     }
     if (platform === 'linux' && !process.env.AGENT_TERM_E2E_WINDOW) {
       const args = options.args || [];
@@ -111,6 +118,8 @@ export function createElectronLauncher({
 }
 
 export const launchElectron = createElectronLauncher();
+// For a test about the focus or the Dock itself. Whoever is at a Mac loses the keyboard to it.
+export const launchFocused = createElectronLauncher({ takesFocus: true });
 
 // Main's log lines go to <userData>/logs/main-<pid>.log and never to the
 // Electron process's stdout (src/main.js), so a test that reads them follows

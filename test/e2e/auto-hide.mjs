@@ -28,7 +28,7 @@
 // once-a-minute health timer, so the last step waits up to ~70s.
 // Run: node test/e2e/auto-hide.mjs
 
-import { followMainLog, launchElectron } from './electron.mjs';
+import { followMainLog, launchFocused as launchElectron } from './electron.mjs';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
