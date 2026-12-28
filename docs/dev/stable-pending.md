@@ -8,10 +8,10 @@ How the agents there work through this list and report is in [mac-windows-collab
 
 By the agent, without the user:
 
-- **Tests with Windows' own Electron take no keyboard and no taskbar button** (#101), with your changes as they are on `main` now: `chrome-panel-views.mjs` and `chrome-panel-follow.mjs`, looked at as before.
-- In WSL, `npm test`, `md-copy.mjs` (#102) and `review-gutter-select.mjs`, which changed as well. If `pty-follows-grid.mjs` stops at its start again, report what its page shows and logs at that moment.
+- **The bundles are replaced only once all are compiled** (#104). Following [install.md](install.md) in a clone and with a data folder of their own, a fresh setup and an update from `stable/windows` each open their window. In WSL, `npm test`, and `pty-follows-grid.mjs` with `scripts/build-runtime.js` run over and over beside it, as in your report.
+- **A press on the bar that leaves a page gives the terminal the keyboard.** It went nowhere when the page had it: a review or a web page, clicked in, and then left by a press on the bar under the three columns, or on the bar of the page at full width. In the real app, with a real press, what is typed next is in the terminal. In WSL, `review-column.mjs`, which now presses as long as a hand does.
 - The Chrome guide's instructions for opening the panel can go with the changes above. `npm run test:docs` passed.
 
 ## stable/mac
 
-- The Chrome guide's instructions for opening the panel await the other agent's next promotion. `npm run test:docs` passed.
+No entries.
