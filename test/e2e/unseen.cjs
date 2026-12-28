@@ -2,10 +2,11 @@
 // at the machine does not notice the test: its windows are drawn but fully transparent,
 // clicks go through them, and the keyboard stays the user's, and on macOS the Dock and
 // the clipboard too.
-const { app } = require('electron');
+const { app, screen } = require('electron');
 
 const mac = process.platform === 'darwin';
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows'); // drawn under the user's windows too
+if (!mac) app.commandLine.appendSwitch('force-device-scale-factor', '1'); // as large at any scaling of the display
 
 // What the app asks of the focus and of the Dock is kept here and answered from here, as
 // if nothing else were on the screen.
@@ -14,6 +15,11 @@ app.on('browser-window-created', (_event, win) => {
   win.setIgnoreMouseEvents(true);
   win.setFullScreenable(false); // on macOS it would slide the user's windows away and take the front
   if (mac) win.setHiddenInMissionControl(true);
+  else {
+    win.setFocusable(false); // Windows can give it the keyboard later, as the user leaves another window
+    // maximize() shows a window, in front and with the keyboard.
+    win.maximize = () => win.setBounds(screen.getDisplayMatching(win.getBounds()).workArea);
+  }
   let focused = false;
   const turn = (to) => {
     if (focused === to || win.isDestroyed()) return;
