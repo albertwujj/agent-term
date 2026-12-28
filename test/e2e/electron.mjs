@@ -33,6 +33,10 @@ if (!process.env.AGENT_TERM_THREAD_REFS_DIR) {
 // test: off, but for the tests that bring a Chrome of their own.
 process.env.AGENT_TERM_CHROME_PANEL = '0';
 
+// The hub in the user's config is the one their phone shows: a test streams to none,
+// or to one of its own that it names in `env`.
+process.env.AGENT_STREAM_HUB_URL = '/';
+
 // On macOS and Windows the windows are transparent, and leave the keyboard alone, and
 // on macOS the Dock and the clipboard (unseen.cjs). A hidden window would not be drawn.
 const UNSEEN_ARGS = ['-r', path.join(path.dirname(fileURLToPath(import.meta.url)), 'unseen.cjs')];

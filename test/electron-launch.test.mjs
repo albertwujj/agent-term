@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CHECKOUT_DIR, createElectronLauncher } from './e2e/electron.mjs';
@@ -8,6 +9,11 @@ import { CHECKOUT_DIR, createElectronLauncher } from './e2e/electron.mjs';
 test('a test opens on the checkout, wherever the run was started from', () => {
   assert.equal(CHECKOUT_DIR, path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
   assert.equal(process.env.AGENT_TERM_START_CWD, CHECKOUT_DIR);
+});
+
+test('a test is no session on the phone of whoever runs it', () => {
+  const { STREAM_HUB_URL } = createRequire(import.meta.url)('../src/stream/config');
+  assert.equal(STREAM_HUB_URL, '');
 });
 
 for (const service of ['com.apple.coreservices.launchservicesd', 'com.apple.windowserver.active']) {

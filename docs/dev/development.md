@@ -32,7 +32,7 @@ On macOS, run E2E tests in a desktop terminal or an approved unsandboxed agent c
 
 ### Tests leave the user alone
 
-Someone works on the machine while tests run, so by default a test takes nothing of theirs: no window they can see, no keyboard, no clipboard, none of their sessions. `test/e2e/electron.mjs` sees to it, with a fresh data folder for a launch that names none, so every script that opens AgentTerm launches through its `launchElectron`, one outside the repo too:
+Someone works on the machine while tests run, so by default a test takes nothing of theirs: no window they can see, no keyboard, no clipboard, none of their sessions, no entry in their phone view. `test/e2e/electron.mjs` sees to it, with a fresh data folder for a launch that names none, so every script that opens AgentTerm launches through its `launchElectron`, one outside the repo too:
 
 - **On Linux and in WSL** there is no window at all.
 - **On macOS** the windows are transparent, clicks go through them, and the focus, the Dock and the clipboard are the test's own (`test/e2e/unseen.cjs`).
