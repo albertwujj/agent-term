@@ -5,7 +5,9 @@ const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
 const { createPages } = require('../src/panel/pages');
-const { toGoOnWith, whosePage } = require('../src/panel/whose-page');
+const { toHave, whoseHidden, whosePage } = require('../src/panel/whose-page');
+
+const inSight = true;
 
 const change = 'https://gerrit.example.com/c/platform/build/+/12345';
 const mail = 'https://mail.example.com/inbox';
@@ -50,7 +52,7 @@ test('pages go with the session into another window, and not to the next session
 });
 
 test('a page is with the session it was made the own of last', () => {
-  const win = (id, at) => ({ id, page: at === null ? null : { at } });
+  const win = (id, at) => ({ id, inSight, page: at === null ? null : { at } });
   const all = [win('1', 100), win('2', 200), win('3', null)];
   assert.equal(whosePage(all), all[1]);
   assert.equal(whosePage([win('3', null)]), null, 'nobody\'s');
@@ -58,7 +60,7 @@ test('a page is with the session it was made the own of last', () => {
 });
 
 test('a page that is nobody\'s goes with the tab a link led on in', () => {
-  const [a, b] = [{ id: '1', session: 7, page: null }, { id: '2', session: 8, page: null }];
+  const [a, b] = [{ id: '1', inSight, session: 7, page: null }, { id: '2', inSight, session: 8, page: null }];
   const tab = { id: '1', session: 7 };
   assert.equal(whosePage([b, a], { tab }), a);
   const own = { ...b, page: { at: 5 } };
@@ -71,19 +73,30 @@ test('a page that is nobody\'s goes with the tab a link led on in', () => {
 });
 
 test('a tab taken from a session is not with it for a page of its own, and may be with another', () => {
-  const [a, b] = [{ id: '1', session: 7, page: { at: 9 } }, { id: '2', session: 8, page: { at: 5 } }];
+  const [a, b] = [{ id: '1', inSight, session: 7, page: { at: 9 } }, { id: '2', inSight, session: 8, page: { at: 5 } }];
   assert.equal(whosePage([a, { ...b, page: null }], { out: 7 }), null);
   assert.equal(whosePage([a, b], { out: 7 }), b);
   assert.equal(whosePage([{ ...a, session: null }], { out: null }).id, '1', 'one with no prompt yet is not taken for it');
 });
 
-test('to go on with: a session that names the page, or the one shown last, or used last', () => {
-  const [a, b, c, idle] = [{ id: '1' }, { id: '2' }, { id: '3', page: { at: 0 } }, { id: '4', shell: '/work' }];
-  assert.equal(toGoOnWith([a, b, c], '2'), c);
-  assert.equal(toGoOnWith([a, b], '2'), b);
-  assert.equal(toGoOnWith([idle, a, b], '4'), a, 'a window with no CLI has nothing to go on with');
-  assert.equal(toGoOnWith([idle], '4'), null);
-  assert.equal(toGoOnWith([{ ...a, usedAt: 5 }, { ...b, usedAt: 3, linkAt: 9 }]).id, '2', 'a link was clicked in it since');
+test('a hidden window has no tabs, and is the one to open again where it would', () => {
+  const [a, b] = [{ id: '1', inSight: false, session: 7, page: { at: 9 } }, { id: '2', inSight, session: 8, page: null }];
+  assert.equal(whosePage([a, b]), null);
+  assert.equal(whoseHidden([a, b]), a);
+  const at = { tab: { id: '1', session: 7 } };
+  assert.equal(whosePage([{ ...a, page: null }, b], at), null);
+  assert.equal(whoseHidden([{ ...a, page: null }, b], at).id, '1');
+  assert.equal(whoseHidden([a, b], { out: 7 }), null, 'unless the user took the tab from it');
+  assert.equal(whosePage([a, { ...b, page: { at: 5 } }]).id, '2', 'one in sight has the page meanwhile');
+});
+
+test('to have for a tab: one that names the page, the one shown last, those used last, then the shells', () => {
+  const [a, b, c, shell] = [{ id: '1', inSight }, { id: '2', inSight }, { id: '3', inSight, page: { at: 0 } }, { id: '4', inSight, shell: '/work', usedAt: 9 }];
+  const ids = (windows, shown) => toHave(windows, shown).map(({ id }) => id).join('');
+  assert.equal(ids([shell, a, b, c], '2'), '3214');
+  assert.equal(ids([a, shell, b], '4'), '124');
+  assert.equal(ids([{ ...a, usedAt: 5 }, { ...b, usedAt: 3, linkAt: 9 }]), '21', 'a link was clicked in it since');
+  assert.equal(ids([{ ...a, inSight: false }, { ...c, inSight: false }, b]), '2', 'a hidden one is not in sight');
 });
 
 test('a tab is from the page in front, unless Chrome came to the front with it', () => {

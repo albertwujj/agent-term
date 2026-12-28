@@ -1,8 +1,8 @@
 # The terminal in Chrome's side panel
 
-An AgentTerm window's terminal can move into a side panel of Chrome, beside a page in your own profile with its logins, and back. The shell and the session stay with the AgentTerm window, which can be closed meanwhile, since that hides it ([auto-hide.md](auto-hide.md)); the panel is its screen and keyboard. [The user's page](../chrome-panel.md) says what it is for and how the extension is loaded.
+An AgentTerm window's terminal can move into a side panel of Chrome, beside a page in your own profile with its logins, and back. The shell and the session stay with the AgentTerm window, and the panel is its screen and keyboard. The window is the root of its tabs: they are with it only while it is in sight, and [can close with it](#a-window-and-its-tabs). [The user's page](../chrome-panel.md) says what it is for and how the extension is loaded.
 
-It is on for whoever has Chrome, and mentioned to who has not (`src/panel/offer.js`), unless `"chromePanel": false` is in `~/.agent-term/config.json`. It does what the terminal does in the window: scrollback, copy and paste, images too, links, paths and thread references, select and comment, search, and the session picker. On top of that, the page beside it can be commented on.
+It is on for whoever has Chrome, and mentioned to who has not (`src/panel/offer.js`), unless `"chromePanel": false` is in `~/.agent-term/config.json`. It does what the terminal does in the window: scrollback, copy and paste, images too, links, paths and thread references, select and comment, and search. Sessions are picked in AgentTerm. On top of that, the page beside it can be commented on.
 
 AgentTerm writes the extension's folder and registers its helper at each start, so a relaunch brings the extension along with the app: a panel takes the new code the next time it opens, or, if it is open, the next time it looks for a window. A change to the manifest or the background script needs the extension loaded again, which closes the panel; the panel says so and has the button for it. A panel opened after such an update has the new page in the old extension, without a permission the page may count on, so it runs nothing but that button (`src/chrome-panel/start.js`). End-to-end tests run with the panel off (`test/e2e/electron.mjs`), so that they register nothing with your Chrome; those for the panel bring a profile of their own.
 
@@ -37,13 +37,25 @@ When a tab comes to the front, and stays there a moment, the panel asks every Ag
 
 - **A page is a session's own** if its link was clicked there, if the user chose that session beside it, or if they typed in the session beside it while its address was in the conversation. Of several, the one it was made the own of last has it.
 - **Any other page** goes with its tab, whatever the tab goes to next, and a link that leads on into a new tab takes the session along, as does the address a clicked link led to. While it is open, the panel remembers which session each tab was with, at each page, so the way back brings that one. A link in another app, such as a chat, is not from the page in front, though Chrome says so: Chrome comes to the front with that one (`src/panel/opened-from.js`).
-- **A tab of no session** offers one to go on with in one press: one that names the page in its conversation, or else the one shown last, or used last. The others are in a list, and a new session is started from there ([below](#a-session-started-on-the-page)). An empty tab has all this too. Whatever is taken up there, the tab is with it from then on.
+- **A tab of no session** has the ways to one: a new session ([below](#a-session-started-on-the-page)), or one of the windows in sight (`toHave`), first any whose conversation names the page, then the one shown last, then by use, and last the shells with no CLI. An empty tab has all this too. Whatever is taken up there, the tab is with it from then on. **Sessions** has the same list for a tab that is with one. It is short on purpose: a session that is hidden or closed is found in AgentTerm's picker, and a second form of that, narrow, would have to be kept up beside it.
 
 What a tab of no session does not show stays as it was: the session shown last is still in Chrome under it, with what was typed, and its window does not come and go as the user passes from tab to tab. A tab whose session was given back to AgentTerm says that, and has **Take back**.
 
 The pages are kept by the session's id, in `chrome-panel/pages/` in AgentTerm's app data, so they go along when the session resumes in another window.
 
 The session that was shown stays in Chrome when the panel goes to another (`parked` in `server.js`). Its window keeps the panel's grid and goes on reading the output, and has the comments and the picker it had. So the way back is a new copy, with no change of width for the CLI to answer: some 30 ms after the wait, measured on 2026-12-23 with two Claude Code sessions. The helper holds a connection to each of these windows, which is also how a session that is not shown can open a link or have a page refreshed. For hiding idle windows it counts as any window that is not in use ([auto-hide.md](auto-hide.md)).
+
+## A window and its tabs
+
+A session's AgentTerm window is the root of its tabs: a tab is with a session only while that window is in sight.
+
+- **The user closes the window:** a dialog asks whether its tabs close too or stay (`closeItsTabs` in `main.js`), as they may be out of sight there. It names them and says which have text that is not sent; Enter closes them. Where the terminal is makes no difference. With no panel open nothing could close them, so they stay, and nothing is asked.
+- **The window is hidden for being idle** ([auto-hide.md](auto-hide.md)): they close without a question, as the user is not there to answer it. One with text not sent keeps the window, since nothing can keep that text. Use of the page beside the terminal, or coming to a tab, is use of the window.
+- **The last of its tabs is closed**, or taken out of the group: the terminal goes back to the window, which stays where it is (`letGoWithoutTabs` in `panel.js`).
+
+A pinned tab never closes (`src/chrome-panel/close-tabs.js`), nor does the Chrome window with the panel. On a tab that stayed, which is out of the group and with no session, **Reopen** brings the window back behind Chrome, and the terminal into the panel. If the window is brought back in AgentTerm, its terminal stays there until it is taken.
+
+Whether a tab has text not sent takes a look into the page, as before a refresh ([below](#pages-the-agent-changed)). One on a site the user keeps the extension out of may have some, and is said so. A site that asks before it is left does so here too: Chrome shows that tab, the others close, and the window does not wait for the answer. If the user stays, the tab is with no session.
 
 ## A session's tabs in a group
 
@@ -55,17 +67,16 @@ The groups follow from which session each tab is with (above), and are looked at
 - **A group given another name** is the user's: the session's tabs go on joining it, and it is never renamed or taken apart.
 - **Groups the user made**, and pinned tabs, are left alone, and no group is ever folded.
 
-Chrome saves every group as soon as it is made, shows it in the bookmarks bar, and syncs it if it syncs tabs. Taking a group apart deletes that copy. A group whose window closes, or that is open when Chrome quits, stays saved, and no extension can see it there. So a group is taken apart when its session has been in no window for a minute, which a session that goes on in a new window is not. The tabs stay. Those that Chrome opens again at its start are known by their names, as their numbers change (`chrome.storage.local`). Measured with Chrome 159 on 2026-12-27.
+Chrome saves every group as soon as it is made, shows it in the bookmarks bar, and syncs it if it syncs tabs. Taking a group apart deletes that copy. A group whose window closes, or that is open when Chrome quits, stays saved, and no extension can see it there. So a group is taken apart when its window is hidden, or its session has been in no window for a minute, which a session that goes on in a new window is not. The tabs that are left stay. Those that Chrome opens again at its start are known by their names, as their numbers change (`chrome.storage.local`). Measured with Chrome 159 on 2026-12-27.
 
 A panel that opens knows by the groups which session each tab in them is with. It keeps no other record of that.
 
 ## A session started on the page
 
-A tab of no session, such as a pull request opened from a chat, names a folder and has a button for each of Claude Code and Codex. One press starts a session there, with the page's address and title in its first prompt (`src/page-launch.js`), or with nothing in it where the tab has no web page. **Sessions** has the same buttons for every tab.
+A tab of no session, such as a pull request opened from a chat, names a folder and has a button for each of Claude Code and Codex. One press starts a session there, with the page's address and title in its first prompt (`src/page-launch.js`), or with nothing in it where the tab has no web page. **Sessions** has the same buttons for every tab. A window in which no CLI runs is on the list as a shell, and has the buttons in a row over it.
 
-- **The folder** is the shell's own if no CLI runs in the window shown last, at its picker or in the shell, and otherwise the one a session was used in last (`pageStartFolder` in `main.js`).
-- **picker**, the third button, has a window with its picker come beside the page, for a session without the page, or for the shell. Over both, a row offers the page still, in the shell's own folder, which follows a `cd` there. A list of folders to choose from would be a second way to say what `cd` does.
-- **The tab is with the window from the press on**, and with its session once that has a number, at the first prompt. Its group comes then as well, since the name and the color do. A CLI that is left before anything was asked leaves its window at the picker, as any CLI does.
+- **The folder** is the shell's own if no CLI runs in the window shown last, at its picker or in the shell, and otherwise the one a session was used in last (`pageStartFolder` in `main.js`). For another, go to a shell and `cd`: the row over it names the folder it is in. A list of folders to choose from would be a second way to say what `cd` does.
+- **The tab is with the window from the press on**, and with its session once that has a number, at the first prompt. Its group comes then as well, since the name and the color do. A CLI that is left leaves its window at the picker, which only AgentTerm shows. The panel has its list then, with **Resume** for that session first, on Enter as in the picker, and Esc goes on to the shell.
 - **A session that runs already** has no button for the page: **Comment to agent** on the page's title sends it the title and the address.
 
 What the first prompt is depends on the CLI:
@@ -78,9 +89,7 @@ A window in which no CLI runs takes the session itself, or else a new one opens 
 
 ## Picked in a picker
 
-A session is brought back where its terminal is. If a panel has it, shown or waiting, Chrome comes forward with the session, on the tab it was with that was in front last, or else one with a page of its own (`comeForward` in `server.js`, `showSession` in `panel.js`). Its window stays as it is, hidden or in view, and is not closed for newer code, which the panel tells of itself. If the panel does not answer, the window comes forward, as for a session that was given back or never left. In a picker that is in a panel itself, the panel goes to the session there.
-
-The picker's window closes, as for any session found in another window. It stays, on its picker, if no session's window is in view: a new session is started from an AgentTerm window, so one is always left. That is also why a window does not hide by itself when its terminal goes to Chrome. When the panel closes, a hidden window has its terminal back and stays hidden, since the user closed it.
+A session is brought back where its terminal is. If a panel has it, shown or waiting, Chrome comes forward with the session, on the tab it was with that was in front last, or else one with a page of its own (`comeForward` in `server.js`, `showSession` in `panel.js`). Its window stays as it is, and is not closed for newer code, which the panel tells of itself. If the panel does not answer, the window comes forward, as for a session that was given back, was hidden or never left. The picker's window closes, as for any session found in another window.
 
 ## Pages the agent changed
 
@@ -124,7 +133,7 @@ A panel taller than the window shows the rows above the terminal's own drawn fro
 
 The comments are the window's own code (`src/terminal-comments.js`), and so is what a right-click does (`src/right-click.js`): each side tells it where a row is, how output is held and how a message is sent. Those not sent are where the terminal is. They go to the panel with the copy, one being written among them as one that waits; the panel tells the window what it has at each change, so a panel that is closed or crashes loses none. The window tells the panel in turn what waits in the document or the review it has open, so the bars of both count all, and a Send from either takes all in one message ([md-editing-design.md](maintainer/md-editing-design.md#what-waits-is-the-same-in-every-bar-2026-12-27)). One from the panel leaves the terminal there; its text goes through the window's page, which adds what waits in the view. A passage is on other rows at another width, and a CLI breaks its lines elsewhere, so a comment goes with its passage's text and what is around it, and is put on that again (`src/terminal-passage.js`). One whose passage is not found is kept, without a mark, and its composer quotes the passage.
 
-What stands in front of the terminal between sessions is the window's own code too (`src/session-front.js`): the session picker, the strip that starts a CLI, the bands of a resume, and the notice that AgentTerm's code changed. It is where the terminal is, and goes along with it, with what was typed in the picker. The window's main process does what is picked there. When that leads to another window, because it has the session or because it takes the old one's place on new code, the panel goes to that window, which stays behind Chrome, right in front of the one it was in. Use of the panel counts as use of its window, so the window is not hidden for being idle ([auto-hide.md](auto-hide.md)).
+What stands in front of the terminal between sessions is the window's own code too (`src/session-front.js`): the bands of a resume, and the notice that AgentTerm's code changed. It is where the terminal is, and goes along with it. Of the picker and the strip that starts a CLI the panel only knows that they are up, and shows its own list instead. When a session resumed there goes on in another window, because that has it or takes the old one's place on new code, the panel goes to that window, which stays behind Chrome, right in front of the one it was in. Use of the panel is use of its window.
 
 A serialized terminal has no link addresses, so they go with the copy (`links.js`). Neither system lets an app put itself in front of the one in use. On macOS the helper brings Chrome forward; on Windows AgentTerm, in front at the click, lets Chrome come forward, and takes the front back at **Give back** (`win-foreground.js`).
 

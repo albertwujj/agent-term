@@ -45,7 +45,7 @@ const OPEN_MS = 2000; // a panel that has not opened the page by then will not
 function createPanelServer({
   dir, platform = process.platform, pid = process.pid, describe, onTake, onInput, onComment, onReturn,
   onFront = () => {}, onMissed = () => {}, onUse = () => {}, onOver = () => {}, onPress = () => {}, onHelp = () => {}, onImage = () => false,
-  onWaiting = () => {}, onElsewhere = () => {}, onStart = () => {}, startsIn = () => null, sessionId = () => null, browser = () => '', log = () => {},
+  onWaiting = () => {}, onElsewhere = () => {}, onStart = () => {}, onReopen = () => {}, startsIn = () => null, sessionId = () => null, browser = () => '', log = () => {},
 }) {
   const pages = createPages({ dir: path.join(dir, 'pages'), sessionId, log });
   const token = crypto.randomBytes(24).toString('hex');
@@ -62,6 +62,7 @@ function createPanelServer({
   let last = null; // the socket of the panel that had the terminal last
   let asked = null; // the socket of the panel that was last asked to come forward (ask)
   let answered = null; // called with whether it did
+  let tabsTold = null; // the panel asked for the window's tabs, and what is called with them (tabsAsked)
   let linkAt = 0; // when a link was last opened from this window
   let linkInChrome = false; // and whether Chrome got it, where no panel did
   let named = ''; // what `last` was told this window is
@@ -69,6 +70,8 @@ function createPanelServer({
   let elsewhere = { count: 0, can: 0, name: '' }; // what waits in the window's document or review
 
   const send = (socket, message) => { if (!socket.destroyed) socket.write(line(message)); };
+  const panels = () => [...sockets].filter((one) => one.near); // others only ask what window this is
+  const nearest = () => last || panels().sort((a, b) => b.near - a.near)[0]; // that had the terminal last, or else was used last
 
   function setWaiting(comments) {
     waiting = comments;
@@ -87,6 +90,7 @@ function createPanelServer({
 
   function take(socket, { cols }) {
     if (!Number.isInteger(cols) || cols < LEAST_COLS || cols > MOST_COLS) return;
+    if (!describe().inSight) { send(socket, { type: 'returned', reason: 'hidden' }); return; } // it was hidden meanwhile
     if (owner && owner.socket !== socket) send(owner.socket, { type: 'returned', reason: 'elsewhere' });
     if (!owner || owner.socket !== socket) toFront = [];
     takes += 1;
@@ -110,6 +114,19 @@ function createPanelServer({
         resolve(ok);
       };
       send(socket, message);
+    });
+  }
+
+  function tabsAsked({ now }) {
+    const socket = nearest();
+    if (!socket) return Promise.resolve([]);
+    return new Promise((resolve) => {
+      const done = (tabs) => { clearTimeout(timer); socket.off('close', gone); tabsTold = null; resolve(tabs); };
+      const gone = () => done([]);
+      const timer = setTimeout(gone, OPEN_MS); // a Chrome that hangs does not keep the window
+      socket.on('close', gone);
+      tabsTold = { by: socket, done };
+      send(socket, { type: 'close-tabs', session: describe().session, now });
     });
   }
 
@@ -142,6 +159,11 @@ function createPanelServer({
     }
     else if (message.type === 'take') take(socket, message);
     else if (message.type === 'yield') { if (mine) giveBack('yield'); }
+    else if (message.type === 'let-go') { // nothing of it is on a tab
+      if (!mine) return;
+      owner = null;
+      handBack('closed');
+    }
     else if (message.type === 'park') {
       if (!mine) return;
       owner.parked = true;
@@ -168,8 +190,10 @@ function createPanelServer({
     else if (message.type === 'elsewhere') { if (mine) onElsewhere(message.act); }
     else if (message.type === 'front') { if (mine && message.state) inFront = message.state; }
     else if (message.type === 'act') { if (mine && Array.isArray(message.args)) onFront(message.name, message.args); }
-    else if (message.type === 'used') { if (mine) onUse(); }
+    else if (message.type === 'used') { if (mine || message.page) onUse({ page: message.page === true }); } // page: at a page of its, and not in the terminal
     else if (message.type === 'start') onStart(message); // from a panel that may have another window's terminal
+    else if (message.type === 'reopen') onReopen(/^window:\d+:\d+$/.test(message.over) ? message.over : 'none');
+    else if (message.type === 'tabs-closing') { if (tabsTold && tabsTold.by === socket && Array.isArray(message.tabs)) tabsTold.done(message.tabs); }
     else if (message.type === 'opened') { if (socket === asked && answered) answered(message.ok === true); }
     else if (message.type === 'near') { if (Number.isFinite(message.at)) socket.near = message.at; }
   }
@@ -237,13 +261,24 @@ function createPanelServer({
     open(url, { tab = null } = {}) {
       linkAt = Date.now();
       if (url) pages.used(url, { chosen: true });
-      const panel = last || [...sockets].filter((one) => one.near).sort((a, b) => b.near - a.near)[0];
+      const panel = nearest();
       linkInChrome = !panel && /chrom/i.test(browser());
       return panel ? ask(panel, { type: 'open', url, tab }) : Promise.resolve(false);
     },
     // Whether the panel with the terminal came to the front with it.
     comeForward() {
       return owner ? ask(owner.socket, { type: 'come-forward', pages: pages.recent(Infinity) }) : Promise.resolve(false);
+    },
+    // This window closes, or is hidden: the tabs that can close with it, { id, title,
+    // unsent }, and have them close.
+    tabsToClose: () => tabsAsked({ now: false }),
+    closeTabs: () => tabsAsked({ now: true }),
+    // The window was hidden, or is back in sight. Tabs are only with one that is, and a
+    // hidden one has its terminal.
+    sightChanged() {
+      const { inSight } = describe();
+      for (const panel of panels()) send(panel, { type: 'sight', inSight });
+      if (!inSight) giveBack('hidden');
     },
     // The agent changed a page: the panel beside it, with the terminal or not,
     // has the tab loaded again.

@@ -34,11 +34,10 @@ function cleanUrl(raw) {
 }
 
 // What a panel asks for, or a window is started with. null: it is no CLI this is for.
-// With a cli of null it is for the picker, beside the page. The url is null where the
-// tab has no web page, as an empty one: the CLI starts on nothing. tab: Chrome's id of
-// the tab it is for.
+// The url is null where the tab has no web page, as an empty one: the CLI starts on
+// nothing. tab: Chrome's id of the tab it is for.
 function pageToStart({ cli, url, title, tab } = {}) {
-  if (cli !== null && !PAGE_CLIS.includes(cli)) return null;
+  if (!PAGE_CLIS.includes(cli)) return null;
   const address = cleanUrl(url);
   const words = address ? cleanTitle(title) : '';
   return { cli, url: address, title: words === address ? '' : words, tab: Number.isInteger(tab) ? tab : null };

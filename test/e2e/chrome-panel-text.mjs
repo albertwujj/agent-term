@@ -136,7 +136,7 @@ try {
 
   const isHere = () => panel.evaluate(() => !document.body.classList.contains('sheet'));
   const takeBack = async () => {
-    await panel.click('#sheet button:text-is("Take back")');
+    await panel.click('#sheet button:has-text("Take back")');
     await until('the terminal in the panel again', isHere);
     await sleep(500);
   };
@@ -144,7 +144,7 @@ try {
   // terminal back, beside the document, and the panel says so.
   const wentWith = async (what) => {
     await until(`the terminal in the window with ${what}`, async () => !(await isHere()));
-    await panel.waitForSelector('#sheet button:text-is("Take back")');
+    await panel.waitForSelector('#sheet button:has-text("Take back")');
     await until('no words on where the terminal is', () => page.evaluate(() => ![...document.querySelectorAll('.at-panel-words')].some((el) => el.checkVisibility())));
     await until('the terminal beside it', () => page.evaluate(() => !!document.querySelector('.at-terminal-side.right .xterm, .at-terminal-side.right')
       && document.querySelector('.xterm-screen').checkVisibility()));

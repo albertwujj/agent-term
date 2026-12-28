@@ -21,7 +21,7 @@ const CLOSED = 'access-closed'; // the user has read that the access is missing
 const siteOf = (url) => { const { protocol, hostname } = new URL(url); return `${protocol}//${hostname}/*`; };
 
 // isWriting(tab): a comment is being written there. What createRefresh gives:
-// updated(url), and left(tab) once none is.
+// updated(url), left(tab) once none is, and hasUnsent(tab): null if that cannot be told.
 export function createRefresh({ row, accessRow, say, isWriting }) {
   const waiting = new Map(); // a tab's id to the timer of its refresh
   const later = new Set(); // the tabs to refresh once a comment there is done
@@ -106,5 +106,6 @@ export function createRefresh({ row, accessRow, say, isWriting }) {
       if (tab) soon(tab.id);
     },
     left(tabId) { if (later.delete(tabId)) soon(tabId); },
+    hasUnsent,
   };
 }

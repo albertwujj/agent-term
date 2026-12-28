@@ -6,9 +6,11 @@ Chrome’s **side panel** is a column next to the web page. After you [add the A
 
 **Start in AgentTerm.** Click a web link in any session. The page opens in that Chrome window and your terminal moves into the panel. If the page is already open in another Chrome window, its tab moves over unless it’s [pinned](https://support.google.com/chrome/answer/2391819?co=GENIE.Platform%3DDesktop&hl=en).
 
-**Start in Chrome.** In a tab that has no session yet, such as a link you opened from a chat, continue one of your sessions or start Claude Code or Codex with the page link already in the first prompt. The tab then stays with that session.
+**Start in Chrome.** In a tab that has no session yet, such as a link you opened from a chat, start Claude Code or Codex with the page link already in the first prompt, or continue a session you have open in AgentTerm. The tab then stays with that session.
 
 **Switch between tabs** to return to the session you used with each page. To review a pull request and a related issue together, click both links in the same terminal. They open in **separate** tabs with the same session. Chrome groups each session’s tabs under its first prompt.
+
+**Close the AgentTerm window when you’re done**, and its tabs can close with it. When AgentTerm [hides a session you’ve stopped using](sessions.md), it closes that session’s tabs too, unless you’ve typed something there and haven’t sent it.
 
 ## Comment on the page
 

@@ -5,11 +5,13 @@
 // the extension (box.html): the site does not see what is written, and its own
 // keys do nothing with it. All of it is gone when the panel's connection is.
 //
-// What a comment is on stays marked while it waits. The panel says which do.
+// What a comment is on stays marked while it waits. The panel says which do. And that the
+// user is at the page is told, now and then: it is use of the session (auto-hide.md).
 
 import { dialogOf, focused, picked } from './page-text';
 
 const SETTLED_MS = 120; // a selection still changing
+const USED_MS = 60_000; // told once in
 const MARK = 'agent-term-comment';
 const MARGIN = 14;
 const MAC = /Mac/.test(navigator.platform);
@@ -179,6 +181,13 @@ function mark(keys) {
 }
 const isOurs = (event) => [button, box && box.layer].some((layer) => layer && layer.host === event.target);
 
+let usedAt = 0;
+function used(event) {
+  if (!event.isTrusted || Date.now() - usedAt < USED_MS) return;
+  usedAt = Date.now();
+  port.postMessage({ type: 'used' });
+}
+
 let placing = 0;
 const place = () => {
   if (!button || placing) return;
@@ -209,6 +218,7 @@ const listeners = [
   }],
   ['scroll', place],
   ['resize', place],
+  ...['keydown', 'pointerdown', 'wheel'].map((type) => [type, used]),
 ];
 
 function stop() {
@@ -224,7 +234,7 @@ function stop() {
 function start(to) {
   if (port) stop();
   port = to;
-  for (const [type, listener] of listeners) addEventListener(type, listener, { capture: true, passive: type === 'scroll' });
+  for (const [type, listener] of listeners) addEventListener(type, listener, { capture: true, passive: type === 'scroll' || type === 'wheel' });
   to.onDisconnect.addListener(() => { if (port === to) stop(); });
   to.onMessage.addListener(({ type, key, keys, height, ...now }) => {
     if (type === 'marks') mark(keys);

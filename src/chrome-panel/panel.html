@@ -23,7 +23,7 @@
     #bar:hover #others, #others:focus-visible, #bar:has(:focus-visible) #others { display: block; }
     body.sheet #others { display: none !important; }
     /* What stands in front of the terminal goes with it. */
-    body.sheet > :is(.at-picker-overlay, .at-notice, .at-launcher, .at-resume-hint, .terminal-comment-bubble) { display: none !important; }
+    body.sheet > :is(.at-notice, .at-resume-hint, .terminal-comment-bubble) { display: none !important; }
     #yield { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; text-align: left;
       color: #9aa0a6; transition: background-color 160ms ease; }
     #yield:disabled { background: none; cursor: default; }
@@ -73,14 +73,13 @@
     /* The window's has a title bar to clear, and more room (search.js). */
     body > #search-bar { top: calc(var(--at-front-top) + var(--at-launcher-height, 0px) + 6px); right: 10px; max-width: calc(100vw - 20px); }
     body.sheet > #search-bar { display: none !important; }
-    /* The picker leaves the bar in reach, to give the terminal back with it open. */
-    body > .at-picker-overlay { top: var(--at-front-top); }
     #sheet { position: absolute; inset: 0; z-index: 10; background: #0c0c0c; overflow: auto; padding: 24px 16px;
       display: flex; flex-direction: column; gap: 10px; }
     #sheet p { color: #9aa0a6; line-height: 1.45; }
     #sheet p.head { color: #e8eaed; font-size: 14px; }
     #sheet p.part { margin-top: 14px; }
     #sheet button { border-color: #3c4043; text-align: left; white-space: normal; padding: 9px 12px; }
+    #sheet button span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
     #sheet button.plain { align-self: flex-start; border-color: transparent; padding: 4px 12px; color: #9aa0a6; }
     #sheet button.plain:hover { color: #e8eaed; }
     #sheet > div { display: flex; flex-wrap: wrap; gap: 8px; }

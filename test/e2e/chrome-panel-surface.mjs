@@ -61,7 +61,7 @@ let title = null; // no session picked yet
 let refuse = false;
 const server = createPanelServer({
   dir: path.join(tmp, 'panel'),
-  describe: () => ({ title, cwd: '/a/project' }),
+  describe: () => ({ title, cwd: '/a/project', inSight: true }),
   onInput: (data) => typed.push(data),
   onReturn: (_reason, list) => { if (list) waiting = list; },
   onComment: (text, options) => { if (refuse) return { ok: false, error: 'No active terminal process' }; comments.push({ text, ...options }); return { ok: true }; },

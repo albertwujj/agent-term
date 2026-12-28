@@ -22,6 +22,7 @@ Agent activity leaves the clock alone. Agents run while you are away, and a cloc
 A window's own timer restarts when:
 
 - you focus it or give it input, here or from the phone viewer;
+- you use one of its pages in Chrome beside its terminal, or come to a tab of it ([chrome-panel.md](chrome-panel.md#a-window-and-its-tabs)). Use of the panel is input like that in the window;
 - its agent finishes a turn while the window is in view. An agent that finishes while you are away leaves its window a full interval once you return.
 
 The phone viewer lists the sessions waiting on you by this timer, most recent first, and the picker lists sessions by it the same way; a session that ended keeps the reading it ended with.
@@ -35,7 +36,8 @@ Stale windows hide when you open a window: a new one, or a hidden one brought ba
 These windows stay:
 
 - the focused window;
-- a window whose agent is working, through the grace period after it stops.
+- a window whose agent is working, through the grace period after it stops;
+- a window with a tab in Chrome that has text you have not sent. The others' tabs close with them.
 
 Closing a session's window hides it at once, with none of these exceptions: the close is your hand. A window with nothing to come back as closes: one with no session, such as a picker nobody used, and one whose shell is back at its prompt, running no CLI. Either way, closing the last visible window opens a fresh one on the picker, as closing the last window always has; typing `exit` is the way out without one.
 
@@ -44,7 +46,7 @@ Hidden means gone from every surface a click or keystroke could reach: the scree
 ## Coming back
 
 - **From the picker, instantly.** The picker lists a hidden session like any past one, since hiding only puts it away; choosing it brings its window back in front. A session whose window is open comes to the front the same way, since a new window can cover it completely; the picker marks it as active and selects it only when you move to it, because a picker opens to find what has no window yet. The window the picker opened in closes, since it was opened only to find that session, and stays open if that session never answers.
-- **In Chrome**, when its terminal is in the [panel there](chrome-panel.md#picked-in-a-picker). Choosing the session brings Chrome forward, and its window stays hidden; **Give back** in the panel brings the window itself.
+- **From Chrome**, on a page it left open there ([chrome-panel.md](chrome-panel.md#a-window-and-its-tabs)). A hidden session is not in Chrome itself: its terminal is in its window.
 - **From the shortcut, pressed twice.** Cmd/Ctrl+Shift+N opens the picker; pressed again with the picker in front, it brings back the hidden session used most recently in the picker's place, as if chosen from the list. With nothing hidden, the picker says so and stays.
 
 These are the only ways back. A hidden window takes no prompts, so any turn it runs was started without you: a job-watch nudge, a scheduled wakeup, a background task ending, or the CLI's own upkeep, such as compacting an idle conversation. Its output cannot tell a result waiting for you from upkeep, so a turn leaves a hidden window where it is, with its timer as it was, and the shortcut still brings back the session you used last.

@@ -198,11 +198,10 @@ try {
   await until('alpha', () => shows('alpha'));
   await go('beta');
   await sleep(800);
-  await press('Sessions');
-  await until('the list', () => inPanel(`document.getElementById('sheet').textContent.includes('Cancel')`));
+  await until('the list', () => inPanel(`document.getElementById('sheet').textContent.includes('Open sessions')`));
   assert.match(await inPanel(`document.getElementById('sheet').textContent`), /alphaChange 101/, 'with the page a session is about');
   await shot('list');
-  await press('beta');
+  await press('Shell in beta');
   await until('beta', () => shows('beta'));
 
   // From here on each comes with its page, and has nothing to print again.

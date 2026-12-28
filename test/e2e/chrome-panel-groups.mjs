@@ -178,7 +178,7 @@ try {
   assert.notEqual(parser.color, tables.color, 'two sessions at a time are two colors');
 
   // Links from the two windows, by turns.
-  await until('the sessions are known', () => inPanel(`document.getElementById('sheet').textContent.includes('Continue: Look at src/tables.js')`));
+  await until('the sessions are known', () => inPanel(`document.getElementById('sheet').textContent.includes('Look at src/tables.js')`));
   await parser.click('p1');
   await until('the first session', async () => (await title()) === 'Fix the parser');
   await becomes('its page', `mail ${PARSER} [ p1 ]`);

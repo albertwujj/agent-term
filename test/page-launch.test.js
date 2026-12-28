@@ -22,7 +22,7 @@ test('Claude Code has the page in its prompt, and an address what is typed next 
 test('only a web page, and only a CLI this is for', () => {
   for (const page of [{ cli: 'rm -rf', url }, { cli: 'copilot', url }, { url }]) assert.equal(pageToStart(page), null);
   assert.equal(pageToStart(), null);
-  assert.deepEqual(pageToStart({ cli: null, url, title: 'A', tab: 12 }), { cli: null, url, title: 'A', tab: 12 }, 'the picker, beside a page');
+  assert.deepEqual(pageToStart({ cli: 'codex', url, title: 'A', tab: 12 }), { cli: 'codex', url, title: 'A', tab: 12 });
   assert.equal(pageToStart({ cli: 'claude', url: 'https://me:secret@example.com/a' }).url, 'https://example.com/a');
 });
 

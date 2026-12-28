@@ -7,7 +7,8 @@
 //
 // Chrome keeps a copy of every group, and deletes it with a group that is taken apart,
 // though not with one whose window closes or that is open when Chrome quits. So a
-// group whose session has ended is taken apart, and its tabs stay.
+// group whose session has ended, or whose window was hidden, is taken apart, and its tabs
+// stay.
 
 import { NONE, colorOf, indexFor, labelOf, planGroups, recognize } from '../panel/group-plan';
 
@@ -51,7 +52,8 @@ export function createTabGroups({ sessionOf, windows, keep, put, drop, ask }) {
   }
 
   function state(session) {
-    if (windows().some((win) => win.session === session)) return 'live';
+    const win = windows().find((one) => one.session === session);
+    if (win) return win.inSight ? 'live' : 'gone';
     return Date.now() - missing.get(session) >= GONE_MS ? 'gone' : 'missing';
   }
   const nameOf = (session) => {

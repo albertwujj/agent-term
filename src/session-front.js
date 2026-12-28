@@ -3,18 +3,21 @@
 // notices of a session's change of window or code.
 //
 // It is wherever the terminal is, in the window (renderer.js) or in the Chrome
-// panel (chrome-panel/panel.js), and it is the same there: main sends what
-// happens to the one that has the terminal (`heard`), and either answers through
-// its window.pty. When the terminal moves, give() takes it all down and says
-// what there was, and accept() puts that up on the other side.
+// panel (chrome-panel/panel.js): main sends what happens to the one that has the
+// terminal (`heard`), and either answers through its window.pty. When the terminal
+// moves, give() takes it all down and says what there was, and accept() puts that up
+// on the other side.
 //
-// Host: top, the CSS of where a notice goes. toast(text, options), pill(text, ms)
+// The picker and the strip are drawn in the window alone. The panel has a short list in
+// their place (panel.js), and only keeps that they are up, for the window to have them
+// again.
+//
+// Host: createPicker, for a host that draws them. top, the CSS of where a notice goes. toast(text, options), pill(text, ms)
 // and pillOff(). fit(): a band took or gave back rows (band-rows.js). focus(). opening():
 // the picker is about to open. closed({ launched }): it has closed, and with
 // `launched` what was picked plays out in the terminal. changed(), for a host
 // that wants it: what state() says may be other now.
 
-const { createPicker } = require('./sessions-picker');
 const { parseLaunch, leftOutNote } = require('./cli-detect');
 const { resumeLaunch } = require('./cli-conversation');
 const launcherBand = require('./launcher-band');
@@ -36,7 +39,15 @@ const RESUME_REASONS = {
 };
 const LAUNCH_PILL_MS = 20000;
 
-function createSessionFront({ top, toast, pill, pillOff, fit, focus, opening = () => {}, closed = () => {}, changed = null }) {
+// The picker and the strip where they are not drawn: whether they are up.
+const undrawnPicker = ({ text = '' }) => ({ text: () => text, destroy() {}, handleHiddenSearchProgress() {} });
+function undrawnStrip() {
+  let up = false;
+  return { show() { up = true; }, destroy() { up = false; }, isMounted: () => up };
+}
+
+function createSessionFront({ createPicker = null, top, toast, pill, pillOff, fit, focus, opening = () => {}, closed = () => {}, changed = null }) {
+  const strip = createPicker ? launcherBand : undrawnStrip();
   let picker = null;
   let sessions = []; // of the picker opened last; they order the strip
   let clis = null; // on the strip, while it is up
@@ -56,6 +67,7 @@ function createSessionFront({ top, toast, pill, pillOff, fit, focus, opening = (
     try { picker.destroy(); } catch {}
     picker = null;
     closed({ launched });
+    tell();
   }
 
   // The picker's chooser kept in view once the picker hands the window to the
@@ -65,13 +77,13 @@ function createSessionFront({ top, toast, pill, pillOff, fit, focus, opening = (
   // starts a CLI removes it. A chip starts that CLI the picker's way (its
   // options included); Shift types the line for editing first.
   function showStrip(list) {
-    if (launcherBand.isMounted()) return;
+    if (strip.isMounted()) return;
     clis = list;
-    launcherBand.show({
+    strip.show({
       clis,
       platform: window.pty.platform,
       onStart: (cli, options) => {
-        if (!options.typeOnly) launcherBand.destroy(); // else the launch band takes its place
+        if (!options.typeOnly) strip.destroy(); // else the launch band takes its place
         window.pty.pickerStartNew(cli, options);
         focus();
       },
@@ -84,38 +96,44 @@ function createSessionFront({ top, toast, pill, pillOff, fit, focus, opening = (
     opening();
     sessions = (payload && payload.sessions) || [];
     showStrip(launcherBand.launcherClis(sessions));
-    const listed = sessions;
-    picker = createPicker({
-      sessions: listed,
+    picker = (createPicker || undrawnPicker)({
+      sessions,
       activeIds,
       cwd,
       text,
       onText: tell,
       startHiddenPromptSearch: (search) => window.pty.startHiddenPromptSearch(search),
       cancelHiddenPromptSearch: (requestId) => window.pty.cancelHiddenPromptSearch(requestId),
-      onPick: (id) => {
-        // Surface the resume hint immediately. `title` is the identity
-        // title (the CLI's name for this conversation, first after the
-        // first prompt), so it always agrees with the prompt shown in the
-        // chrome line; the CLI's own resume dialog lists it. A session
-        // that resumes by id has no dialog, and no hint.
-        const picked = listed.find((session) => session.id === id);
-        launcherBand.destroy();
-        window.pty.pickerPick(id);
-        if (picked && !resumeLaunch(picked)) {
-          resumeHint.show({ cli: picked.cli, prompt: picked.prompt, title: picked.title });
-        }
-        closePicker({ launched: true });
-      },
+      onPick: pick,
       onStartNew: (command, options) => {
         // A launch takes the strip with it, or has its own band take the
         // strip's place; a shell command leaves it up.
-        if (parseLaunch(command) && !options.typeOnly) launcherBand.destroy();
+        if (parseLaunch(command) && !options.typeOnly) strip.destroy();
         window.pty.pickerStartNew(command, options);
         closePicker({ launched: true });
       },
-      onClose: () => { window.pty.pickerClose(); closePicker(); },
+      onClose: toShell,
     });
+    tell();
+  }
+  function pick(id) {
+    // Surface the resume hint immediately. `title` is the identity
+    // title (the CLI's name for this conversation, first after the
+    // first prompt), so it always agrees with the prompt shown in the
+    // chrome line; the CLI's own resume dialog lists it. A session
+    // that resumes by id has no dialog, and no hint.
+    const picked = sessions.find((session) => session.id === id);
+    strip.destroy();
+    window.pty.pickerPick(id);
+    if (picked && !resumeLaunch(picked)) {
+      resumeHint.show({ cli: picked.cli, prompt: picked.prompt, title: picked.title });
+    }
+    closePicker({ launched: true });
+  }
+  function toShell() {
+    if (!picker) return;
+    window.pty.pickerClose();
+    closePicker();
   }
 
   // news: { uncommitted, options, restarting }, the last once it is pressed: a new
@@ -157,11 +175,11 @@ function createSessionFront({ top, toast, pill, pillOff, fit, focus, opening = (
     // runs it, and goes when main says the line ran, was cleared, or replaced.
     'launch-hint-show': (payload) => {
       resumeHint.showLaunch(payload || {});
-      launcherBand.destroy();
+      strip.destroy();
     },
     'launch-hint-off': () => resumeHint.recordLaunchOff(),
     'resume-with-reason': (picked) => {
-      launcherBand.destroy();
+      strip.destroy();
       closePicker();
       if (!picked || !(picked.reason in RESUME_REASONS)) return;
       const why = RESUME_REASONS[picked.reason];
@@ -185,7 +203,7 @@ function createSessionFront({ top, toast, pill, pillOff, fit, focus, opening = (
     // take one over: until that window is back in front, or has closed and the
     // launch line is typed here, this window would look like an idle shell.
     'resume-pending': () => {
-      launcherBand.destroy();
+      strip.destroy();
       closePicker();
       resumeHint.showResuming();
     },
@@ -217,7 +235,7 @@ function createSessionFront({ top, toast, pill, pillOff, fit, focus, opening = (
 
   function clear() {
     closePicker();
-    launcherBand.destroy();
+    strip.destroy();
     resumeHint.destroy({ cancelIntercept: false });
     dropNewCode();
     pillOff();
@@ -225,7 +243,7 @@ function createSessionFront({ top, toast, pill, pillOff, fit, focus, opening = (
 
   const state = () => ({
     picker: picker ? { text: picker.text() } : null,
-    strip: launcherBand.isMounted() ? clis : null,
+    strip: strip.isMounted() ? clis : null,
     band: resumeHint.state(),
     code: code ? code.news : null,
   });
@@ -238,10 +256,15 @@ function createSessionFront({ top, toast, pill, pillOff, fit, focus, opening = (
     },
     // A CLI runs here, however it was started: nothing offers one.
     cliRuns() {
-      launcherBand.destroy();
+      strip.destroy();
       closePicker({ launched: true });
     },
     pickerOpen: () => !!picker,
+    // For a host that draws no picker: the way past it to the shell, and the session
+    // that was left last, which pick() resumes here.
+    toShell,
+    leftLast: () => (picker && sessions.find(({ isActive }) => !isActive)) || null,
+    pick,
     // Where the notice of new code ends, for what goes below it.
     noticeBottom: () => (code ? code.el.offsetTop + code.el.offsetHeight : 0),
     dismissBand: () => resumeHint.destroy(),

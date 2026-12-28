@@ -115,7 +115,7 @@ try {
   // Another window, used more recently: the one a panel would list first.
   decoy = createPanelServer({
     dir: path.join(userData, 'chrome-panel'), pid: 1, onTake() {}, onInput() {}, onReturn() {},
-    describe: () => ({ title: 'another window', usedAt: Date.now() + 60_000 }),
+    describe: () => ({ title: 'another window', inSight: true, usedAt: Date.now() + 60_000 }),
   });
   await decoy.listen();
 

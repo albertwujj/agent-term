@@ -8,13 +8,14 @@
 // written in it straight, past the page. Every panel hears of every box, and one
 // that is not of its page is another panel's.
 //
-// left(tab): the box in that tab is gone. used(): the user is at it. sent(url):
+// left(tab): the box in that tab is gone. used(): the user is at it. onPage(): they are
+// at the page. sent(url):
 // a comment on that page went to the CLI. dark: how the panel looks at first,
 // which the button and the box go by, and lookIs(dark) says of a change.
 
 const LEAST = { width: 240, height: 160 }; // a frame of the page with less has no room for the box
 
-export function createPageComments({ comments, dark, isLive, used, sent, left }) {
+export function createPageComments({ comments, dark, isLive, used, onPage, sent, left }) {
   const pages = new Map(); // the documents that have a button, by Chrome's id: { tabId, tell, end }
   const looking = new Map(); // by tab, the last look into it
   let open = null; // the box: { key, page, url, comment, port }
@@ -53,6 +54,7 @@ export function createPageComments({ comments, dark, isLive, used, sent, left })
 
   async function heard(page, { type, key, selectedText, before, after }) {
     if (type === 'left') { if (open && open.key === key) open.comment.leave(); return; }
+    if (type === 'used') { onPage(); return; }
     if (type !== 'write') return;
     const { url, title } = await chrome.tabs.get(page.tabId);
     if (!isLive() || ![...pages.values()].includes(page)) return;

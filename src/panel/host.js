@@ -86,11 +86,6 @@ try {
     reaching = setTimeout(() => reachAll(), 200);
   }).on('error', () => {});
 } catch {}
-function leave(id) {
-  const socket = links.get(id);
-  links.delete(id);
-  if (socket) socket.destroy();
-}
 
 // A page opened for a click in AgentTerm is in front in its Chrome, and Chrome
 // is still behind AgentTerm: macOS lets no app put itself in front. The Chrome
@@ -119,7 +114,6 @@ process.stdin.on('data', nativeReader((message) => {
     for (const socket of links.values()) socket.write(line(message));
   }
   else if (message.type === 'connect') connect(message.id);
-  else if (message.type === 'leave') leave(message.id);
   else if (links.has(message.to)) links.get(message.to).write(line(message));
 }));
 process.stdin.on('end', () => process.exit(0));

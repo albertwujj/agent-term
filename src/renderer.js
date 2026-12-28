@@ -24,6 +24,7 @@ const { createTerminalRow } = require('./terminal-row');
 const { createPausedPill } = require('./paused-pill');
 const { createRightClick } = require('./right-click');
 const { createSessionFront } = require('./session-front');
+const { createPicker } = require('./sessions-picker');
 const { keepConptyScreen } = require('./conpty-screen');
 const { keepRowsBelowCursor } = require('./rows-below-cursor');
 const { createViewerSelector } = require('./viewer-selector');
@@ -126,6 +127,7 @@ window.pty.onChromeState((payload) => {
 // The picker and what else stands in front of the terminal between sessions.
 const NOTICE_TOP = 'calc(env(titlebar-area-height, 42px) + 1px)';
 const front = createSessionFront({
+  createPicker,
   top: NOTICE_TOP,
   toast: (text, options) => showToast(text, options),
   pill: (text, ms) => showHandoffPill(text, ms),

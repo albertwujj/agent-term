@@ -2279,8 +2279,8 @@ function noteUserInput() {
 
 // Something here wants the user's eye without their acting in this window (it
 // opened, it was chosen in a picker, its agent finished a turn in view, the
-// phone viewer sent it input): restart the timer at the current reading and
-// leave the clock alone.
+// phone viewer sent it input, they are at one of its tabs in Chrome): restart
+// the timer at the current reading and leave the clock alone.
 function restartWindowTimer() {
   try {
     touchedClock = getInputClock().read();
@@ -2294,13 +2294,15 @@ function restartWindowTimer() {
 // screen, the taskbar or Dock, and Cmd/Alt+Tab. Each session is its own
 // process, so on macOS the Dock tile and the Cmd+Tab entry are the app's and
 // go with app.dock.hide(). Only the user brings a window back, so it returns
-// in front.
+// in front, or behind Chrome when they asked for it there. Out of sight it has its
+// terminal, and its tabs in Chrome are with no session (panel/server.js, sightChanged).
 function setHidden(hidden, over = null) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   if (windowHidden === hidden) return;
   windowHidden = hidden;
   hiddenAt = hidden ? Date.now() : null;
   hiddenClock = hidden ? getInputClock().read() : null;
+  if (chromePanel) chromePanel.sightChanged();
   if (hidden) {
     try { mainWindow.hide(); } catch {}
     if (process.platform === 'darwin' && app.dock) {
@@ -2398,7 +2400,6 @@ function showOver(over) {
 // re-judges from live state.
 function hideRefusal() {
   if (!mainWindow || mainWindow.isDestroyed()) return 'no window';
-  if (inChrome()) return 'its terminal is in Chrome';
   if (mainWindow.isFocused()) return 'focused';
   // A full-screen window has to leave full screen to hide, which may switch
   // the user to its Space; it stays until a prototype settles that.
@@ -2412,8 +2413,15 @@ function hideRefusal() {
   return null;
 }
 
-function hideIfStale() {
-  const refusal = hideRefusal();
+// Its tabs in Chrome close with it. The user is not asked, so one with text they have not
+// sent keeps the window.
+async function hideIfStale() {
+  let refusal = hideRefusal();
+  const tabs = !refusal && chromePanel ? await chromePanel.tabsToClose() : [];
+  if (tabs.length) {
+    refusal = tabs.some(({ unsent }) => unsent !== false) ? 'text not sent in a tab' : hideRefusal(); // the user may be at it since
+    if (!refusal) await chromePanel.closeTabs();
+  }
   if (refusal) {
     log('[auto-hide] asked to hide session ' + sessionIndex + '; staying: ' + refusal);
     return;
@@ -2547,7 +2555,7 @@ function onTurnEnded() {
 // once a minute, so no window closes another. The session is recorded as closed and
 // resumes through its CLI, like any closed session.
 async function checkHidden() {
-  const canClose = () => windowHidden && sessionIndex !== null && !inChrome();
+  const canClose = () => windowHidden && sessionIndex !== null;
   if (!canClose()) return;
   if (windowCap.isForgotten({ hiddenClock, touchedClock }, getInputClock().read())) {
     closeHidden('unused', 'unused for ' + windowCap.CLOSE_AFTER_MINUTES + ' minutes of the input clock');
@@ -2716,10 +2724,38 @@ function closeToHidden() {
 // session as typing `exit` would, and a resume starts the CLI afresh. Asking
 // the shell takes a moment, so the close waits for the answer; an unknown
 // answer hides, which loses nothing.
-let closeEndsSession = false;
-let closeProbe = null;
+let closesForGood = false;
+let closing = null;
 
-async function closeSessionWindow() {
+// The window is the root of its tabs in Chrome, which may be out of sight as it is closed:
+// the user says whether they close too, or stay, with no session. False if the window is
+// to stay. With no panel open nothing could close them, and there is nothing to ask.
+async function closeItsTabs() {
+  const tabs = chromePanel ? await chromePanel.tabsToClose() : [];
+  if (!tabs.length || !mainWindow || mainWindow.isDestroyed()) return true;
+  const note = ({ unsent }) => (unsent ? ' (has text you haven’t sent)' : unsent === null ? ' (may have text you haven’t sent)' : '');
+  const [name, count] = tabs.length === 1 ? ['tab', ''] : ['tabs', `${tabs.length} `];
+  const [CLOSE, KEEP, CANCEL] = [0, 1, 2];
+  const { response } = await dialog.showMessageBox(mainWindow, {
+    type: 'question',
+    message: `Close this window’s ${count}Chrome ${name} too?`,
+    detail: tabs.map((tab) => tab.title + note(tab)).join('\n'),
+    buttons: [`Close ${name}`, `Keep ${name}`, 'Cancel'],
+    defaultId: CLOSE,
+    cancelId: CANCEL,
+    noLink: true,
+  });
+  if (response === CLOSE) await chromePanel.closeTabs();
+  return response !== CANCEL;
+}
+
+async function closeWindow() {
+  if (!(await closeItsTabs())) return;
+  if (!hidesOnClose()) {
+    closesForGood = true;
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
+    return;
+  }
   let atPrompt = null;
   try { atPrompt = await shellAtPrompt(); } catch (err) {
     log('[auto-hide] shell probe failed: ' + (err && err.message));
@@ -2727,7 +2763,7 @@ async function closeSessionWindow() {
   if (!mainWindow || mainWindow.isDestroyed() || quitting) return;
   if (atPrompt) {
     log('[auto-hide] window closed with its shell at the prompt; closing session ' + sessionIndex);
-    closeEndsSession = true;
+    closesForGood = true;
     mainWindow.close();
     return;
   }
@@ -3197,9 +3233,9 @@ function createWindow() {
     });
   }
   mainWindow.on('close', (event) => {
-    if (quitting || closeEndsSession || !hidesOnClose()) return;
+    if (quitting || closesForGood) return;
     event.preventDefault();
-    if (!closeProbe) closeProbe = closeSessionWindow().finally(() => { closeProbe = null; });
+    if (!closing) closing = closeWindow().finally(() => { closing = null; });
   });
   // Windows ends the session by closing windows; those closes are real.
   mainWindow.on('session-end', () => { quitting = true; });
@@ -3212,8 +3248,8 @@ function createWindow() {
     announceWindowReady();
     if (resumeSessionAtStart !== null) takeOverSession(resumeSessionAtStart);
     else {
-      if (!pageAtStart || !pageAtStart.cli) showSessionsPicker();
       if (pageAtStart) startOnPage(pageAtStart);
+      else showSessionsPicker();
     }
     tidyStaleWindows();
   });
@@ -3564,12 +3600,19 @@ function startChromePanel() {
       describe: () => ({
         title: firstPrompt || null, tile: truncatePathsForTaskbar(identityString()) || null, cli: detectedCli || null, cwd: sessionCwd || shellFolder() || shellStartCwd() || null,
         session: sessionIndex, shell: shellFolder(), hue: lockedHue, usedAt: lastInputTime, replaces: placeAtStart.replaces,
+        inSight: !windowHidden, atPicker: pickerOpen,
+        place: mainWindow && !mainWindow.isDestroyed() ? mainWindow.getMediaSourceId() : null,
       }),
       onTake: (take) => { log('[panel] taken cols=' + take.cols); sendHint('panel-take', take); tellNewCode(); },
-      onUse: () => { noteUserInput(); notePresence(); },
+      onUse: ({ page }) => {
+        if (page) { restartWindowTimer(); return; }
+        noteUserInput();
+        notePresence();
+      },
       sessionId: () => sessionIndex,
       onFront: (name, args) => frontAct(name, args),
       onStart: startFromPage,
+      onReopen: (over) => { log('[panel] session ' + sessionIndex + ' is reopened from Chrome'); bringForward({ over }); },
       startsIn: pageStartFolder,
       onMissed: sendWindowFront, // told to a panel that was gone before it had the terminal
       onInput: (data) => sendHint('panel-input', data),
@@ -4280,15 +4323,6 @@ function leaveFor(pid) {
   closeOnceLeft = true;
   chromePanel.go(pid);
 }
-// The session picked here is in Chrome, which came to the front with it, and its
-// window may be hidden: this one stays, on its picker, if no other is in view to
-// start a session from.
-function leaveForChrome() {
-  if (sessionIndex !== null || iconLocked) return;
-  if (!noSessionVisible()) { app.quit(); return; }
-  sendFront('resume-up');
-  showSessionsPicker(pickerCwd);
-}
 // Its window answers by coming back to the front, or by having Chrome come there. If
 // it ends instead, the session resumes here.
 function bringForwardFromPicker(id) {
@@ -4310,7 +4344,7 @@ function bringForwardFromPicker(id) {
     } else if (rec.cameInChromeAt >= askedAt) {
       clearInterval(poll);
       log('[resume] session ' + id + ' is in Chrome, which came forward with it');
-      leaveForChrome();
+      if (sessionIndex === null && !iconLocked) app.quit();
     } else if (!rec.hiddenAt && !windowCap.controlPending(userDataDir, id)) {
       clearInterval(poll);
       log('[resume] session ' + id + ' is back; closing the picker window');
@@ -4592,14 +4626,12 @@ function pageStartFolder() {
   return last ? last.cwd : sessionCwd || shellStartCwd();
 }
 // A session on the web page beside the Chrome panel: in this window's shell if no CLI
-// runs in it, or else in a window of its own, which opens behind Chrome. With no CLI
-// asked for, that window has its picker, for another folder or a session without the
-// page.
+// runs in it, or else in a window of its own, which opens behind Chrome.
 function startFromPage(asked) {
   const page = pageToStart(asked);
   if (!page) return;
   const here = !!shellFolder();
-  log('[launch] ' + (page.cli || 'picker') + ' on a page' + (here ? '' : ', in a new window'));
+  log('[launch] ' + page.cli + ' on a page' + (here ? '' : ', in a new window'));
   if (here) startOnPage(page);
   else launchNewInstance({ page, cwd: pageStartFolder() });
 }
@@ -4613,10 +4645,6 @@ async function startOnPage(page) {
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   while (chromePanel && Date.now() < end && !(await chromePanel.open(page.url, { tab: page.tab }))) await sleep(200);
   while (chromePanel && Date.now() < end && !chromePanel.settled()) await sleep(50);
-  if (!page.cli) {
-    if (!pickerOpen) reopenSessionsPicker();
-    return;
-  }
   const { line, words, sent } = pageLaunch(page);
   startFromPicker(line);
   if (words) startWords = { words, sent };

@@ -64,7 +64,7 @@ test('output that stops inside an escape sequence is told', () => {
   for (const text of ['', 'x', '\x1b[31mred', '\x1b]0;t\x07', '\x1b]0;t\x1b\\', '\x1b(B', '\x1b7']) assert.equal(endsMidSequence(text), false, JSON.stringify(text));
 });
 
-const session = { title: 'one' };
+const session = { title: 'one', inSight: true };
 async function withServer(run) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atp-'));
   const events = [];
@@ -76,13 +76,14 @@ async function withServer(run) {
     onReturn: (reason, comments, front) => events.push(['return', reason, ...(comments && comments.length ? [comments] : []), ...(front ? [front] : [])]),
     onFront: (name, args) => events.push(['act', name, args]),
     onMissed: (name, payload) => events.push(['missed', name, payload]),
-    onUse: () => events.push(['used']),
+    onUse: ({ page }) => events.push(['used', ...(page ? ['page'] : [])]),
     onOver: (over) => events.push(['over', over]),
     onPress: (press) => events.push(['press', press]),
     onImage: (data) => { events.push(['image', data]); return data === 'good'; },
     onWaiting: (comments) => { session.waiting = comments; },
     onElsewhere: (act) => events.push(['elsewhere', act]),
     onStart: ({ cli, url }) => events.push(['start', cli, url]),
+    onReopen: (over) => events.push(['reopen', over]),
     startsIn: () => '/work/last',
     browser: () => session.browser || '',
   });
@@ -266,6 +267,52 @@ test('a start takes away what windows that crashed left, and nothing of those th
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a window that is hidden has its terminal, and none is taken from it', () => withServer(async ({ server, events, join, until }) => {
+  const [panel, other, plain] = [join(), join(), join()];
+  for (const one of [panel, other]) one.say({ type: 'near', at: 100 });
+  panel.say({ type: 'take', cols: 45 });
+  plain.say({ type: 'describe' });
+  await until(() => events.length === 1 && plain.heard.length === 1);
+  try {
+    session.inSight = false;
+    server.sightChanged();
+    await until(() => panel.heard.some(({ type }) => type === 'returned') && other.heard.length);
+    assert.deepEqual(panel.heard.slice(1), [{ type: 'sight', inSight: false }, { type: 'returned', reason: 'hidden' }]);
+    assert.deepEqual([other.heard, plain.heard.length], [[{ type: 'sight', inSight: false }], 1]);
+    panel.say({ type: 'take', cols: 45 }); // on its way as the window was hidden
+    await until(() => panel.heard.length === 4);
+    assert.deepEqual(events.slice(1), [['return', 'hidden']]);
+    panel.say({ type: 'reopen', over: 'window:12:0' });
+    panel.say({ type: 'reopen' });
+    await until(() => events.length === 4);
+    assert.deepEqual(events.slice(2), [['reopen', 'window:12:0'], ['reopen', 'none']]);
+  } finally { session.inSight = true; }
+  panel.say({ type: 'take', cols: 45 });
+  await until(() => events.length === 5);
+  panel.say({ type: 'let-go' }); // its last tab is closed
+  await until(() => events.length === 6);
+  assert.deepEqual(events.slice(4), [['take', 2, 45], ['return', 'closed']]);
+}));
+
+test('a window that closes asks the panel for its tabs, and has them close', () => withServer(async ({ server, join, until }) => {
+  assert.deepEqual(await server.tabsToClose(), [], 'no panel');
+  const panel = join();
+  panel.say({ type: 'near', at: 100 }); // the terminal is not there
+  panel.say({ type: 'describe' });
+  await until(() => panel.heard.length === 1);
+  const asks = () => panel.heard.filter(({ type }) => type === 'close-tabs').map(({ now }) => now);
+  const tabs = [{ id: 5, title: 'Review', unsent: true }];
+  const first = server.tabsToClose();
+  await until(() => asks().length === 1);
+  panel.say({ type: 'tabs-closing', tabs });
+  assert.deepEqual(await first, tabs);
+  const then = server.closeTabs();
+  await until(() => asks().length === 2);
+  assert.deepEqual(asks(), [false, true]);
+  panel.socket.destroy(); // Chrome quits meanwhile
+  assert.deepEqual(await then, []);
+}));
 
 test('a link goes to the panel that had the terminal, or else to the one used last', () => withServer(async ({ server, events, join, until }) => {
   assert.equal(await server.open('https://example.com/none'), false, 'no panel');
