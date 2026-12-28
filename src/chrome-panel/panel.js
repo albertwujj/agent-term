@@ -354,6 +354,7 @@ function noteWindows(windows) {
   if (changed) groups.soon();
 }
 const urlOf = (tab) => tab.pendingUrl || tab.url || '';
+const askForGroups = () => send({ type: 'list', why: 'groups', url: inFront.url });
 const groups = createTabGroups({
   windows: () => windowsNow,
   sessionOf(tab) {
@@ -379,7 +380,7 @@ const groups = createTabGroups({
     its = undefined;
     askWhose();
   },
-  ask: () => send({ type: 'list', why: 'groups', url: inFront.url }),
+  ask: askForGroups,
 });
 async function tabInFront() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -834,7 +835,8 @@ function described(id, { title, tile, hue, cli, cwd, session, shell, left }) {
   const now = { title, tile, hue, cli, cwd, session, shell, left };
   const was = known.get(id) || {};
   known.set(id, { ...was, ...now });
-  if (windowsNow) noteWindows(windowsNow.map((win) => (win.id === id ? { ...win, ...now } : win)));
+  if (windowsNow && !windowsNow.some((win) => win.id === id)) askForGroups(); // it opened since they were listed
+  else if (windowsNow) noteWindows(windowsNow.map((win) => (win.id === id ? { ...win, ...now } : win)));
   if (was.cli && !cli) hasEnded(id);
 }
 // The CLI was left, and the window has its terminal back soon. Its tabs are with none, and

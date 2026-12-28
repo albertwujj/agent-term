@@ -2313,6 +2313,7 @@ function setHidden(hidden, over = null) {
   hiddenClock = hidden ? getInputClock().read() : null;
   if (chromePanel) chromePanel.sightChanged();
   if (hidden) {
+    if (process.platform === 'win32') try { mainWindow.blur(); } catch {} // else Windows leaves the keyboard with it
     try { mainWindow.hide(); } catch {}
     if (process.platform === 'darwin' && app.dock) {
       try { app.dock.hide(); } catch {}

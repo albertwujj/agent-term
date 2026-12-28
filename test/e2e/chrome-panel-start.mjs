@@ -218,6 +218,7 @@ try {
   await type(' review this');
   await type('\r');
   await until('it is named by the page, and what the user asked', () => prompts().some((prompt) => prompt.replace(/ +/g, ' ') === `${clean} review this`));
+  await until('its tab is in its group, with no change of tab', () => inPanel(`chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => tab.groupId !== -1)`));
   console.log('PASS one press on a pull request starts Claude Code with the page in its prompt, unsent');
 
   // The page is that session's now, and the other session is still there.

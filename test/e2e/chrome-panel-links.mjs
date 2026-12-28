@@ -173,6 +173,8 @@ try {
     }
   };
 
+  await app.evaluate(({ app: electron }) => { electron.getApplicationNameForProtocol = () => 'Google Chrome'; }); // whichever this machine's is
+
   // No panel: the browser's, as without the feature.
   await pressToBrowser('CHANGE-ONE', 1);
   assert.deepEqual(await handed(), [change]);
