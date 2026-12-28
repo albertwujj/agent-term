@@ -78,11 +78,11 @@ function createPanelServer({
   // A session is picked, gets its first prompt or ends while a panel has it.
   function tellName() {
     if (!last) return;
-    const { title, cli, cwd, session, shell } = describe();
-    const name = JSON.stringify([title, cli, cwd, session, shell]);
+    const { title, tile, hue, cli, cwd, session, shell } = describe();
+    const name = JSON.stringify([title, tile, hue, cli, cwd, session, shell]);
     if (name === named) return;
     named = name;
-    send(last, { type: 'description', title, cli, cwd, session, shell });
+    send(last, { type: 'description', title, tile, hue, cli, cwd, session, shell });
   }
 
   function take(socket, { cols }) {
@@ -148,7 +148,9 @@ function createPanelServer({
       owner.held = null;
       if (!toFront) toFront = [];
     }
-    else if (message.type === 'beside') { if (mine && typeof message.url === 'string') pages.used(message.url, { chosen: message.chosen === true }); }
+    else if (message.type === 'beside') { // a choice can be for a session not shown: its tab was put in that one's group
+      if ((mine || message.chosen === true) && typeof message.url === 'string') pages.used(message.url, { chosen: message.chosen === true });
+    }
     else if (message.type === 'input') { if (mine && typeof message.data === 'string') onInput(message.data); }
     else if (message.type === 'over') { if (mine) onOver({ n: message.n, spot: message.spot, keys: keysOf(message) }); }
     else if (message.type === 'press') { if (mine) onPress({ spot: message.spot, ms: message.ms, keys: keysOf(message) }); }

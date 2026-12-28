@@ -17,6 +17,6 @@ function whosePage(windows, { current = null, away = new Set(), tab = null } = {
 }
 
 // The session, in whichever window it is now, or the window if it had none yet.
-const isWith = ({ id, session }, win) => (session ? win.session === session : win.id === id);
+const isWith = ({ id, session }, win) => (session === null ? win.id === id : win.session === session);
 
 module.exports = { whosePage, isWith };

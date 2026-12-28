@@ -30,6 +30,7 @@ import { createPageComments } from './page-comments';
 import { createRefresh } from './refresh';
 import { createRow } from './row';
 import { createSurface } from './surface';
+import { createTabGroups } from './tab-groups';
 import { createTheme } from './theme';
 
 const HOST = 'com.agentterm.panel';
@@ -234,13 +235,43 @@ function withTab(tab, win, key = keyOf(inFront.url)) {
   if (tab === null || !win) return;
   const pages = tabSessions.get(tab) || new Map();
   pages.delete(key);
-  tabSessions.set(tab, pages.set(key, { id: win.id, session: win.session || null }));
+  tabSessions.set(tab, pages.set(key, { id: win.id, session: win.session ?? null }));
+  groups.soon();
 }
 // On the way back to a page, the one it was with there.
 function sessionOf(tab, key) {
   const pages = tabSessions.get(tab);
-  return pages ? pages.get(key) || [...pages.values()].pop() : null;
+  return (pages && (pages.get(key) || [...pages.values()].pop())) || null;
 }
+
+// The tabs of a session are in a group of its own (tab-groups.js).
+let windowsNow = null; // what each AgentTerm window last said of itself
+function noteWindows(windows) {
+  const facts = (all) => JSON.stringify((all || []).map(({ id, session, title, tile }) => [id, session, title, tile]).sort());
+  const changed = !windowsNow || facts(windows) !== facts(windowsNow);
+  windowsNow = windows;
+  if (changed) groups.soon();
+}
+const urlOf = (tab) => tab.pendingUrl || tab.url || '';
+const groups = createTabGroups({
+  windows: () => windowsNow,
+  sessionOf(tab) {
+    const its = sessionOf(tab.id, keyOf(urlOf(tab)));
+    if (!its) return null;
+    const win = (windowsNow || []).find((one) => isWith(its, one)); // one that had no session then may have it now
+    return (win ? win.session : its.session) ?? null;
+  },
+  keep: (tab, session) => withTab(tab.id, { id: null, session }, keyOf(urlOf(tab))),
+  put(tab, session) {
+    const win = windowsNow.find((one) => one.session === session);
+    if (!win) return;
+    withTab(tab.id, win, keyOf(urlOf(tab)));
+    send({ type: 'connect', id: win.id });
+    send({ type: 'beside', url: urlOf(tab), chosen: true, to: win.id });
+    if (tab.id === inFront.tab) askWhose();
+  },
+  ask: () => send({ type: 'list', why: 'groups', url: inFront.url }),
+});
 async function tabInFront() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   return { tab: tab ? tab.id : null, url: (tab && (tab.pendingUrl || tab.url)) || '' };
@@ -377,12 +408,12 @@ chrome.tabs.onRemoved.addListener((id) => tabSessions.delete(id));
 // ---- links ----
 
 // The page beside the panel: the tab that has it, or a new one next to the one in
-// front. A tab of another Chrome window comes over as it is, with what was being
+// front, or to the session's own if that is another's. A tab of another Chrome window comes over as it is, with what was being
 // written in it. One that is pinned has its place there, and stays.
-async function openLink(url) {
+async function openLink(url, win) {
   const tabs = await chrome.tabs.query({ currentWindow: true });
   const front = tabs.find((one) => one.active);
-  const next = front ? front.index + 1 : -1;
+  const next = await groups.indexFor((windowsNow || []).find(({ id }) => id === win.id)?.session ?? win.session ?? null, tabs, front);
   const tab = tabFor(url, tabs) || await bringTab(url, front, next);
   if (tab) {
     await chrome.tabs.update(tab.id, { active: true, ...(tab.url ? { url: tab.url } : {}) });
@@ -396,13 +427,14 @@ async function bringTab(url, front, index) {
   if (!tab) return null;
   try {
     await chrome.tabs.move(tab.id, { windowId: (await chrome.windows.getCurrent()).id, index });
+    groups.moving(tab.id);
     return tab;
   } catch { return null; } // Chrome moves none while the user drags one
 }
 function pressLink(url) {
   const win = shown;
   beside(true, url);
-  openLink(url).then((tab) => withTab(tab, win, keyOf(url))).catch((error) => console.warn('[links]', url, error));
+  openLink(url, win).then((tab) => withTab(tab, win, keyOf(url))).catch((error) => console.warn('[links]', url, error));
 }
 // Asked for in AgentTerm: a page of the session, or the session itself. This
 // Chrome window comes to the front on its tab, with the terminal beside it.
@@ -420,7 +452,7 @@ async function comeForward(id, toTab) {
   answer(true);
   if (!live || shown.id !== id) take(win);
 }
-const openFor = (url, id) => comeForward(id, async (win) => withTab(await openLink(url), win, keyOf(url)));
+const openFor = (url, id) => comeForward(id, async (win) => withTab(await openLink(url, win), win, keyOf(url)));
 
 // Of the tabs the session was with, or that have a page of its own, the one last
 // in front. None: the tab in front stays.
@@ -651,9 +683,18 @@ function heardAside(message) {
   if (type === 'open') openFor(message.url, from);
   else if (type === 'come-forward') showSession(message.pages, from);
   else if (type === 'updated') refresh.updated(message.url);
-  else if (type === 'gone') known.delete(from);
+  else if (type === 'gone') windowGone(from);
   else if (type === 'returned') noteReturned(from, message.reason);
-  else if (type === 'description') known.set(from, { ...known.get(from), title: message.title, cli: message.cli, cwd: message.cwd, session: message.session, shell: message.shell });
+  else if (type === 'description') described(from, message);
+}
+function described(id, { title, tile, hue, cli, cwd, session, shell }) {
+  const now = { title, tile, hue, cli, cwd, session, shell };
+  known.set(id, { ...known.get(id), ...now });
+  if (windowsNow) noteWindows(windowsNow.map((win) => (win.id === id ? { ...win, ...now } : win)));
+}
+function windowGone(id) {
+  known.delete(id);
+  if (windowsNow) noteWindows(windowsNow.filter((win) => win.id !== id));
 }
 // Given back by the user, it is not taken again for a page: only for a press.
 function noteReturned(id, reason) {
@@ -680,14 +721,16 @@ function heard(message) {
   if (message.type === 'returned' || message.type === 'gone') taking = false;
   if (message.type === 'returned') noteReturned(shown.id, message.reason);
   if (message.type === 'windows') {
+    noteWindows(message.windows || []);
+    if (message.why === 'groups') return;
     if (message.why === 'follow') showWhose(message.windows, message.url);
     else if (message.why === 'choose') showSessions(message.windows);
     else showList(message.windows || []);
   }
   else if (message.type === 'description') {
-    const { title, cli, cwd, session, shell } = message;
-    shown = { ...shown, title, cli, cwd, session, shell };
-    known.set(shown.id, shown);
+    described(shown.id, message);
+    shown = known.get(shown.id);
+    const { cli } = shown;
     if (start && start.from.id === shown.id) showStart(shown);
     showName();
     if (cli) front.cliRuns();
@@ -738,6 +781,7 @@ function heard(message) {
       press(el, 'Another terminal', '', list);
     });
   } else if (message.type === 'gone') {
+    windowGone(shown.id);
     shown = null; // one that crashed is said to be gone at each list, which must not ask for the next
     list();
   }
@@ -903,13 +947,16 @@ const pageComments = createPageComments({
 
 let before = null; // the window whose terminal the panel of another Chrome window had
 const onePanel = createOnePanel({
-  state: () => ({ shown: live || taking ? shown.id : null, tabs: [...tabSessions].map(([tab, pages]) => [tab, [...pages]]) }),
+  state: () => {
+    groups.stop(); // the panel that asks goes on with them
+    return { shown: live || taking ? shown.id : null, tabs: [...tabSessions].map(([tab, pages]) => [tab, [...pages]]) };
+  },
 });
 Promise.all([
   onePanel.take().then((had) => {
     if (!had) return;
     before = had.shown;
     for (const [tab, pages] of had.tabs) tabSessions.set(tab, new Map(pages));
-  }),
+  }).then(() => groups.start()),
   tabInFront().then((now) => { inFront = now; theme.look(now.tab); }),
 ]).catch((error) => console.warn('[panel]', error)).then(list);

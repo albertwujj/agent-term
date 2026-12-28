@@ -8,7 +8,7 @@ Chrome’s **side panel** is a column next to the web page. After you [add the A
 
 **Start in Chrome.** Use an existing session or start Claude Code or Codex with the page link already in the first prompt.
 
-**Switch between tabs** to return to the session you used with each page. To review a pull request and a related issue together, click both links in the same terminal. They open in **separate** tabs with the same session.
+**Switch between tabs** to return to the session you used with each page. To review a pull request and a related issue together, click both links in the same terminal. They open in **separate** tabs with the same session. Chrome groups each session’s tabs under its first prompt.
 
 ## Comment on the page
 
@@ -28,7 +28,7 @@ If you’ve started a reply on the page, AgentTerm skips the refresh.
 
 AgentTerm comes with an optional extension for Google Chrome. You can keep another browser as your default.
 
-**Site access.** When you add the extension, Chrome gives it [permission to read and change every site you visit](../SECURITY.md#what-agentterm-touches) without asking. The extension can also see the addresses of your open tabs.
+**Site access.** When you add the extension, Chrome gives it [permission to read and change every site you visit](../SECURITY.md#what-agentterm-touches) without asking. The extension can also see the addresses of your open tabs and group them. If Chrome syncs your tabs to other devices, the groups and their names go along.
 
 Page comments and automatic refresh need site access. You can turn it off in Chrome’s extension settings and still use the terminal.
 

@@ -3561,7 +3561,7 @@ function startChromePanel() {
       log,
       browser: () => app.getApplicationNameForProtocol('https://'),
       describe: () => ({
-        title: firstPrompt || null, cli: detectedCli || null, cwd: sessionCwd || shellFolder() || shellStartCwd() || null,
+        title: firstPrompt || null, tile: truncatePathsForTaskbar(identityString()) || null, cli: detectedCli || null, cwd: sessionCwd || shellFolder() || shellStartCwd() || null,
         session: sessionIndex, shell: shellFolder(), hue: lockedHue, usedAt: lastInputTime, replaces: placeAtStart.replaces,
       }),
       onTake: (take) => { log('[panel] taken cols=' + take.cols); sendHint('panel-take', take); tellNewCode(); },

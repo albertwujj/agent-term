@@ -42,6 +42,20 @@ The pages are kept by the session's id, in `chrome-panel/pages/` in AgentTerm's 
 
 The session that was shown stays in Chrome when the panel goes to another (`parked` in `server.js`). Its window keeps the panel's grid and goes on reading the output, and has the comments and the picker it had. So the way back is a new copy, with no change of width for the CLI to answer: some 30 ms after the wait, measured on 2026-12-23 with two Claude Code sessions. The helper holds a connection to each of these windows, which is also how a session that is not shown can open a link or have a page refreshed. For hiding idle windows it counts as any window that is not in use ([auto-hide.md](auto-hide.md)).
 
+## A session's tabs in a group
+
+The tabs of a session in the panel's Chrome window are in a Chrome tab group, named as the session's taskbar button is, by its first prompt with paths and addresses cut short, in the one of Chrome's eight colors nearest to the session's own. One tab alone is in one too: the name tells whose it is before it is gone to, and does not come and go with a second tab. A link opens next to the tabs of its session, so its tab need not move into the group.
+
+The groups follow from which session each tab is with (above), and are looked at again after each change (`src/chrome-panel/tab-groups.js`; what goes where is in `src/panel/group-plan.js`). What differs from how they were left, the user did:
+
+- **A tab put in a group** goes with that session from then on, and its page is the session's own. **One taken out** stays out. The tabs are only read as put there once Chrome lets them be moved again, since a tab on its way passes over groups.
+- **A group given another name** is the user's: the session's tabs go on joining it, and it is never renamed or taken apart.
+- **Groups the user made**, and pinned tabs, are left alone, and no group is ever folded.
+
+Chrome saves every group as soon as it is made, shows it in the bookmarks bar, and syncs it if it syncs tabs. Taking a group apart deletes that copy. A group whose window closes, or that is open when Chrome quits, stays saved, and no extension can see it there. So a group is taken apart when its session has been in no window for a minute, which a session that goes on in a new window is not. The tabs stay. Those that Chrome opens again at its start are known by their names, as their numbers change (`chrome.storage.local`). Measured with Chrome 159 on 2026-12-27.
+
+A panel that opens knows by the groups which session each tab in them is with. It keeps no other record of that.
+
 ## A session started on the page
 
 A web page that no session has, such as a pull request opened from a chat, has a row over the terminal that names a folder and has a button for each of Claude Code and Codex. One press starts a session there, with the page's address and title in its first prompt (`src/page-launch.js`).
@@ -110,4 +124,4 @@ What stands in front of the terminal between sessions is the window's own code t
 
 A serialized terminal has no link addresses, so they go with the copy (`links.js`). Neither system lets an app put itself in front of the one in use. On macOS the helper brings Chrome forward; on Windows AgentTerm, in front at the click, lets Chrome come forward, and takes the front back at **Give back** (`win-foreground.js`).
 
-`test/e2e/chrome-panel.mjs`, `chrome-panel-links.mjs`, `chrome-panel-refresh.mjs`, `chrome-panel-text.mjs`, `chrome-panel-comments.mjs`, `chrome-panel-page-comments.mjs`, `chrome-panel-picker.mjs` and `send-all.mjs` run the app, the helper and the extension with the installed Chrome, on a profile of its own. They run without windows, so Chrome coming to the front is not covered, and they open the panel's page as a tab, but for six that use Chrome's real side panel: `chrome-panel-surface.mjs`, taller than the terminal, `chrome-panel-follow.mjs` and `chrome-panel-start.mjs`, over several tabs and with two sessions, `chrome-panel-one.mjs`, in two Chrome windows, `chrome-panel-page-comments.mjs`, and `chrome-panel-theme.mjs`. None of them covers Windows; what it still has to show is in [stable-pending.md](stable-pending.md).
+`test/e2e/chrome-panel.mjs`, `chrome-panel-links.mjs`, `chrome-panel-refresh.mjs`, `chrome-panel-text.mjs`, `chrome-panel-comments.mjs`, `chrome-panel-page-comments.mjs`, `chrome-panel-picker.mjs` and `send-all.mjs` run the app, the helper and the extension with the installed Chrome, on a profile of its own. They run without windows, so Chrome coming to the front is not covered, and they open the panel's page as a tab, but for seven that use Chrome's real side panel: `chrome-panel-surface.mjs`, taller than the terminal, `chrome-panel-follow.mjs`, `chrome-panel-start.mjs` and `chrome-panel-groups.mjs`, over several tabs and with two sessions, `chrome-panel-one.mjs`, in two Chrome windows, `chrome-panel-page-comments.mjs`, and `chrome-panel-theme.mjs`. None of them covers Windows; what it still has to show is in [stable-pending.md](stable-pending.md).
