@@ -41,6 +41,6 @@ Start AgentTerm to create the extension folder. Then load the extension once per
    - **macOS** — Press `Cmd+Shift+G` and paste `~/Library/Application Support/agent-term/chrome-panel/extension`.
    - **Windows** — Paste `%APPDATA%\agent-term\chrome-panel\extension` in the folder name field.
 
-Press `Cmd+Shift+Y` on macOS or `Ctrl+Shift+Y` on Windows to open the panel. To move it to another Chrome window, use the same shortcut there.
+To open the panel, click AgentTerm in Chrome’s Extensions menu. The default shortcut is `Cmd+Shift+Y` on macOS or `Ctrl+Shift+Y` on Windows.
 
 To disable Chrome integration, add `"chromePanel": false` to `~/.agent-term/config.json`. On Windows, this file is in your WSL home folder.
