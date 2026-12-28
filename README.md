@@ -114,8 +114,9 @@ Select a reviewer’s question and ask your agent, “Do we have a test for this
 
 <a name="make-it-fit"></a>
 <a name="extend-it-further"></a>
+<a name="improve-agentterm-as-you-use-it"></a>
 
-### Improve AgentTerm as you use it
+### Improve AgentTerm while using it
 
 You can keep working in AgentTerm while your agent adds a feature you need. The next window you open picks up the change automatically. Once the change is committed, a banner lets you restart your current session with the new feature in one click.
 

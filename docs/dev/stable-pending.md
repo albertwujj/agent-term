@@ -6,8 +6,8 @@ What each `stable/` pointer's next moves wait for, under the rules in [developme
 
 How the agents there work through this list and report is in [mac-windows-collab.md](mac-windows-collab.md).
 
-- All five README images loaded on the user's phone. Check whether tapping a README or guide image on that phone now opens it without a broken image icon.
+- Check whether tapping a README or guide image on the user's phone reliably opens it. The README heading change can go with the image links.
 
 ## stable/mac
 
-- The same check for opening an image on the phone as on Windows.
+- The image links and README heading await the same phone check as on Windows.
