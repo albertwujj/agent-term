@@ -102,7 +102,7 @@ let context;
 try {
   app = await launchElectron({
     executablePath: require('electron'),
-    args: ['--no-sandbox', `--user-data-dir=${userData}`, CHECKOUT_DIR],
+    args: ['--no-sandbox', '--disable-gpu', `--user-data-dir=${userData}`, CHECKOUT_DIR],
     env: {
       ...process.env, AGENT_TERM_CHROME_PANEL: '1',
       AGENT_TERM_CHROME_HOSTS_DIR: path.join(profile, 'NativeMessagingHosts'), AGENT_TERM_START_CWD: project,
@@ -190,8 +190,14 @@ try {
   const inDocument = async (words) => {
     const at = await until('the paragraph', () => page.evaluate(() => {
       const el = [...document.querySelectorAll('.primary .md-viewer-body p')].find((one) => one.textContent.trim().startsWith('The first') && one.getClientRects().length);
-      const box = el && el.getBoundingClientRect();
-      return box && box.top > 0 && { x: box.left + 40, y: box.top + 12 };
+      if (!el) return null;
+      // Inside a word, whatever the font: between two, typing edits the text.
+      const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
+      const range = document.createRange();
+      const at = text.data.indexOf('paragraph');
+      range.setStart(text, at); range.setEnd(text, at + 'paragraph'.length);
+      const box = range.getBoundingClientRect();
+      return box.top > 0 && { x: box.left + box.width / 2, y: box.top + box.height / 2 };
     }));
     await page.mouse.click(at.x, at.y);
     await sleep(300);

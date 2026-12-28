@@ -199,8 +199,8 @@ try {
     const row = await leftRow(OUTPUT, 5);
     // "line 66 of the output says word66 here": from inside "output" to inside "says".
     await drag(cell(row, 17), cell(row, 23));
-    let s = await until((s) => !!s.hint, 'a pill by the passage says a key comments on it');
-    assert.deepEqual(s.marks, ['output says'], 'the drag picks out whole words, marked in the drawn row');
+    // The rows are drawn with the whole words a moment after the pill.
+    let s = await until((s) => !!s.hint && s.marks.join() === 'output says', 'a pill by the passage says a key comments on it, and the drag picks out whole words');
     assert.ok(s.hint.onTop && /Type to comment/.test(s.hint.text), `the pill is drawn over the view: ${JSON.stringify(s.hint)}`);
     assert.ok(s.hint.box.top >= row.top + row.height - 1 && s.hint.box.top <= row.top + row.height + 12
       && s.hint.box.right <= s.leftBox.right + 20, `under its passage, on its side: ${JSON.stringify([s.hint.box, row])}`);

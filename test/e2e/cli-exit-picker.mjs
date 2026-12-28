@@ -4,6 +4,7 @@
 // see it take the terminal and give it back. It shows a title, then reads
 // lines until `/exit`, or until Ctrl+C or Ctrl+D ends it.
 //
+//   0. a CLI left at its first question, before it is a session, leaves the shell
 //   1. a session whose CLI is running keeps its window through prompts
 //   2. Ctrl+C: the session is recorded as closed, its record is released, the
 //      window reads as a new one, and the picker opens with that session in it,
@@ -74,6 +75,7 @@ fs.writeFileSync(BOOTSTRAP, `
   require(${JSON.stringify(path.join(APP_DIR, 'src/main.js'))});
 `);
 fs.writeFileSync(path.join(BIN, 'claude'), `#!/bin/sh
+[ "$1" = --asks ] && { echo 'Do you trust this folder?'; read -r answer; exit 0; }
 printf '%s\\n' "$AGENT_SESSION_ID" >> '${TOKENS}'
 printf '\\033]0;Claude Code\\007'
 while IFS= read -r line; do
@@ -136,6 +138,17 @@ try {
   await typeLine(page, `cd '${WORK}' && export AT_E2E_MARK=old-shell && command -v claude > '${WHICH}'`);
   const found = await waitFor(() => { try { return fs.readFileSync(WHICH, 'utf8').trim(); } catch { return null; } }, 5000);
   if (found !== path.join(BIN, 'claude')) throw new Error(`the shell finds ${JSON.stringify(found)}, not the fake; stopping before anything runs it`);
+
+  console.log('0 — a CLI left at its first question leaves the shell');
+  await typeLine(page, 'claude --asks');
+  check('it is shown as starting', !!(await waitFor(async () => (await chromeText(page) || '').includes('waiting for prompt'), 5000)), JSON.stringify(await chromeText(page)));
+  await sleep(1200);
+  await focusTerminal(page);
+  await page.keyboard.press('Control+C');
+  check('main says so', !!(await waitFor(() => /claude is gone before it was a session/.test(log()), 5000)), log().split('\n').filter(l => /\[cli\]/.test(l)).join(' | '));
+  await sleep(500);
+  check('the window is a shell\'s again', !(await chromeText(page) || '').includes('waiting for prompt') && !(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle())).includes('claude'));
+  check('with no picker, and nothing on record', !(await pickerOpen(page)) && events('started').length === 0 && events('closed').length === 0);
 
   console.log('1 — a running CLI keeps its window');
   await typeLine(page, 'claude --permission-mode default');

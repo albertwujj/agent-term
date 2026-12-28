@@ -301,6 +301,11 @@ try {
   await inPanel(`document.querySelector('.at-launcher-chip[data-cli="claude"]').click()`);
   assert.deepEqual(await until('Claude Code starts', () => argsOf('claude')), []);
 
+  // Beside a CLI, the folder is the one a session was used in last: Codex's, not the
+  // first task's.
+  await opened(`${origin}/later`);
+  assert.equal(await until('it is offered', row), OFFER.replace('parser', "the reader's"));
+
   assert.deepEqual(await inPanel('wrong'), []);
   assert.deepEqual(errors, []);
   console.log('PASS a session started on the page in front');

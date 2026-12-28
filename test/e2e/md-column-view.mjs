@@ -433,7 +433,7 @@ try {
     const band = document.querySelector('.vb-shell.vb-md').getBoundingClientRect();
     const on = (x, y) => { const el = document.elementFromPoint(x, y); return !!el && !!el.closest('.at-chrome'); };
     return {
-      barSeen: on(chrome.left + 40, chrome.top + chrome.height / 2) && on(chrome.right - 4, chrome.bottom - 2),
+      barSeen: on(chrome.left + 40, chrome.top + chrome.height / 2) && on(Math.min(chrome.right, innerWidth) - 4, chrome.bottom - 2),
       top: view.top, bandTop: band.top, barBottom: chrome.bottom, lineBottom: line.bottom,
       toTheBottom: Math.abs(view.bottom - innerHeight) <= 1, across: Math.abs(view.width - innerWidth) <= 1,
       // What the bar is drawn in: its ground and its words.

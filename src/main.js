@@ -4005,8 +4005,10 @@ ipcMain.on('pty-start', (event, { cols, rows }) => {
   if (!quitting) createPty(cols, rows);
 });
 
+let terminalTitle = null; // the last one set in the terminal, shown while no CLI runs
 ipcMain.on('set-title', (event, title) => {
   if (!mainWindow) return;
+  terminalTitle = title;
   // Title bar rule (in priority order):
   //   1) firstPrompt set: identity drives the visible title (icon + rest),
   //      not the live OSC title — but we still record it
@@ -4581,11 +4583,11 @@ function noteShellFolder() {
   }
 }
 // Where a session on a page starts: here if no CLI runs here, or else the folder a
-// session was used in last.
+// session was used in last, which is the first the picker lists.
 function pageStartFolder() {
   if (shellFolder()) return shellFolder();
   const there = (cwd) => cwd && (process.platform === 'win32' || fs.existsSync(cwd));
-  const last = sessionsLog.listSessions(app.getPath('userData')).find(({ cwd }) => there(cwd));
+  const last = sessionsLog.menuList(app.getPath('userData')).find(({ cwd }) => there(cwd));
   return last ? last.cwd : sessionCwd || shellStartCwd();
 }
 // A session on the web page beside the Chrome panel: in this window's shell if no CLI
@@ -6006,6 +6008,7 @@ function watchCliStart() {
     }
     clearInterval(cliStartPoll);
     cliStartPoll = null;
+    noteFailedLaunch();
   }, CLI_START_POLL_MS);
   if (typeof cliStartPoll.unref === 'function') cliStartPoll.unref();
 }
@@ -6057,14 +6060,31 @@ async function probeCli() {
 // it does when such a window is closed, and the window starts over on the
 // picker, where the next session begins or this one resumes. A hidden window
 // has no one to pick, and keeps its session until it is brought back and
-// closed. A launch that never became a session (`claude --version`) changes
-// nothing.
+// closed. A launch that never became a session (`claude --version`, or one left
+// at its first question) leaves the shell it was typed in.
 function onCliExited() {
-  if (!iconLocked || windowHidden || headlessExitStarted || !mainWindow || mainWindow.isDestroyed()) {
+  if (windowHidden || headlessExitStarted || !mainWindow || mainWindow.isDestroyed()) {
     log('[cli] ' + detectedCli + ' exited; session ' + sessionIndex + ' stays as it is');
     return;
   }
+  if (!iconLocked) { backToShell(); return; }
   endSessionInPlace().catch((err) => log('[cli] ending the session failed: ' + (err && err.message)));
+}
+
+function backToShell() {
+  log('[cli] ' + detectedCli + ' is gone before it was a session; the window is a shell again');
+  detectedCli = null;
+  startOptions = [];
+  startWords = null;
+  try { mainWindow.setTitle(terminalTitle || mainWindow.webContents.getTitle()); } catch {}
+  syncChromeState();
+  noteShellFolder();
+}
+
+// A CLI that is not installed, or was done before a reading saw it.
+async function noteFailedLaunch() {
+  const over = () => detectedCli && !cliSeenRunning && !iconLocked && !windowHidden && !quitting && mainWindow && !mainWindow.isDestroyed();
+  if (over() && (await shellAtPrompt()) === true && over() && !cliStartPoll) backToShell();
 }
 
 // Everything a session put on this window goes back to what a new window has,
