@@ -15,6 +15,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { chromium } from 'playwright-core';
 import { launchElectron, followMainLog, CHECKOUT_DIR } from './electron.mjs';
+import { asClaude } from './fake-cli.mjs';
 
 const require = createRequire(import.meta.url);
 const { createPanelServer } = require('../../src/panel/server.js');
@@ -110,12 +111,12 @@ try {
   const handed = () => app.evaluate(() => globalThis.handed);
   await sleep(1200);
   await page.keyboard.press('Escape');
-  await page.keyboard.type(`node ${cli}\n`);
+  await page.keyboard.type(asClaude(tmp, cli));
 
   // Another window, used more recently: the one a panel would list first.
   decoy = createPanelServer({
     dir: path.join(userData, 'chrome-panel'), pid: 1, onTake() {}, onInput() {}, onReturn() {},
-    describe: () => ({ title: 'another window', inSight: true, usedAt: Date.now() + 60_000 }),
+    describe: () => ({ title: 'another window', cli: 'claude', inSight: true, usedAt: Date.now() + 60_000 }),
   });
   await decoy.listen();
 

@@ -5,9 +5,10 @@ const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
 const { createPages } = require('../src/panel/pages');
-const { toHave, whoseHidden, whosePage } = require('../src/panel/whose-page');
+const { byUse, toHave, whoseHidden, whoseLeft, whosePage } = require('../src/panel/whose-page');
 
 const inSight = true;
+const cli = 'claude';
 
 const change = 'https://gerrit.example.com/c/platform/build/+/12345';
 const mail = 'https://mail.example.com/inbox';
@@ -51,8 +52,23 @@ test('pages go with the session into another window, and not to the next session
   assert.equal(first.of(change), null);
 });
 
+test('a page from before a session had an id is not the next one\'s, whether it got one or not', (t) => {
+  const dir = folder(t);
+  let id = null;
+  const pages = createPages({ dir, sessionId: () => id });
+  pages.used(change, { chosen: true });
+  id = 7;
+  pages.sync(); // as at every change of the window's session
+  id = null;
+  assert.equal(pages.of(change), null);
+  assert.deepEqual(createPages({ dir, sessionId: () => 7 }).recent(), [change], 'kept with its own');
+  pages.used(change, { chosen: true });
+  pages.clear(); // its CLI was left before it was asked anything
+  assert.equal(pages.of(change), null);
+});
+
 test('a page is with the session it was made the own of last', () => {
-  const win = (id, at) => ({ id, inSight, page: at === null ? null : { at } });
+  const win = (id, at) => ({ id, inSight, cli, page: at === null ? null : { at } });
   const all = [win('1', 100), win('2', 200), win('3', null)];
   assert.equal(whosePage(all), all[1]);
   assert.equal(whosePage([win('3', null)]), null, 'nobody\'s');
@@ -60,7 +76,7 @@ test('a page is with the session it was made the own of last', () => {
 });
 
 test('a page that is nobody\'s goes with the tab a link led on in', () => {
-  const [a, b] = [{ id: '1', inSight, session: 7, page: null }, { id: '2', inSight, session: 8, page: null }];
+  const [a, b] = [{ id: '1', inSight, cli, session: 7, page: null }, { id: '2', inSight, cli, session: 8, page: null }];
   const tab = { id: '1', session: 7 };
   assert.equal(whosePage([b, a], { tab }), a);
   const own = { ...b, page: { at: 5 } };
@@ -73,14 +89,14 @@ test('a page that is nobody\'s goes with the tab a link led on in', () => {
 });
 
 test('a tab taken from a session is not with it for a page of its own, and may be with another', () => {
-  const [a, b] = [{ id: '1', inSight, session: 7, page: { at: 9 } }, { id: '2', inSight, session: 8, page: { at: 5 } }];
+  const [a, b] = [{ id: '1', inSight, cli, session: 7, page: { at: 9 } }, { id: '2', inSight, cli, session: 8, page: { at: 5 } }];
   assert.equal(whosePage([a, { ...b, page: null }], { out: 7 }), null);
   assert.equal(whosePage([a, b], { out: 7 }), b);
   assert.equal(whosePage([{ ...a, session: null }], { out: null }).id, '1', 'one with no prompt yet is not taken for it');
 });
 
 test('a hidden window has no tabs, and is the one to open again where it would', () => {
-  const [a, b] = [{ id: '1', inSight: false, session: 7, page: { at: 9 } }, { id: '2', inSight, session: 8, page: null }];
+  const [a, b] = [{ id: '1', inSight: false, cli, session: 7, page: { at: 9 } }, { id: '2', inSight, cli, session: 8, page: null }];
   assert.equal(whosePage([a, b]), null);
   assert.equal(whoseHidden([a, b]), a);
   const at = { tab: { id: '1', session: 7 } };
@@ -90,13 +106,31 @@ test('a hidden window has no tabs, and is the one to open again where it would',
   assert.equal(whosePage([a, { ...b, page: { at: 5 } }]).id, '2', 'one in sight has the page meanwhile');
 });
 
-test('to have for a tab: one that names the page, the one shown last, those used last, then the shells', () => {
-  const [a, b, c, shell] = [{ id: '1', inSight }, { id: '2', inSight }, { id: '3', inSight, page: { at: 0 } }, { id: '4', inSight, shell: '/work', usedAt: 9 }];
+test('a window with no CLI running has no tabs, but for one that waits for it to start', () => {
+  const [a, b] = [{ id: '1', inSight, cli: null, session: null, page: { at: 9 } }, { id: '2', inSight, cli, session: 8, page: null }];
+  assert.equal(whosePage([a, b]), null);
+  assert.equal(whosePage([a, b], { tab: { id: '1', session: null }, starting: true }), a);
+});
+
+test('a session whose CLI was left is resumed where the picker has it first', () => {
+  const left = { id: 7, prompt: 'the task', cli };
+  const [a, b, c] = [{ id: '1', inSight, session: null, left }, { id: '2', inSight, session: null, left }, { id: '3', inSight, session: 8, left: null }];
+  const tab = { id: '2', session: 7 };
+  assert.equal(whoseLeft([a, b, c], tab), b, 'its own window first');
+  assert.equal(whoseLeft([a, c], tab), a, 'or one that opened in its place');
+  assert.equal(whoseLeft([{ ...a, inSight: false }, c], tab), null);
+  assert.equal(whoseLeft([a, b, { ...c, session: 7 }], tab), null, 'it goes on in another already');
+  assert.equal(whoseLeft([a, b, c], { id: '2', session: null }), null, 'one that was asked nothing');
+  assert.equal(whoseLeft([a, b, c], null), null);
+});
+
+test('to have for a tab: those with a CLI, one that names the page, the one shown last, then those used last', () => {
+  const [a, b, c, shell] = [{ id: '1', inSight, cli }, { id: '2', inSight, cli }, { id: '3', inSight, cli, page: { at: 0 } }, { id: '4', inSight, shell: '/work', usedAt: 9 }];
   const ids = (windows, shown) => toHave(windows, shown).map(({ id }) => id).join('');
-  assert.equal(ids([shell, a, b, c], '2'), '3214');
-  assert.equal(ids([a, shell, b], '4'), '124');
+  assert.equal(ids([shell, a, b, c], '2'), '321');
   assert.equal(ids([{ ...a, usedAt: 5 }, { ...b, usedAt: 3, linkAt: 9 }]), '21', 'a link was clicked in it since');
   assert.equal(ids([{ ...a, inSight: false }, { ...c, inSight: false }, b]), '2', 'a hidden one is not in sight');
+  assert.equal(byUse([a, { ...c, usedAt: 5 }, { ...b, inSight: false }, shell]).map(({ id }) => id).join(''), '431', 'and all in sight, by use');
 });
 
 test('a tab is from the page in front, unless Chrome came to the front with it', () => {

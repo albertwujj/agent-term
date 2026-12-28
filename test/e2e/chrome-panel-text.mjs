@@ -17,6 +17,7 @@ import { createRequire } from 'node:module';
 import { chromium } from 'playwright-core';
 import { launchElectron, followMainLog, CHECKOUT_DIR } from './electron.mjs';
 import { helpPageShown } from './help-page.mjs';
+import { asClaude } from './fake-cli.mjs';
 import { haveSession } from './panel-session.mjs';
 
 const require = createRequire(import.meta.url);
@@ -119,7 +120,7 @@ try {
   const went = () => app.evaluate(() => globalThis.went);
   await sleep(1200);
   await page.keyboard.press('Escape');
-  await page.keyboard.type(`node ${cli}\n`);
+  await page.keyboard.type(asClaude(tmp, cli));
 
   context = await chromium.launchPersistentContext(profile, {
     executablePath: CHROME, headless: !process.env.AGENT_TERM_E2E_WINDOW, viewport: { width: 380, height: 700 },

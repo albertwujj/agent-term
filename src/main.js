@@ -2079,6 +2079,10 @@ function pickerSessionPayload(userDataDir, s) {
 }
 
 let pickerCwd = null; // where a new session starts, when it is not where the shell did
+let pickerFirst = null; // the session the picker has first of those that no window has
+// No CLI runs in the shell and it is not free either: a session is on its way to it, or the
+// last one is not done leaving.
+let shellReserved = resumeSessionAtStart !== null;
 function pickerPayload() {
   const userDataDir = app.getPath('userData');
   const sessions = sessionsLog.menuList(userDataDir).map(s => pickerSessionPayload(userDataDir, s));
@@ -2096,8 +2100,13 @@ function showSessionsPicker(cwd = null) {
   }
   try {
     pickerCwd = cwd;
-    sendFront('show-picker', pickerPayload());
+    const payload = pickerPayload();
+    const first = payload.sessions.find(({ isActive }) => !isActive);
+    pickerFirst = first ? { id: first.id, prompt: first.prompt, cli: first.cli } : null;
+    sendFront('show-picker', payload);
     pickerOpen = true;
+    shellReserved = false;
+    if (chromePanel) chromePanel.tellName();
   } catch (err) {
     console.warn('[main] showSessionsPicker failed:', err && err.message);
   }
@@ -3609,7 +3618,7 @@ function startChromePanel() {
       describe: () => ({
         title: firstPrompt || null, tile: truncatePathsForTaskbar(identityString()) || null, cli: detectedCli || null, cwd: sessionCwd || shellFolder() || shellStartCwd() || null,
         session: sessionIndex, shell: shellFolder(), home: homeFolder, hue: lockedHue, usedAt: lastInputTime, replaces: placeAtStart.replaces,
-        inSight: !windowHidden, atPicker: pickerOpen,
+        inSight: !windowHidden, left: pickerOpen ? pickerFirst : null,
         place: mainWindow && !mainWindow.isDestroyed() ? mainWindow.getMediaSourceId() : null,
       }),
       onTake: (take) => { log('[panel] taken cols=' + take.cols); sendHint('panel-take', take); tellNewCode(); },
@@ -3621,6 +3630,7 @@ function startChromePanel() {
       sessionId: () => sessionIndex,
       onFront: (name, args) => frontAct(name, args),
       onStart: startFromPage,
+      onResume: resumeFromPage,
       onReopen: (over) => { log('[panel] session ' + sessionIndex + ' is reopened from Chrome'); bringForward({ over }); },
       startsIn: pageStartFolder,
       onMissed: sendWindowFront, // told to a panel that was gone before it had the terminal
@@ -4457,7 +4467,7 @@ async function resumeHere(id, { restarted = false } = {}) {
   const userDataDir = app.getPath('userData');
   const sessions = sessionsLog.listSessions(userDataDir);
   const picked = sessions.find(s => s.id === id);
-  if (!picked || !picked.cli) return;
+  if (!picked || !picked.cli) { shellReserved = false; return; }
   pickerOpen = false;
   if (picked.cli === 'codex' && !picked.conversation) {
     const name = codexThreadName(picked.lastTitle || '') || codexThreadName(picked.title || '');
@@ -4614,7 +4624,13 @@ function startFromPicker(command, { typeOnly = false } = {}) {
 
 // The folder of the shell, while no CLI runs in it: at the picker, or in the shell
 // itself, where the user may go to another.
-const shellFolder = () => (detectedCli || iconLocked ? null : pickerCwd || shellStartCwd());
+const shellFolder = () => (detectedCli || iconLocked || shellReserved ? null : pickerCwd || shellStartCwd());
+// And whether a line can be typed there: something may run in it that is no CLI we know,
+// or stand at its prompt.
+async function shellIsFree() {
+  if (pendingLaunch || !/^[\r\n\x03\x04\x15]?$/.test(lastInputByte)) return false;
+  return (await shellAtPrompt()) !== false && !!shellFolder();
+}
 const CD_TAKES_MS = [300, 1500];
 function noteShellFolder() {
   for (const ms of CD_TAKES_MS) {
@@ -4634,15 +4650,14 @@ function pageStartFolder() {
   const last = sessionsLog.menuList(app.getPath('userData')).find(({ cwd }) => folderIsThere(cwd));
   return last ? last.cwd : sessionCwd || shellStartCwd();
 }
-// A session on the web page beside the Chrome panel: in this window's shell if no CLI
-// runs in it and it is in the folder asked for, or else in a window of its own, which
-// opens behind Chrome.
-function startFromPage(asked) {
+// A session on the web page beside the Chrome panel: in this window's shell if that is
+// free and in the folder asked for, or else in a window of its own, which opens behind
+// Chrome.
+async function startFromPage(asked) {
   const page = pageToStart(asked);
   if (!page) return;
   const cwd = folderIsThere(page.folder) ? page.folder : pageStartFolder();
-  const shell = shellFolder();
-  const here = !!shell && cwd === shell;
+  const here = !!cwd && cwd === shellFolder() && await shellIsFree();
   log('[launch] ' + page.cli + ' on a page' + (here ? '' : ', in a new window'));
   if (here) startOnPage(page);
   else launchNewInstance({ page, cwd });
@@ -4652,14 +4667,24 @@ function startFromPage(asked) {
 // in the window.
 const PAGE_PANEL_MS = 8000;
 let startWords = null; // what the page puts in the CLI's prompt, for the capture once it runs
-async function startOnPage(page) {
+async function goToPage({ url = null, tab }) {
   const end = Date.now() + PAGE_PANEL_MS;
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  while (chromePanel && Date.now() < end && !(await chromePanel.open(page.url, { tab: page.tab }))) await sleep(200);
+  while (chromePanel && Date.now() < end && !(await chromePanel.open(url, { tab }))) await sleep(200);
   while (chromePanel && Date.now() < end && !chromePanel.settled()) await sleep(50);
+}
+async function startOnPage(page) {
+  await goToPage(page);
   const { line, words, sent } = pageLaunch(page);
   startFromPicker(line);
   if (words) startWords = { words, sent };
+}
+// The first session of the picker here, from its tab in Chrome.
+async function resumeFromPage({ id, tab }) {
+  const isFirst = () => pickerOpen && !!pickerFirst && pickerFirst.id === id;
+  if (!isFirst() || !Number.isInteger(tab)) return;
+  await goToPage({ tab });
+  if (isFirst()) sendFront('pick', id);
 }
 function noteStartWords() {
   if (!startWords) return;
@@ -4820,13 +4845,13 @@ function announceHandoff(label) {
 
 // A web page that leaves the app, wherever its link was clicked. With a Chrome
 // panel open that had the terminal last, the page opens there and the terminal
-// goes beside it. Otherwise it is the default browser's.
+// goes beside it, if a CLI runs in it. Otherwise it is the default browser's.
 async function openWebPage(url) {
   announceHandoff(handoffLabel(url));
   try {
     if (chromePanel) {
       foreground.allowOthers(); // Chrome, which the panel brings forward with the page
-      if (await chromePanel.open(url)) { announceHandoff(null); return; }
+      if (await chromePanel.open(url, { folder: shellFolder() })) { announceHandoff(null); return; }
     }
     await shell.openExternal(url);
   } catch (e) {
@@ -6112,7 +6137,9 @@ function onCliExited() {
     return;
   }
   if (!iconLocked) { backToShell(); return; }
-  endSessionInPlace().catch((err) => log('[cli] ending the session failed: ' + (err && err.message)));
+  shellReserved = true;
+  endSessionInPlace().catch((err) => log('[cli] ending the session failed: ' + (err && err.message)))
+    .finally(() => { shellReserved = false; });
 }
 
 function backToShell() {
@@ -6122,6 +6149,7 @@ function backToShell() {
   startWords = null;
   try { mainWindow.setTitle(terminalTitle || mainWindow.webContents.getTitle()); } catch {}
   syncChromeState();
+  if (chromePanel) chromePanel.giveBack('ended');
   noteShellFolder();
 }
 
@@ -6207,6 +6235,7 @@ async function endSessionInPlace() {
   if (!live() || iconLocked || detectedCli) return; // a CLI started meanwhile
   await swapShell(cwd);
   if (!live() || iconLocked || detectedCli) return;
+  if (chromePanel) chromePanel.giveBack('ended'); // not before: a new window would have opened in front of Chrome
   nextSessionClearsTerminal = true;
   showSessionsPicker(cwd);
 }
@@ -6255,6 +6284,7 @@ function swapShell(cwd) {
       if (process.platform === 'win32') process.env.AGENT_TERM_START_CWD = cwd;
       else if (fs.existsSync(cwd)) swappedShellCwd = cwd;
     }
+    lastInputByte = ''; // nothing is typed at the new one's prompt
     const giveUp = setTimeout(() => {
       if (!shellSwap || shellSwap.pty !== shellPty) return;
       shellSwap = null;

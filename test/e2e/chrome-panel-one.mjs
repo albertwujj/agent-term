@@ -15,6 +15,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { chromium } from 'playwright-core';
 import { launchElectron, followMainLog, CHECKOUT_DIR } from './electron.mjs';
+import { asClaude } from './fake-cli.mjs';
 import { haveSession } from './panel-session.mjs';
 
 const require = createRequire(import.meta.url);
@@ -101,7 +102,7 @@ async function openWindow(name) {
   });
   await sleep(1000);
   await page.keyboard.press('Escape');
-  await page.keyboard.type(`node ${cli} ${name}\n`);
+  await page.keyboard.type(asClaude(path.join(tmp, `${name}-cli`), cli, name));
   await until(`${name}'s CLI`, () => page.evaluate((text) => document.querySelector('.xterm-rows').textContent.includes(text), `${name} READY`));
   return { app, page, takes: () => log.text.split('[panel] taken').length - 1 };
 }
@@ -163,7 +164,7 @@ try {
     return {
       inPanel,
       shows: (name) => inPanel(`(() => { const b = agentTermPanel.terminal.buffer.active;
-        return document.getElementById('title').textContent === '${name}' && !document.body.classList.contains('sheet')
+        return !document.body.classList.contains('sheet')
           && Array.from({ length: b.length }, (_, y) => b.getLine(y).translateToString(true)).includes('${name} READY'); })()`),
       press: (label) => until(`a button: ${label}`, () => inPanel(`(() => {
         const button = [...document.querySelectorAll('#sheet button, #others')].find((one) => one.textContent.startsWith(${JSON.stringify(label)}));
@@ -231,7 +232,7 @@ try {
   const took = Date.now() - opened;
   assert.equal(read('alpha', 'sizes'), sizes, 'no change of size');
   assert.equal(await alpha.page.locator('.at-panel-cover').count(), 1, 'alpha stays in Chrome');
-  await moved.inPanel(haveSession('alpha'));
+  await moved.inPanel(haveSession('Change 101')); // alpha, by its page
   await until('alpha there', () => moved.shows('alpha'));
   assert.equal(read('alpha', 'sizes'), sizes, 'nor then');
   await until('beta, which waited in the first, is back in its window', isBack(beta));

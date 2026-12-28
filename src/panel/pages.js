@@ -32,7 +32,8 @@ function createPages({ dir, sessionId = () => null, log = () => {} }) {
       fs.writeFileSync(fileOf(id), JSON.stringify([...own].map(([key, page]) => ({ key, ...page }))), { mode: 0o600 });
     } catch (err) { log(`[panel] pages not kept: ${err && err.message}`); }
   }
-  // The window has another session than when this was last asked.
+  // To be called as soon as the window has another session: a page that came to be its own
+  // before that is the first one's alone.
   function sync() {
     const now = sessionId();
     if (now === id) return;
@@ -52,6 +53,12 @@ function createPages({ dir, sessionId = () => null, log = () => {} }) {
   } catch {} // none kept yet
 
   return {
+    sync,
+    // The CLI ended, maybe with no session.
+    clear() {
+      sync();
+      if (id === null) { own = new Map(); mentioned = new Set(); }
+    },
     // chosen: a link clicked, or the session chosen there. Otherwise the user
     // typed in the session beside the page.
     used(url, { chosen = false } = {}) {

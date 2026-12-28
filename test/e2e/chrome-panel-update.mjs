@@ -108,7 +108,7 @@ try {
   crashing = spawn(process.execPath, ['-e', `
     const server = require(${JSON.stringify(path.join(repo, 'src/panel/server.js'))}).createPanelServer({
       dir: ${JSON.stringify(path.join(tmp, 'panel'))},
-      describe: () => ({ title: 'crashes', cwd: '/a', cli: '', inSight: true }), onInput() {}, onReturn() {},
+      describe: () => ({ title: 'crashes', cwd: '/a', cli: 'claude', inSight: true }), onInput() {}, onReturn() {},
       onTake({ id, cols }) { server.copy({ id, cols, rows: 20, after: 0, data: 'its terminal', links: [], comments: [] }); },
     });
     server.listen();

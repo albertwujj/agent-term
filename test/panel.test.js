@@ -83,6 +83,7 @@ async function withServer(run) {
     onWaiting: (comments) => { session.waiting = comments; },
     onElsewhere: (act) => events.push(['elsewhere', act]),
     onStart: ({ cli, url }) => events.push(['start', cli, url]),
+    onResume: ({ id, tab }) => events.push(['resume', id, tab]),
     onReopen: (over) => events.push(['reopen', over]),
     startsIn: () => '/work/last',
     browser: () => session.browser || '',
@@ -130,6 +131,9 @@ test('a session on a page can be asked of a window whose terminal is elsewhere, 
   panel.say({ type: 'start', cli: 'claude', url: 'https://example.com/pull/1' });
   await until(() => events.length);
   assert.deepEqual(events, [['start', 'claude', 'https://example.com/pull/1']]);
+  panel.say({ type: 'resume', id: 4, tab: 9 }); // as can the one that was left there
+  await until(() => events.length === 2);
+  assert.deepEqual(events.pop(), ['resume', 4, 9]);
   const stranger = join('another key');
   stranger.say({ type: 'start', cli: 'claude', url: 'https://example.com/pull/1' });
   await new Promise((resolve) => stranger.socket.once('close', resolve));
@@ -1309,6 +1313,19 @@ test('a link clicked in the window goes to the panel that had its terminal last'
     panel.say({ type: 'opened', ok });
     assert.equal(await opened, ok);
   }
+  // From a window with no CLI running, it brings the folder of the shell, and is not its page.
+  const pageOf = async (url) => {
+    other.heard.length = 0;
+    other.say({ type: 'describe', url });
+    await until(() => other.heard.length === 1);
+    return other.heard[0].page;
+  };
+  assert.ok((await pageOf('https://example.com/b')).at);
+  const alone = server.open('https://example.com/alone', { folder: '/work/a' });
+  await until(() => panel.heard.some((m) => m.type === 'open' && m.folder === '/work/a'));
+  panel.say({ type: 'opened', ok: true });
+  assert.equal(await alone, true);
+  assert.equal(await pageOf('https://example.com/alone'), null);
   const waiting = server.open('https://example.com/c');
   panel.socket.destroy();
   assert.equal(await waiting, false, 'closed before it answered');

@@ -45,7 +45,7 @@ const OPEN_MS = 2000; // a panel that has not opened the page by then will not
 function createPanelServer({
   dir, platform = process.platform, pid = process.pid, describe, onTake, onInput, onComment, onReturn,
   onFront = () => {}, onMissed = () => {}, onUse = () => {}, onOver = () => {}, onPress = () => {}, onHelp = () => {}, onImage = () => false,
-  onWaiting = () => {}, onElsewhere = () => {}, onStart = () => {}, onReopen = () => {}, startsIn = () => null, sessionId = () => null, browser = () => '', log = () => {},
+  onWaiting = () => {}, onElsewhere = () => {}, onStart = () => {}, onResume = () => {}, onReopen = () => {}, startsIn = () => null, sessionId = () => null, browser = () => '', log = () => {},
 }) {
   const pages = createPages({ dir: path.join(dir, 'pages'), sessionId, log });
   const token = crypto.randomBytes(24).toString('hex');
@@ -80,12 +80,13 @@ function createPanelServer({
 
   // A session is picked, gets its first prompt or ends while a panel has it.
   function tellName() {
+    pages.sync();
     if (!last) return;
-    const { title, tile, hue, cli, cwd, session, shell } = describe();
-    const name = JSON.stringify([title, tile, hue, cli, cwd, session, shell]);
+    const { title, tile, hue, cli, cwd, session, shell, left } = describe();
+    const name = JSON.stringify([title, tile, hue, cli, cwd, session, shell, left]);
     if (name === named) return;
     named = name;
-    send(last, { type: 'description', title, tile, hue, cli, cwd, session, shell });
+    send(last, { type: 'description', title, tile, hue, cli, cwd, session, shell, left });
   }
 
   function take(socket, { cols }) {
@@ -130,7 +131,9 @@ function createPanelServer({
     });
   }
 
+  // reason 'ended': the CLI was left.
   function giveBack(reason) {
+    if (reason === 'ended') pages.clear();
     if (!owner) return;
     const { socket } = owner;
     owner = null;
@@ -192,6 +195,7 @@ function createPanelServer({
     else if (message.type === 'act') { if (mine && Array.isArray(message.args)) onFront(message.name, message.args); }
     else if (message.type === 'used') { if (mine || message.page) onUse({ page: message.page === true }); } // page: at a page of its, and not in the terminal
     else if (message.type === 'start') onStart(message); // from a panel that may have another window's terminal
+    else if (message.type === 'resume') onResume(message);
     else if (message.type === 'reopen') onReopen(/^window:\d+:\d+$/.test(message.over) ? message.over : 'none');
     else if (message.type === 'tabs-closing') { if (tabsTold && tabsTold.by === socket && Array.isArray(message.tabs)) tabsTold.done(message.tabs); }
     else if (message.type === 'opened') { if (socket === asked && answered) answered(message.ok === true); }
@@ -257,13 +261,14 @@ function createPanelServer({
     // Whether a panel has it. If not, the page is the caller's to open, and
     // linkAt tells a panel opened soon after whose terminal to take, and
     // linkInChrome that the tab in front is where the link led.
-    // tab: the one it is for, where that is known.
-    open(url, { tab = null } = {}) {
+    // tab: the one it is for, where that is known. folder: no CLI runs here, and the
+    // page comes without the terminal, for a session to be started on it in this folder.
+    open(url, { tab = null, folder = null } = {}) {
       linkAt = Date.now();
-      if (url) pages.used(url, { chosen: true });
+      if (url && !folder) pages.used(url, { chosen: true });
       const panel = nearest();
       linkInChrome = !panel && /chrom/i.test(browser());
-      return panel ? ask(panel, { type: 'open', url, tab }) : Promise.resolve(false);
+      return panel ? ask(panel, { type: 'open', url, tab, folder }) : Promise.resolve(false);
     },
     // Whether the panel with the terminal came to the front with it.
     comeForward() {

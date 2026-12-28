@@ -2,9 +2,10 @@
 // no session, as one opened from a chat, one press opens an AgentTerm window for it, in
 // the folder used last, the panel goes there, and the CLI has the page's title and
 // address in its first prompt. Claude Code has them wait in the prompt; Codex starts on
-// them. A window that is at its picker still, or in its shell, is on the list for that
-// shell: after a cd there, one press starts the session in it. An empty tab starts one
-// on nothing, and a CLI that was left is resumed from its tab.
+// them. A window whose shell is in that folder has it, if the shell is free: a link
+// clicked there opens its page with no terminal, and names that folder. An empty tab
+// starts one on nothing, and a CLI that was left is resumed from its tab, while the shell
+// is AgentTerm's again.
 //
 // Run after npm run build: node test/e2e/chrome-panel-start.mjs
 
@@ -17,6 +18,7 @@ import { createRequire } from 'node:module';
 import { chromium } from 'playwright-core';
 import { launchElectron, followMainLog, CHECKOUT_DIR } from './electron.mjs';
 import { ownCheckout } from './own-checkout.mjs';
+import { haveSession } from './panel-session.mjs';
 
 const require = createRequire(import.meta.url);
 const sessionsLog = require(path.join(CHECKOUT_DIR, 'src', 'sessions-log.js'));
@@ -164,7 +166,6 @@ try {
   await inPanel(`window.wrong = []; addEventListener('error', (e) => wrong.push(e.message)); addEventListener('unhandledrejection', (e) => wrong.push(String(e.reason))); 0`);
   const text = () => inPanel(`(() => { const b = agentTermPanel.terminal.buffer.active; return Array.from({ length: b.length }, (_, y) => b.getLine(y).translateToString(true)).join('\\n'); })()`);
   const title = () => inPanel(`document.getElementById('title').textContent`);
-  const row = () => inPanel(`(() => { const row = document.getElementById('whose'); return row.hidden ? '' : [...row.children].map((one) => one.textContent.replace(${JSON.stringify(`${tmp}/`)}, '')).join('|'); })()`);
   const press = (label) => until(`a button: ${label}`, () => inPanel(`(() => {
     const button = [...document.querySelectorAll('#sheet button, .row:not([hidden]) button, #others')].find((one) => one.firstChild.textContent === ${JSON.stringify(label)});
     if (button) button.click();
@@ -222,7 +223,7 @@ try {
   // The page is that session's now, and the other session is still there.
   await tab.goto(`${origin}/news/today`);
   await sleep(1200);
-  assert.equal(await row(), '', 'a page the session\'s tab went on to is with that session');
+  assert.equal(await offer(), '', 'a page the session\'s tab went on to is with that session');
   await press('Sessions');
   await isOffered('another, or a new one', 'Another session for this tab|New session on this page|claude|codex|parser|Open sessions|the first taskparser|Cancel');
   await shot('list');
@@ -230,8 +231,6 @@ try {
   await until('the first session', async () => (await title()) === 'the first task');
   await tab.goto(pull(12));
   await until('back at the pull request, its own session', async () => (await title()).startsWith('Fix the parser'));
-  await sleep(800);
-  assert.equal(await row(), '', 'with no offer of another');
 
   // Each from a chat, and so in a tab of its own.
   // Chrome tells such a tab by coming to the front with it, which one without a window
@@ -242,56 +241,59 @@ try {
     return opens;
   };
 
-  // A window that has no session yet: its shell comes beside the page, which has the
-  // offer over it.
+  // A link clicked in a window that has no session yet, from the folder the user went to.
   const three = await openWindow();
+  const atPicker = () => three.page.evaluate(() => !!document.querySelector('.at-picker-input'));
   await three.page.waitForSelector('.at-picker-input');
-  await opened(`${origin}/plan`);
-  await until('its shell is on the list', async () => /^No session in this tab\|New session on this page\|claude\|codex\|parser\|Open sessions\|Fix the parser.* review thisparser\|the first taskparser\|Shellparser$/.test(await offer()));
-  await shot('shells');
-  await press('Shell');
-  const HERE = 'New session on this page|claude|codex|parser|✕';
-  await until('offered over the shell', async () => !(await offer()) && (await row()) === HERE);
-  assert.equal(await three.page.evaluate(() => !!document.querySelector('.at-picker-input')), false, 'its picker is closed');
-
-  // From the shell, in the folder the user goes to.
-  await type(`cd "${reader}"\r`);
-  await until('the folder follows', async () => (await row()) === HERE.replace('parser', "the reader's"));
-  assert.equal(await title(), "the reader's");
+  await three.page.keyboard.press('Escape');
+  await three.page.keyboard.type(`cd "${reader}"\n`);
+  await sleep(1800); // until AgentTerm has looked where that led
+  const plan = context.waitForEvent('page');
+  await three.page.evaluate((address) => { window.pty.openURL(address); }, `${origin}/plan`);
+  await plan;
+  await until('its page comes alone, with that folder', async () => /^No session in this tab\|New session on this page\|claude\|codex\|the reader's\|Open sessions\|Fix the parser.* review thisparser\|the first taskparser$/.test(await offer()))
+    .catch(async (error) => { throw new Error(`${error.message}: ${await offer()}`); });
+  assert.equal(await three.page.evaluate(() => !!document.querySelector('.at-panel-cover')), false, 'and the shell stays where it was');
   await sleep(300);
-  await shot('shell');
+  await shot('shell-link');
   await press('codex');
   assert.deepEqual(await until('Codex starts', () => argsOf('codex')),
     ['--no-alt-screen', `This session is about the web page ${origin}/plan "The plan" - wait for what I ask about it.`]);
   assert.equal(folderOf('codex'), reader);
   await until('and is named by the page', () => prompts().includes('The plan'));
   assert.equal((await launches(three)).length, 0, 'in the window that was there');
-  assert.equal(await row(), '');
-  console.log('PASS and Codex, from the shell of a new window, in the folder gone to');
+  await until('beside the page', async () => !(await offer()) && (await text()).includes('codex is here'));
+  console.log('PASS and Codex, on a link from a shell, in the folder gone to there');
 
-  // Left, it is resumed from its tab, or past that there is the shell, for one without
-  // the page.
+  // Left, it is resumed from its tab, and its window has the terminal again, at the picker.
   await sleep(1500);
   await type('/exit');
   await type('\r');
-  await until('the way back to it', async () => /^No session in this tab\|Resume: The plan\|New session on this page\|claude\|codex\|the reader's\|Open sessions\|.*\|Shellthe reader's$/.test(await offer()))
+  await until('the way back to it', async () => /^No session in this tab\|Resume: The plan\|New session on this page\|claude\|codex\|the reader's\|Open sessions\|/.test(await offer()))
     .catch(async (error) => { throw new Error(`${error.message}: ${await offer()}`); });
+  await until('the window at its picker', atPicker);
+  assert.ok(!(await offer()).includes('Shell'));
   await sleep(300);
   await shot('left');
   fs.rmSync(path.join(tmp, 'codex.args'));
   await press('Resume: The plan');
   await until('Codex again', () => argsOf('codex'));
   await until('in the panel', async () => !(await offer()) && (await title()) === 'The plan');
+  assert.equal(await atPicker(), false);
   await sleep(1500);
   await inPanel(`(document.querySelector('.at-resume-hint-close') || { click() {} }).click()`);
   await type('/exit');
   await type('\r');
   await until('left again', async () => (await offer()).includes('|Resume: The plan|'));
-  await press('Shell');
-  await until('the shell', async () => !(await offer()));
+  await until('at its picker again', atPicker);
   fs.rmSync(path.join(tmp, 'claude.args'));
-  await type('claude\r');
+  await three.page.keyboard.press('Escape');
+  await three.page.keyboard.type('claude\n');
   assert.deepEqual(await until('Claude Code starts', () => argsOf('claude')), []);
+  await until('it is on the list', async () => /\|claudethe reader's/.test(await offer()))
+    .catch(async (error) => { throw new Error(`${error.message}: ${await offer()}`); });
+  await inPanel(haveSession("the reader's"));
+  await until('and is had', async () => !(await offer()) && (await text()).includes('claude is here'));
 
   // Beside a CLI, the folder is the one a session was used in last: Codex's, not the
   // first task's.
@@ -319,10 +321,19 @@ try {
   await type('/exit');
   await type('\r');
   await until('none again', async () => (await offer()).includes("|New session on this page|claude|codex|the reader's|")).catch(async (error) => { throw new Error(`${error.message}: ${await offer()}`); });
-  // In another folder than that of the shell that is there, it has a window of its own.
+  // A shell with something typed at its prompt is not free, nor is one in another folder:
+  // the session has a window of its own.
+  await until('its picker', atPicker);
+  await three.page.keyboard.press('Escape');
+  await three.page.keyboard.type('echo half');
+  await press('codex');
+  assert.equal((await until('a window is asked for', async () => { const all = await launches(three); return all.length && all; }))[0].AGENT_TERM_START_CWD, reader);
+  await three.page.keyboard.press('Control+C');
+  await opened(`${origin}/apart`);
+  await until('it is offered', async () => (await offer()).startsWith("No session in this tab|New session on this page|claude|codex|the reader's|"));
   await choose(work);
   await press('claude');
-  const [apart] = await until('a window is asked for', async () => { const all = await launches(three); return all.length && all; });
+  const [, apart] = await until('a window is asked for', async () => { const all = await launches(three); return all.length === 2 && all; });
   assert.equal(apart.AGENT_TERM_START_CWD, work);
   console.log('PASS in the folder used last, or that of another window, as chosen');
 
@@ -335,7 +346,7 @@ try {
   assert.deepEqual(await until('Codex starts', () => argsOf('codex')), ['--no-alt-screen']);
   await until('on that tab', async () => (await text()).includes('codex is here') && !(await offer()));
   assert.equal(await inPanel('chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => tab.url || tab.pendingUrl)'), 'chrome://newtab/');
-  assert.equal((await launches(three)).length, 1, 'in the window that was there');
+  assert.equal((await launches(three)).length, 2, 'in the window that was there');
 
   assert.deepEqual(await inPanel('wrong'), []);
   assert.deepEqual(errors, []);

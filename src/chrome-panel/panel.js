@@ -12,7 +12,7 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { putLinks } from '../panel/links';
 import { pageOf, tabFor } from '../panel/page-match';
-import { isWith, toHave, whoseHidden, whosePage } from '../panel/whose-page';
+import { byUse, isWith, toHave, whoseHidden, whoseLeft, whosePage } from '../panel/whose-page';
 import { PAGE_CLIS, pageToStart, startFolders } from '../page-launch';
 import { createOpenedFrom } from '../panel/opened-from';
 import { altArrowInput, handleTerminalKeydown } from '../terminal-keyboard';
@@ -77,7 +77,6 @@ let live = false; // the terminal is here
 let taking = false; // or has been asked for
 let quietly = false; // and the keyboard is left where it is
 let choosing = false; // another session was asked for, for a tab that has one
-let toShell = null; // the window taken for its shell, by id: past its picker, if that is up
 const away = new Map(); // the sessions whose terminals went from here, and why
 let looking = 0; // asks again while what is shown goes by the windows there are
 let sheetSays = ''; // what the sheet was built from
@@ -168,7 +167,7 @@ async function isUpdated() {
 // they had typed is there on the way back.
 let its;
 const windowOf = (id) => (windowsNow || []).find((win) => win.id === id) || known.get(id) || { id };
-const isHere = () => live && its === shown.id;
+const isHere = () => live && its === shown.id && !!shown.cli;
 
 // The windows have answered, for the page at url.
 async function settle(url) {
@@ -192,21 +191,24 @@ async function settle(url) {
   const back = windows.find((win) => win.id === kept.get('next'));
   kept.set('next', '');
   if (back) { choose(back); return; }
-  let win = whosePage(windows, { tab: sessionOf(inFront.tab, key), out: groups.outOf(inFront.tab) });
+  let win = whosePage(windows, { tab: sessionOf(inFront.tab, key), out: groups.outOf(inFront.tab), starting: isStarting(inFront.tab) });
   if (!win && first && windows.length) { // a link's address may have led on, as one that signs in
     const from = windows.reduce((a, b) => ((b.linkAt || 0) > (a.linkAt || 0) ? b : a));
-    if (from.linkInChrome && Date.now() - from.linkAt < LINK_MS) win = from;
+    if (from.linkInChrome && Date.now() - from.linkAt < LINK_MS) {
+      if (from.cli) win = from;
+      else if (from.shell) startIn.set(inFront.tab, from.shell);
+    }
   }
-  if (win && win.atPicker && win !== heir && !(shown && win.id === shown.id)) win = null; // it is AgentTerm's again
   if (win && commented && win.id !== shown.id) { askWhose(); return; } // its answer comes first
   its = win ? win.id : null;
   if (win) {
     withTab(inFront.tab, win);
     send({ type: 'used', page: true, to: win.id }); // the user came to its tab
   }
-  // The one the panel had in another Chrome window, or whose window was replaced.
+  // The one the panel had in another Chrome window, or whose window was replaced, unless
+  // it has a shell alone.
   const under = heir || (first && windows.find(({ id }) => id === before));
-  if (!win && under && !live && !taking) take(under, { quiet: true });
+  if (!win && under && !under.shell && !live && !taking) take(under, { quiet: true });
   render({ quiet: !first });
 }
 // What the panel shows, by what is known now. quiet: as for take.
@@ -216,13 +218,11 @@ function render({ quiet = true } = {}) {
   showName();
   if (its !== null && !away.has(its)) {
     if (!live || shown.id !== its) { take(windowOf(its), { quiet }); return; }
-    if (front.pickerOpen()) { whose.hide(); showChoices(); lookAgain(); return; }
+    if (!shown.cli) { showChoices(); lookAgain(); return; } // it starts there
     sheet(null);
-    offerStart();
     pageComments.look(inFront.tab);
     return;
   }
-  whose.hide();
   if (its === null) showChoices();
   else showAway(away.get(its));
   lookAgain();
@@ -238,28 +238,25 @@ function showAway(why) {
     press(el, 'Another session…', '', chooseOther).className = 'plain';
   }, `away ${its} ${why}`);
 }
-// The ways to a session for the tab in front: a new one, or one whose window the user has
-// in sight. One that is hidden is opened again from here if this was its tab, and else
-// brought back in AgentTerm first, as a closed one is. It is here too while the window is at
-// its picker, which only AgentTerm shows, as when a CLI was left: that session is resumed
-// from here.
+// The ways to a session for the tab in front: a new one, or one with a CLI running in a
+// window the user has in sight. One that is hidden is opened again from here if this was its
+// tab, and else brought back in AgentTerm first, as a closed one is. One whose CLI was left
+// is resumed from here, while its window is at its picker, which only AgentTerm shows.
 function showChoices() {
-  const { cli, at } = starting.get(inFront.tab) || {};
-  if (!choosing && Date.now() - at < START_MS) {
-    sheet((el) => words(el, startSays(cli)), `starting ${inFront.tab}`);
+  if (!choosing && isStarting(inFront.tab)) {
+    sheet((el) => words(el, startSays(starting.get(inFront.tab).cli)), `starting ${inFront.tab}`);
     return;
   }
   const windows = windowsNow || [];
-  const atPicker = live && front.pickerOpen();
-  const left = atPicker ? front.leftLast() : null;
   const with_ = sessionOf(inFront.tab, keyOf(inFront.url));
-  const again = left && (its === shown.id || (with_ && with_.session === left.id)) ? left : null;
+  const again = whoseLeft(windows, with_);
   const hidden = again ? null : whoseHidden(windows, { tab: with_, out: groups.outOf(inFront.tab) });
   const open = toHave(windows, shown && shown.id)
-    .filter(({ id }) => atPicker || !choosing || id !== its)
-    .map((win) => ({ win, name: win.shell ? 'Shell' : nameOf(win), note: win.shell ? '' : about(win), folder: win.shell || win.cwd }));
-  const from = startsFrom(windows);
-  const folders = startFolders(from, toHave(windows, shown && shown.id));
+    .filter(({ id }) => !choosing || id !== its)
+    .map((win) => ({ win, name: nameOf(win), note: about(win), folder: win.cwd }));
+  const used = byUse(windows);
+  const from = used[0] || windows[0];
+  const folders = startFolders(from, used);
   const folder = folders.find((one) => one === startIn.get(inFront.tab)) || folders[0];
   const asked = choosing;
   let resume = null;
@@ -267,22 +264,24 @@ function showChoices() {
     if (!windows.length) { words(el, 'No AgentTerm window is open.'); return; }
     words(el, asked ? 'Another session for this tab' : 'No session in this tab').className = 'head';
     if (again) {
-      resume = press(el, `Resume: ${again.prompt}`, '', () => {
-        if (its !== shown.id) choose(windowOf(shown.id));
-        starting.set(inFront.tab, { cli: again.cli, at: Date.now() });
-        front.pick(again.id);
+      const { id, prompt, cli } = again.left;
+      resume = press(el, `Resume: ${prompt}`, '', () => {
+        starting.set(inFront.tab, { cli, at: Date.now() });
+        choosing = false;
+        send({ type: 'connect', id: again.id });
+        send({ type: 'resume', id, tab: inFront.tab, to: again.id });
+        render();
       });
     }
     if (hidden) press(el, `Reopen: ${nameOf(hidden)}`, '', () => reopen(hidden));
     startButtons(el, { from, folder, folders });
     if (open.length) words(el, 'Open sessions').className = 'part';
     for (const { win, name, note, folder: at } of open) {
-      press(el, name, note || (at && folderText(at, win.home)), () => choose(windowOf(win.id), { shell: !!win.shell })).classList.add('open');
+      press(el, name, note || (at && folderText(at, win.home)), () => choose(windowOf(win.id))).classList.add('open');
     }
     if (asked) press(el, 'Cancel', '', cancelChoice).className = 'plain';
-  }, JSON.stringify([asked, windows.length, again && again.id, hidden && [hidden.id, nameOf(hidden)], from && from.id, folder, folders, !!pageHere(), open.map(({ win, name, note, folder: at }) => [win.id, name, note, at])]));
+  }, JSON.stringify([asked, windows.length, again && [again.id, again.left], hidden && [hidden.id, nameOf(hidden)], from && from.id, folder, folders, !!pageHere(), open.map(({ win, name, note, folder: at }) => [win.id, name, note, at])]));
   choosing = asked;
-  byId('yield').disabled = !(atPicker && its === shown.id); // AgentTerm has its picker then, for any session
   if (resume && tookKeyboard) resume.focus(); // as the picker has it: Enter goes on with it
 }
 let otherAsked = false; // and the list is on its way
@@ -307,11 +306,10 @@ function cancelChoice() {
 }
 byId('others').addEventListener('click', chooseOther);
 document.addEventListener('keydown', (event) => {
-  const past = !choosing && isHere() && front.pickerOpen(); // as in AgentTerm, on to the shell
-  if (event.key !== 'Escape' || !(choosing || past)) return;
+  if (event.key !== 'Escape' || !choosing) return;
   event.preventDefault();
   event.stopPropagation();
-  if (past) front.toShell(); else cancelChoice();
+  cancelChoice();
   if (isHere() && !isCovered()) terminal.focus();
 }, true);
 
@@ -324,10 +322,9 @@ let nearAt = Date.now(); // when this Chrome window was used last
 let inFront = { tab: null, url: '' }; // the tab in front, and its address
 let following = 0;
 let besideTold = ''; // the page and session last said to go together
-const noStart = new Set(); // tabs whose offer over the shell was closed
 const starting = new Map(); // by tab, the CLI asked for there and when
+const isStarting = (tab) => starting.has(tab) && Date.now() - starting.get(tab).at < START_MS;
 const tabSessions = new Map(); // by tab, the session ({ id, session }) at each page it was on, the last one last
-const whose = createRow(byId('whose'));
 const theme = createTheme({ changed: (dark) => pageComments.lookIs(dark) });
 
 const keyOf = (url) => (pageOf(url) || {}).key || null;
@@ -409,7 +406,6 @@ function nowInFront(now) {
   besideTold = '';
   choosing = false;
   otherAsked = false;
-  whose.hide();
 }
 function lookAtPage(tab) {
   theme.look(tab);
@@ -419,19 +415,15 @@ function lookAtPage(tab) {
 // ---- a new session on the page ----
 
 // One press starts a session on the page in front, or on nothing where the tab has no
-// web page. It is in the shell that is shown, or else in the folder a session was used in
-// last, unless the user chooses that of another window. For any other, a shell is on the
-// list, with the offer over it.
-function startsFrom(windows) {
-  const inSight = windows.filter((win) => win.inSight);
-  return inSight.find(({ id }) => shown && id === shown.id) || inSight[0] || windows[0];
-}
+// web page. It is in the folder of the window used last if that is at its shell, or else in
+// the one a session was used in last, unless the user chooses that of another window. A
+// window whose shell is in that folder has it, if the shell is free (startFromPage in main).
 const startIn = new Map(); // tab: the folder chosen there
 function startButtons(el, { from, folder, folders }) {
   words(el, startsOn()).className = 'part';
   const choices = document.createElement('div');
   for (const cli of PAGE_CLIS) press(choices, cli, '', () => {
-    startOnPage(cli, from, folder);
+    startOnPage(cli, byUse(windowsNow).find((win) => folder && win.shell === folder) || from, folder);
     if (its) toast(startSays(cli), { dwell: SAID_MS });
     render();
   });
@@ -448,21 +440,9 @@ function startButtons(el, { from, folder, folders }) {
 const startSays = (cli) => `Starting ${cli}…`;
 const pageHere = () => pageToStart({ cli: PAGE_CLIS[0], url: inFront.url }).url;
 const startsOn = () => (pageHere() ? 'New session on this page' : 'New session');
-function offerStart() {
-  const win = windowOf(its);
-  const { cli, at } = starting.get(inFront.tab) || {};
-  const asked = cli && Date.now() - at < START_MS;
-  if (!win.shell || asked || noStart.has(inFront.tab)) { whose.hide(); return; }
-  whose.show(startsOn(), {
-    note: folderText(win.shell, win.home),
-    buttons: PAGE_CLIS.map((one) => [one, () => { startOnPage(one, win); whose.hide(); }]),
-    onClose: () => noStart.add(inFront.tab),
-  });
-}
 async function startOnPage(cli, win, folder) {
   const { tab, url } = inFront;
   starting.set(tab, { cli, at: Date.now() });
-  noStart.delete(tab);
   choosing = false;
   const { title } = await chrome.tabs.get(tab);
   send({ type: 'connect', id: win.id });
@@ -477,15 +457,12 @@ function beside(chosen, url = inFront.url) {
   post({ type: 'beside', url, chosen });
 }
 // The user has this session on the tab in front.
-// shell: for its shell, past the picker if that is up.
-function choose(win, { shell = false } = {}) {
+function choose(win) {
   choosing = false;
   otherAsked = false;
   its = win.id;
-  toShell = shell ? win.id : null;
   withTab(inFront.tab, win);
   if (live && shown.id === win.id) {
-    if (shell) front.toShell();
     render();
     terminal.focus();
   } else take(win);
@@ -532,7 +509,7 @@ chrome.tabs.onCreated.addListener((tab) => {
   }
 });
 chrome.tabs.onRemoved.addListener((id) => {
-  for (const by of [tabSessions, starting, noStart, startIn]) by.delete(id);
+  for (const by of [tabSessions, starting, startIn]) by.delete(id);
   letGoWithoutTabs();
 });
 
@@ -541,8 +518,8 @@ chrome.tabs.onRemoved.addListener((id) => {
 // The page beside the panel: the tab that has it, or a new one next to the one in
 // front, or to the session's own if that is another's. A tab of another Chrome window
 // comes over as it is, with what was being written in it. One that is pinned has its place
-// there, and stays.
-async function openLink(url, win) {
+// there, and stays. with_: the tab is to be with the window's session, and not with none.
+async function openLink(url, win, { with_ = true } = {}) {
   const tabs = await chrome.tabs.query({ currentWindow: true });
   const front = tabs.find((one) => one.active);
   const next = await groups.indexFor((windowsNow || []).find(({ id }) => id === win.id)?.session ?? win.session ?? null, tabs, front);
@@ -551,7 +528,7 @@ async function openLink(url, win) {
     await chrome.tabs.update(tab.id, { active: true, ...(tab.url ? { url: tab.url } : {}) });
     return tab.id;
   }
-  return (await chrome.tabs.create({ url, active: true, ...(front ? { index: next, openerTabId: front.id } : {}) })).id;
+  return (await chrome.tabs.create({ url, active: true, ...(front ? { index: next, ...(with_ ? { openerTabId: front.id } : {}) } : {}) })).id;
 }
 async function bringTab(url, front, index) {
   const others = await chrome.tabs.query({ currentWindow: false, windowType: 'normal' });
@@ -569,8 +546,9 @@ function pressLink(url) {
   openLink(url, win).then((tab) => withTab(tab, win, keyOf(url))).catch((error) => console.warn('[links]', url, error));
 }
 // Asked for in AgentTerm: a page of the session, or the session itself. This
-// Chrome window comes to the front on its tab, with the terminal beside it.
-async function comeForward(id, toTab) {
+// Chrome window comes to the front on its tab, with the terminal beside it, unless the
+// tab comes alone.
+async function comeForward(id, toTab, { alone = false } = {}) {
   const answer = (ok) => send({ type: 'opened', ok, to: id });
   const win = windowOf(id);
   try {
@@ -584,14 +562,16 @@ async function comeForward(id, toTab) {
     return;
   }
   answer(true);
-  choose(win);
+  if (alone) askWhose(); else choose(win);
 }
-// tab: the one it is for, as where a session was started on it.
-const openFor = ({ url, tab = null }, id) => comeForward(id, async (win) => {
+// tab: the one it is for, as where a session was started on it. folder: no CLI runs in the
+// window, and a session on the page would start in this folder.
+const openFor = ({ url, tab = null, folder = null }, id) => comeForward(id, async (win) => {
+  if (folder) { startIn.set(await openLink(url, win, { with_: false }), folder); return; }
   const there = tab !== null && await chrome.tabs.update(tab, { active: true }).catch(() => null);
   if (!there && !url) return;
   withTab(there ? tab : await openLink(url, win), win, keyOf(there ? urlOf(there) : url));
-});
+}, { alone: !!folder });
 
 // Of the tabs the session is with, or that have a page of its own, the one last in
 // front. With none left it has its last page again, or else an empty tab.
@@ -680,7 +660,6 @@ function columns() {
 // The terminal is not here any more, and nothing that was on it.
 function dropped() {
   live = false;
-  wasAtPicker = false;
   if (search.state.isOpen) search.close({ restoreFocus: false });
   saidRow.hide();
   surface.drop();
@@ -702,8 +681,7 @@ function take(win, { quiet = false } = {}) {
   away.delete(win.id);
   if (taking && shown.id === win.id) { quietly = quietly && quiet; return; }
   if ((live || taking) && shown.id !== win.id) { // the other window has what waited
-    if (wasAtPicker) letGo(shown.id); // nothing of it is on a tab
-    else post({ type: 'park' });
+    post({ type: 'park' });
     if (commented) commented({ ok: false, error: 'Another session is shown' });
     dropped();
   }
@@ -808,12 +786,11 @@ document.addEventListener('keydown', (event) => {
 const act = (name) => (...args) => post({ type: 'act', name, args });
 window.pty = {
   platform,
-  ...Object.fromEntries(['pickerPick', 'pickerClose', 'cancelResumeIntercept', 'restartOnCurrentCode'].map((name) => [name, act(name)])),
+  ...Object.fromEntries(['pickerPick', 'cancelResumeIntercept', 'restartOnCurrentCode'].map((name) => [name, act(name)])),
 };
 let pill = null;
 const pillOff = () => { if (pill) pill.remove(); pill = null; };
 let toldFront = '';
-let wasAtPicker = false; // the window, which is where a CLI that was left leaves it
 const front = createSessionFront({
   top: 'var(--at-front-top)',
   toast: (text) => toast(text, { dwell: SAID_MS }),
@@ -830,20 +807,8 @@ const front = createSessionFront({
     if (now === toldFront) return;
     toldFront = now;
     post({ type: 'front', state });
-    if (!!state.picker !== wasAtPicker) {
-      wasAtPicker = !!state.picker;
-      if (its === shown.id) render();
-    }
   },
 });
-// The picker again, while no CLI runs. With one running the chord is its own.
-document.addEventListener('keydown', (event) => {
-  const chord = (event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 's';
-  if (!chord || !live || isCovered() || shown.cli) return;
-  event.preventDefault();
-  event.stopPropagation();
-  act('reopenPicker')();
-}, true);
 // The window is in use while its terminal is, and is not put away.
 let usedAt = 0;
 function used() {
@@ -865,10 +830,20 @@ function heardAside(message) {
   else if (type === 'returned') noteReturned(from, message.reason);
   else if (type === 'description') described(from, message);
 }
-function described(id, { title, tile, hue, cli, cwd, session, shell }) {
-  const now = { title, tile, hue, cli, cwd, session, shell };
-  known.set(id, { ...known.get(id), ...now });
+function described(id, { title, tile, hue, cli, cwd, session, shell, left }) {
+  const now = { title, tile, hue, cli, cwd, session, shell, left };
+  const was = known.get(id) || {};
+  known.set(id, { ...was, ...now });
   if (windowsNow) noteWindows(windowsNow.map((win) => (win.id === id ? { ...win, ...now } : win)));
+  if (was.cli && !cli) hasEnded(id);
+}
+// The CLI was left, and the window has its terminal back soon. Its tabs are with none, and
+// still know a session that can be resumed.
+function hasEnded(id) {
+  for (const pages of tabSessions.values()) {
+    for (const [at, was] of pages) if (was.id === id && was.session === null) pages.delete(at);
+  }
+  if (its === id) its = null;
 }
 // Its window was hidden, or is in sight again: whether tabs are with it.
 function sightOf(id, inSight) {
@@ -923,10 +898,9 @@ function heard(message) {
   else if (message.type === 'description') {
     described(shown.id, message);
     shown = known.get(shown.id);
-    // The tab goes on with the window, whose session ends or begins.
-    if (its === shown.id) {
+    if (its === shown.id && shown.cli) { // a session begins there
       withTab(inFront.tab, shown);
-      if (shown.cli) starting.delete(inFront.tab);
+      starting.delete(inFront.tab);
     }
     if (live) render(); else showName();
     if (shown.cli) front.cliRuns();
@@ -936,8 +910,6 @@ function heard(message) {
     terminal.write('', () => {
       toldFront = '';
       front.accept(message.state, message.picker);
-      if (toShell === shown.id) front.toShell();
-      toShell = null;
     });
   }
   else if (message.type === 'front') terminal.write('', () => front.heard(message.name, message.payload));
@@ -972,7 +944,9 @@ function heard(message) {
       render();
       lay();
       if (here) { surface.renewed(true); search.textMoved(); return; } // the keyboard is where it was
-      if (!quietly && isHere()) terminal.focus();
+      if (!quietly && its === shown.id) {
+        if (isCovered()) tookKeyboard = true; else terminal.focus(); // once the CLI is there
+      }
       surface.accept(arriving);
     });
   } else if (message.type === 'returned') {

@@ -15,6 +15,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { chromium } from 'playwright-core';
 import { launchElectron, followMainLog, CHECKOUT_DIR } from './electron.mjs';
+import { asClaude } from './fake-cli.mjs';
 import { haveSession } from './panel-session.mjs';
 
 const require = createRequire(import.meta.url);
@@ -80,9 +81,11 @@ const url = `${base}/c/build/+/101`;
 
 const heardFile = path.join(tmp, 'heard');
 const sayFile = path.join(tmp, 'say');
+const goFile = path.join(tmp, 'go'); // until it is there, the CLI ends as it starts
 const cli = path.join(tmp, 'cli.js');
 fs.writeFileSync(cli, `
 const fs = require('fs');
+if (!fs.existsSync(${JSON.stringify(goFile)})) process.exit(0);
 fs.writeFileSync(${JSON.stringify(heardFile)}, '');
 fs.writeFileSync(${JSON.stringify(sayFile)}, '');
 process.stdout.write('\\x1b[?2004h');
@@ -212,10 +215,11 @@ try {
     const { result } = await tell('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(shots, `page-${name}-panel.png`), Buffer.from(result.data, 'base64'));
   };
+  await win.keyboard.type(asClaude(tmp, cli));
   await inPanel(haveSession());
   await until('the terminal in the panel', isLive);
 
-  // ---- a shell at its prompt gets nothing of a page ----
+  // ---- a shell at its prompt gets nothing of a page: the CLI is gone, which takes a while to be sure of ----
 
   await pick(PASSAGE);
   await button();
@@ -237,7 +241,8 @@ try {
 
   // ---- sent ----
 
-  await inPanel(`agentTermPanel.terminal.input(${JSON.stringify(`node ${cli}\r`)}, true)`);
+  fs.writeFileSync(goFile, '');
+  await inPanel(`agentTermPanel.terminal.input('claude\\r', true)`);
   await until('the CLI', () => fs.existsSync(sayFile) && inPanel(`document.querySelector('.xterm-rows').textContent.includes('cli READY')`));
   await page.keyboard.press('Enter');
   await nothing('the box is gone');

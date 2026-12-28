@@ -73,6 +73,7 @@ test('the folders offered: where it starts without a choice, then those of the w
   const windows = [{ cwd: '/a/tables' }, { cwd: '/a/parser' }, { cwd: '/a/old', shell: '/a/tables' }, { cwd: null }];
   assert.deepEqual(startFolders({ startsIn: '/a/parser' }, windows), ['/a/parser', '/a/tables']);
   assert.deepEqual(startFolders({ shell: '/a/notes', startsIn: '/a/notes' }, windows), ['/a/notes', '/a/tables', '/a/parser']);
+  assert.deepEqual(startFolders({ cwd: '/a/tables', startsIn: '/a/parser' }, []), ['/a/parser'], 'with none in sight');
   assert.deepEqual(startFolders(undefined, []), []);
   const chosen = (folder) => pageToStart({ cli: 'claude', url, folder }).folder;
   assert.deepEqual(['/a/parser', 'parser', ['/a'], ''].map(chosen), ['/a/parser', null, null, null]);

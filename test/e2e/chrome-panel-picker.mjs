@@ -1,9 +1,8 @@
-// Between sessions, end to end. The session picker is AgentTerm's alone: with the
-// terminal in Chrome's panel, a window at its picker has a short list there instead,
-// and its picker again, with what was typed there, once the terminal goes back. From
-// the list a session is started, the one just left is resumed, one of another window
-// is had, or the shell; and when the code changed, the window that takes the old one's
-// place is in the panel too.
+// Between sessions, end to end. The session picker is AgentTerm's alone: a window at its
+// picker is not in Chrome's panel, which has a short list instead, and one whose CLI is
+// left in the panel has its terminal back, at the picker. From the list a session is
+// started, the one just left is resumed, or one of another window is had; and when the
+// code changed, the window that takes the old one's place is in the panel too.
 //
 // Set up as chrome-panel.mjs is, with a fake `claude` first on PATH as in
 // cli-exit-picker.mjs, and code of the test's own to change (own-checkout.mjs).
@@ -131,67 +130,25 @@ try {
   const sheet = () => panel.evaluate(() => (document.body.classList.contains('sheet')
     ? [...document.querySelectorAll('#sheet p, #sheet button > span')].map((one) => one.textContent).join('|') : '')).then((said) => said.replaceAll(`${tmp}/`, ''));
 
-  // A window at its picker, with something typed there: the panel has its shell.
-  await until('no session', async () => (await sheet()) === 'No session in this tab|New session|claude|codex|work|Open sessions|Shell');
+  // A window at its picker, with something typed there, is AgentTerm's: a CLI is started
+  // in it from here.
+  await until('no session', async () => (await sheet()) === 'No session in this tab|New session|claude|codex|work');
   await shot('none');
-  await panel.click('#sheet button.open:has-text("Shell")');
-  await until('the shell', async () => !(await sheet()));
-  assert.equal(await picker(one.page), null, 'and the window has no picker');
-  assert.equal(await panel.evaluate(() => document.getElementById('whose').innerText.replace(/\n/g, '|')).then((said) => said.replace(`${tmp}/`, '')), 'New session|claude|codex|work|✕', 'it offers one');
   await one.app.evaluate(({ BrowserWindow, app }) => { // a test takes no focus
     const win = BrowserWindow.getAllWindows()[0];
     win.show = () => {}; win.focus = () => {}; app.focus = () => {};
   });
-
-  // The chord opens the picker, which is AgentTerm's to show: the panel has the way
-  // there, and to the shell.
-  const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
-  await panel.keyboard.press(`${mod}+Shift+S`);
-  await until('the list for it', async () => (await sheet()).startsWith('No session in this tab|New session'));
-  assert.equal(await picker(panel), null, 'the panel has no picker');
-  await panel.click('#yield');
-  await until('the window has it', () => picker(one.page));
-  await one.page.keyboard.type('abcd');
-  await panel.click('text=Take back');
-  await until('the panel again', async () => (await sheet()).startsWith('No session in this tab|'));
-  assert.equal(await picker(one.page), null);
-  await panel.click('#yield');
-  assert.equal((await until('and back', () => picker(one.page))).text, 'abcd', 'with what was typed there');
-
-  // A launch line left at the prompt, in a panel lower than the terminal: its
-  // band does not cover it, though the shell is empty but for that line.
-  await one.page.keyboard.press('Escape');
-  await one.page.click('.at-launcher-chip[data-cli="codex"]', { modifiers: ['Shift'] });
-  await until('its band', () => has(one.page, '.at-resume-hint.launch'));
-  await panel.setViewportSize({ width: 380, height: 420 });
-  await panel.click('text=Take back');
-  await until('the line is there, with its band', async () => /codex/.test(await screen()) && has(panel, '.at-resume-hint.launch'));
-  await sleep(400); // it slides in
-  await shot('launch-line');
-  const line = await panel.evaluate(() => {
-    const band = document.querySelector('.at-resume-hint.launch').getBoundingClientRect();
-    const box = document.querySelector('.xterm-screen').getBoundingClientRect();
-    return { band: band.bottom, first: box.top, room: document.querySelector('#room').getBoundingClientRect().bottom };
-  });
-  assert.ok(line.first >= line.band - 1 && line.first < line.room, `the first line is in sight, below the band: ${JSON.stringify(line)}`);
-  await panel.keyboard.press('Control+C');
-  await until('the band goes with the line', async () => !(await has(panel, '.at-resume-hint')));
-  await panel.setViewportSize({ width: 380, height: 900 });
-  await panel.keyboard.press(`${mod}+Shift+S`);
-  await until('the chord again', sheet);
-  await panel.keyboard.press('Escape');
-  await until('Escape goes on to the shell', async () => !(await sheet()));
-
-  // A CLI started from the offer over the shell, and left.
-  await panel.click('#whose button:text-is("claude")');
+  assert.equal((await picker(one.page)).text, 'abc');
+  await panel.click('#sheet button:has-text("claude")');
   await until('claude runs', async () => /claude is here/.test(await screen()) && !(await sheet()));
+  assert.equal(await picker(one.page), null, 'and the window has no picker');
   await sleep(500);
   await say('first task here');
   const first = await sessionOf('first task here');
   await until('the panel has its name', async () => /first task/.test(await panel.textContent('#title')));
   await panel.keyboard.press('Control+C');
-  await until('a CLI that exits leaves the tab with none', async () => (await sheet()) === 'No session in this tab|Resume: first task here|New session|claude|codex|work|Open sessions|Shell');
-  assert.equal(await picker(one.page), null, 'and the window behind Chrome with no picker');
+  await until('a CLI that exits leaves the tab with none', async () => (await sheet()) === 'No session in this tab|Resume: first task here|New session|claude|codex|work');
+  await until('its window has the terminal, at the picker', () => picker(one.page));
   await shot('exited');
 
   // That session again, with the key that goes on with it in the picker.
@@ -224,7 +181,7 @@ try {
   });
   await panel.click('text=second task there');
   await until('the panel goes to its window', async () => /heard: second task there/.test(await screen()));
-  assert.ok((await until('the window it left has its picker', () => picker(one.page))).ids.includes(second));
+  assert.ok(await picker(one.page), 'the window it left stays at its picker');
   await one.app.close();
   await until('the other has given its terminal', async () => has(two.page, '.at-panel-cover'));
   assert.deepEqual(await two.app.evaluate(() => globalThis.__came), [], 'and stays behind Chrome');
@@ -288,7 +245,8 @@ try {
   await until('that window closes', () => three.over, 20_000);
   await until('the panel follows, and has the way back', async () => (await sheet()).startsWith('No session in this tab|Resume: second task there'))
     .catch(async (error) => { throw new Error(`${error.message}: ${await sheet()}`); });
-  await until('it is the new window\'s', async () => has(four.page, '.at-panel-cover'));
+  assert.ok(await picker(four.page), 'whose picker is AgentTerm\'s');
+  assert.ok(!(await has(four.page, '.at-panel-cover')));
   assert.deepEqual(errors, [], 'no exceptions');
   console.log('PASS chrome panel picker');
 } catch (error) {

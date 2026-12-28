@@ -61,7 +61,7 @@ let title = null; // no session picked yet
 let refuse = false;
 const server = createPanelServer({
   dir: path.join(tmp, 'panel'),
-  describe: () => ({ title, cwd: '/a/project', inSight: true }),
+  describe: () => ({ title, cli: 'claude', cwd: '/a/project', inSight: true }),
   onInput: (data) => typed.push(data),
   onReturn: (_reason, list) => { if (list) waiting = list; },
   onComment: (text, options) => { if (refuse) return { ok: false, error: 'No active terminal process' }; comments.push({ text, ...options }); return { ok: true }; },
@@ -126,9 +126,9 @@ try {
   await read(haveSession());
   await until('the panel has the terminal', live);
 
-  // Named by its folder until it has a prompt.
+  // Named by its CLI until it has a prompt.
   const name = () => read('document.getElementById("title").textContent');
-  assert.equal(await name(), 'project');
+  assert.equal(await name(), 'claude');
   title = 'the first prompt';
   server.tellName();
   await until('the name of the session', async () => (await name()) === title);

@@ -12,23 +12,20 @@ export function createRow(row) {
   const hide = () => { row.hidden = true; row.replaceChildren(); };
   return {
     hide,
-    // note: words, or a folder (folder.js), which goes below the buttons. buttons:
-    // [label, onPress] each. onClose: the ✕ was pressed.
+    // buttons: [label, onPress] each. onClose: the ✕ was pressed.
     show(text, { note = '', buttons = [], onClose = () => {} }) {
       const said = document.createElement('span');
       said.textContent = text;
       said.title = text;
-      const parts = [said, ...buttons.map(([label, onPress]) => button(label, onPress))];
+      const parts = [said];
       if (note) {
         const small = document.createElement('small');
-        const isFolder = typeof note !== 'string';
-        small.append(note);
-        small.classList.toggle('path', isFolder);
-        parts.splice(isFolder ? parts.length : 1, 0, small);
+        small.textContent = note;
+        parts.push(small);
       }
       const close = button('✕', () => { hide(); onClose(); });
       close.setAttribute('aria-label', 'Dismiss');
-      row.replaceChildren(...parts, close);
+      row.replaceChildren(...parts, ...buttons.map(([label, onPress]) => button(label, onPress)), close);
       row.hidden = false;
     },
   };

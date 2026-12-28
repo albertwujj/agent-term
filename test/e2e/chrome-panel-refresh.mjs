@@ -17,6 +17,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { chromium } from 'playwright-core';
 import { launchElectron, followMainLog, CHECKOUT_DIR } from './electron.mjs';
+import { asClaude } from './fake-cli.mjs';
 import { haveSession } from './panel-session.mjs';
 
 const require = createRequire(import.meta.url);
@@ -115,8 +116,9 @@ try {
   });
   await sleep(1200);
   await page.keyboard.press('Escape');
-  await page.keyboard.type(`node ${cli}\n`);
+  await page.keyboard.type(asClaude(tmp, cli));
   await until('the CLI', () => page.evaluate(() => /READY/.test(document.querySelector('.xterm-rows').textContent)));
+  await page.keyboard.type('hi\n'); // what it prints before a prompt may be an old conversation
 
   const extension = path.join(userData, 'chrome-panel', 'extension');
   context = await chromium.launchPersistentContext(profile, {

@@ -17,6 +17,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { chromium } from 'playwright-core';
 import { launchElectron, followMainLog, CHECKOUT_DIR } from './electron.mjs';
+import { asClaude } from './fake-cli.mjs';
 import { haveSession } from './panel-session.mjs';
 
 const require = createRequire(import.meta.url);
@@ -106,7 +107,7 @@ async function openWindow(name) {
   });
   await sleep(1000);
   await page.keyboard.press('Escape');
-  await page.keyboard.type(`node ${cli} ${name}\n`);
+  await page.keyboard.type(asClaude(path.join(tmp, `${name}-cli`), cli, name));
   await until(`${name}'s CLI`, () => page.evaluate((text) => document.querySelector('.xterm-rows').textContent.includes(text), `${name} READY`));
   return { app, page, takes: () => log.text.split('[panel] taken').length - 1 };
 }
@@ -155,7 +156,6 @@ try {
     return result.result.value;
   };
   await inPanel(`window.wrong = []; addEventListener('error', (e) => wrong.push(e.message)); addEventListener('unhandledrejection', (e) => wrong.push(String(e.reason))); 0`);
-  const title = () => inPanel(`document.getElementById('title').textContent`);
   const isLive = () => inPanel(`!document.body.classList.contains('sheet')`);
   const text = () => inPanel(`(() => { const b = agentTermPanel.terminal.buffer.active; return Array.from({ length: b.length }, (_, y) => b.getLine(y).translateToString(true)).join('\\n'); })()`);
   const press = (label) => until(`a button: ${label}`, () => inPanel(`(() => {
@@ -163,8 +163,8 @@ try {
     if (button) button.click();
     return !!button;
   })()`));
+  const title = async () => ((await text()).match(/(\w+) READY/) || [])[1]; // whose terminal it is, by what it says
   const shows = async (name) => (await title()) === name && (await isLive()) && (await text()).includes(`${name} READY`);
-  const row = () => inPanel(`(() => { const row = document.getElementById('whose'); return row.hidden ? '' : row.textContent; })()`);
   const type = (keys) => inPanel(`agentTermPanel.terminal.input(${JSON.stringify(keys)}, true)`);
   const shot = async (name) => {
     if (!shots) return;
@@ -199,9 +199,9 @@ try {
   await go('beta');
   await sleep(800);
   await until('the list', () => inPanel(`document.getElementById('sheet').textContent.includes('Open sessions')`));
-  assert.match(await inPanel(`document.getElementById('sheet').textContent`), /Open sessionsShell[^ ]*\/alpha/, 'with its folder');
+  assert.match(await inPanel(`document.getElementById('sheet').textContent`), /Open sessionsclaudeChange 101claude[^ ]*\/beta$/, 'the one shown last first, each with its page or else its folder');
   await shot('list');
-  await press('Shell');
+  await inPanel(haveSession('beta'));
   await until('beta', () => shows('beta'));
 
   // From here on each comes with its page, and has nothing to print again.
@@ -266,12 +266,13 @@ try {
   await sleep(400);
   await go('named');
   await until('with none', none);
-  await inPanel(haveSession('beta'));
+  await inPanel(haveSession('This page is in its conversation'));
   await until('beta', () => shows('beta'));
   await go('alpha');
   await until('alpha', () => shows('alpha'));
   await go('named');
   await until('and by itself after that', () => shows('beta'));
+  for (const typed of ['hi', '\\r']) await inPanel(`agentTermPanel.terminal.input('${typed}', true)`); // what it prints counts from its first prompt
 
   // A page the session that is not shown has changed.
   await go('alpha');
@@ -336,7 +337,7 @@ try {
   await until('beta', () => shows('beta'));
   await go('alpha');
   await until('its tab says where it is', () => inPanel(`document.getElementById('sheet').textContent.startsWith('This terminal is in AgentTerm.')`));
-  assert.equal(await title(), 'alpha');
+  assert.equal(await inPanel(`document.getElementById('title').textContent`), 'claude', 'alpha, as beta has its prompt for a name');
   await press('Take back');
   await until('alpha', () => shows('alpha'));
   assert.equal(await beta.page.locator('.at-panel-cover').count(), 1, 'the other stays in Chrome');

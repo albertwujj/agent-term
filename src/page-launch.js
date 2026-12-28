@@ -48,10 +48,10 @@ function pageToStart({ cli, url, title, tab, folder } = {}) {
 
 // The folders the panel offers for it. First the one it starts in without a choice: that
 // of the shell in the window asked, or else the one a session was used in last. Then those
-// of the windows listed.
-function startFolders(asked, listed) {
+// of the windows in sight.
+function startFolders(asked, inSight) {
   const first = asked && (asked.shell || asked.startsIn);
-  return [...new Set([first, ...listed.map(({ shell, cwd }) => shell || cwd)].filter(Boolean))];
+  return [...new Set([first, ...inSight.map(({ shell, cwd }) => shell || cwd)].filter(Boolean))];
 }
 const shortFolder = (folder, home) => (home && (folder === home || folder.startsWith(`${home}/`)) ? `~${folder.slice(home.length)}` : folder);
 

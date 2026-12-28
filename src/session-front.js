@@ -199,6 +199,8 @@ function createSessionFront({ createPicker = null, top, toast, pill, pillOff, fi
     // session's old window, and the one a row pick showed for a Codex session
     // whose thread main found by name only at the pick.
     'resume-direct': () => resumeHint.destroy({ cancelIntercept: false }),
+    // The session left here last, resumed from its tab in Chrome: as picked here.
+    'pick': (id) => pick(id),
     // A session another window holds was picked, or this window was opened to
     // take one over: until that window is back in front, or has closed and the
     // launch line is typed here, this window would look like an idle shell.
@@ -260,11 +262,6 @@ function createSessionFront({ createPicker = null, top, toast, pill, pillOff, fi
       closePicker({ launched: true });
     },
     pickerOpen: () => !!picker,
-    // For a host that draws no picker: the way past it to the shell, and the session
-    // that was left last, which pick() resumes here.
-    toShell,
-    leftLast: () => (picker && sessions.find(({ isActive }) => !isActive)) || null,
-    pick,
     // Where the notice of new code ends, for what goes below it.
     noticeBottom: () => (code ? code.el.offsetTop + code.el.offsetHeight : 0),
     dismissBand: () => resumeHint.destroy(),

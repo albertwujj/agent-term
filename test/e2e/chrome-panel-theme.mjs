@@ -11,6 +11,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { chromium } from 'playwright-core';
 import { launchElectron, followMainLog, CHECKOUT_DIR } from './electron.mjs';
+import { asClaude } from './fake-cli.mjs';
 import { haveSession } from './panel-session.mjs';
 
 const require = createRequire(import.meta.url);
@@ -56,6 +57,13 @@ const site = http.createServer((request, response) => {
 await new Promise((resolve) => site.listen(0, '127.0.0.1', resolve));
 const base = `http://127.0.0.1:${site.address().port}`;
 
+const cli = path.join(tmp, 'cli.js');
+fs.writeFileSync(cli, `
+process.stdin.setRawMode(true);
+process.stdin.on('data', (data) => { if (String(data) === 'rows') for (let i = 0; i < 90; i += 1) console.log('row ' + i); });
+console.log('READY');
+`);
+
 const errors = [];
 let app;
 let context;
@@ -82,6 +90,7 @@ try {
   });
   await sleep(1000);
   await win.keyboard.press('Escape');
+  await win.keyboard.type(asClaude(tmp, cli));
 
   context = await chromium.launchPersistentContext(profile, {
     executablePath: CHROME, headless: !process.env.AGENT_TERM_E2E_WINDOW, viewport: null,
@@ -208,7 +217,7 @@ try {
   // ---- the scrollbar ----
 
   await page.goto(`${base}/light`);
-  await inPanel(`agentTermPanel.terminal.input('i=0; while [ $i -lt 90 ]; do echo row $i; i=$((i+1)); done\\r', true)`);
+  await inPanel(`agentTermPanel.terminal.input('rows', true)`);
   await until('something to scroll', () => inPanel(`agentTermPanel.terminal.buffer.active.baseY > 40`));
   assert.deepEqual(await inPanel(`(() => {
     const bar = document.querySelector('.scrollbar.vertical');

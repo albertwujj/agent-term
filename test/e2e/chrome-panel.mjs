@@ -17,6 +17,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { chromium } from 'playwright-core';
 import { launchElectron, followMainLog, CHECKOUT_DIR } from './electron.mjs';
+import { asClaude } from './fake-cli.mjs';
 import { haveSession } from './panel-session.mjs';
 
 const require = createRequire(import.meta.url);
@@ -67,7 +68,7 @@ try {
   });
   await sleep(1200);
   await page.keyboard.press('Escape');
-  await page.keyboard.type(`node ${path.join(CHECKOUT_DIR, 'test/fixtures/inline-cli.js')} ${typedFile}\n`);
+  await page.keyboard.type(asClaude(tmp, path.join(CHECKOUT_DIR, 'test/fixtures/inline-cli.js'), typedFile));
   const rowsOf = (target) => target.evaluate(() => [...document.querySelectorAll('.xterm-rows > div')].map((row) => row.textContent.replace(/\u00a0/g, ' ').trimEnd()));
   await until('the CLI', async () => (await rowsOf(page)).some((row) => /^L000/.test(row)));
   const homeCols = async () => Number(((await rowsOf(page)).join('\n').match(/(\d+) columns/) || [])[1]);
