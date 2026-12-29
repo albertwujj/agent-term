@@ -61,10 +61,18 @@ const LINE_SUFFIX_RE = /:~?(\d+)(?:-~?\d+|:\d+)?$/;
 // An explicit path (absolute, home, ./ or ../, or a drive) broken across rows,
 // whose joined name ends in one of `extensions`, with the line reference it is
 // printed with. The head stops short of a complete name, so a whole path
-// ending one row never swallows the next row.
+// ending one row never swallows the next row. The break may be inside the extension:
+// where what is above it is a name of its own ("run.m", "js:5"), or the end of a
+// sentence, only a line reference tells that the next row is the rest.
 function wrappedPathSource(extensions) {
   const extension = `(?:${extensions.join('|')})`;
-  return String.raw`${RENDERER_TOKEN_START_SOURCE}(?:[a-zA-Z]:[\\/]|\/|~[\\/]|\.\.?[\\/])${PATH_TOKEN_SOURCE}+(?<!\.${extension})${rendererMiddleRowsSource(extension)}${RENDERER_WRAP_SOURCE}${PATH_TOKEN_SOURCE}*\.${extension}(?:${LINE_SUFFIX_SOURCE})?${RENDERER_TOKEN_END_SOURCE}`;
+  const line = `(?:${LINE_SUFFIX_SOURCE})`;
+  const parted = extensions.flatMap((name) => Array.from(name, (_, at) => {
+    const head = name.slice(0, at);
+    return `${head}${RENDERER_WRAP_SOURCE}${name.slice(at)}${line}${head && !extensions.includes(head) ? '?' : ''}`;
+  })).join('|');
+  const above = String.raw`${PATH_TOKEN_SOURCE}+(?<!\.${extension})${rendererMiddleRowsSource(extension)}${RENDERER_WRAP_SOURCE}`;
+  return String.raw`${RENDERER_TOKEN_START_SOURCE}(?:[a-zA-Z]:[\\/]|\/|~[\\/]|\.\.?[\\/])(?:${above}${PATH_TOKEN_SOURCE}*\.${extension}${line}?|(?:${above})?${PATH_TOKEN_SOURCE}*\.(?:${parted}))${RENDERER_TOKEN_END_SOURCE}`;
 }
 // Codex heads each change with the file and its line counts, "• Edited
 // notes.md (+1 -1)", or "  └ notes.md (+1 -1)" under "• Edited 2 files", and

@@ -449,6 +449,21 @@ test('a wrapped path keeps the line it is printed with apart from its key', () =
   assert.deepStrictEqual(collectBufferViewerCandidates(buffer), [analysis.entry]);
 });
 
+test('a wrapped path may break inside its extension', () => {
+  const read = (...rows) => {
+    const analysis = analyzeRendererWrappedTarget(fakeBuffer(rows.map((text) => ({ text }))), 0);
+    return analysis && [analysis.entry.key, analysis.line];
+  };
+  // As Claude Code broke them in a view beside a document, 42 columns wide.
+  assert.deepStrictEqual(read('  /repo/test/e2e/capture-select-comment.m', '  js:115 and more'), ['/repo/test/e2e/capture-select-comment.mjs', 115]);
+  assert.deepStrictEqual(read('  /repo/test/', '  e2e/freeze-keeps-comments.mj', '  s:124'), ['/repo/test/e2e/freeze-keeps-comments.mjs', 124]);
+  assert.deepStrictEqual(read('  See ~/work/page.ht', '  ml, which has it.'), ['~/work/page.html', null]);
+  assert.deepStrictEqual(read('  ./src/renderer.', '  js:12'), ['./src/renderer.js', 12]);
+  // Not a word that follows a whole name, or a sentence.
+  assert.strictEqual(read('  See ./src/main.js', '  on the left'), null);
+  assert.strictEqual(read('  It is in ./src/lib.', '  go there'), null);
+});
+
 test('a wrapped line reference may be a range or carry a column', () => {
   for (const [suffix, line] of [[':67-80', 67], [':12:5', 12], [':~9', 9]]) {
     const [match] = extractViewerCandidateMatches(`See (/tmp/run-\n  notes.md${suffix}) here.`);
