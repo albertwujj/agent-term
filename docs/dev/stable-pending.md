@@ -12,7 +12,7 @@ What comes out the same on either platform, and is checked once.
 
 How the agents there work through this list and report is in [mac-windows-collab.md](mac-windows-collab.md).
 
-- **`test/remove-sessions.js` takes your sessions out of the user's picker** (#108), run in WSL with `--data` and Windows' own data folder, while windows are open. Try it on the sessions your last checks left there.
+No entries.
 
 ## stable/mac
 
