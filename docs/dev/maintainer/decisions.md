@@ -41,7 +41,7 @@ Decided on 2026-12-29: a session's Dock tile stays its color and the first lette
 **What else was learned:**
 - Only what the user typed belongs on the tile, as that is what they remember. The CLI's title was tried and dropped.
 - The tile keeps the size and the rounded square of the other apps. macOS 26.5 shows any shape a running app sets, but a larger tile makes the Dock look untidy.
-- The blue working bar stays. Electron draws it, and it goes when the tile is set again while it shows, until `setProgressBar` is called again.
+- The blue working bar stays. Electron draws it, and `app.dock.setIcon` takes it off until `setProgressBar` is called again. In a fade that made it flash, so while it shows, a fade changes the image under it ([src/dock-image.js](../../../src/dock-image.js)).
 
 ## Intelligent layer approach (Updated)
 

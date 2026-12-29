@@ -2,6 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const { createDockHover, overDock, atTile, FADE_STEPS } = require('../src/dock-hover');
+const { createImageUnderBar } = require('../src/dock-image');
 
 // A display with the menu bar, and a Dock of `depth` points at `side` where it keeps one.
 function display({ x = 0, y = 0, width = 1600, height = 900 } = {}, side = null, depth = 0) {
@@ -60,11 +61,11 @@ test('at the edge itself the pointer is on the tile above it', () => {
 // The tile through a pointer's moves, with the clock in hand. The tile is from x 800 on.
 function drive(t, { cannotTell = false } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
-  const state = { point: { x: 700, y: 400 }, shown: [], asked: 0, inDock: true };
+  const state = { point: { x: 700, y: 400 }, shown: [], fading: [], asked: 0, inDock: true };
   const hover = createDockHover({
     look: () => (state.inDock ? { point: state.point, displays: [display({}, 'bottom', 90)] } : null),
     isMine: ({ x }) => { state.asked += 1; return cannotTell ? null : x >= 800; },
-    set: (image) => state.shown.push(image),
+    set: (image, fading = false) => { state.shown.push(image); state.fading.push(fading); },
     between: (a, b, n) => Array.from({ length: n }, (_, i) => `${a}>${b} ${i + 1}`),
   });
   const move = (x, y, ms = 600) => { state.point = { x, y }; state.shown.length = 0; for (let i = 0; i < ms; i += 10) t.mock.timers.tick(10); return [...state.shown]; };
@@ -109,6 +110,7 @@ test('a new tile comes as the last one was, and one without words is clean', (t)
   hover.show('clean 2', 'words 2');
   hover.redraw();
   assert.deepEqual(state.shown, ['words 2', 'words 2']);
+  assert.deepEqual(state.fading, [false, true, true, true, true, true, false, false], 'only the images of a fade are told as such');
   hover.show('picker');
   assert.equal(state.shown.at(-1), 'picker');
   assert.deepEqual(move(860, 850), []);
@@ -120,6 +122,20 @@ test('a window out of the Dock does not look', (t) => {
   state.inDock = false;
   assert.deepEqual(move(850, 850), []);
   assert.equal(state.asked, 0);
+});
+
+test('an image that cannot go under the bar is said not to have', () => {
+  const lines = [];
+  let opened = 0;
+  const image = { toPNG: () => Buffer.from('png') };
+  const cannot = createImageUnderBar({ open: () => { opened += 1; throw new Error('no such library'); }, log: (line) => lines.push(line) });
+  assert.equal(cannot(image), false);
+  assert.equal(cannot(image), false);
+  assert.equal(opened, 1, 'and it is not tried again');
+  assert.equal(lines.length, 1);
+  const put = [];
+  assert.equal(createImageUnderBar({ open: () => (png) => { put.push(String(png)); return true; } })(image), true);
+  assert.deepEqual(put, ['png']);
 });
 
 test('where a click was is known in the Dock alone', (t) => {

@@ -63,7 +63,8 @@ function atTile(point, displays, side) {
 
 // look: { point, displays } as Electron's screen has them, or null while the tile is out
 // of the Dock. isMine(point): whether this process's tile is there, null where that cannot
-// be told. set: puts an image on the tile. between(a, b, n): the n images on the way.
+// be told. set(image, fading): puts an image on the tile, fading where it is one of a few
+// in a row. between(a, b, n): the n images on the way.
 function createDockHover({ look, isMine, set, between }) {
   let tile = null; // { clean, words, way }
   let at = 0;      // 0 is the clean tile, FADE_STEPS the words
@@ -87,7 +88,7 @@ function createDockHover({ look, isMine, set, between }) {
       const to = over ? FADE_STEPS : 0;
       if (at === to) { fading = null; return; }
       at += Math.sign(to - at);
-      set(image());
+      set(image(), true);
       fading = setTimeout(step, FADE_STEP_MS);
     };
     step();

@@ -115,6 +115,7 @@ const {
 const { APP_NAME, namedLaunchPath, restoreNamedBundleLink } = require('./electron-app-name');
 const { createDockHover } = require('./dock-hover');
 const { createDockTiles } = require('./dock-tiles');
+const { createImageUnderBar } = require('./dock-image');
 const { launchEnvFile, writeLaunchEnv, taskbarTask } = require('./windows-launch-env');
 // Successors (Cmd/Ctrl+Shift+N, relaunch) start from the path that carries the
 // app's name; on macOS that is the AgentTerm.app link the build makes.
@@ -1079,10 +1080,12 @@ const dockTiles = createDockTiles({
   isTrusted: () => systemPreferences.isTrustedAccessibilityClient(false),
   log: (line) => log(line),
 });
+const putUnderBar = createImageUnderBar({ log: (line) => log(line) });
 const dockTile = createDockHover({
   look: () => (windowHidden ? null : { point: screen.getCursorScreenPoint(), displays: screen.getAllDisplays() }),
   isMine: dockTiles.isMine,
-  set: (img) => {
+  set: (img, fading = false) => {
+    if (fading && progressBarOn && putUnderBar(img)) return;
     try { app.dock.setIcon(img); } catch {}
     if (progressBarOn) showProgressBar(); // a new image takes it off the tile
   },

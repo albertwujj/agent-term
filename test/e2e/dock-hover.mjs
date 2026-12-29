@@ -1,5 +1,6 @@
 // End-to-end, on macOS: a session's Dock tile has the user's words while the pointer is
-// on it, fades there and back, and keeps the blue bar of an agent at work on the way.
+// on it, fades there and back, and keeps the blue bar of an agent at work on the way:
+// while the bar shows, the images go under it, and the tile is not set anew.
 //
 // The pointer is made up, and so is a display with a Dock: the user's are left alone. That
 // a tile of another app does not count is asked of the real Dock, so it is not in here
@@ -21,6 +22,7 @@ if (process.platform !== 'darwin') {
 }
 const require = createRequire(import.meta.url);
 const shots = process.env.AGENT_TERM_SHOTS;
+const NEAR = 2; // of 255: two of the same tile, by way of other sizes and colors
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'at-dock-')));
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function until(what, check, ms = 15_000) {
@@ -53,6 +55,39 @@ try {
     screen.getCursorScreenPoint = () => globalThis.__pointer;
     screen.getAllDisplays = () => [{ bounds: { x: 0, y: 0, width: 1600, height: 900 }, workArea: { x: 0, y: 30, width: 1600, height: 780 } }];
   });
+  // What is on the tile now, off the view that AppKit draws it from: { png, bar }.
+  await app.evaluate((_electron, koffi) => {
+    const objc = process.mainModule.require(koffi).load('/usr/lib/libobjc.A.dylib');
+    const classNamed = objc.func('void *objc_getClass(const char *)');
+    const selector = objc.func('void *sel_registerName(const char *)');
+    const nameOf = objc.func('const char *object_getClassName(void *)');
+    const send = objc.func('objc_msgSend', 'void *', ['void *', 'void *']);
+    const sendWith = objc.func('objc_msgSend', 'void *', ['void *', 'void *', 'void *']);
+    const asPng = objc.func('objc_msgSend', 'void *', ['void *', 'void *', 'size_t', 'void *']);
+    const converted = objc.func('objc_msgSend', 'void *', ['void *', 'void *', 'void *', 'long']);
+    const number = objc.func('objc_msgSend', 'size_t', ['void *', 'void *']);
+    const copy = objc.func('objc_msgSend', 'void', ['void *', 'void *', '_Out_ uint8_t *', 'size_t']);
+    const tell = (object, name) => send(object, selector(name));
+    globalThis.__tile = () => {
+      const view = tell(tell(tell(classNamed('NSApplication'), 'sharedApplication'), 'dockTile'), 'contentView');
+      const last = tell(tell(view, 'subviews'), 'lastObject');
+      const bitmap = sendWith(classNamed('NSBitmapImageRep'), selector('imageRepWithData:'), tell(tell(view, 'image'), 'TIFFRepresentation'));
+      // setIcon's are in the display's colors: all are compared in the same.
+      const plain = converted(bitmap, selector('bitmapImageRepByConvertingToColorSpace:renderingIntent:'), tell(classNamed('NSColorSpace'), 'sRGBColorSpace'), 0);
+      const data = asPng(plain, selector('representationUsingType:properties:'), 4, tell(classNamed('NSDictionary'), 'dictionary'));
+      const png = new Uint8Array(Number(number(data, selector('length'))));
+      copy(data, selector('getBytes:length:'), png, png.length);
+      return { png: Buffer.from(png).toString('base64'), bar: !!last && nameOf(last) === 'ElectronProgressBar' };
+    };
+  }, require.resolve('koffi'));
+  const tile = () => app.evaluate(() => globalThis.__tile());
+  // How far two tiles are apart: the mean difference of a color, of 255.
+  const apart = (a, b) => app.evaluate(({ nativeImage }, [one, other]) => {
+    const [p, q] = [one, other].map((png) => nativeImage.createFromBuffer(Buffer.from(png, 'base64')).resize({ width: 64, height: 64 }).toBitmap());
+    let sum = 0;
+    for (let i = 0; i < p.length; i++) sum += Math.abs(p[i] - q[i]);
+    return sum / p.length;
+  }, [a, b]);
   const events = () => app.evaluate(() => globalThis.__dock);
   const tiles = async () => (await events()).filter((one) => one.startsWith('data:'));
   const point = (x, y) => app.evaluate((_electron, at) => { globalThis.__pointer = at; }, { x, y });
@@ -79,9 +114,23 @@ try {
   keep('clean', clean);
   await until('the agent is at work', async () => (await events()).findLast((one) => !one.startsWith('data:')) === 'bar');
 
+  const before = await events();
+  const atWork = await tile();
+  assert.ok(atWork.bar);
+  await point(800, 850);
+  const wordy = await until('the words come under the bar', async () => { await sleep(400); const now = await tile(); return now.png !== atWork.png && now; });
+  if (shots) fs.writeFileSync(path.join(shots, 'hover-under-bar.png'), Buffer.from(wordy.png, 'base64'));
+  assert.ok(wordy.bar);
+  assert.ok(await apart(wordy.png, atWork.png) > 2 * NEAR);
+  await point(800, 400);
+  await until('they go again', async () => await apart((await tile()).png, atWork.png) < NEAR);
+  assert.deepEqual(await events(), before, 'neither the tile nor the bar was set anew');
+
+  await until('the agent is done', async () => (await events()).at(-1) === 'no bar', 30_000);
   count = (await tiles()).length;
   await point(800, 850);
   const there = await settled('the words come', count);
+  assert.ok(await apart(there.at(-1).split(',')[1], wordy.png) < NEAR, 'the same words as under the bar');
   keep('halfway', there[2]);
   keep('words', there.at(-1));
   assert.equal(there.length, 5);
