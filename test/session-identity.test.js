@@ -105,11 +105,33 @@ test('no prompts: empty text, incomplete', () => {
   assert.strictEqual(id.complete, false);
 });
 
+// ---- the user's own words ----
+
+test('the name begins where the user\'s words do', () => {
+  const id = identityFromPrompts([{ ...p('https://example.com/123 review this'), start: 24 }, p('and the tests of it', 1000)]);
+  assert.strictEqual(id.text, 'review this · and the tests of it');
+  assert.strictEqual(id.named, true);
+});
+
+test('a prompt with none of the user\'s words stands in until there are some, however late', () => {
+  const log = { ...p('TypeError: x is undefined at foo.js:12'), start: -1 };
+  const first = identityFromPrompts([log]);
+  assert.deepStrictEqual([first.text, first.named, first.complete], [log.prompt, false, false]);
+  const still = identityFromPrompts([...first.prompts, { ...p('another log', 1000), start: -1 }]);
+  assert.deepStrictEqual([still.text, still.named, still.complete], [log.prompt, false, false]);
+  const named = identityFromPrompts([...still.prompts, p('why does it loop', IDENTITY_WINDOW_MS * 2)]);
+  assert.deepStrictEqual([named.text, named.named, named.complete], ['why does it loop', true, false]);
+  const grown = identityFromPrompts([...named.prompts, p('only on Windows', IDENTITY_WINDOW_MS * 3 - 1)]);
+  assert.strictEqual(grown.text, 'why does it loop · only on Windows', 'the window is counted from the first words');
+});
+
 test('feeding the identity its own prompts again reproduces it', () => {
   const first = identityFromPrompts([p('generate more'), p('also, stories site is down', 1000)]);
   const again = identityFromPrompts(first.prompts);
   assert.strictEqual(again.text, first.text);
   assert.strictEqual(again.complete, true);
+  const cut = identityFromPrompts([{ ...p('@guide.md check it'), start: 10 }]);
+  assert.strictEqual(identityFromPrompts(cut.prompts).text, 'check it');
 });
 
 console.log(`\n${testsPassed} passed, ${testsFailed} failed`);

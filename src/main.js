@@ -46,7 +46,7 @@ if (!app.isPackaged) {
 }
 
 const { commentHeader } = require('./comment-format');
-const { threadSendWords, terminalCommentWords } = require('./sent-words');
+const { threadSendWords, threadSendPassage, terminalCommentWords } = require('./sent-words');
 const { quotesPage } = require('./page-comment');
 const { mdStorePosixPath, windowsFromPosix } = require('./md-thread-store');
 const { fileUrl, posixFromFileUrl } = require('./wsl-unc');
@@ -96,6 +96,7 @@ const {
   iconRenderScript,
   dockIconScript,
   pickerIconScript,
+  shellIconScript,
   dockLetterCandidates,
   truncatePathsForTaskbar,
   extractPathsAndUrls,
@@ -509,10 +510,12 @@ let lockedTitle = null;
 let lockedHue = null;
 let sessionStartTime = null;
 let tooltipInterval = null;
-// The session's identity text: the verbatim first prompt, joined with the
-// next one or two while short (session-identity.js). Every identity surface
-// reads it under this, its historical name.
+// The session's identity text: the user's words in the first prompt, joined
+// with the next one or two while short, or a stand-in for them while
+// sessionNamed is false (session-identity.js). Every identity surface reads it
+// under this, its historical name.
 let firstPrompt = null;
+let sessionNamed = false;
 // The prompts the identity is built from, with their times, and whether a
 // later prompt can still join. Kept in step with the fold in sessions-log
 // by using the same rule, so the window and the picker agree.
@@ -816,13 +819,14 @@ function setViewerAutoOpenArmed(armed) {
 // host notice's CR submits it. `words` are the user's own in a comment send
 // (sent-words.js): the prompt capture takes them for the pointer, so a session
 // worked through its documents and reviews is named for what the user said.
+// `passage` is what an edit sent without any reads as now, which only stands in.
 //
 // Sent from this window while its terminal is in Chrome, the user goes on here:
 // the terminal comes back, once the CLI has drawn the message. Before that, the
 // change of width has it clear the screen and print only its last rows, the
 // message among them, and the rows that pushed off are nowhere. inPanel: sent there.
 // ofPanel: sent from this window, with the comments the panel has.
-function pasteAgentPing(body, { toPrompt = false, words = '', inPanel = false, ofPanel = false } = {}) {
+function pasteAgentPing(body, { toPrompt = false, words = '', passage = '', inPanel = false, ofPanel = false } = {}) {
   const landed = () => {
     if (inPanel || !keptInChrome()) return;
     onceDrawn(() => {
@@ -833,7 +837,7 @@ function pasteAgentPing(body, { toPrompt = false, words = '', inPanel = false, o
   };
   if (!pasteCommentMessage(body, { toPrompt, landed })) return false;
   if (ofPanel && chromePanel) chromePanel.dropComments(); // before the terminal comes back with them
-  if (words && promptCapture) promptCapture.handleSend(words, { submit: !toPrompt });
+  if (promptCapture) promptCapture.handleSend(words || passage, { submit: !toPrompt, byUser: !!words });
   setViewerAutoOpenArmed(true);
   pendingResumeIntercept = false;
   lastInputTime = Date.now();
@@ -1000,11 +1004,12 @@ async function makeIconImage(hue, prompt) {
 // Render the CLI brand icon (Claude / Codex / Copilot / Cursor) as a
 // 256×256 PNG NativeImage suitable for mainWindow.setIcon. Used pre-prompt
 // — before the user has typed anything, the session has no hue identity
-// yet, so the taskbar carries the brand of the running CLI. Returns null
-// for unknown CLIs (caller leaves Electron's default app icon in place).
-async function makeBrandIconImage(cli) {
+// yet, so the taskbar carries the brand of the running CLI — and, underlined
+// in the hue, from a first prompt with no words of the user's to the first
+// that has some. Returns null for unknown CLIs (caller leaves the icon as it is).
+async function makeBrandIconImage(cli, hue = null) {
   if (!mainWindow || !mainWindow.webContents) return null;
-  const script = cliIcons.brandIconScript(cli);
+  const script = cliIcons.brandIconScript(cli, hue === null ? null : `oklch(${ICON_OKLCH_L}% ${ICON_OKLCH_C} ${hue})`);
   if (!script) return null;
   const raw = await mainWindow.webContents.executeJavaScript(script);
   let parsed;
@@ -1016,10 +1021,10 @@ async function makeBrandIconImage(cli) {
 }
 
 // Windows taskbar icon before any CLI: the picker's list (see
-// pickerIconScript), the counterpart of the Dock app tile.
-async function makePickerIconImage() {
+// pickerIconScript), the counterpart of the Dock app tile, or a shell's prompt.
+async function makeAppIconImage(shell) {
   if (!mainWindow || !mainWindow.webContents) return null;
-  const raw = await mainWindow.webContents.executeJavaScript(pickerIconScript());
+  const raw = await mainWindow.webContents.executeJavaScript(shell ? shellIconScript() : pickerIconScript());
   let parsed;
   try { parsed = JSON.parse(raw); } catch { return null; }
   if (!parsed || !parsed.url) return null;
@@ -1033,16 +1038,16 @@ async function makePickerIconImage() {
 // icon (each AgentTerm window is its own process, so each Dock tile is its
 // own session), and Cmd-Tab shows the same image. The tile form lives in
 // icon-render.js (dockIconScript): hue-filled rounded square with the
-// prompt's leading letters, the CLI brand glyph on a neutral tile
-// pre-prompt, and before any CLI (picker open, plain shell, or a CLI we
-// have no mark for) the app tile: session-coloured rows on the neutral tile.
-async function makeDockIconImage({ hue = null, prompt = '', cli = null } = {}) {
+// prompt's leading letters, or the CLI brand glyph while the session has no
+// name; the glyph on a neutral tile pre-prompt; and before any CLI the app
+// tile, session-coloured rows on the neutral tile, or a plain shell's prompt.
+async function makeDockIconImage({ hue = null, prompt = '', cli = null, shell = false } = {}) {
   if (!mainWindow || !mainWindow.webContents) return null;
-  const hasHue = typeof hue === 'number';
   const script = dockIconScript({
-    hue: hasHue ? hue : null,
-    letterCandidates: hasHue ? dockLetterCandidates(prompt) : null,
-    brandSvg: hasHue ? null : cliIcons.iconSvg(cli, 256, '#ffffff'),
+    hue: typeof hue === 'number' ? hue : null,
+    letterCandidates: prompt ? dockLetterCandidates(prompt) : null,
+    brandSvg: prompt ? null : cliIcons.iconSvg(cli, 256, '#ffffff'),
+    shell,
   });
   if (!script) return null;
   const raw = await mainWindow.webContents.executeJavaScript(script);
@@ -1207,14 +1212,13 @@ function thumbnailPayload() {
   // (truncatePathsForTaskbar of firstPrompt) so the cut point is
   // consistent.
   let firstPromptOverflow = '';
-  // Refs (URLs, ≥3-segment paths, @-mentions) extracted from the verbatim
-  // first prompt — surfaced verbatim in the live-preview footer so the
-  // user can see what was actually referenced. Extracted from the verbatim
-  // firstPrompt, where the refs the user actually wrote live.
+  // Refs (URLs, ≥3-segment paths, @-mentions) in the prompts the identity is
+  // made of, whole: the name leaves out what is in front of the user's words.
+  // Surfaced verbatim in the live-preview footer so the user can see what was
+  // actually referenced.
   let refs = [];
   if (firstPrompt) {
-    const stripped = extractPathsAndUrls(firstPrompt);
-    refs = stripped.refs;
+    refs = extractPathsAndUrls(identityPrompts.map(p => p.prompt).join('\n')).refs;
     // firstPrompt-derived identity (verbatim with refs stripped) drives the
     // size-constrained chain: icon letters → window-title chrome → body.
     // The body — the thumb card AND the live-preview top section — both
@@ -1222,8 +1226,8 @@ function thumbnailPayload() {
     // never visible simultaneously (live preview replaces the thumb), so
     // there's no duplication; the live preview just gets more vertical
     // room before its wrap-and-clip cuts in.
-    const titleSource = stripped.text;
-    const { rest } = firstLettersAndRest(titleSource, ICON_LETTERS_N);
+    const titleSource = truncatePathsForTaskbar(firstPrompt);
+    const rest = sessionNamed ? firstLettersAndRest(titleSource, ICON_LETTERS_N).rest : titleSource;
     const split = splitChromeTopAndOverflow(rest, TASKBAR_TITLE_REST_MAX);
     // Word-boundary cuts read as clean continuations; mid-character
     // fallbacks (taskbar-only, when nothing else fits) get a '…' prefix
@@ -1622,6 +1626,7 @@ async function tryLockIcon(title) {
   // often emit OSC titles for the cwd (e.g., "agent-term"), which would
   // otherwise consume a session-index slot for a non-CLI window.
   if (!detectedCli) return;
+  appIconIsShell = null;
   iconLocked = true;          // claim the lock synchronously to prevent re-entry while the canvas renders
   lockedTitle = title;
   sessionStartTime = Date.now();
@@ -1716,6 +1721,7 @@ function assignSessionIdentity() {
     });
     activeFileWritten = true;
     sessionsLog.appendEvent(userDataDir, { e: 'started', id: sessionIndex, hue, token: agentSessionId });
+    if (startedOn) sessionsLog.appendEvent(userDataDir, { e: 'page', id: sessionIndex, ...startedOn });
     if (detectedCli) {
       sessionsLog.appendEvent(userDataDir, { e: 'cli', id: sessionIndex, cli: detectedCli, options: startOptions });
     }
@@ -1780,7 +1786,7 @@ function renderIdentityIconAndTitle() {
     if (lockedHue === null) return;
     (async () => {
       try {
-        const result = await makeDockIconImage({ hue: lockedHue, prompt: displayText });
+        const result = await makeDockIconImage({ hue: lockedHue, prompt: sessionNamed ? displayText : '', cli: detectedCli });
         if (result) setDockIcon(result.img);
       } catch {}
     })();
@@ -1789,10 +1795,11 @@ function renderIdentityIconAndTitle() {
   if (lockedHue !== null) {
     (async () => {
       try {
-        const result = await makeIconImage(lockedHue, displayText);
+        const result = sessionNamed ? await makeIconImage(lockedHue, displayText)
+          : await makeBrandIconImage(detectedCli, lockedHue) || await makeIconImage(lockedHue, '');
         if (result && mainWindow) {
           if (!setWindowIcon(result.img)) return;
-          const { rest } = firstLettersAndRest(displayText, result.n);
+          const rest = sessionNamed ? firstLettersAndRest(displayText, result.n).rest : displayText;
           // Match the split used by thumbnailPayload so chrome top and
           // card overflow line up exactly — one cut, two surfaces.
           const split = splitChromeTopAndOverflow(rest, TASKBAR_TITLE_REST_MAX);
@@ -1810,7 +1817,8 @@ function renderIdentityIconAndTitle() {
   }
 }
 
-function onPromptCaptured(promptText, mentions = null, attachments = []) {
+// start: where the user's own words begin in it, -1 for none.
+function onPromptCaptured(promptText, mentions = null, attachments = [], start = 0) {
   if (typeof promptText !== 'string' || !promptText) return;
   setViewerAutoOpenArmed(true);
   const isFirst = !firstPrompt;
@@ -1819,7 +1827,7 @@ function onPromptCaptured(promptText, mentions = null, attachments = []) {
   if (isFirst) assignSessionIdentity();
 
   if (sessionIndex !== null) {
-    const event = { e: 'prompt', id: sessionIndex, prompt: promptText };
+    const event = { e: 'prompt', id: sessionIndex, prompt: promptText, ...(start ? { start } : {}) };
     if (Array.isArray(attachments) && attachments.length > 0) {
       event.attachments = attachments;
     }
@@ -1841,13 +1849,14 @@ function onPromptCaptured(promptText, mentions = null, attachments = []) {
   // The identity takes this prompt while it is still short (session-
   // identity.js): the same rule the fold applies to the log, so this window
   // and the picker name the session alike. Growth re-renders the surfaces
-  // the first prompt did; the letters in front stay as they were.
+  // the first prompt did; the letters in front, once there, stay as they were.
   let identityGrew = false;
   if (!identityComplete) {
-    identityPrompts.push({ prompt: promptText, t: lastPromptTime });
+    identityPrompts.push({ prompt: promptText, t: lastPromptTime, start });
     const identity = identityFromPrompts(identityPrompts);
     identityPrompts = identity.prompts;
     identityComplete = identity.complete;
+    sessionNamed = identity.named;
     if (!isFirst && identity.text !== firstPrompt) identityGrew = true;
     firstPrompt = identity.text;
   }
@@ -1894,8 +1903,9 @@ function onPromptCaptured(promptText, mentions = null, attachments = []) {
   renderAndPushIconicBitmaps();
   refreshTooltip();
 
-  // Stream side: first prompt registers the run with the hub.
-  if (streamState) streamState.onPrompt(promptText);
+  // Stream side: the first prompt registers the run with the hub, and a later
+  // one tells it the name, if that changed.
+  if (streamState) streamState.setTitle(firstPrompt);
 }
 
 function onShellCommandTyped(cmd) {
@@ -1907,7 +1917,7 @@ function onShellCommandTyped(cmd) {
   // so the title is the CLI name alone). A launch typed by hand and one
   // typed by the picker both arrive here, so both start the same way.
   const cli = detectCli(cmd);
-  startWords = null; // of a CLI that did not start
+  startWords = startedOn = null; // of a CLI that did not start
   // A plain shell command is a turn; a CLI launch may reprint a conversation.
   setViewerAutoOpenArmed(!cli);
   if (!cli) { noteShellFolder(); return; }
@@ -1931,6 +1941,7 @@ function onShellCommandTyped(cmd) {
 // the original id makes other windows show it as currently active.
 function resumeFromSession(picked) {
   if (!mainWindow) return;
+  appIconIsShell = null;
   iconLocked = true;
   activeFileWritten = true;
   sessionIndex = picked.id;
@@ -1940,9 +1951,9 @@ function resumeFromSession(picked) {
   // The identity's prompts come along, with their times: one that is still
   // short and young keeps taking prompts here, as the fold will.
   identityPrompts = Array.isArray(picked.identityPrompts) && picked.identityPrompts.length
-    ? picked.identityPrompts.map(p => ({ prompt: p.prompt, t: p.t || 0 }))
+    ? picked.identityPrompts.map(p => ({ ...p }))
     : (firstPrompt ? [{ prompt: firstPrompt, t: picked.startedAt || 0 }] : []);
-  identityComplete = identityFromPrompts(identityPrompts).complete;
+  ({ complete: identityComplete, named: sessionNamed } = identityFromPrompts(identityPrompts));
   sessionCwd = picked.cwd || shellStartCwd();
   sessionConversation = picked.conversation || null;
   detectedCli = picked.cli || null;
@@ -1999,7 +2010,7 @@ function resumeFromSession(picked) {
   // deleted from the viewer's per-card delete button. We don't inherit
   // anything across resumes — keeps the source-side state model trivial
   // and sidesteps every "two sessions overlapping on one runId" bug.
-  if (streamState && firstPrompt) streamState.onPrompt(firstPrompt);
+  if (streamState && firstPrompt) streamState.setTitle(firstPrompt);
   refreshTooltip();
   if (!tooltipInterval) tooltipInterval = setInterval(refreshTooltip, 60_000);
   syncChromeState();
@@ -2074,6 +2085,7 @@ function pickerSessionPayload(userDataDir, s) {
     isActive: s.isActive,
     isHidden,
     capturedBranches: s.capturedBranches || [],
+    page: s.page,
     conversation: s.conversation || null,
   };
 }
@@ -2105,6 +2117,7 @@ function showSessionsPicker(cwd = null) {
     pickerFirst = first ? { id: first.id, prompt: first.prompt, cli: first.cli } : null;
     sendFront('show-picker', payload);
     pickerOpen = true;
+    applyAppIcon();
     shellReserved = false;
     if (chromePanel) chromePanel.tellName();
   } catch (err) {
@@ -2883,15 +2896,20 @@ function launchNewInstance({
   });
 }
 
-// The app tile a window carries while it has no session.
-async function applyPickerIcon() {
+// The tile a window carries while it has no session: the picker's list, or a
+// shell's prompt once the picker is put away.
+let appIconIsShell = null;
+async function applyAppIcon({ shell = false } = {}) {
+  if (iconLocked || shell === appIconIsShell) return;
+  appIconIsShell = shell;
+  const wanted = () => !iconLocked && appIconIsShell === shell;
   try {
     if (process.platform === 'darwin') {
-      const result = await makeDockIconImage({});
-      if (result && !iconLocked) setDockIcon(result.img);
+      const result = await makeDockIconImage({ shell });
+      if (result && wanted()) setDockIcon(result.img);
     } else if (process.platform === 'win32') {
-      const result = await makePickerIconImage();
-      if (result && !iconLocked) setWindowIcon(result.img);
+      const result = await makeAppIconImage(shell);
+      if (result && wanted()) setWindowIcon(result.img);
     }
   } catch {}
 }
@@ -2903,6 +2921,7 @@ function newPromptCapture() {
     onPrompt: onPromptCaptured,
     onShellCommand: onShellCommandTyped,
     onResumeCommand: () => setViewerAutoOpenArmed(false),
+    backslashEnds: () => detectedCli === 'codex',
     classifyPaste: (content) => {
       if (!pendingClipboardImagePaths.delete(content)) return null;
       return { kind: 'image', path: content };
@@ -3130,6 +3149,7 @@ function createWindow() {
           const prompt = raw.replace(/[\r\n]+/g, ' ').trim();
           if (!prompt) continue;
           const ok = await submitInTurn((terminator) => writeAsSubmission(prompt, terminator));
+          if (ok) noteTyped(prompt + '\r');
           // Every phone prompt is a turn, /resume included: the phone joins a
           // session only after its first prompt, and stopping or resuming the
           // CLI from the phone ends the session it streams, so that path is
@@ -3159,6 +3179,7 @@ function createWindow() {
           const lead = await voicePromptLead();
           const ok = await submitInTurn((terminator) =>
             writeAsBracketedPasteSubmission(lead + '\n' + transcript, terminator));
+          if (ok) noteTyped(transcript + '\r'); // the user's words, without the lead
           if (ok) { notifyResumeHintSubmit(); setViewerAutoOpenArmed(true); }
           if (!ok) log('[stream] PTY write failed for voice input');
         });
@@ -3197,9 +3218,9 @@ function createWindow() {
     } catch {}
     // From the first frame the window carries the app tile, the picker's
     // list: the process's Dock tile on darwin (see makeDockIconImage), the
-    // taskbar icon on Windows (see makePickerIconImage). The CLI's mark and
+    // taskbar icon on Windows (see makeAppIconImage). The CLI's mark and
     // then the session hue replace it as the session takes shape.
-    applyPickerIcon();
+    applyAppIcon();
   });
 
   // index.html IS the app: the shell never navigates and never opens a window of
@@ -4559,7 +4580,7 @@ const frontActs = {
   pickerStartNew: startFromPicker,
   reopenPicker() { reopenSessionsPicker(); },
   // Picker dismissed; the user gets a fresh shell.
-  pickerClose() { pickerOpen = false; },
+  pickerClose() { pickerOpen = false; applyAppIcon({ shell: true }); },
   // User dismissed the resume-hint (clicked ✕) before pressing Enter. Drop
   // the intercept so their next Enter goes through to the CLI as a normal
   // keystroke instead of being swallowed into a /resume.
@@ -4581,6 +4602,11 @@ ipcMain.on('front-act', (event, name, ...args) => {
 // Ctrl+U clears what we typed too).
 function writeTyped(text) {
   try { ptyProcess.write(text); } catch {}
+  noteTyped(text);
+}
+
+// What the user typed or said elsewhere, as on the phone, and the pty has.
+function noteTyped(text) {
   if (promptCapture && !promptCapture.isLocked()) promptCapture.handleInput(text);
 }
 
@@ -4620,6 +4646,7 @@ function startFromPicker(command, { typeOnly = false } = {}) {
   // shell command is written as typed.
   const known = detectCli(command);
   const line = known ? aiCliLaunchCommand(command) : command;
+  if (typeOnly || !known) applyAppIcon({ shell: true });
   if (typeOnly) {
     // Shift+Enter: the line sits at the prompt with those options in view,
     // the user adds or changes any, and their Enter runs it; the trailing
@@ -4679,6 +4706,7 @@ async function startFromPage(asked) {
 // in the window.
 const PAGE_PANEL_MS = 8000;
 let startWords = null; // what the page puts in the CLI's prompt, for the capture once it runs
+let startedOn = null; // that page, { url, title }, for the log at the first prompt
 async function goToPage({ url = null, tab }) {
   const end = Date.now() + PAGE_PANEL_MS;
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -4690,6 +4718,7 @@ async function startOnPage(page) {
   const { line, words, sent } = pageLaunch(page);
   startFromPicker(line);
   if (words) startWords = { words, sent };
+  if (page.url) startedOn = { url: page.url, title: page.title };
 }
 // The first session of the picker here, from its tab in Chrome.
 async function resumeFromPage({ id, tab }) {
@@ -4702,7 +4731,7 @@ function noteStartWords() {
   if (!startWords) return;
   const { words, sent } = startWords;
   startWords = null;
-  promptCapture.handleSend(words, { submit: sent });
+  promptCapture.handleSend(words, { submit: sent, byUser: false });
   if (!sent) promptCapture.handleInput(' ');
 }
 
@@ -6158,7 +6187,8 @@ function backToShell() {
   log('[cli] ' + detectedCli + ' is gone before it was a session; the window is a shell again');
   detectedCli = null;
   startOptions = [];
-  startWords = null;
+  startWords = startedOn = null;
+  applyAppIcon({ shell: true });
   try { mainWindow.setTitle(terminalTitle || mainWindow.webContents.getTitle()); } catch {}
   syncChromeState();
   if (chromePanel) chromePanel.giveBack('ended');
@@ -6189,6 +6219,8 @@ async function endSessionInPlace() {
   firstPrompt = null;
   identityPrompts = [];
   identityComplete = false;
+  sessionNamed = false;
+  startedOn = null;
   sessionCwd = null;
   sessionConversation = null;
   detectedCli = null;
@@ -6227,7 +6259,7 @@ async function endSessionInPlace() {
     everPushed = false;
     lastPushedPayloadHash = null;
   }
-  applyPickerIcon();
+  applyAppIcon();
   let cwd = null;
   try { cwd = await getPrimaryCwd(); } catch {}
   const live = () => !quitting && mainWindow && !mainWindow.isDestroyed();
@@ -7058,11 +7090,13 @@ ipcMain.handle('rv-send-to-agent', async (event, { commentsUrl, toPrompt = false
   // number, so it can't mislead the same way).
   let n = 0;
   let words = '';
+  let passage = '';
   try {
     const { merged } = await mergedCommentStore(p);
     const sent = merged.threads.filter((t) => !t.status);
     n = sent.length;
     words = threadSendWords(merged.threads);
+    passage = threadSendPassage(merged.threads);
   } catch { n = 0; }
   // Prompts point, they don't teach: the journal schema, the store's
   // read-only rule, and commit-before-resolve all live in the runbook the
@@ -7081,7 +7115,7 @@ ipcMain.handle('rv-send-to-agent', async (event, { commentsUrl, toPrompt = false
   const pointer = [commentHeader(`review://${pkg}`, n || 1), addressLine].join('\n');
   const before = normalizeInlineCommentSubmission(lead);
   const ok = pasteAgentPing(before ? `${before}\n\n${pointer}` : pointer, {
-    toPrompt, inPanel, ofPanel, words: words || terminalCommentWords(before),
+    toPrompt, inPanel, ofPanel, words: words || terminalCommentWords(before), passage,
   });
   if (!ok) return { success: false, error: 'No active terminal process' };
   // Record the send IN the store, after the ping actually went out: tick the
@@ -7354,7 +7388,7 @@ function pasteMdPointer(doc, storePosix, runbook, batchKind, { toPrompt = false,
   const pointer = buildMdPointerText(doc, storePosix, runbook, batchKind);
   const before = normalizeInlineCommentSubmission(lead);
   return pasteAgentPing(before ? `${before}\n\n${pointer}` : pointer, {
-    toPrompt, inPanel, ofPanel, words: threadSendWords(threads) || terminalCommentWords(before),
+    toPrompt, inPanel, ofPanel, words: threadSendWords(threads) || terminalCommentWords(before), passage: threadSendPassage(threads),
   });
 }
 

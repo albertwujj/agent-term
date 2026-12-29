@@ -228,7 +228,10 @@ try {
   await shot('started');
   await type(' review this');
   await type('\r');
-  await until('it is named by the page, and what the user asked', () => prompts().some((prompt) => prompt.replace(/ +/g, ' ') === `${clean} review this`));
+  await until('its prompt has the page, and what the user asked', () => prompts().some((prompt) => prompt.replace(/ +/g, ' ') === `${clean} review this`));
+  const onPage = sessionsLog.listSessions(userData).find(({ page }) => page);
+  assert.equal(onPage.prompt, 'review this', 'and it is named by the user\'s words');
+  assert.deepEqual(onPage.page, { url: pull(12), title: clean }, 'with the page on record, for the picker\'s search');
   await until('its tab is in its group, with no change of tab', () => inPanel(`chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => tab.groupId !== -1)`));
   console.log('PASS one press on a pull request starts Claude Code with the page in its prompt, unsent');
 
@@ -242,7 +245,7 @@ try {
   await press('the first task');
   await until('the first session', async () => (await title()) === 'the first task');
   await tab.goto(pull(12));
-  await until('back at the pull request, its own session', async () => (await title()).startsWith('Fix the parser'));
+  await until('back at the pull request, its own session', async () => (await title()) === 'review this');
 
   // Each from a chat, and so in a tab of its own.
   // Chrome tells such a tab by coming to the front with it, which one without a window
@@ -263,7 +266,7 @@ try {
   const plan = context.waitForEvent('page');
   await three.page.evaluate((address) => { window.pty.openURL(address); }, `${origin}/plan`);
   await plan;
-  await until('its page comes alone, with that folder', async () => /^No session in this tab\|New session on this page\|claude\|codex\|the reader's\|Open sessions\|Fix the parser.* review thisparser\|the first taskparser$/.test(await offer()))
+  await until('its page comes alone, with that folder', async () => /^No session in this tab\|New session on this page\|claude\|codex\|the reader's\|Open sessions\|review thisFix the parser.* #12\|the first taskparser$/.test(await offer()))
     .catch(async (error) => { throw new Error(`${error.message}: ${await offer()}`); });
   assert.equal(await three.page.evaluate(() => !!document.querySelector('.at-panel-cover')), false, 'and the shell stays where it was');
   await sleep(300);

@@ -60,12 +60,14 @@ function iconSvg(cli, sizePx = 16, color) {
 // Used pre-prompt: before the user has typed anything, we don't yet have
 // a session hue or chip letters, but we know which CLI was invoked, so
 // the taskbar carries the brand identity until the first prompt promotes
-// it to a chip.
+// it to a chip. With a hue, a color, it is that of a session whose name is
+// still to come (session-identity.js): the chip's underline, in place of its
+// letters the glyph.
 //
 // Returns the script string for executeJavaScript, or null when the cli
 // isn't in our icon set (caller falls back to leaving Electron's default
 // app icon in place).
-function brandIconScript(cli) {
+function brandIconScript(cli, hue = null) {
   // Render at light grey so the glyph reads on the dark taskbar button.
   const svg = iconSvg(cli, 256, '#cccccc');
   if (!svg) return null;
@@ -89,6 +91,14 @@ function brandIconScript(cli) {
     const drawSize = Math.round(C * 0.75);
     const pad = Math.round((C - drawSize) / 2);
     ctx.drawImage(img, pad, pad, drawSize, drawSize);
+    const hue = ${JSON.stringify(hue)};
+    if (hue) {
+      const h = Math.round(C * 0.105);
+      ctx.fillStyle = hue;
+      ctx.beginPath();
+      ctx.roundRect(pad, C - h, drawSize, h, h / 2);
+      ctx.fill();
+    }
     return JSON.stringify({ url: c.toDataURL('image/png'), brand: ${JSON.stringify(cli)} });
   })()`;
 }

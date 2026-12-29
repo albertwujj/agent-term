@@ -1,7 +1,8 @@
 // Tests for src/icon-render.js — pure JS helpers, runs in Node.
 
 const assert = require('assert');
-const { truncatePathsForTaskbar, extractPathsAndUrls, dockIconScript, dockLetterCandidates, letterCandidates, pickerIconScript } = require('../src/icon-render');
+const { truncatePathsForTaskbar, extractPathsAndUrls, dockIconScript, dockLetterCandidates, letterCandidates, pickerIconScript, shellIconScript } = require('../src/icon-render');
+const { brandIconScript } = require('../src/cli-icons');
 const { createTaskbarIconRestorer } = require('../src/taskbar-icon');
 
 let testsPassed = 0;
@@ -271,6 +272,27 @@ test('dock tile with a brand glyph uses the neutral fill and embeds the svg', ()
   assert.ok(script.includes('oklch(40% 0.012 260)'));
   assert.ok(script.includes('<svg id=\\"brand\\"/>'));
   assert.ok(!script.includes('oklch(69%'));
+});
+
+test('a session with no name yet has the brand glyph on its hue', () => {
+  const script = dockIconScript({ hue: 48, brandSvg: '<svg id="brand"/>' });
+  assert.ok(script.includes('oklch(69% 0.27 48)'));
+  assert.ok(script.includes('<svg id=\\"brand\\"/>'));
+  assert.ok(brandIconScript('claude', 'oklch(65% 0.27 48)').includes('const hue = "oklch(65% 0.27 48)"'));
+  assert.ok(brandIconScript('claude').includes('const hue = null'));
+});
+
+test('a shell has a prompt of its own on both, not the session rows', () => {
+  for (const script of [dockIconScript({ shell: true }), shellIconScript()]) {
+    assert.ok(script.includes('ctx.stroke()'));
+    new Function(script); // it parses
+  }
+  assert.ok(dockIconScript({ shell: true }).includes('if (true)'));
+  assert.ok(dockIconScript().includes('if (false)'));
+});
+
+test('a prompt of several lines is one line on the taskbar', () => {
+  assert.strictEqual(truncatePathsForTaskbar('improve the capture:\n1. only once'), 'improve the capture: 1. only once');
 });
 
 // ---- Windows taskbar icon restoration ----

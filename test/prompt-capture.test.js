@@ -867,6 +867,12 @@ test('a send that submits is a prompt of the user\'s words', (cap, _get, _shell,
   assert.strictEqual(cap._state().buf, '');
 });
 
+test('a send that ends in a backslash is submitted', (cap, _get, _shell, getAll) => {
+  cap.notifyCliStarted();
+  cap.handleSend('no need for the \\');
+  assert.deepStrictEqual(getAll(), ['no need for the \\']);
+});
+
 test('a short send is still a prompt, as a paste is', (cap, _get, _shell, getAll) => {
   cap.notifyCliStarted();
   cap.handleSend('why?');
@@ -901,6 +907,97 @@ test('an escape in the words cannot end the paste early', (cap, _get, _shell, ge
   cap.notifyCliStarted();
   cap.handleSend('before\x1b[201~after');
   assert.deepStrictEqual(getAll(), ['before[201~after']);
+});
+
+// ---- where the user's own words begin, which is where the session's name does ----
+
+const paste = (text) => `\x1b[200~${text}\x1b[201~`;
+// The user's words in each prompt, from where they begin; null for none.
+function wordsOf(drive, opts = {}) {
+  const words = [];
+  const cap = createPromptCapture({
+    onPrompt: (prompt, _mentions, _attachments, start) => words.push(start < 0 ? null : prompt.slice(start)), ...opts,
+  });
+  cap.notifyCliStarted();
+  drive(cap);
+  return words;
+}
+const CHANGE = 'https://gerrit.example.com/c/tools/build/+/123456';
+
+test('a paste in front of the user\'s words is not among them, and one after is', () => {
+  assert.deepStrictEqual(wordsOf((cap) => { cap.handleInput(paste(CHANGE)); cap.handleInput(' review this change\r'); }), ['review this change']);
+  assert.deepStrictEqual(wordsOf((cap) => { cap.handleInput('review '); cap.handleInput(paste(CHANGE)); cap.handleInput('\r'); }), [`review ${CHANGE}`]);
+});
+
+test('typed punctuation that runs on from a paste is not a word', () => {
+  assert.deepStrictEqual(wordsOf((cap) => { cap.handleInput(paste(CHANGE)); cap.handleInput('. fix as needed\r'); }), ['fix as needed']);
+});
+
+test('a prompt that is all paste, image or @ reference has none of the user\'s words', () => {
+  assert.deepStrictEqual(wordsOf((cap) => { cap.handleInput(paste('TypeError: x is undefined')); cap.handleInput('\r'); }), [null]);
+  assert.deepStrictEqual(wordsOf((cap) => { cap.handleInput('@docs/review.md '); cap.handleInput(paste(CHANGE)); cap.handleInput('\r'); }), [null]);
+  assert.deepStrictEqual(wordsOf((cap) => { cap.handleInput(paste('/tmp/a.png')); cap.handleInput('\r'); },
+    { classifyPaste: (path) => (path === '/tmp/a.png' ? { kind: 'image', path } : null) }), [null]);
+});
+
+test('an @ reference in front is not among the words, typed out or completed', () => {
+  assert.deepStrictEqual(wordsOf((cap) => cap.handleInput('@docs/dev/review-guide.md check the wording\r')), ['check the wording']);
+  assert.deepStrictEqual(wordsOf((cap) => {
+    cap.handleInput('@pr-rev');
+    cap.handleInput('\t', snapshot('@pr-rev'));
+    cap.handleInput('look at this');
+    cap.handleInput('\r', snapshot('@ai/pr-review.md look at this'));
+  }), ['look at this']);
+  assert.deepStrictEqual(wordsOf((cap) => { cap.handleInput('@pr-rev'); cap.handleInput('\t'); cap.handleInput('look at this\r'); }), ['look at this']);
+});
+
+test('words the paste has too are the ones the user typed', () => {
+  assert.deepStrictEqual(wordsOf((cap) => { cap.handleInput(paste('fix the parser')); cap.handleInput(' fix it now\r'); }), ['fix it now']);
+});
+
+test('words typed in front of a paste, at the caret, come first', () => {
+  assert.deepStrictEqual(wordsOf((cap) => { cap.handleInput(paste('some log')); cap.handleInput('\x1b[H'); cap.handleInput('explain: \r'); }), ['explain: some log']);
+});
+
+test('a word is one in any script, with the quote it begins with, and a list marker is none', () => {
+  assert.deepStrictEqual(wordsOf((cap) => cap.handleInput('- "book/books" is two\r')), ['"book/books" is two']);
+  assert.deepStrictEqual(wordsOf((cap) => cap.handleInput('修复登录页面\r')), ['修复登录页面']);
+});
+
+test('a comment has the user\'s words, and the title of a page does not', () => {
+  assert.deepStrictEqual(wordsOf((cap) => cap.handleSend('cut this paragraph')), ['cut this paragraph']);
+  assert.deepStrictEqual(wordsOf((cap) => {
+    cap.handleSend('Fix the parser', { submit: false, byUser: false });
+    cap.handleInput(' why does it loop\r');
+  }), ['why does it loop']);
+  assert.deepStrictEqual(wordsOf((cap) => cap.handleSend('Fix the parser', { byUser: false })), [null]);
+});
+
+// ---- newlines in the composer ----
+
+test('a prompt of several lines is one, however its newlines are typed', () => {
+  for (const newline of [['\\', '\r'], ['\x1b\r'], ['\n']]) {
+    const all = [];
+    const cap = createPromptCapture({ onPrompt: (p) => all.push(p) });
+    cap.notifyCliStarted();
+    for (const chunk of ['improve the capture:', ...newline, '1. only once typing starts', '\r']) cap.handleInput(chunk);
+    assert.deepStrictEqual(all, ['improve the capture:\n1. only once typing starts'], JSON.stringify(newline));
+  }
+});
+
+test('a CLI that submits on a backslash and Enter is sent two prompts', () => {
+  const all = [];
+  const cap = createPromptCapture({ onPrompt: (p) => all.push(p), backslashEnds: () => true });
+  cap.notifyCliStarted();
+  for (const chunk of ['improve it \\', '\r', 'and the docs', '\r']) cap.handleInput(chunk);
+  assert.deepStrictEqual(all, ['improve it \\', 'and the docs']);
+});
+
+test('a paste keeps its lines, which xterm sends as CR', (cap, get) => {
+  cap.notifyCliStarted();
+  cap.handleInput(paste('TypeError: x\r  at foo.js'));
+  cap.handleInput('\r');
+  assert.strictEqual(get(), 'TypeError: x\n  at foo.js');
 });
 
 console.log(`\n${testsPassed} passed, ${testsFailed} failed`);

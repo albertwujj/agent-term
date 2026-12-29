@@ -234,7 +234,8 @@ function iconRenderScript(hue, letterCandidatesArr) {
 // session colours on a neutral dark tile, the picker's list (that window is
 // most often used to pick a session, or to type a CLI name); the CLI's brand
 // glyph replaces the rows once a CLI is running; the first prompt lights the
-// tile up with the hue.
+// tile up with the hue, and the user's first words put their letters in place
+// of the glyph (session-identity.js). A shell with no CLI has a prompt, >_.
 //
 // The hue fill keeps the chip's L/C (see chrome-bar.js / sessions-picker.js,
 // which paint the same oklch(65% 0.27 h)) with a gentle top-to-bottom
@@ -257,10 +258,27 @@ function dockLetterCandidates(prompt) {
   return letterCandidates(prompt).map(c => c.replace(/\s+\S$/, '').trimEnd());
 }
 
+// A shell's prompt, >_, `size` wide and centred on (cx, cy), for the Dock tile
+// and the Windows icon alike.
+function shellGlyph(cx, cy, size, color) {
+  return `
+    ctx.strokeStyle = ${JSON.stringify(color)};
+    ctx.lineWidth = ${size} * 0.15;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(${cx} - ${size} * 0.42, ${cy} - ${size} * 0.32);
+    ctx.lineTo(${cx} - ${size} * 0.08, ${cy});
+    ctx.lineTo(${cx} - ${size} * 0.42, ${cy} + ${size} * 0.32);
+    ctx.moveTo(${cx} + ${size} * 0.06, ${cy} + ${size} * 0.32);
+    ctx.lineTo(${cx} + ${size} * 0.42, ${cy} + ${size} * 0.32);
+    ctx.stroke();`;
+}
+
 // Returns the canvas script for executeJavaScript (same contract as
 // iconRenderScript: a JSON string { url, n }). With neither a hue nor a
-// brand glyph it draws the app tile.
-function dockIconScript({ hue = null, letterCandidates: letterCandidatesArr = null, brandSvg = null } = {}) {
+// brand glyph it draws the app tile, or a shell's.
+function dockIconScript({ hue = null, letterCandidates: letterCandidatesArr = null, brandSvg = null, shell = false } = {}) {
   const hasHue = typeof hue === 'number' && Number.isFinite(hue);
   const candidates = (Array.isArray(letterCandidatesArr) && letterCandidatesArr.length > 0)
     ? letterCandidatesArr
@@ -304,6 +322,10 @@ function dockIconScript({ hue = null, letterCandidates: letterCandidatesArr = nu
 
     const hasHue = ${hasHue};
     const brandSvg = ${JSON.stringify(brandSvg || '')};
+    if (${!!shell}) {
+      ${shellGlyph('cx', 'cy', '(tile * 0.56)', '#ffffff')}
+      return JSON.stringify({ url: c.toDataURL('image/png'), n: 0 });
+    }
     if (!hasHue && !brandSvg) {
       // App tile: the picker's list, three rows in session colours with
       // the widths of text lines, the block centred on the widest row.
@@ -470,7 +492,7 @@ function splitChromeTopAndOverflow(rest, maxLen) {
 // In-app chrome, picker rows, and tooltips keep the verbatim prompt. The
 // live-preview footer also keeps stripped refs verbatim for verification.
 function truncatePathsForTaskbar(text) {
-  return extractPathsAndUrls(text).text;
+  return extractPathsAndUrls(text).text.replace(/\s+/g, ' '); // a prompt can have lines
 }
 
 // Same substitutions as truncatePathsForTaskbar but ALSO returns the
@@ -573,8 +595,8 @@ function extractPathsAndUrls(text) {
   return { text: out, refs };
 }
 
-// Windows taskbar icon before any CLI (picker open, plain shell, or a CLI
-// with no mark): the picker's list, the same three rows as the Dock app
+// Windows taskbar icon before any CLI (picker open, or a CLI with no mark):
+// the picker's list, the same three rows as the Dock app
 // tile, drawn on transparency in the chip's style and sized like the brand
 // glyph (about three quarters of the canvas).
 function pickerIconScript() {
@@ -601,9 +623,22 @@ function pickerIconScript() {
   })()`;
 }
 
+// And of a plain shell: its prompt.
+function shellIconScript() {
+  return `(function(){
+    const C = 256;
+    const c = document.createElement('canvas');
+    c.width = C; c.height = C;
+    const ctx = c.getContext('2d');
+    ${shellGlyph('(C / 2)', '(C / 2)', '(C * 0.78)', '#cccccc')}
+    return JSON.stringify({ url: c.toDataURL('image/png') });
+  })()`;
+}
+
 module.exports = {
   ICON_OKLCH_L,
   ICON_OKLCH_C,
+  shellIconScript,
   pickerIconScript,
   ICON_LETTERS_N,
   ICON_LETTERS_N_MAX,

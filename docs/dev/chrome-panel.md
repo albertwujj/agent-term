@@ -59,7 +59,7 @@ Whether a tab has text not sent takes a look into the page, as before a refresh 
 
 ## A session's tabs in a group
 
-The tabs of a session in the panel's Chrome window are in a Chrome tab group, named as the session's taskbar button is, by its first prompt with paths and addresses cut short, in the one of Chrome's eight colors nearest to the session's own. One tab alone is in one too, an empty one as well: the name tells whose it is before it is gone to, and does not come and go with a second tab. A link opens next to the tabs of its session, so its tab need not move into the group.
+The tabs of a session in the panel's Chrome window are in a Chrome tab group, named as the session's taskbar button is, by the user's first words with paths and addresses cut short, in the one of Chrome's eight colors nearest to the session's own. One tab alone is in one too, an empty one as well: the name tells whose it is before it is gone to, and does not come and go with a second tab. A link opens next to the tabs of its session, so its tab need not move into the group.
 
 The groups follow from which session each tab is with (above), and are looked at again after each change (`src/chrome-panel/tab-groups.js`; what goes where is in `src/panel/group-plan.js`). What differs from how they were left, the user did:
 
@@ -86,7 +86,7 @@ What the first prompt is depends on the CLI:
 - **Codex** can only be sent a first prompt, so the text also asks it to wait.
 - **The title is someone else's text.** It is typed at a shell and read by an agent, so what could end the quoted string, act as a key or name a file is taken out of it, in AgentTerm and not in the extension. What it says is left as it is: in Claude Code the user sees it before it is sent, and Codex has it at once.
 
-The window, which opens behind Chrome if it is a new one, asks for a panel as for a link clicked in it (`startOnPage` in `main.js`), so the page is the session's own, and it starts the CLI once the panel has the terminal, so that it draws at the panel's width. If no panel takes it within eight seconds, the CLI starts in the window. The session is named by the page's title and what the user adds.
+The window, which opens behind Chrome if it is a new one, asks for a panel as for a link clicked in it (`startOnPage` in `main.js`), so the page is the session's own, and it starts the CLI once the panel has the terminal, so that it draws at the panel's width. If no panel takes it within eight seconds, the CLI starts in the window. The page's title stands in for the session's name until the user has asked something, which then names it (`src/session-identity.js`). The page's address and title are in the sessions log, where the picker's search has them.
 
 ## Picked in a picker
 

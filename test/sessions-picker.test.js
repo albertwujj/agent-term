@@ -615,6 +615,27 @@ await test('the last-prompt line is dropped when the identity already shows that
   handle.destroy();
 });
 
+await test('typing finds a session by its page, and by a paste its name leaves out', async () => {
+  const handle = createPicker({
+    sessions: [
+      { id: 1, cli: 'claude', prompt: 'why does the retry loop spin', touchedAt: 3,
+        page: { url: 'https://gerrit.example.com/c/build/+/123456', title: 'Fix the parser' } },
+      { id: 2, cli: 'claude', prompt: 'review this', touchedAt: 2,
+        identityParts: ['https://gerrit.example.com/c/build/+/777888 review this'] },
+      { id: 3, cli: 'claude', prompt: 'something else', touchedAt: 1 },
+    ],
+  });
+  const input = document.querySelector('.at-picker-input');
+  const found = (text) => {
+    input.value = text;
+    input.dispatchEvent(new window.Event('input'));
+    return [...document.querySelectorAll('.at-picker-row[data-kind="past"] .at-picker-prompt-line')].map((el) => el.textContent);
+  };
+  assert.deepStrictEqual(found('123456'), ['why does the retry loop spin']);
+  assert.deepStrictEqual(found('777888'), ['review this']);
+  handle.destroy();
+});
+
 await test('the last-prompt line stays for a prompt past the identity', async () => {
   const handle = createPicker({
     sessions: [{

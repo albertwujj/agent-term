@@ -331,9 +331,9 @@ console.log('9 — only selected prompt references reach preview and deep search
   const prompts = events.filter(e => e.e === 'prompt');
   check('only the two actual submissions are captured, with selected paths',
     JSON.stringify(prompts.map(p => p.prompt)) === JSON.stringify(expected), JSON.stringify(prompts));
-  check('the saved identity includes the first selected path', session && session.prompt === expected[0], JSON.stringify(session));
+  check('the session is named by what follows the selected path', session && session.prompt === target, JSON.stringify(session));
   const { extractPathsAndUrls } = require(path.join(APP_DIR, 'src/icon-render'));
-  const refs = extractPathsAndUrls(session?.prompt).refs;
+  const refs = extractPathsAndUrls(session?.identityPrompts[0].prompt).refs;
   check('the preview reference source includes the selected file',
     refs.some(ref => ref.full === '@ai/gerrit/pr-review.md'), JSON.stringify(refs));
   const deep = sessionsLog.searchHiddenPromptMatchesForSession(session, prompts, 'guide.md');

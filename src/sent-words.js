@@ -10,7 +10,8 @@
 // user's (session-identity.js), so a send counts as a prompt of their words:
 // the first comment, reply or edit note it hands over. An edit with no note
 // gives its passage as it reads after the edit, the next best account of
-// what the session is about.
+// what the session is about, which stands in for the name until the user
+// says something.
 
 const { parseEditEnvelope } = require('./edit-marks');
 
@@ -39,23 +40,20 @@ function editResultText(body) {
   return collapse(text.replace(/^\s*#{1,6} /, ''));
 }
 
-// threads: the threads a send hands over, in the order it hands them. The
-// first unsent message in words wins; failing that, the first edit's passage.
+// threads: the threads a send hands over, in the order it hands them.
+const unsentBodies = (threads) => (threads || [])
+  .flatMap((t) => ((t && t.messages) || []).filter(isUnsent))
+  .map((m) => String(m.body || '').trim())
+  .filter(Boolean);
+
+// The first unsent message in words.
 function threadSendWords(threads) {
-  let edited = '';
-  for (const t of threads || []) {
-    for (const m of (t && t.messages) || []) {
-      if (!isUnsent(m)) continue;
-      const body = String(m.body || '').trim();
-      if (!body) continue;
-      if (parseEditEnvelope(body)) {
-        if (!edited) edited = editResultText(body);
-        continue;
-      }
-      return body;
-    }
-  }
-  return edited;
+  return unsentBodies(threads).find((body) => !parseEditEnvelope(body)) || '';
+}
+
+// The passage of the first edit.
+function threadSendPassage(threads) {
+  return unsentBodies(threads).map(editResultText).find(Boolean) || '';
 }
 
 // A terminal comment batch (terminal-annotations.js): the words of its first
@@ -65,4 +63,4 @@ function terminalCommentWords(message) {
   return m ? m[1].trim() : '';
 }
 
-module.exports = { threadSendWords, terminalCommentWords, editResultText };
+module.exports = { threadSendWords, threadSendPassage, terminalCommentWords, editResultText };

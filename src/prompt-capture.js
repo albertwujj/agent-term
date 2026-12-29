@@ -61,6 +61,15 @@
 //      CLI from the main process, as a pointer in the host's wording, not as
 //      keystrokes. handleSend takes the user's own words in its place, so a
 //      session worked through sends is named for what the user said.
+//   6. A prompt is reported with the place in it where the user's own words
+//      begin: the first word with a letter or a number that they typed. What
+//      is in front of it, a paste, an @ reference, the page a session was
+//      started on, is the prompt's and not the name's (session-identity.js).
+//      What comes after it counts, pasted or not.
+//   7. A newline in the composer is not a submit: a backslash before Enter,
+//      a bare LF (Ctrl+J), or Esc and Enter in one (Option+Enter). Codex
+//      submits on the first of these, backslash and all (0.180.0), which
+//      backslashEnds says. At a shell they are left as they were.
 //
 // Tradeoff of MIN_TYPED_PROMPT_LEN: a typed line this short is taken for a
 // dialog answer, so a two- or three-letter prompt ("why", "go") is skipped
@@ -104,10 +113,13 @@ function isResumeCommand(trimmed) {
 
 // onResumeCommand: the user submitted /resume — the CLI is about to reprint a
 // past conversation.
-function createPromptCapture({ onPrompt, onShellCommand, onResumeCommand, classifyPaste } = {}) {
+function createPromptCapture({ onPrompt, onShellCommand, onResumeCommand, classifyPaste, backslashEnds = () => false } = {}) {
   let cliStarted = false;
   let locked = false;
   let buf = '';
+  // Where each of buf's UTF-16 units is from, for rule 6: '1' typed, '0' put in,
+  // '2' an @ query that a Tab handed to the picker.
+  let typed = '';
   let cursor = 0; // UTF-16 offset in buf; movement respects surrogate pairs
   let inPaste = false;
   let pasteBuf = '';
@@ -144,6 +156,7 @@ function createPromptCapture({ onPrompt, onShellCommand, onResumeCommand, classi
 
   function reset() {
     buf = '';
+    typed = '';
     cursor = 0;
     hadPaste = false;
     mentionCompletion = null;
@@ -152,11 +165,12 @@ function createPromptCapture({ onPrompt, onShellCommand, onResumeCommand, classi
     heldAttachments = [];
   }
 
-  function insert(text) {
+  function insert(text, byUser = true) {
     for (const item of attachments) {
       if (item.at > cursor) item.at += text.length;
     }
     buf = buf.slice(0, cursor) + text + buf.slice(cursor);
+    typed = typed.slice(0, cursor) + (byUser ? '1' : '0').repeat(text.length) + typed.slice(cursor);
     cursor += text.length;
   }
 
@@ -167,6 +181,7 @@ function createPromptCapture({ onPrompt, onShellCommand, onResumeCommand, classi
       else if (item.at > start) item.at = start;
     }
     buf = buf.slice(0, start) + buf.slice(end);
+    typed = typed.slice(0, start) + typed.slice(end);
     cursor = start;
     mentionCompletion = null;
     if (!buf.length) hadPaste = false;
@@ -205,6 +220,29 @@ function createPromptCapture({ onPrompt, onShellCommand, onResumeCommand, classi
       from = at;
     }
     return text + buf.slice(from);
+  }
+
+  // Where the user's own words begin in `text`, the prompt as it is submitted;
+  // -1 when it has none. In front of them `text` can differ from buf: a space
+  // beside an attachment, an @ query that became a path or went. What was
+  // pasted there is in both, so the word is looked for past that.
+  function wordsStart(text) {
+    for (const token of buf.matchAll(/\S+/g)) {
+      const end = token.index + token[0].length;
+      const at = typed.indexOf('1', token.index);
+      if (at < 0) return -1;
+      if (at >= end) continue;
+      const word = buf.slice(at, end);
+      const own = [...word.matchAll(/[\p{L}\p{N}]/gu)].some(({ index }) => typed[at + index] === '1');
+      if (!own || word.startsWith('@')) continue;
+      const pasted = typed.slice(0, at).replace(/[^0]/g, '').length;
+      const first = text.indexOf(word, pasted);
+      for (let i = first; i >= 0; i = text.indexOf(word, i + 1)) {
+        if (i === 0 || /\s/.test(text[i - 1])) return i;
+      }
+      return Math.max(first, 0);
+    }
+    return -1;
   }
 
   function allAttachments() {
@@ -277,16 +315,21 @@ function createPromptCapture({ onPrompt, onShellCommand, onResumeCommand, classi
   }
 
   // `mentions` reports what the @-completion path did with this prompt, for
-  // the log: null unless a Tab handed a query to the picker.
+  // the log: null unless a Tab handed a query to the picker. The last thing
+  // reported is where the user's own words begin (rule 6).
   function emit(text, mentions = null, promptAttachments = []) {
     if (locked) return;
     const trimmed = text.replace(/\r/g, '').trimEnd();
     if (trimmed.length === 0) return;
+    const start = wordsStart(trimmed);
     reset();
     pasteBuf = '';
     inPaste = false;
-    if (typeof onPrompt === 'function') onPrompt(trimmed, mentions, promptAttachments);
+    if (typeof onPrompt === 'function') onPrompt(trimmed, mentions, promptAttachments, start);
   }
+
+  // Whether what is typed goes to the CLI's prompt.
+  const atComposer = () => cliStarted && !inResumeDialog;
 
   function notifyCliStarted() {
     cliStarted = true;
@@ -368,7 +411,7 @@ function createPromptCapture({ onPrompt, onShellCommand, onResumeCommand, classi
           if (classified) {
             attachments.push({ ...classified, at: cursor });
           } else {
-            insert(content);
+            insert(content.replace(/\r\n?/g, '\n'), false); // xterm pastes a newline as CR
             hadPaste = true;
           }
         }
@@ -397,13 +440,21 @@ function createPromptCapture({ onPrompt, onShellCommand, onResumeCommand, classi
           mentionCompletion = null;
         }
         const end = skipEscapeSequence(data, i);
-        editEscape(data.slice(i, end));
+        if (atComposer() && /^\x1b[\r\n]$/.test(data.slice(i, end))) insert('\n');
+        else editEscape(data.slice(i, end));
         i = end;
         continue;
       }
 
       // Enter / submit (\r is the dominant submit byte from PTY).
       if (ch === '\r' || ch === '\n') {
+        // A newline in the composer (rule 7).
+        if (atComposer() && (ch === '\n' || (buf[cursor - 1] === '\\' && !backslashEnds()))) {
+          if (ch === '\r') erase(cursor - 1, cursor);
+          insert('\n');
+          i++;
+          continue;
+        }
         if (ch === '\r' && data[i + 1] === '\n') i++; // CRLF is one Enter
         let submittedText = promptText();
         const promptAttachments = allAttachments();
@@ -533,15 +584,18 @@ function createPromptCapture({ onPrompt, onShellCommand, onResumeCommand, classi
       // the expanded token in that prompt.
       if (code === 0x09) {
         if (cliStarted && !inResumeDialog && cursor === buf.length) {
-          const typed = promptText();
-          const recovered = recoverMentionCompletion(typed, mentionCompletion, promptSnapshot);
+          const text = promptText();
+          const recovered = recoverMentionCompletion(text, mentionCompletion, promptSnapshot);
           mentionCompletion = beginMentionCompletion(
-            recovered || typed, promptSnapshot, true,
+            recovered || text, promptSnapshot, true,
             { allowLeadingContent: allAttachments().length > 0 },
           );
-          if (mentionCompletion) mentionCompletion.typedPrefix = typed;
-          const token = mentionTokenAt(typed);
-          if (token) tabbedMentions.push(token);
+          if (mentionCompletion) mentionCompletion.typedPrefix = text;
+          const token = mentionTokenAt(text);
+          if (token) {
+            tabbedMentions.push(token);
+            typed = typed.slice(0, -token.query.length - 1) + '2'.repeat(token.query.length + 1);
+          }
         }
         i++;
         continue;
@@ -578,11 +632,15 @@ function createPromptCapture({ onPrompt, onShellCommand, onResumeCommand, classi
   // paste, so they join whatever is typed in the prompt. A send that submits
   // brings its Enter too; one left in the prompt is the user's to submit. A
   // send before any CLI is no prompt, and is not taken for a shell command.
-  function handleSend(words, { submit = true } = {}) {
+  // byUser: whether the words are the user's own, as in a comment, or not, as
+  // in the title of the page a session is started on.
+  function handleSend(words, { submit = true, byUser = true } = {}) {
     if (locked || !cliStarted) return;
     const text = String(words == null ? '' : words).replace(/\x1b/g, '').trim();
     if (!text) return;
-    handleInput(`${PASTE_START}${text}${PASTE_END}${submit ? '\r' : ''}`);
+    insert(submit ? text + ' ' : text, byUser); // so that a backslash it ends in is no newline
+    hadPaste = true;
+    if (submit) handleInput('\r');
   }
 
   // Force the capture into the "locked" state without firing onPrompt.

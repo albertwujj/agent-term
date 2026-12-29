@@ -291,7 +291,7 @@ function chooseOther() {
   send({ type: 'list', why: 'choose', url: inFront.url });
 }
 // What a session is about: the page in front, if its conversation names that, or the
-// pages it has open here. One started on a page has that page's title in its name already.
+// pages it has open here. One started on a page has that page's title for a name until the user asks something.
 let tabsNow = []; // Chrome's, when the windows answered last
 const letters = (text) => text.replace(/[^\p{L}\p{N}]+/gu, '');
 function about(win) {

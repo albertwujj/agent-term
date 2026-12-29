@@ -9,7 +9,7 @@ Every session is a whole OS window; there are no tabs.
 <br><strong>Find any past session: type a few letters. Or start a new one.</strong>
 </p>
 
-Right-click a taskbar button or Dock tile and choose Start or resume session, or press Ctrl/Cmd+Shift+N with an AgentTerm window in front. A new window opens with the picker: your past sessions, filtered as you type by your prompts and the agents' own titles. Resume one, start a new one (with options, if you want them), or drop to a plain shell. When a session's CLI exits, its window returns to the picker, ready for the next task in a fresh shell. Press Ctrl/Cmd+Shift+N again with the picker in front to bring back the hidden session you used last.
+Right-click a taskbar button or Dock tile and choose Start or resume session, or press Ctrl/Cmd+Shift+N with an AgentTerm window in front. A new window opens with the picker: your past sessions, filtered as you type by your prompts, the agents' own titles, and the web page a session was started on. Resume one, start a new one (with options, if you want them), or drop to a plain shell. When a session's CLI exits, its window returns to the picker, ready for the next task in a fresh shell. Press Ctrl/Cmd+Shift+N again with the picker in front to bring back the hidden session you used last.
 
 <a name="start-an-agent"></a>
 
@@ -25,7 +25,7 @@ Right-click a taskbar button or Dock tile and choose Start or resume session, or
 
 On Windows each is its own taskbar button, labeled from the session's initial prompt in a color locked to the session, with a working indicator and a live preview of what it is doing. On a Mac each is its own Dock tile, in the session's color with the first letters of its initial prompt, and a bar beneath it while the agent works; right-click a tile for the session's name. Run each session full screen and a Mission Control swipe shows every session at once, its initial prompt pinned at the top.
 
-**A tile or a taskbar button is an effective visual signature for your session.** A tile like "[I'd](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/dock-tile.png)" looks thin at first, but its color and the first letters of your own prompt become familiar quickly.
+**A tile or a taskbar button is an effective visual signature for your session.** A tile like "[I'd](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/dock-tile.png)" looks thin at first, but its color and the first letters of your own prompt become familiar quickly. A link or a log you paste first is left out of the name, and the picker still finds the session by it.
 
 To keep the taskbar and Dock uncluttered, AgentTerm automatically hides sessions you have stopped using, based on your activity, and closing a window hides its session while the CLI runs; the picker brings them back, and brings forward a session whose window is already open.
 

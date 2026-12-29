@@ -145,6 +145,10 @@ function createPicker({
           cleanAiTitle(s.lastTitle, s.cli),
           s.prompt,
           s.lastPrompt,
+          // What the name leaves out: a paste in front of the user's words in
+          // the prompts it is made of, and the page the session was started on.
+          ...(s.identityParts || []),
+          s.page && `${s.page.url} ${s.page.title}`,
           // Branches captured from review:// links — find a session by the
           // branch it reviewed.
           (s.capturedBranches || []).join(' '),

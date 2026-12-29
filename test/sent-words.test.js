@@ -1,7 +1,7 @@
 // Tests for src/sent-words.js: the user's words in a comment send.
 
 const assert = require('assert');
-const { threadSendWords, terminalCommentWords, editResultText } = require('../src/sent-words');
+const { threadSendWords, threadSendPassage, terminalCommentWords, editResultText } = require('../src/sent-words');
 
 let testsPassed = 0;
 let testsFailed = 0;
@@ -34,8 +34,10 @@ test('an edit with a note gives the note', () => {
     'This doc should be about all copy.');
 });
 
-test('an edit with no note gives its passage after the edit, without the heading marker', () => {
-  assert.strictEqual(threadSendWords([{ messages: [user(HEADING_EDIT)] }]), 'Smart copy');
+test('an edit with no note has no words, and gives its passage after the edit, without the heading marker', () => {
+  assert.strictEqual(threadSendWords([{ messages: [user(HEADING_EDIT)] }]), '');
+  assert.strictEqual(threadSendPassage([{ messages: [user('a comment'), user(HEADING_EDIT)] }]), 'Smart copy');
+  assert.strictEqual(threadSendPassage([{ messages: [user('a comment'), user(HEADING_EDIT, 1)] }]), '');
 });
 
 test('a comment later in the batch is preferred over an edit with no note', () => {

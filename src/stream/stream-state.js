@@ -2,7 +2,7 @@
 //
 // Owns the runId. Forwards what the renderer reads of the terminal
 // (renderer-watch.js) to the client. Register-on-first-prompt; meta carries the
-// session's identity (cli, host, title=firstPrompt, hue). No markers, no blocks:
+// session's identity (cli, host, title=its name, hue). No markers, no blocks:
 // the viewer places rows by their number. Prompts are local agent-term state
 // (window title, icon letters) and aren't streamed.
 
@@ -28,13 +28,18 @@ class StreamState {
     return this.lastMeta;
   }
 
-  // First captured prompt triggers registration. Subsequent prompts are
-  // no-ops at this layer — local UI updates happen in main.js without
-  // needing to involve the stream.
-  onPrompt(prompt) {
-    if (this.registered) return;
-    const text = typeof prompt === 'string' ? prompt : (prompt && prompt.text) || '';
+  // The session's name (session-identity.js), at each prompt. The first one
+  // registers the run; a later one is told to the hub where it changed. A
+  // paste can stand in for the name, and the hub takes no more than 16 KB.
+  setTitle(name) {
+    const text = String(name || '').slice(0, 1000);
     if (!text) return;
+    if (this.registered) {
+      if (text === this.lastMeta.title) return;
+      this.lastMeta = { ...this.lastMeta, title: text };
+      this.client.updateMeta(this.lastMeta);
+      return;
+    }
     const cli = this.getCli() || 'unknown';
     const hue = this.getHue();
     this.registered = true;

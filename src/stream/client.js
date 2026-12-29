@@ -198,7 +198,7 @@ class StreamClient {
     this.onWant(body.want);
   }
 
-  // Re-POST /runs with updated meta (e.g., new entry in the prompts list).
+  // Re-POST /runs with updated meta: the session's name changed.
   // Hub upserts on POST /runs; no state-machine churn unlike registerRun.
   updateMeta(meta) {
     if (this.stopped || this.disabled || !this.runId) return;

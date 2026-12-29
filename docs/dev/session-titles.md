@@ -2,7 +2,7 @@
 
 A session's identity title is the name the picker shows for a
 conversation: the CLI's own word for what the session is about, sitting
-under the verbatim first prompt. It comes from the OSC title the CLI
+under the user's own first words ([src/session-identity.js](../../src/session-identity.js)). It comes from the OSC title the CLI
 pushes to the terminal, which is the only channel every CLI already
 speaks. Nothing here reads a CLI's private session files.
 

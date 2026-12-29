@@ -42,7 +42,7 @@ test('a run is told to the hub, and then the terminal sends it a page', async (t
   const { state } = open(t, { onBehind: () => { asked += 1; } });
   state.onBufferUpdate(push(0));
   assert.equal(asked, 0);
-  state.onPrompt('fix it');
+  state.setTitle('fix it');
   await until('registered', () => asked === 1);
   state.onBufferUpdate(push(1, { alt: true }));
   await until('pushed', () => posts.length === 2);
@@ -52,10 +52,25 @@ test('a run is told to the hub, and then the terminal sends it a page', async (t
   assert.deepEqual([payload.gen, payload.oldest, payload.first, payload.base, payload.alt], [7, 0, 1, 2, true]);
 });
 
+test('the hub is told a name that changed, once', async (t) => {
+  let asked = 0;
+  const { state } = open(t, { onBehind: () => { asked += 1; } });
+  state.setTitle(`a pasted log ${'x'.repeat(20_000)}`);
+  await until('registered', () => asked === 1);
+  state.setTitle('why does it loop');
+  state.setTitle('why does it loop');
+  state.onBufferUpdate(push(1));
+  await until('pushed', () => posts.some(({ path }) => path === '/snapshot'));
+  const runs = posts.filter(({ path }) => path === '/runs').map(({ body }) => body);
+  assert.deepEqual(runs.map(({ title }) => title.slice(0, 12)), ['a pasted log', 'why does it ']);
+  assert.ok(runs[0].title.length <= 1000, 'the hub takes no more than 16 KB');
+  assert.equal(runs[1].runId, runs[0].runId);
+});
+
 test('a hub that has forgotten the run gets it again, and a page', async (t) => {
   let asked = 0;
   const { state } = open(t, { onBehind: () => { asked += 1; } });
-  state.onPrompt('fix it');
+  state.setTitle('fix it');
   await until('registered', () => asked === 1);
   let knows = false;
   answer = ({ path }) => { if (path === '/runs') knows = true; return knows ? {} : { status: 404 }; };
@@ -66,7 +81,7 @@ test('a hub that has forgotten the run gets it again, and a page', async (t) => 
 test('the rows the hub asks for, with any answer, are sent', async (t) => {
   const wants = [];
   const { state } = open(t, { onWant: (want) => { wants.push(want); state.onRows({ gen: want.gen, first: want.from, end: want.to, rows: [] }); } });
-  state.onPrompt('fix it');
+  state.setTitle('fix it');
   const want = { gen: 7, from: 20, to: 40 };
   answer = ({ path }) => (path === '/snapshot' ? { json: { want } } : {});
   state.onBufferUpdate(push(50));
@@ -78,7 +93,7 @@ test('the rows the hub asks for, with any answer, are sent', async (t) => {
 test('pushes dropped while the hub is away: each other one is sent once, and the terminal begins anew', async (t) => {
   let asked = 0;
   const { state } = open(t, { onBehind: () => { asked += 1; } });
-  state.onPrompt('fix it');
+  state.setTitle('fix it');
   await until('registered', () => asked === 1);
   let arrive;
   const held = new Promise((done) => { arrive = done; });
@@ -96,7 +111,7 @@ test('pushes dropped while the hub is away: each other one is sent once, and the
 test('a push dropped behind a heartbeat under way is noticed too', async (t) => {
   let asked = 0;
   const { client, state } = open(t, { onBehind: () => { asked += 1; } });
-  state.onPrompt('fix it');
+  state.setTitle('fix it');
   await until('registered', () => asked === 1 && client.state === 'connected');
   let arrive;
   const held = new Promise((done) => { arrive = done; });
