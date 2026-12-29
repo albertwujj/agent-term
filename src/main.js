@@ -3292,6 +3292,9 @@ function createWindow() {
   mainWindow.on('focus', notePresence);
   mainWindow.on('focus', tellNewCode);
   mainWindow.on('focus', recordInFront);
+  // Windows does not repaint a taskbar button while it asks for attention, as one does
+  // whose window opened behind another app: it keeps the icon and the title it had.
+  mainWindow.on('focus', () => restoreTaskbarIconAfter('focus'));
   mainWindow.on('blur', recordInFront);
   // The end of each full-screen animation, for a view that takes the screen
   // and has to give it back (src/full-view.js): asked to leave while

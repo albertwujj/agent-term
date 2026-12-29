@@ -12,9 +12,8 @@ No entries.
 
 How the agents there work through this list and report is in [mac-windows-collab.md](mac-windows-collab.md).
 
-- **A session is named by the user's own words, and is on record before them.** In the Windows app, with a real CLI: paste a log of several lines as the first prompt, then ask something in your own words. The window's title and the picker have the start of the log until then, and your words after, and the picker finds the session by a word of the log too. Then type one prompt of several lines, with the CLI's own key for a new line: the picker's search finds it by its last line, and it is one `prompt` line in `sessions.jsonl`.
-- **The taskbar button tells a shell from the picker, and a session without a name from one with it.** At 100% and at a larger display scale, look at the button through the same session: the picker's list, a shell's prompt after Esc, the CLI's mark once it runs, that mark underlined in the session's color after the pasted log, and the button as it was before this change once it has a name. It still shows the agent at work.
-- **`session-name.mjs`** passes with Windows' own Node and Electron, and in WSL with `npm test`.
+- **A taskbar button that asked for attention is right once its window is in front** (#112). In the Windows app, by the steps of the issue: the button has the icon and the title of now a moment after the window comes to the front, and keeps them behind another window.
+- **`session-name.mjs`** passes with Windows' own Node and Electron. It has a check of this now, which fails without the change to `src/main.js`.
 
 ## stable/mac
 

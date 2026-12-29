@@ -1,8 +1,9 @@
 // Windows can fall back to the executable's icon after a suspend/session
-// transition even though BrowserWindow.setIcon succeeded earlier. Keep the
-// latest icon we applied and reassert it after Electron reports that the
-// machine or user session has returned. This module is Electron-free so the
-// debounce and failure behaviour can be covered by the unit suite.
+// transition even though BrowserWindow.setIcon succeeded earlier, and leaves a
+// button as it was while it asks for attention. Keep the latest icon we applied
+// and reassert it after Electron reports that the machine or user session has
+// returned, or that the window has the focus. This module is Electron-free so
+// the debounce and failure behaviour can be covered by the unit suite.
 
 const RESTORE_DELAY_MS = 250;
 

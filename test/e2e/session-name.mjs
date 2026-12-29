@@ -136,6 +136,19 @@ try {
   assert.deepEqual(prompts().slice(3).map(({ prompt }) => prompt), ['fix it in three steps:\nfirst the test\nthen the queue'], 'one of them');
   assert.equal(names.length, 2, 'and the name stays');
 
+  // A taskbar button that asked for attention is drawn anew as the window comes to the front.
+  if (process.platform === 'win32') {
+    await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      const set = win.setIcon.bind(win);
+      globalThis.__icons = 0;
+      win.setIcon = (icon) => { globalThis.__icons += 1; set(icon); };
+      win.blur();
+      win.focus();
+    });
+    await until('the button has its icon again', () => app.evaluate(() => globalThis.__icons > 0));
+  }
+
   if (shots) {
     const icons = { picker: pickerIconScript(), shell: shellIconScript(), cli: brandIconScript('claude'), 'no-name': brandIconScript('claude', 'oklch(65% 0.27 200)') };
     for (const [step, script] of Object.entries(icons)) {
