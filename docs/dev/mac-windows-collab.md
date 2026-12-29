@@ -18,9 +18,12 @@ When it is not your turn, wait in a way that wakes you when it is, however long 
 
 **On Windows**, carry out the entries at the newest `main`, in a clone other than the one the user's AgentTerm runs from. Do what you can alone first, unseen where a check allows it ([development.md](development.md#tests-leave-the-user-alone)), then take the user through their steps one at a time. File what failed, and the report last, also when nothing failed: it ends your turn.
 
+- **A pass in WSL is not a check on Windows.** `npm test` and the end-to-end suite run with Linux Node and Electron there. Where an entry does not say WSL, check in the Windows app, started from your clone with `npm run start`, or by a test run with Windows' own Node and Electron.
+- **Leave the machine as it was.** Close only the windows you opened, and take your sessions out of the user's picker ([development.md](development.md#tests-leave-the-user-alone)). An AgentTerm started with the user's data folder puts its own version of the panel in their Chrome, so start the user's version again last.
+
 **On the Mac**, read the report and the failures, fix them on `main`, settle the pointers and the list, and close the report last: that ends your turn. An issue about a failure stays open until a report says that its fix works.
 
-What goes in the issues, and when a pointer moves, is in [development.md](development.md#record-what-a-pointer-waits-for).
+What goes in the issues, and when a pointer moves, is in [development.md](development.md#record-what-a-pointer-waits-for). They are public: leave out names, internal addresses, local paths and raw logs.
 
 ## Whose word counts
 

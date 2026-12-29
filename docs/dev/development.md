@@ -40,6 +40,8 @@ Someone works on the machine while tests run, so by default a test takes nothing
 
 Using the user's real screen is the exception, for what cannot be checked without it: which window the system puts in front or gives the keyboard, the Dock and the taskbar, the user's own Chrome. Keep to that part, and do such checks together. `AGENT_TERM_E2E_WINDOW=1` has a script open its windows as a user would, which in WSL needs WSLg: run `auto-hide.mjs` and `unhide-older-code.mjs` so on a Mac after a change to how a window hides, comes back or takes the focus.
 
+A check that has to use the user's own data folder leaves its sessions in their session picker. Take them out when the check is done, and only those whose prompts you typed: `node test/remove-sessions.js` lists the sessions, and takes out the ones whose numbers you give it.
+
 ## Move a stable pointer
 
 Users run `stable/mac` or `stable/windows`, not `main`. A pointer moves to a commit on `main` once that commit is known good on the pointer's platform: the user has used it there, or the agent that made it has validated it there, or on the other platform for a change that runs the same on both ([below](#when-an-agent-moves-a-pointer)). Move it from the project you work in:
@@ -66,7 +68,7 @@ The agent moves the other platform's pointer as well, with `-- --pointer`, when 
 
 ### Record what a pointer waits for
 
-When an agent leaves a pointer behind its commits, it adds an entry to [stable-pending.md](stable-pending.md) under that pointer, naming the checks still to make: by an agent on the other platform, when the change runs differently there, or by the user, who asks for the move once they have made them. A move takes out the entries it settled. A commit with no entry waits for the user.
+When an agent leaves a pointer behind its commits, it adds an entry to [stable-pending.md](stable-pending.md) under that pointer, naming the checks still to make: by an agent on the other platform, when the change runs differently there, or by the user, who asks for the move once they have made them. A check that only the user can make, and that is the same on both platforms, goes under `stable/mac` alone and holds both pointers: under `stable/windows` it would make it that agent's turn with nothing to do there. A move takes out the entries it settled. A commit with no entry waits for the user.
 
 An agent on Windows that cannot push does not commit there. It reports in GitHub issues: one for each failure, with its cause and any fix it tried, and one that lists the checks that passed and the commit they passed at. An agent that can push fixes the failures on `main` and brings the entry up to date: a check that passed comes out, unless a fix since then touches what it covers. Once a report says that every check passed, it moves the pointer to the commit they passed at, with `-- --pointer stable/windows`, and tells the user. How the two agents take turns at this is in [mac-windows-collab.md](mac-windows-collab.md).
 
