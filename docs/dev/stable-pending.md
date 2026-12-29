@@ -2,6 +2,12 @@
 
 What each `stable/` pointer's next moves wait for, under the rules in [development.md](development.md#record-what-a-pointer-waits-for).
 
+## Both pointers
+
+By the user, once for both:
+
+- **Whether this section is right**, and the rule for it in [development.md](development.md#record-what-a-pointer-waits-for).
+
 ## stable/windows
 
 How the agents there work through this list and report is in [mac-windows-collab.md](mac-windows-collab.md).
@@ -14,6 +20,4 @@ By the agent, without the user:
 
 ## stable/mac
 
-By the user:
-
-- **Whether this rule is right**, in [development.md](development.md#record-what-a-pointer-waits-for): a check that only the user can make, and that is the same on both platforms, is listed here alone and holds both pointers.
+No entries.
