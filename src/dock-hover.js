@@ -1,12 +1,10 @@
-// macOS: while the pointer is on a tile of AgentTerm's in the Dock, a session's tile
-// has the user's words on it in place of their first letters; the rest of the time it
-// is the clean tile. The letters fade over into the words and back.
+// macOS: while the pointer is on a session's tile in the Dock, the tile has the user's
+// words on it in place of their first letters; the rest of the time it is the clean
+// tile. The letters fade over into the words and back.
 //
-// Nothing tells an app that the pointer is on its tile, but any app may ask where
-// the pointer is, and the Dock says what is there (dock-tiles.js), though not whose
-// of several tiles with one name. So the tiles of all the sessions turn at once, each
-// by its own process: the pointer comes to find one among them. Where the Dock cannot
-// be asked, all of it counts.
+// Nothing tells an app that the pointer is on its tile, but any app may ask where the
+// pointer is, and the Dock whose tile is there (dock-tiles.js). Where the Dock cannot be
+// asked, all of it counts, for every session.
 //
 // Where the Dock stays in view, a display's work area leaves its place out. Where
 // it hides, as in a full-screen space, it comes when the pointer meets the edge it
@@ -64,9 +62,9 @@ function atTile(point, displays, side) {
 }
 
 // look: { point, displays } as Electron's screen has them, or null while the tile is out
-// of the Dock. isOurs(point): whether a tile of AgentTerm's is there, null where that
-// cannot be told. set: puts an image on the tile. between(a, b, n): the n images on the way.
-function createDockHover({ look, isOurs, set, between }) {
+// of the Dock. isMine(point): whether this process's tile is there, null where that cannot
+// be told. set: puts an image on the tile. between(a, b, n): the n images on the way.
+function createDockHover({ look, isMine, set, between }) {
   let tile = null; // { clean, words, way }
   let at = 0;      // 0 is the clean tile, FADE_STEPS the words
   let side = null;
@@ -102,7 +100,7 @@ function createDockHover({ look, isOurs, set, between }) {
       const moved = !last || last.x !== seen.point.x || last.y !== seen.point.y;
       last = seen.point;
       side = overDock(seen.point, seen.displays, side);
-      const on = !!side && isOurs(atTile(seen.point, seen.displays, side)) !== false;
+      const on = !!side && isMine(atTile(seen.point, seen.displays, side)) !== false;
       if (on) lastOver = Date.now();
       const now = on || (over && Date.now() - lastOver < LINGER_MS);
       if (now !== over) { over = now; fade(); }
@@ -129,6 +127,12 @@ function createDockHover({ look, isOurs, set, between }) {
     },
     // A window that was hidden comes back with a new tile.
     redraw() { if (tile) set(image()); },
+    // Where in the Dock the pointer is now, or null: a tile that is clicked is there.
+    pointed() {
+      const seen = look();
+      const at = seen && overDock(seen.point, seen.displays, side);
+      return at ? atTile(seen.point, seen.displays, at) : null;
+    },
     stop,
   };
 }

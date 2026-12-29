@@ -24,7 +24,7 @@
 
 ## Dock tile: the letters alone, and the words under the pointer
 
-Decided on 2026-12-29: a session's Dock tile stays its color and the first letters of the prompt, for the clean look. While the pointer is on a tile of AgentTerm's, every session's tile has the prompt's first words instead ([src/dock-hover.js](../../../src/dock-hover.js)).
+Decided on 2026-12-29: a session's Dock tile stays its color and the first letters of the prompt, for the clean look. While the pointer is on the tile, it has the prompt's first words instead ([src/dock-hover.js](../../../src/dock-hover.js)).
 
 **Why the letters are not enough:** of 56 sessions in one log, 26 shared theirs with another ("In", "When"), and only the color told those apart. The words are a reminder until the user knows the tile.
 
@@ -36,7 +36,7 @@ Decided on 2026-12-29: a session's Dock tile stays its color and the first lette
 - They take the whole tile. Under letters that stay in place there is room for one line, some 13 characters; the whole tile has four, which hold most prompts to the end.
 - They start from the prompt's first letter, not where the large letters end: "Rationalize viewer" reads at once, "onalize viewer" does not. The large letters are white in them, to tie the two together.
 - The letters fade into the words. Letters that move up to make room jump.
-- The tiles of all the sessions turn, not the one alone: the pointer comes to compare them. The Dock does not say whose each tile is either, as they have one name.
+- Only the tile under the pointer turns, which keeps the rest of the Dock still. The Dock does not say whose a tile is, as they all have one name, so each process takes the last to come for its own ([src/dock-tiles.js](../../../src/dock-tiles.js)). A badge would tell them apart, but even an empty one shows a red dot.
 
 **What else was learned:**
 - Only what the user typed belongs on the tile, as that is what they remember. The CLI's title was tried and dropped.

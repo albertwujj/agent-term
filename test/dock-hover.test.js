@@ -1,4 +1,4 @@
-// The Dock tile's words while the pointer is on one of ours (src/dock-hover.js).
+// The Dock tile's words while the pointer is on it (src/dock-hover.js).
 const { test } = require('node:test');
 const assert = require('node:assert');
 const { createDockHover, overDock, atTile, FADE_STEPS } = require('../src/dock-hover');
@@ -57,13 +57,13 @@ test('at the edge itself the pointer is on the tile above it', () => {
   assert.deepEqual(at({ x: 1599, y: 400 }, 'right'), { x: 1586, y: 400 });
 });
 
-// The tile through a pointer's moves, with the clock in hand. A tile is ours from x 800 on.
+// The tile through a pointer's moves, with the clock in hand. The tile is from x 800 on.
 function drive(t, { cannotTell = false } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const state = { point: { x: 700, y: 400 }, shown: [], asked: 0, inDock: true };
   const hover = createDockHover({
     look: () => (state.inDock ? { point: state.point, displays: [display({}, 'bottom', 90)] } : null),
-    isOurs: ({ x }) => { state.asked += 1; return cannotTell ? null : x >= 800; },
+    isMine: ({ x }) => { state.asked += 1; return cannotTell ? null : x >= 800; },
     set: (image) => state.shown.push(image),
     between: (a, b, n) => Array.from({ length: n }, (_, i) => `${a}>${b} ${i + 1}`),
   });
@@ -72,17 +72,17 @@ function drive(t, { cannotTell = false } = {}) {
   return { hover, state, move };
 }
 
-test('the words come over a tile of ours alone, and go again, in a fade', (t) => {
+test('the words come over the tile alone, and go again, in a fade', (t) => {
   const { hover, state, move } = drive(t);
   hover.show('clean', 'words');
   assert.deepEqual(state.shown, ['clean']);
   assert.deepEqual(move(850, 400), [], 'in the window');
   assert.equal(state.asked, 0, 'where the Dock is not asked');
-  assert.deepEqual(move(700, 850), [], 'on another app\'s tile');
+  assert.deepEqual(move(700, 850), [], 'on another tile');
   const there = ['clean>words 1', 'clean>words 2', 'clean>words 3', 'clean>words 4', 'words'];
   assert.deepEqual(move(850, 850), there);
   assert.equal(there.length, FADE_STEPS);
-  assert.deepEqual(move(900, 899), [], 'and stay from tile to tile');
+  assert.deepEqual(move(900, 899), [], 'and stay on all of it');
   assert.deepEqual(move(700, 850), [...there.slice(0, -1).reverse(), 'clean']);
 });
 
@@ -120,4 +120,13 @@ test('a window out of the Dock does not look', (t) => {
   state.inDock = false;
   assert.deepEqual(move(850, 850), []);
   assert.equal(state.asked, 0);
+});
+
+test('where a click was is known in the Dock alone', (t) => {
+  const { hover, state } = drive(t);
+  assert.equal(hover.pointed(), null);
+  state.point = { x: 850, y: 899 };
+  assert.deepEqual(hover.pointed(), { x: 850, y: 886 });
+  state.inDock = false;
+  assert.equal(hover.pointed(), null);
 });

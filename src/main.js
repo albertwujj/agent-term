@@ -1074,9 +1074,14 @@ function imagesBetween(a, b, n) {
   });
 }
 
+const dockTiles = createDockTiles({
+  name: APP_NAME,
+  isTrusted: () => systemPreferences.isTrustedAccessibilityClient(false),
+  log: (line) => log(line),
+});
 const dockTile = createDockHover({
   look: () => (windowHidden ? null : { point: screen.getCursorScreenPoint(), displays: screen.getAllDisplays() }),
-  isOurs: createDockTiles({ name: APP_NAME, isTrusted: () => systemPreferences.isTrustedAccessibilityClient(false), log: (line) => log(line) }),
+  isMine: dockTiles.isMine,
   set: (img) => {
     try { app.dock.setIcon(img); } catch {}
     if (progressBarOn) showProgressBar(); // a new image takes it off the tile
@@ -1084,7 +1089,13 @@ const dockTile = createDockHover({
   between: imagesBetween,
 });
 
-// words: the tile while the pointer is on one of ours (dock-hover.js), if it has them.
+// A tile that comes back does so in its own time.
+function claimDockTile(tries = 20) {
+  if (windowHidden || dockTiles.claimLast() || tries <= 1) return;
+  setTimeout(claimDockTile, 100, tries - 1);
+}
+
+// words: the tile while the pointer is on it (dock-hover.js), if it has them.
 function setDockIcon(img, words = null) {
   if (process.platform !== 'darwin' || !app.dock || !img) return;
   dockTile.show(img, words);
@@ -2366,8 +2377,10 @@ function setHidden(hidden, over = null) {
     } catch (err) {
       log('[auto-hide] AgentTerm.app link failed, the Dock tile will not return: ' + (err && err.message));
     }
+    dockTiles.expect();
     Promise.resolve()
       .then(() => app.dock.show())
+      .then(claimDockTile)
       .catch((err) => log('[auto-hide] dock show failed: ' + (err && err.message)))
       .then(() => showWindow(over));
   } else {
@@ -7820,6 +7833,7 @@ app.whenReady().then(async () => {
   // one resumes; the ellipsis says a chooser follows. The Dock drops key
   // equivalents from its menus, so the shortcut is spelled in the label.
   if (process.platform === 'darwin' && app.dock) {
+    claimDockTile();
     app.dock.setMenu(Menu.buildFromTemplate([
       { label: 'Start or Resume Session…  ⇧⌘N', click: () => launchNewInstance() },
     ]));
@@ -8032,6 +8046,8 @@ app.on('window-all-closed', () => {
 });
 
 app.on('activate', () => {
+  const clicked = dockTile.pointed();
+  if (clicked) dockTiles.claimAt(clicked);
   if (mainWindow === null) {
     createWindow();
   }
