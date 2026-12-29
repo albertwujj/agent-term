@@ -938,6 +938,100 @@ test('what is read further up is still in sight when the rows are back', async (
   assert.match(active.getLine(active.viewportY).translateToString(true), /^ {2}Item 12:/);
 });
 
+// Claude Code 2.1.358 with three tables in an answer: grids at 165 and 100 columns, and
+// at 80 with their cells broken elsewhere; lists at 42 and 36, but for one that fits.
+test('an answer with tables is there once, and laid out as before when it is that wide again', async () => {
+  await Promise.all(require('./fixtures/table-widths.json').map(async ({ size, cursor, rows, steps }) => {
+    const terminal = new Terminal({ cols: size[0], rows: size[1], scrollback: 2000, allowProposedApi: true });
+    const regrid = createRegrid({ terminal });
+    const print = (data) => new Promise((resolve) => terminal.write(data, () => { regrid.heard(); resolve(); }));
+    const said = () => Array.from({ length: terminal.buffer.active.length }, (_, y) => terminal.buffer.active.getLine(y).translateToString(true).trimEnd());
+    const answer = () => { const all = said(); return all.slice(0, all.findIndex((row) => row.includes('Item 34:')) + 1); };
+    await print(rows.map(([text, wrapped], i) => (i && !wrapped ? '\r\n' : '') + text).join('') + `\x1b[${cursor[0] + 1};${cursor[1] + 1}H`);
+    const was = answer();
+    for (const { to, events } of steps) {
+      const began = Date.now();
+      terminal.resize(...to);
+      for (const [ms, data] of events) {
+        await new Promise((resolve) => setTimeout(resolve, began + ms - Date.now()));
+        await print(data);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      const all = said().join('\n');
+      for (const text of [...Array.from({ length: 34 }, (_, i) => `Item ${String(i + 1).padStart(2, '0')}:`), 'Trowel', 'Overwatering', 'Powdery', 'src/theme.js:12']) {
+        assert.equal(all.split(text).length - 1, 1, `${text} at ${to[0]} columns, from ${size[0]}`);
+      }
+      if (to[0] === size[0]) assert.deepEqual(answer(), was, `${to[0]} columns again`);
+    }
+  }));
+});
+
+// Each cell has a word of its own, and each column.
+function drawTable(n, cols) {
+  const names = ['a', 'b', 'c'].map((name) => `T${n}${name}.`);
+  const rows = Array.from({ length: 4 }, (_, r) => names.map((_name, c) => (r === 1 && c === 2 ? '' : `s${n}${r}${c}. ${PARAGRAPHS[n + r].split(' ').slice(2, 4 + c * (3 + r)).join(' ')} e${n}${r}${c}.`)));
+  const words = [...names, ...rows.flat().flatMap((cell) => (cell ? [cell.split(' ')[0], cell.split(' ').pop()] : []))];
+  const break_ = (text, width) => layOut([text], width + 2).slice(0, -1).map((row) => row.slice(2));
+  if (cols < 60) return { words, rows: [...rows.flatMap((cells, r) => [...(r ? [`  ${'─'.repeat(cols - 4)}`] : []), ...cells.flatMap((cell, c) => break_(`${names[c]}: ${cell}`.trim(), cols - 6).map((row, i) => `${i ? '    ' : '  '}${row}`))]), ''] };
+  const widths = [12, 30, cols - 60];
+  const line = (left, mid, right) => `  ${left}${widths.map((width) => '─'.repeat(width + 2)).join(mid)}${right}`;
+  const draw = (cells) => {
+    const parts = cells.map((cell, c) => break_(cell, widths[c]));
+    const height = Math.max(...parts.map((part) => part.length));
+    return Array.from({ length: height }, (_, y) => `  │${parts.map((part, c) => ` ${(part[y - Math.floor((height - part.length) / 2)] || '').padEnd(widths[c])} `).join('│')}│`);
+  };
+  return { words, rows: [line('┌', '┬', '┐'), ...draw(names), ...rows.flatMap((cells) => [line('├', '┼', '┤'), ...draw(cells)]), line('└', '┴', '┘'), ''] };
+}
+
+// How often each word of the tables and each paragraph is there, over the rows the
+// terminal wrapped. Gives those that are gone, and those that are there twice where
+// they should not be: a list says a name for each row of its table, and where the
+// screen begins inside a row of a table, that row stays whole above it.
+function wrongWords({ terminal, rowsNow }, words) {
+  const { active } = terminal.buffer;
+  const all = rowsNow().map((row, y) => (active.getLine(y).isWrapped ? '' : '\n') + row).join('');
+  const times = (word) => all.split(word).length - 1;
+  const again = words.filter((word) => !(word.startsWith('T') && terminal.cols < 60) && times(word) > 1);
+  const isOneRow = new Set(again.map((word) => word.slice(1, -2))).size < 2;
+  return { lost: words.filter((word) => !times(word)), twice: isOneRow && terminal.cols < 60 ? [] : again };
+}
+const hasTable = (i) => i % 3 === 2 && i < 20;
+const withTables = (cols, from = 0, to = PARAGRAPHS.length) => PARAGRAPHS.slice(from, to).flatMap((text, k) => [...layOut([text], cols), ...(hasTable(from + k) ? drawTable(from + k, cols).rows : [])]);
+const wordsWithTables = PARAGRAPHS.flatMap((_text, i) => (hasTable(i) ? drawTable(i, 120).words : [`Item ${i + 1}:`]));
+
+test('no cell and no name of a table is lost or said twice, wherever the screen begins', async () => {
+  // By its height for the wide print, and by how many rows are printed for the narrow one.
+  await Promise.all(Array.from({ length: 48 }, async (_, i) => {
+    const [rows, again] = [12 + i, 41 + ((i * 47) % 163)];
+    const cli = cliAt(120, { rows, again });
+    await cli.start(withTables);
+    const was = cli.rowsNow();
+    for (const cols of [42, 120, 46, 120]) {
+      await cli.width(cols, withTables);
+      assert.deepEqual(wrongWords(cli, wordsWithTables), { lost: [], twice: [] }, `${rows} rows, ${cols} columns, ${again} again`);
+    }
+    assert.deepEqual(cli.rowsNow(), was, `${rows} rows, ${again} again`);
+  }));
+});
+
+test('a table said for a narrow terminal is there once too, as wide as it is printed', async () => {
+  await Promise.all(Array.from({ length: 30 }, async (_, i) => {
+    const early = 9 + (i % 3);
+    const cli = cliAt(120, { rows: 16 + i });
+    await cli.start((cols) => withTables(cols, 0, early));
+    await cli.width(42, (cols) => withTables(cols, 0, early));
+    await cli.say(withTables(42, early));
+    for (const cols of [120, 42, 120, 46, 120]) {
+      await cli.width(cols, withTables);
+      const { lost, twice } = wrongWords(cli, wordsWithTables);
+      // Part of a table may be a list and the rest of it a grid: its names are in both.
+      const isWrong = twice.filter((word) => !word.startsWith('T'));
+      assert.deepEqual(lost, [], `${16 + i} rows, ${cols} columns`);
+      assert.ok(new Set(isWrong.map((word) => word.slice(1, -2))).size < 2, `${16 + i} rows, ${cols} columns: ${isWrong.join(' ')}`);
+    }
+  }));
+});
+
 // The CLI goes on printing after a change of width, lines with words in common with
 // some further up, as a log has. An old copy went on being looked for among them.
 // Which lines meet is a matter of timing, so it prints at several speeds.

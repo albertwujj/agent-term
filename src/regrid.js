@@ -7,7 +7,7 @@
 // The rows of a wider terminal are kept meanwhile, and are back where they were when it
 // has that width again.
 
-const { completeRow, dropStale, keepRows, markRow, putBack, remember, restoreRows } = require('./repaint');
+const { dropStale, keepRows, markRow, mendRows, putBack, remember, restoreRows } = require('./repaint');
 
 // A CLI answers a change of width within some 100 ms, and later on a machine
 // that is busy. The old copy is looked for every LOOK_MS while output comes, once
@@ -83,7 +83,7 @@ function createRegrid({ terminal, moving = () => {}, rowsMoved = () => {} }) {
     let back = null;
     if (kept) {
       try { back = restoreRows(terminal, kept, () => moving(false)); } catch { /* xterm's own shape has changed */ }
-      if (back) moved();
+      if (back && back.at !== null) moved();
     }
     forget((one) => one <= terminal.cols);
     return back;
@@ -116,11 +116,12 @@ function createRegrid({ terminal, moving = () => {}, rowsMoved = () => {} }) {
       repaint.end(kept);
     }
     const back = keepOrRestore(cols, rows);
-    if (back && !kept) {
+    const isMoved = !!back && back.at !== null;
+    if (isMoved && !kept) {
       if (before) before.base.dispose();
       before = remember(terminal);
-    } else if (back && before.base.isDisposed) before.base = markRow(terminal, back.at) || before.base;
-    let isCut = !!(back && back.cut);
+    } else if (isMoved && before.base.isDisposed) before.base = markRow(terminal, back.at) || before.base;
+    let isBack = !!back; // and whole, once the CLI has printed below them
     const began = Date.now();
     let heard = false; // any output since the change
     let heardAt = began; // the last of it
@@ -169,9 +170,15 @@ function createRegrid({ terminal, moving = () => {}, rowsMoved = () => {} }) {
     };
     const search = (now) => {
       news = false;
-      if (isCut && homed && mark && !mark.isDisposed && completeRow(terminal, mark.line, back, () => moving(false))) {
-        isCut = false;
-        moved();
+      if (isBack && homed && mark && !mark.isDisposed) {
+        const atEnd = isAtEnd();
+        let isMended = false;
+        try { isMended = mendRows(terminal, mark.line, back, () => moving(false)); } catch { /* xterm's own shape has changed */ }
+        if (isMended) {
+          isBack = false;
+          if (atEnd) terminal.scrollToBottom();
+          moved();
+        }
       }
       const were = prints;
       while (prints && look()) prints -= 1;

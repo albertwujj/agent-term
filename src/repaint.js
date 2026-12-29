@@ -12,8 +12,9 @@
 // that match, where one of the copies has the … of a cut: a CLI cuts a tool's
 // output to a few rows of each width, and says how much it left out. And so does a
 // prompt box in the middle, drawn for the old width after the screen was printed
-// for the new one. Rows that only the new copy has are no matter. Text laid out
-// anew (a table that became a list) does not match, and stays.
+// for the new one. Rows that only the new copy has are no matter. A table is a grid
+// at one width and a list at another, and is read the same in both (drawn-tables.js).
+// Other text laid out anew does not match, and stays.
 //
 // What is printed again may begin inside a row of the old copy. That row is kept
 // up to there: a word left in both would be where the next search, for the next
@@ -30,6 +31,8 @@
 // touched, and only where it says the same: what is newer, and the screen, are the
 // CLI's.
 
+const { drawnTables, firstOfList, isInGrid, saysOpen } = require('./drawn-tables');
+
 const LOOK_BACK = 1200; // rows of scrollback the old copy is looked for in
 const LEAST_TEXT = 24; // less than this in common is chance, but for shortCopy
 const LEAST_ABOVE = 120; // the same where nothing below bears it out
@@ -38,6 +41,7 @@ const CUT_ROWS = 10; // a tool's command and output, as far as they are shown, b
 const HEAD_ROWS = 10; // of a banner
 const HEAD_SIGN = 6;
 const LEAST_COLS = 20; // of a terminal that rows are kept through
+const MOST_AGAIN = 2000; // of a table's row that is there twice
 // Output that says one thing over and over has a place to weigh at every step.
 // After this many characters read for it, some 20 ms, it is left as it is.
 const MOST_WORK = 2e7;
@@ -46,28 +50,60 @@ const BLANK = /[\s\u2500-\u257f]/;
 const CUT = '\u2026';
 const RULE = /^\u2500+$/;
 
+const rowText = (line) => line.translateToString(true).trimEnd();
+
+// Two rows that are the same, or lines both: those are drawn anew for a grid and a list.
+const isSameRow = (one, other) => one === other || (!!one === !!other && !/[^\s\u2500-\u257f]/.test(one + other));
+
 // The text of rows [from, to) with where each character came from, and which rows
-// the terminal wrapped from the one above.
-function textOf(buffer, from, to) {
+// the terminal wrapped from the one above. A row of a table is one text, of the first
+// row it is drawn on, up to `ends` (drawn-tables.js): the others have no start of their
+// own. `open`: there is a row of a table at the end that goes on below, which is not in
+// the text. isPlain: tables are read row by row too.
+function textOf(buffer, from, to, { isPlain = false, known = null } = {}) {
   let text = '';
   const rowOf = [];
   const starts = new Map(); // a row to where its text starts
   const wrapped = new Set();
   const rules = new Set(); // what a CLI has above its prompt, and below it
-  for (let y = from; y < to; y += 1) {
-    const line = buffer.getLine(y);
-    if (!line) continue;
-    starts.set(y, text.length);
-    if (line.isWrapped) wrapped.add(y);
-    const said = line.translateToString(true);
-    if (RULE.test(said)) rules.add(y);
+  const ends = new Map();
+  const tables = isPlain ? null : drawnTables(buffer, from, to, known);
+  const add = (said, y) => {
     for (const ch of said) {
       if (BLANK.test(ch)) continue;
       for (let i = 0; i < ch.length; i += 1) rowOf.push(y);
       text += ch;
     }
+  };
+  for (let y = from; y < to; y += 1) {
+    const line = buffer.getLine(y);
+    if (!line) continue;
+    starts.set(y, text.length);
+    if (line.isWrapped) wrapped.add(y);
+    const row = tables && tables.texts.get(y);
+    if (row) {
+      add(row.text, y);
+      ends.set(y, row.end);
+      for (let inner = y + 1; inner < row.end; inner += 1) if (buffer.getLine(inner).isWrapped) wrapped.add(inner);
+      y = row.end - 1;
+      continue;
+    }
+    const said = line.translateToString(true);
+    if (RULE.test(said) && (!line.isWrapped || rules.has(y - 1))) rules.add(y); // not one that ends a table's line
+    add(said, y);
   }
-  return { text, rowOf, starts, wrapped, rules };
+  return { text, rowOf, starts, wrapped, rules, ends, names: tables ? tables.names : [], tops: tables ? tables.tops : new Map(), open: tables && tables.open };
+}
+
+// The row below the one that begins at `row`.
+const endOf = ({ ends }, row) => ends.get(row) || row + 1;
+
+// Where the text of `row` starts, or of the next one that has a start.
+function startAt({ starts }, row) {
+  for (let at = row; ; at += 1) {
+    if (starts.has(at)) return starts.get(at);
+    if (at > row + LOOK_BACK) return undefined;
+  }
 }
 
 // The first row that is more than CUT_ROWS below `row`. A wide row of a tool's
@@ -126,7 +162,7 @@ const isFrame = ({ rowOf, rules }, at) => rules.has(rowOf[at] - 1);
 // what it is at. Where the new copy has a prompt box and the old one has none there,
 // its rows are text, which the new one happens to have a line of near its end.
 function runsOut(old, fresh, oldEnds, freshEnds, start) {
-  if (oldEnds === old.text.length) return true;
+  if (oldEnds === old.text.length) return !old.open || saysOpen(fresh.text, freshEnds, old.open);
   const first = old.rowOf[oldEnds];
   if (start - first > FRAME_ROWS) return false;
   if (isFrame(old, oldEnds)) return true;
@@ -144,7 +180,7 @@ function endsInside(old, fresh, at, oldEnds, freshEnds, start) {
     const next = row + 1 < start ? old.starts.get(row + 1) : old.text.length;
     if (old.starts.get(row) === next) return false; // a blank row: another block is below it
   }
-  const below = fresh.starts.get(beyondCut(fresh, fresh.rowOf[freshEnds]));
+  const below = startAt(fresh, beyondCut(fresh, fresh.rowOf[freshEnds]));
   return `${old.text.slice(old.starts.get(first))}${fresh.text.slice(fresh.starts.get(fresh.rowOf[freshEnds]), below)}`.includes(CUT);
 }
 
@@ -265,6 +301,8 @@ function matchFrom(old, fresh, before, skip, start, work, parted) {
     if (!goesOn || !saidTwice(at, length)) continue;
     const row = old.rowOf[at];
     const own = at - old.starts.get(row);
+    // A row of a grid is not to be cut: the whole of it stays.
+    if (own && old.ends.has(row)) return { from: old.ends.get(row), keep: 0, much: old.text.length - at };
     return { ...(own ? { from: row + 1, keep: own } : { from: row, keep: 0 }), much: old.text.length - at };
   }
   return null;
@@ -273,7 +311,7 @@ function matchFrom(old, fresh, before, skip, start, work, parted) {
 // A copy with less text than that: of a list of numbers, a few rows. Rows are
 // compared whole. What is printed again may begin inside a block that is cut for
 // each width, and so be the same from the next one on.
-function shortCopy(buffer, old, fresh, before, start, work) {
+function shortCopy(buffer, old, fresh, before, start, work, isWhole = false) {
   const rowsOf = (from, to) => {
     const rows = [];
     for (let y = from; y < to; y += 1) {
@@ -287,15 +325,17 @@ function shortCopy(buffer, old, fresh, before, start, work) {
   const below = rowsOf(start, buffer.length);
   const opens = (rows, i) => i === 0 || rows[i].y > rows[i - 1].y + 1; // below a blank row
   const next = below.findIndex((row, i) => i > 0 && opens(below, i));
-  for (const skip of next > 0 && next <= CUT_ROWS ? [0, next] : [0]) {
+  for (const skip of !isWhole && next > 0 && next <= CUT_ROWS ? [0, next] : [0]) {
     const head = fresh.text.slice(fresh.starts.get(below[skip] && below[skip].y));
     const saidTwice = weigh(old, fresh, head, before, repeats(head, old.text), work);
     for (let count = Math.min(above.length, below.length - skip); count > 0; count -= 1) {
       const from = above.length - count;
       if (skip && !opens(above, from)) continue;
-      if (!above.slice(from).every(({ text }, i) => text === below[skip + i].text)) continue;
+      const isSame = ({ text }, i) => (isWhole && i === count - 1 ? below[i].text.startsWith(text) : text === below[skip + i].text);
+      if (!above.slice(from).every(isSame)) continue;
       const row = above[from].y;
       const at = old.starts.get(row);
+      if (isWhole && above.slice(from).reduce((sum, { text }) => sum + text.length, 0) < LEAST_TEXT) break;
       if (at < old.text.length && saidTwice(at, old.text.length - at)) return { from: row, to: start, keep: 0, isTop: !skip };
     }
   }
@@ -312,26 +352,62 @@ function shortCopy(buffer, old, fresh, before, start, work) {
 // banner, while the session is short): then what follows them is matched, and
 // the rows right above that are the old ones of the same thing where they begin
 // with the same characters.
+//
+// It may begin inside a row of a grid, which says no more then than the rows it is drawn
+// on: where the old copy has the same width, they are the same ones.
 function staleRows(buffer, { start, base, before, again }) {
   const old = textOf(buffer, base, start);
-  const fresh = textOf(buffer, start, buffer.length);
+  const fresh = textOf(buffer, start, buffer.length, { known: old });
   const work = { left: MOST_WORK };
-  const rows = longCopy(old, fresh, before, start, work, again)
-    || (again ? shortCopy(buffer, old, fresh, before, start, work) : null);
-  if (!rows || rows.keep || !rows.isTop) return rows;
-  // The blank rows it begins with are there twice as well.
-  const isBlank = (row) => !buffer.getLine(row).translateToString(true).trim();
-  let { from } = rows;
-  for (let row = start; row < fresh.rowOf[0] && isBlank(row) && from > base && isBlank(from - 1); row += 1) from -= 1;
+  const byRows = (isWhole) => {
+    const [above, below] = [[base, start], [start, buffer.length]].map(([from, to]) => textOf(buffer, from, to, { isPlain: true }));
+    return shortCopy(buffer, above, below, before.plain, start, work, isWhole);
+  };
+  const inTable = isInGrid(buffer.getLine(start));
+  const whole = again && inTable ? byRows(true) : null;
+  if (whole) return whole; // from its first row on
+  const rows = longCopy(old, fresh, before.text, start, work, again, inTable, restOf(buffer, start))
+    || (again ? byRows(false) : null);
+  if (!rows || rows.keep) return rows;
+  if (!rows.isTop) {
+    // The end of a row of a grid that it begins with is right above them, as it is here.
+    if (!inTable || rows.skip === undefined) return rows;
+    const at = fresh.rowOf[fresh.starts.get(start + rows.skip)]; // what is at rows.from
+    const isAbove = (up) => rows.from - up >= base && isSameRow(rowText(buffer.getLine(at - up)), rowText(buffer.getLine(rows.from - up)));
+    return Array.from({ length: at - start }, (_, i) => i + 1).every(isAbove) ? { ...rows, from: rows.from - (at - start) } : rows;
+  }
+  // What it begins with, above its first text, is there twice as well: blank rows and
+  // lines, and the names of a table: those stay where it begins below them.
+  const first = fresh.rowOf[0];
+  const isBelowNames = isInGrid(buffer.getLine(first)) && !fresh.tops.has(first);
+  if (isBelowNames && !isInGrid(buffer.getLine(rows.from))) {
+    const next = firstOfList(buffer, rows.from, start); // a list says them in each row
+    if (next !== null) return { ...rows, from: next };
+  }
+  let from = (!isBelowNames && old.tops.get(rows.from)) || rows.from;
+  for (let row = (from === rows.from ? first : fresh.tops.get(first) || first) - 1; row >= start && from > base; row -= 1) {
+    if (!isSameRow(rowText(buffer.getLine(row)), rowText(buffer.getLine(from - 1)))) break;
+    from -= 1;
+  }
   return { ...rows, from };
 }
 
-function longCopy(old, fresh, before, start, work, again) {
+// How many rows from `start` on are the rest of a row of a grid.
+function restOf(buffer, start) {
+  let row = start;
+  while (row < buffer.length && /^\s*│/.test(rowText(buffer.getLine(row)))) row += 1;
+  return row < buffer.length && isInGrid(buffer.getLine(row)) ? row - start : 0;
+}
+
+function longCopy(old, fresh, before, start, work, again, inTable, least) {
   if (old.text.length < LEAST_TEXT || fresh.text.length < LEAST_TEXT) return null;
   // The copy with the most of it counts: from a later row on, a line that is like
   // one further up is found too. One with little text may be chance, where the old
   // copy ends with words that the new one begins with, and so ends no search.
-  const tries = Array.from({ length: HEAD_ROWS + 1 }, (_, skip) => (again ? [[skip, false], [skip, true]] : [[skip, false]])).flat();
+  // The rest of a row of a grid has pieces of all its cells in a line, and is like no text
+  // but by chance: `least` is below it.
+  const tries = Array.from({ length: HEAD_ROWS + 1 }, (_, skip) => (again ? [[skip, false], [skip, true]] : [[skip, false]])).flat()
+    .filter(([skip]) => skip >= least);
   let best = null;
   for (const [skip, parted] of tries) {
     if (work.left <= 0 || (best && best.much >= LEAST_ABOVE)) break;
@@ -345,13 +421,15 @@ function longCopy(old, fresh, before, start, work, again) {
   const sign = fresh.text.slice(0, HEAD_SIGN);
   // A log has rows that begin alike all over; a banner is there once.
   const isBanner = () => [...new Set(fresh.starts.values())].filter((at) => fresh.text.startsWith(sign, at)).length === 1;
-  if (skip && !parted && isBanner()) {
+  if (skip && !parted && !inTable && isBanner()) {
+    const most = 2 * fresh.starts.get(start + skip); // it says about the same in each width
     for (let row = from - 1; row >= Math.max(0, from - 2 * HEAD_ROWS); row -= 1) {
       const at = old.starts.get(row);
+      if (at !== undefined && startAt(old, from) - at > most) break;
       if (at !== undefined && old.text.startsWith(sign, at)) { from = row; keep = 0; break; }
     }
   }
-  return from < start || keep ? { from, to: start, keep, isTop } : null;
+  return from < start || keep ? { from, to: start, keep, isTop, skip } : null;
 }
 
 // Leaves a row its first `keep` characters, blanks not counted. Gives it with
@@ -420,7 +498,11 @@ const markRow = (terminal, row) => {
 // Where what is looked at begins.
 function firstRow(buffer) {
   let row = Math.max(0, buffer.baseY - LOOK_BACK);
-  while (row > 0 && buffer.getLine(row).isWrapped) row -= 1; // a new width would take the mark of a wrapped one
+  const far = Math.max(0, row - LOOK_BACK);
+  // Not inside a table, which is read by its names; and a new width would take the mark
+  // of a wrapped row.
+  while (row > far && (buffer.getLine(row).isWrapped || isInGrid(buffer.getLine(row)))) row -= 1;
+  while (row > 0 && buffer.getLine(row).isWrapped) row -= 1;
   return row;
 }
 
@@ -431,7 +513,7 @@ function remember(terminal) {
   if (buffer.type !== 'normal') return null;
   const row = firstRow(buffer);
   const base = markRow(terminal, row);
-  return base ? { base, text: textOf(buffer, row, buffer.length).text } : null;
+  return base ? { base, text: textOf(buffer, row, buffer.length).text, plain: textOf(buffer, row, buffer.length, { isPlain: true }).text } : null;
 }
 
 // Takes out the old copy of what is printed from row `start` on, and gives it,
@@ -440,7 +522,7 @@ function remember(terminal) {
 function dropStale(terminal, start, before, again = false, found = () => {}) {
   const buffer = terminal.buffer.active;
   if (buffer.type !== 'normal' || !before || before.base.isDisposed) return null;
-  const rows = staleRows(buffer, { start, base: before.base.line, before: before.text, again });
+  const rows = staleRows(buffer, { start, base: before.base.line, before, again });
   if (rows) found();
   const drop = rows && dropRows(terminal, rows);
   if (drop && before.base.isDisposed) before.base = markRow(terminal, rows.from) || before.base; // it began at the first of them
@@ -461,7 +543,7 @@ function keepRows(terminal) {
   const base = markRow(terminal, first);
   if (!base) return null;
   const lines = [];
-  for (let row = first; row < (rule === undefined ? last + 1 : rule); row += 1) lines.push(own.lines.get(row).clone());
+  for (let row = first; row < (rule === undefined ? endOf(said, last) : rule); row += 1) lines.push(own.lines.get(row).clone());
   return { cols: terminal.cols, base, lines };
 }
 
@@ -473,13 +555,19 @@ const sameFrom = (one, i, other, j) => {
 
 // Where two layouts of one text go on being the same past a part that was cut to a few
 // rows of each width: a place in each, or null. Or past words that only the kept rows
-// have still (completeRow), less than a row of them.
+// have still (mendRows), less than a row of them.
 function pastCut(was, now, i, j, cols) {
   const pairs = rowsFrom(was, i).flatMap((from, a) => rowsFrom(now, j).map((to, b) => ({ from, to, far: a + b })));
   for (const { from, to } of pairs.sort((a, b) => a.far - b.far)) {
     const length = sameFrom(was, from, now, to);
     if (!length || (length < LEAST_TEXT && from + length < was.text.length && to + length < now.text.length)) continue;
     if (isCut(was, i, from) || isCut(now, j, to)) return [from, to];
+  }
+  // The end of a row of a table is there a second time where the CLI's print began
+  // inside it, since a row of a grid is not cut.
+  const next = was.text.slice(i, i + LEAST_TEXT);
+  for (let to = now.text.indexOf(next, j + 1); next && to > 0 && to - j <= MOST_AGAIN; to = now.text.indexOf(next, to + 1)) {
+    if (now.text.endsWith(now.text.slice(j, to), j)) return [i, to];
   }
   for (let from = i + 1; from < Math.min(i + cols, was.text.length); from += 1) {
     if (sameFrom(was, from, now, j) >= 2 * LEAST_TEXT) return [from, j];
@@ -520,10 +608,15 @@ function rowsToRestore(was, now, { cols, whole, toScreen }) {
   const beginsAt = (copy, at) => (at === copy.text.length ? copy === was || whole
     : copy.starts.get(copy.rowOf[at]) === at && !copy.wrapped.has(copy.rowOf[at]));
   const range = { from: was.rowOf[begins[0]], nowFrom: now.rowOf[begins[1]], parts };
-  const upTo = (a, b) => ({ ...range, to: was.rowOf[a - 1] + 1, nowTo: now.rowOf[b - 1] + 1, keep: 0 });
-  if (whole && toScreen && j === now.text.length) {
+  const upTo = (a, b) => ({ ...range, to: endOf(was, was.rowOf[a - 1]), nowTo: endOf(now, now.rowOf[b - 1]), keep: 0 });
+  if (toScreen && now.open && j === now.text.length && saysOpen(was.text, i, now.open)) {
+    // The screen begins inside a row of a table. All of it comes back, and goes again
+    // as far as the CLI prints it.
+    return { ...range, to: endOf(was, was.rowOf[i]), nowTo: now.end, keep: 0, isAll: true };
+  }
+  if (whole && toScreen && !now.open && j === now.text.length) {
     const row = was.rowOf[i - 1];
-    return { ...upTo(i, j), keep: was.rowOf[i] === row ? i - was.starts.get(row) : 0 };
+    return { ...upTo(i, j), isAll: true, keep: was.rowOf[i] === row && !was.ends.has(row) ? i - was.starts.get(row) : 0 };
   }
   for (const part of parts.reverse()) {
     for (let length = part.length; length > 0; length -= 1) {
@@ -536,8 +629,9 @@ function rowsToRestore(was, now, { cols, whole, toScreen }) {
 // Puts the kept rows in the place of those that say the same in the scrollback, for a
 // terminal that has their width again. The CLI prints its screen again after that, and
 // finds its old copy as it was (dropStale). found(): there are some, and they change
-// now. Gives the first row that did, `at`, and for completeRow the last one, `cut` where
-// the screen began inside it, or null.
+// now. Gives the first row that did, `at`, or null; and for mendRows the last one, `cut`
+// where the screen began inside it, and up to which of `lines` they are back, `to`, null
+// where something else is below them. null where the kept rows are of no use.
 function restoreRows(terminal, { cols, base, lines }, found = () => {}) {
   const { active } = terminal.buffer;
   const { buffer } = terminal._core;
@@ -547,8 +641,9 @@ function restoreRows(terminal, { cols, base, lines }, found = () => {}) {
   const was = textOf({ getLine: (y) => lines[y] }, 0, lines.length);
   const now = textOf({ getLine: (y) => active.getLine(first + y) }, 0, end - first);
   const ends = { cols, whole: !active.getLine(end).isWrapped, toScreen: end === active.baseY };
-  const rows = now.text.length ? rowsToRestore(was, now, ends) : null;
-  if (!rows) return null;
+  const rows = now.text.length ? rowsToRestore(was, { ...now, end: end - first }, ends) : null;
+  const none = { at: null, cut: null, lines, to: null };
+  if (!rows) return none;
   let { from, nowFrom } = rows;
   const { to, nowTo, keep, parts } = rows;
   // What is as it was stays, and so do the marks on it.
@@ -558,33 +653,79 @@ function restoreRows(terminal, { cols, base, lines }, found = () => {}) {
   };
   while (from < to && nowFrom < nowTo && isSame()) { from += 1; nowFrom += 1; }
   const [count, before] = [to - from, nowTo - nowFrom];
-  if (!count || count > before) return null; // rows of a wider terminal are fewer
+  if (!count && !before && rows.isAll && !keep) return { ...none, to };
+  if (!count || count > before) return none; // rows of a wider terminal are fewer
   found();
   // The row that is read stays the first one in sight, by its text.
   const read = buffer.ydisp - first;
   const isRead = read > nowFrom && read < nowTo;
-  const place = now.starts.get(read);
+  const place = startAt(now, read);
   const part = isRead && parts.find(({ j, length }) => place >= j && place < j + length);
-  buffer.lines.splice(first + nowFrom, before, ...lines.slice(from, to));
+  buffer.lines.splice(first + nowFrom, before, ...lines.slice(from, to).map((line) => line.clone()));
   const cut = keep ? cutRow(terminal, first + nowFrom + count - 1, keep) : null;
   buffer.ybase -= before - count;
   if (read >= nowTo) buffer.ydisp -= before - count;
   else if (isRead) buffer.ydisp = first + nowFrom + (part ? Math.max(0, was.rowOf[part.i + place - part.j] - from) : 0);
   buffer.ydisp = Math.max(0, Math.min(buffer.ybase, buffer.ydisp));
   tellScrollbar(terminal);
-  return { at: first + nowFrom, cut, below: was.text.slice(was.starts.get(to)).slice(0, LEAST_TEXT) };
+  return { at: first + nowFrom, cut, lines, to: rows.isAll ? to : null };
 }
 
-// A CLI prints its screen from the start of a row of the new width. The words between
-// the narrower screen's start and that are nowhere then: the last row that was put back
-// has them. Tells whether what is printed from row `start` on goes on right below it,
-// and that row is whole again.
-function completeRow(terminal, start, { cut, below }, found = () => {}) {
-  const buffer = terminal.buffer.active;
-  if (!below || !textOf(buffer, start, buffer.length).text.startsWith(below)) return false;
+// Up to which of the kept rows, `to` at most, the text above `start` goes: by its last
+// rows, where they are of this width, or by its last words. null where neither is there,
+// or where the text goes on to `to` after all, and it is words said twice that were found.
+function reaches(terminal, start, lines, kept, to) {
+  const { active } = terminal.buffer;
+  const was = textOf({ getLine: (y) => lines[y] }, 0, lines.length);
+  const above = textOf(active, Math.max(0, start - LOOK_BACK), start).text;
+  const end = startAt(was, to);
+  const isMissing = (from) => from < end && !above.includes(was.text.slice(from, end));
+  let best = null;
+  for (let at = to; at > Math.max(0, to - terminal.rows); at -= 1) {
+    let much = 0;
+    for (let up = 1; up <= Math.min(at, start) && kept[at - up] === rowText(active.getLine(start - up)); up += 1) much += kept[at - up].trim().length;
+    if (much >= 2 * LEAST_TEXT && (!best || much > best.much)) best = { at, much };
+  }
+  if (best) return isMissing(startAt(was, best.at)) ? best.at : null;
+  const last = above.slice(-2 * LEAST_TEXT);
+  const place = was.text.lastIndexOf(last, end - last.length);
+  if (last.length < 2 * LEAST_TEXT || place < 0 || !isMissing(place + last.length)) return null;
+  const at = Math.min(to, was.rowOf[place + last.length]); // the row it goes on in, whole
+  return at > 0 && !kept[at - 1] && rowText(active.getLine(start - 1)) ? at - 1 : at;
+}
+
+// The CLI prints its screen from a row of the new width, which may begin below what the
+// narrower screen began with, and what is in between is nowhere then: in the last row
+// that was put back, cut there, and in the kept rows below it. Those are the same as the
+// printed ones, so where the print begins among them is known. Puts in what is missing
+// above it, and tells whether there was any.
+function mendRows(terminal, start, { cut, lines, to }, found = () => {}) {
+  const { active } = terminal.buffer;
+  const { buffer } = terminal._core;
+  const kept = lines.map(rowText);
+  const fresh = Array.from({ length: active.length - start }, (_, y) => rowText(active.getLine(start + y)));
+  let best = null;
+  for (let at = Math.max(0, (to === null ? kept.length : to) - 2 * terminal.rows); at < kept.length; at += 1) {
+    let much = 0;
+    for (let y = 0; at + y < kept.length && y < fresh.length && kept[at + y] === fresh[y]; y += 1) much += fresh[y].trim().length;
+    if (much >= 2 * LEAST_TEXT && (!best || much > best.much)) best = { at, much };
+  }
+  if (!best || (to !== null && best.at < to)) return false;
+  let own = to === null ? reaches(terminal, start, lines, kept, best.at) : to;
+  if (own === null) return false;
+  // The blank rows that are above it already are the first of those.
+  if (to !== null) while (own < kept.length && !kept[own] && !rowText(active.getLine(start - 1 - (own - to)))) own += 1;
+  if (best.at === own && !cut) return false;
   found();
-  cut.line.copyFrom(cut.was);
+  if (cut) cut.line.copyFrom(cut.was);
+  const { length } = buffer.lines;
+  if (best.at > own) buffer.lines.splice(start, 0, ...lines.slice(own, best.at).map((line) => line.clone()));
+  if (best.at < own) buffer.lines.splice(start - (own - best.at), own - best.at);
+  const more = buffer.lines.length - length; // fewer where the scrollback is full
+  buffer.ybase += more;
+  if (buffer.ydisp >= start) buffer.ydisp += more;
+  tellScrollbar(terminal);
   return true;
 }
 
-module.exports = { completeRow, dropStale, keepRows, markRow, putBack, remember, restoreRows };
+module.exports = { dropStale, keepRows, markRow, mendRows, putBack, remember, restoreRows };
