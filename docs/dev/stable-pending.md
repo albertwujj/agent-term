@@ -6,7 +6,7 @@ What each `stable/` pointer's next moves wait for, under the rules in [developme
 
 What comes out the same on either platform, and is checked once.
 
-- **The user's word on a sentence taken out** of [development.md](development.md#record-what-a-pointer-waits-for): "A commit with no entry waits for the user."
+- **The user's word on how the rule for this list is worded**, in [development.md](development.md#record-what-a-pointer-waits-for).
 
 ## stable/windows
 
