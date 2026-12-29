@@ -68,7 +68,12 @@ The agent moves the other platform's pointer as well, with `-- --pointer`, when 
 
 ### Record what a pointer waits for
 
-When an agent leaves a pointer behind its commits, it adds an entry to [stable-pending.md](stable-pending.md) under that pointer, naming the checks still to make: by an agent on the other platform, when the change runs differently there, or by the user, who asks for the move once they have made them. A check that only the user can make, and that is the same on both platforms, goes under "Both pointers" and holds both: under `stable/windows` it would make it that agent's turn with nothing to do there. A move takes out the entries it settled. A commit with no entry waits for the user.
+When an agent leaves a pointer behind its commits, it adds an entry to [stable-pending.md](stable-pending.md), naming the checks still to make. An entry says two things, each on its own:
+
+- **Where the check is made**, by its section: under a pointer, when it has to be made on that platform, or under "Both pointers", when it comes out the same on either. That one is made once, and holds both until then.
+- **Who makes it**, within the section: an agent, or the user, for what an agent cannot check or decide. The user asks for the move once they have made theirs.
+
+A move takes out the entries it settled. A commit with no entry waits for the user.
 
 An agent on Windows that cannot push does not commit there. It reports in GitHub issues: one for each failure, with its cause and any fix it tried, and one that lists the checks that passed and the commit they passed at. An agent that can push fixes the failures on `main` and brings the entry up to date: a check that passed comes out, unless a fix since then touches what it covers. Once a report says that every check passed, it moves the pointer to the commit they passed at, with `-- --pointer stable/windows`, and tells the user. How the two agents take turns at this is in [mac-windows-collab.md](mac-windows-collab.md).
 

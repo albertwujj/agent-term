@@ -4,9 +4,11 @@ What each `stable/` pointer's next moves wait for, under the rules in [developme
 
 ## Both pointers
 
-By the user, once for both:
+What comes out the same on either platform, and is checked once.
 
-- **Whether this section is right**, and the rule for it in [development.md](development.md#record-what-a-pointer-waits-for).
+By the user:
+
+- **Whether these sections are right**, and the rule for them in [development.md](development.md#record-what-a-pointer-waits-for).
 
 ## stable/windows
 
