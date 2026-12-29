@@ -277,12 +277,14 @@ function shellGlyph(cx, cy, size, color) {
 
 // Returns the canvas script for executeJavaScript (same contract as
 // iconRenderScript: a JSON string { url, n }). With neither a hue nor a
-// brand glyph it draws the app tile, or a shell's.
-function dockIconScript({ hue = null, letterCandidates: letterCandidatesArr = null, brandSvg = null, shell = false } = {}) {
+// brand glyph it draws the app tile, or a shell's. The glyph is for a tile
+// with no letters, as before a prompt, or for one in Chinese.
+function dockIconScript({ hue = null, letterCandidates: letterCandidatesArr = null, brandSvg: glyph = null, shell = false } = {}) {
   const hasHue = typeof hue === 'number' && Number.isFinite(hue);
   const candidates = (Array.isArray(letterCandidatesArr) && letterCandidatesArr.length > 0)
     ? letterCandidatesArr
     : [];
+  const brandSvg = candidates.some(Boolean) ? null : glyph;
   const fillTop = hasHue
     ? `oklch(${ICON_OKLCH_L + 4}% ${ICON_OKLCH_C} ${hue})`
     : 'oklch(40% 0.012 260)';

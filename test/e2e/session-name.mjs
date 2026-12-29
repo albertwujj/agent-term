@@ -4,7 +4,8 @@
 // resume and the phone, with the paste standing in for a name. The user's first words
 // name it, here ones said on the phone, and every place that has the name follows. The
 // Dock tile tells the steps apart: the picker, a shell, a CLI, a session with no name,
-// and one with its letters. A prompt of several lines is one prompt.
+// and one with its letters, and a new one keeps the blue bar of an agent at work. A
+// prompt of several lines is one prompt.
 //
 // Run after npm run build: node test/e2e/session-name.mjs
 // AGENT_TERM_SHOTS=<folder> keeps the tiles, and the Windows icons for the same steps.
@@ -67,10 +68,14 @@ try {
   // Which tile is up, as the letters and marks in it are pixels: each new one is kept.
   const onMac = process.platform === 'darwin';
   if (onMac) {
-    await app.evaluate(({ app: electron }) => {
+    await app.evaluate(({ app: electron, BrowserWindow }) => {
       const set = electron.dock.setIcon.bind(electron.dock);
       globalThis.__tiles = [];
-      electron.dock.setIcon = (image) => { globalThis.__tiles.push(image.toDataURL()); set(image); };
+      globalThis.__dock = []; // each tile and each turn of the blue bar, in order
+      electron.dock.setIcon = (image) => { globalThis.__tiles.push(image.toDataURL()); globalThis.__dock.push('tile'); set(image); };
+      const win = BrowserWindow.getAllWindows()[0];
+      const bar = win.setProgressBar.bind(win);
+      win.setProgressBar = (value, options) => { globalThis.__dock.push(value > 0 ? 'bar' : 'no bar'); bar(value, options); };
     });
   }
   const seen = new Map();
@@ -91,22 +96,24 @@ try {
   await tile('picker');
   await page.keyboard.press('Escape');
   await page.locator('.xterm-helper-textarea').focus();
-  await page.keyboard.type(`claude() { printf '\\033]0;%s\\007' 'Claude Code'; while read -r line; do :; done; }\n`);
+  await page.keyboard.type(`claude() { printf '\\033]0;%s\\007' 'Claude Code'; (for i in {1..12}; do echo at work; sleep 0.3; done &); while read -r line; do :; done; }\n`);
   await sleep(400);
   await page.keyboard.type('claude\n');
   await tile('cli');
 
   // A paste, as xterm sends one.
   const send = (keys) => page.evaluate((data) => window.pty.write(data), keys);
-  await sleep(500);
-  await send(`\x1b[200~${LOG.replace(/\n/g, '\r')}\x1b[201~`);
-  await send('\r');
+  const dock = () => app.evaluate(() => globalThis.__dock);
+  if (onMac) await until('the CLI is at work', async () => (await dock()).at(-1) === 'bar');
+  else await sleep(500);
+  await Promise.all([send(`\x1b[200~${LOG.replace(/\n/g, '\r')}\x1b[201~`), send('\r')]);
   await until('the paste is a prompt', () => prompts().length === 1);
   assert.deepEqual([prompts()[0].prompt, prompts()[0].start], [LOG, -1], 'with none of the user\'s words');
   assert.deepEqual([session().prompt, session().named], [LOG, false], 'and the session is on record by it');
   await until('and on the phone', () => names.length === 1);
   assert.equal(names[0], LOG);
   await tile('no-name');
+  if (onMac) assert.deepEqual((await dock()).slice(-3), ['bar', 'tile', 'bar'], 'with the blue bar, which a new tile comes without');
 
   voice.push('why does the retry loop spin');
   await until('what was said on the phone is a prompt', () => prompts().length === 2);

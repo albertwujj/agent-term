@@ -282,6 +282,12 @@ test('a session with no name yet has the brand glyph on its hue', () => {
   assert.ok(brandIconScript('claude').includes('const hue = null'));
 });
 
+test('the brand glyph is for a tile without letters, as for a prompt in Chinese', () => {
+  const tile = (prompt) => dockIconScript({ hue: 48, letterCandidates: dockLetterCandidates(prompt), brandSvg: '<svg id="brand"/>' });
+  assert.ok(tile('修复窗口标题').includes('<svg id=\\"brand\\"/>'));
+  assert.ok(!tile('fix the title').includes('<svg'));
+});
+
 test('a shell has a prompt of its own on both, not the session rows', () => {
   for (const script of [dockIconScript({ shell: true }), shellIconScript()]) {
     assert.ok(script.includes('ctx.stroke()'));

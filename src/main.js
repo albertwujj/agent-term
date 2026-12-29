@@ -1045,8 +1045,8 @@ async function makeDockIconImage({ hue = null, prompt = '', cli = null, shell = 
   if (!mainWindow || !mainWindow.webContents) return null;
   const script = dockIconScript({
     hue: typeof hue === 'number' ? hue : null,
-    letterCandidates: prompt ? dockLetterCandidates(prompt) : null,
-    brandSvg: prompt ? null : cliIcons.iconSvg(cli, 256, '#ffffff'),
+    letterCandidates: dockLetterCandidates(prompt),
+    brandSvg: cliIcons.iconSvg(cli, 256, '#ffffff'),
     shell,
   });
   if (!script) return null;
@@ -1065,6 +1065,7 @@ function setDockIcon(img) {
   if (process.platform !== 'darwin' || !app.dock || !img) return;
   lastDockIcon = img;
   try { app.dock.setIcon(img); } catch {}
+  if (progressBarOn) showProgressBar(); // a new image takes it off the tile
 }
 
 function relativeTime(ageMs) {
@@ -2016,6 +2017,10 @@ function resumeFromSession(picked) {
   syncChromeState();
 }
 
+function showProgressBar() {
+  try { mainWindow.setProgressBar(2, { mode: 'indeterminate' }); } catch {}
+}
+
 function updateProgressBar() {
   if (!mainWindow) return;
   // Only show the bar once a CLI is running, the PTY is actively producing
@@ -2026,7 +2031,7 @@ function updateProgressBar() {
   if (isWorking !== progressBarOn && streamClient) streamClient.activityChanged();
   const atWorkFlipped = computeIsAtWork() !== agentAtWorkOn;
   if (isWorking && !progressBarOn) {
-    try { mainWindow.setProgressBar(2, { mode: 'indeterminate' }); } catch {}
+    showProgressBar();
     progressBarOn = true;
     // Re-render the thumbnail and chrome bar so both reflect the flip.
     renderAndPushIconicBitmaps();
@@ -2405,9 +2410,7 @@ function showWindow(over = null) {
   // The taskbar button or Dock tile is a new one: draw on it again what this
   // window had drawn on the old.
   setDockIcon(lastDockIcon);
-  if (progressBarOn) {
-    try { mainWindow.setProgressBar(2, { mode: 'indeterminate' }); } catch {}
-  }
+  if (progressBarOn) showProgressBar();
 }
 
 function showOver(over) {
