@@ -1830,7 +1830,8 @@ one) answers a change of size by repainting its screen, while the terminal
 re-wraps what is above it. Where the two disagree, a stale copy of part of
 the screen is left in the scrollback. (Since 2026-12-26 the copy a change
 of width leaves is found by its text and taken out, `src/regrid.js`; the
-one a taller screen leaves is not.) Measured in the app with a resumed
+one a taller screen leaves is not. Since 2026-12-28 the rows of the wider
+terminal are kept too, and back when it has that width again.) Measured in the app with a resumed
 Claude Code session, counting a phrase of the last reply with the
 terminal's search before and after each change:
 

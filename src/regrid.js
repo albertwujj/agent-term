@@ -3,8 +3,11 @@
 // the scrollback is left there as a second copy (repaint.js). That copy is
 // looked for here and taken out, whatever changed the width: the window, a view
 // the terminal stands beside (terminal-dock.js), the Chrome panel (panel/page.js).
+//
+// The rows of a wider terminal are kept meanwhile, and are back where they were when it
+// has that width again.
 
-const { dropStale, putBack, remember } = require('./repaint');
+const { completeRow, dropStale, keepRows, markRow, putBack, remember, restoreRows } = require('./repaint');
 
 // A CLI answers a change of width within some 100 ms, and later on a machine
 // that is busy. The old copy is looked for every LOOK_MS while output comes, once
@@ -30,6 +33,7 @@ const START_MS = 350;
 const SETTLE_MS = 160;
 const DONE_MS = 700;
 const LATE_MS = 3000;
+const MOST_KEPT = 3; // widths that rows are kept of
 
 // moving(done): rows are about to be taken out or put back, and have been. What
 // is kept by a row's marker goes with a row that does. rowsMoved(): what is kept
@@ -38,8 +42,9 @@ function createRegrid({ terminal, moving = () => {}, rowsMoved = () => {} }) {
   const resize = terminal.resize.bind(terminal);
   let changing = false;
   let repaint = null; // the CLI's answer to a change of width, while it is awaited
+  const wider = new Map(); // the rows of each wider terminal there was (keepRows), by its width
   terminal.resize = (cols, rows) => {
-    if (changing || cols === terminal.cols) resize(cols, rows); // a new height alone leaves none
+    if (changing || cols === terminal.cols) resize(cols, rows); // what a taller screen leaves is not looked for
     else change(() => resize(cols, rows));
   };
   const isAtEnd = () => terminal.buffer.active.viewportY === terminal.buffer.active.baseY;
@@ -48,6 +53,41 @@ function createRegrid({ terminal, moving = () => {}, rowsMoved = () => {} }) {
     moving(true);
     rowsMoved();
   };
+
+  // Rows go, or come back, at the row that `change` gives: a mark that went with
+  // them is made again there.
+  function keepingMarks(change) {
+    const marks = [...wider.values()].filter(({ base }) => !base.isDisposed).map((rows) => ({ rows, line: rows.base.line }));
+    const at = change();
+    if (at === null) return;
+    for (const { rows, line } of marks) {
+      if (!rows.base.isDisposed && line !== at) continue;
+      rows.base.dispose();
+      rows.base = markRow(terminal, at) || rows.base;
+    }
+  }
+  function forget(isIt) {
+    for (const [cols, { base }] of [...wider]) if (isIt(cols)) { base.dispose(); wider.delete(cols); }
+  }
+  // The width was `cols`, with `rows`. Has those of the width there is now back, and
+  // gives what restoreRows does.
+  function keepOrRestore(cols, rows) {
+    if (terminal.cols < cols) {
+      forget((one) => one <= cols);
+      if (rows) wider.set(cols, rows);
+      forget((one) => wider.size > MOST_KEPT && one === Math.min(...wider.keys()));
+      return null;
+    }
+    if (rows) rows.base.dispose();
+    const kept = wider.get(terminal.cols);
+    let back = null;
+    if (kept) {
+      try { back = restoreRows(terminal, kept, () => moving(false)); } catch { /* xterm's own shape has changed */ }
+      if (back) moved();
+    }
+    forget((one) => one <= terminal.cols);
+    return back;
+  }
 
   // Changes the grid by `apply`, and calls `done` once the CLI has printed its
   // screen again for it and the old copy of that is gone, or without that when
@@ -60,10 +100,12 @@ function createRegrid({ terminal, moving = () => {}, rowsMoved = () => {} }) {
     // While an old copy is still looked for, what was there before that one
     // came is what counts. Once it is out, what is there now does.
     const kept = repaint && !repaint.isClean() && repaint.before && !repaint.before.base.isDisposed ? repaint.before : null;
-    const before = kept || remember(terminal);
+    let before = kept || remember(terminal);
+    const rows = keepRows(terminal);
     changing = true;
     try { apply(); } finally { changing = false; }
     if (terminal.cols === cols) {
+      if (rows) rows.base.dispose();
       if (before && before !== kept) before.base.dispose();
       if (repaint) repaint.serve(done, late); else done();
       return;
@@ -73,6 +115,12 @@ function createRegrid({ terminal, moving = () => {}, rowsMoved = () => {} }) {
       if (owed) done = () => { owed(); next(); };
       repaint.end(kept);
     }
+    const back = keepOrRestore(cols, rows);
+    if (back && !kept) {
+      if (before) before.base.dispose();
+      before = remember(terminal);
+    } else if (back && before.base.isDisposed) before.base = markRow(terminal, back.at) || before.base;
+    let isCut = !!(back && back.cut);
     const began = Date.now();
     let heard = false; // any output since the change
     let heardAt = began; // the last of it
@@ -102,7 +150,11 @@ function createRegrid({ terminal, moving = () => {}, rowsMoved = () => {} }) {
       if (!mark || mark.isDisposed) return false;
       try {
         const atEnd = isAtEnd();
-        const drop = dropStale(terminal, mark.line, before, homed, () => moving(false));
+        let drop = null;
+        keepingMarks(() => {
+          drop = dropStale(terminal, mark.line, before, homed, () => moving(false));
+          return drop && drop.from;
+        });
         if (!drop) return false;
         if (atEnd) terminal.scrollToBottom();
         out = [drop, ...out];
@@ -117,6 +169,10 @@ function createRegrid({ terminal, moving = () => {}, rowsMoved = () => {} }) {
     };
     const search = (now) => {
       news = false;
+      if (isCut && homed && mark && !mark.isDisposed && completeRow(terminal, mark.line, back, () => moving(false))) {
+        isCut = false;
+        moved();
+      }
       const were = prints;
       while (prints && look()) prints -= 1;
       if (prints < were) { found = now; prints = 0; }
@@ -158,7 +214,8 @@ function createRegrid({ terminal, moving = () => {}, rowsMoved = () => {} }) {
         const rows = out.reduce((sum, { lines }) => sum + lines.length, 0);
         if (out.length && mark && !mark.isDisposed && mark.line + rows > baseY) {
           moving(false);
-          try { putBack(terminal, mark.line, out, before); gone -= much(out); } catch { /* xterm's own shape has changed */ }
+          const at = mark.line;
+          try { keepingMarks(() => { putBack(terminal, at, out, before); return at; }); gone -= much(out); } catch { /* xterm's own shape has changed */ }
           moved();
         }
         out = []; // or their copy has left the screen, and is safe

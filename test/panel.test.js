@@ -805,6 +805,139 @@ test('turns with tool output are there once, at one width after another', async 
   }));
 });
 
+// A CLI that breaks its lines between words, as Claude Code does, and prints more of them
+// again for a narrow terminal than the screen holds (measured with 2.1.358: some 200 rows
+// at 42 columns for a screen of 36).
+function cliAt(first, { rows = 20, again = 200, told = [] } = {}) {
+  const terminal = new Terminal({ cols: first, rows, scrollback: 3000, allowProposedApi: true });
+  const regrid = createRegrid({ terminal, moving: (done) => told.push(done), rowsMoved: () => told.push('rows') });
+  const print = (data) => new Promise((resolve) => terminal.write(data, () => { regrid.heard(); resolve(); }));
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const frame = (cols) => ['─'.repeat(cols), '❯ ', '─'.repeat(cols), '  manual mode on'];
+  const rowsNow = () => Array.from({ length: terminal.buffer.active.length }, (_, y) => terminal.buffer.active.getLine(y).translateToString(true).trimEnd());
+  // said(cols): all it has said, as rows of that width.
+  const start = (said) => print([...said(first), ...frame(first)].join('\r\n'));
+  const say = (more) => print(`\x1b[3A\r\x1b[J${[...more, ...frame(terminal.cols)].join('\r\n')}`);
+  const width = async (cols, said, { answers = true } = {}) => {
+    const isWider = cols > terminal.cols;
+    terminal.resize(cols, rows);
+    await wait(20);
+    if (answers) await print(`\x1b[H${'\x1b[2K\x1b[1B'.repeat(rows)}\x1b[H${[...said(cols), ...frame(cols)].slice(-(isWider ? rows : again)).join('\r\n')}`);
+    await wait(280);
+  };
+  return { terminal, start, say, width, rowsNow, told };
+}
+const untilFrame = (rows) => rows.slice(0, rows.findIndex((row) => row.startsWith('───')));
+
+test('what was said for a wide terminal is laid out for it again when it is that wide', async () => {
+  const said = (cols) => layOut(PARAGRAPHS, cols);
+  // At several heights, since the CLI's screen begins at another row in each: a blank one, or
+  // inside a paragraph.
+  await Promise.all([18, 19, 20, 21].map(async (rows) => {
+    const cli = cliAt(120, { rows, again: 100 });
+    await cli.start(said);
+    const { active } = cli.terminal.buffer;
+    const mark = cli.terminal.registerMarker(1 - active.baseY - active.cursorY);
+    const was = cli.rowsNow();
+    for (const widths of [[42, 120], [42, 120], [42, 46, 120], [42, 100, 120]]) {
+      for (const cols of widths) await cli.width(cols, said);
+      assert.deepEqual(cli.rowsNow(), was, `${rows} rows, by ${widths.join(', ')}`);
+    }
+    assert.equal(mark.line, 1, 'a mark on a row that was let be stays');
+    assert.equal(active.viewportY, active.baseY);
+  }));
+});
+
+test('what was said in between stays, once, below the rows that are back', async () => {
+  const early = PARAGRAPHS.slice(0, 16);
+  const late = PARAGRAPHS.slice(16);
+  const cli = cliAt(120);
+  await cli.start((cols) => layOut(early, cols));
+  await cli.width(42, (cols) => layOut(early, cols));
+  await cli.say(layOut(late, 42));
+  await cli.width(120, (cols) => layOut(PARAGRAPHS, cols));
+  const rows = untilFrame(cli.rowsNow());
+  const wide = layOut(early, 120);
+  assert.deepEqual(rows.slice(0, wide.length), wide, 'the earlier text is as it was');
+  const all = rows.join('').replace(/\s/g, '');
+  for (const text of PARAGRAPHS) assert.equal(all.split(text.replace(/\s/g, '')).length - 1, 1, text);
+});
+
+test('the rows are back past tool output that is cut for each width', async () => {
+  const cut = (text, cols) => { const rows = text.match(new RegExp(`.{1,${cols - 5}}`, 'g')); return rows.length > 2 ? [rows[0], `${rows[1].slice(0, -2)}…`] : rows; };
+  const tool = (n, cols) => [...cut(`⏺ Bash(git log --stat -${n} -- docs/plan.md docs/setup.md docs/dev/development.md docs/dev/install.md && git status --short)`, cols), '  ⎿  Done', ''];
+  const said = (cols) => PARAGRAPHS.flatMap((text, i) => [...layOut([text], cols), ...(i % 5 === 2 ? tool(i, cols) : [])]);
+  const cli = cliAt(120);
+  await cli.start(said);
+  const was = cli.rowsNow();
+  await cli.width(42, said);
+  await cli.width(120, said);
+  assert.deepEqual(cli.rowsNow(), was);
+});
+
+test('text above a line that is said again and again is not taken for the old prompt box', async () => {
+  // Commands that end alike, whole in a wide terminal and cut in a narrow one, with an
+  // answer of a line between them.
+  const tool = (n, cols) => {
+    const rows = `⏺ Bash(node scripts/build-${n}.js ${'x'.repeat(200)}`.slice(0, 117).concat('git status --short -- docs src test)').match(new RegExp(`.{1,${cols - 3}}`, 'g'));
+    return [...(rows.length > 2 ? [rows[0], `      ${rows[1].slice(0, -7)}…`] : [rows[0], `      ${rows[1]}`]), '  ⎿  Done', ''];
+  };
+  const lines = PARAGRAPHS.map((text) => `${text.split(' ').slice(0, 14).join(' ')}.`);
+  const said = (cols) => lines.flatMap((text, i) => [...layOut([text], cols), ...(i % 3 ? [] : tool(i, cols))]);
+  const flat = (rows) => rows.join('').replace(/\s/g, '');
+  await Promise.all(Array.from({ length: 16 }, async (_, i) => {
+    const cli = cliAt(120, { rows: 12 + i });
+    await cli.start(said);
+    for (const cols of [42, 120]) {
+      await cli.width(cols, said);
+      const all = flat(cli.rowsNow());
+      assert.deepEqual(lines.filter((text) => !all.includes(flat([text]))), [], `lost with ${12 + i} rows at ${cols} columns`);
+    }
+  }));
+});
+
+test('rows are put back only for the same text, and for whoever has a mark on them', async () => {
+  const said = (cols) => layOut(PARAGRAPHS, cols);
+  const flat = (rows) => rows.join('').replace(/[\s─]/g, '');
+  // Another conversation came up while it was narrow.
+  const others = PARAGRAPHS.map((text) => text.replace('Item', 'Other').split(' ').reverse().join(' '));
+  const other = cliAt(120);
+  await other.start(said);
+  await other.width(42, said);
+  await other.say(layOut(others, 42));
+  const before = flat(other.rowsNow());
+  await other.width(120, said, { answers: false });
+  assert.equal(flat(other.rowsNow()), before, 'nothing is lost or said twice');
+  // What is kept by a row hears of it before and after.
+  const told = [];
+  const cli = cliAt(120, { told });
+  await cli.start(said);
+  await cli.width(42, said);
+  told.length = 0;
+  await cli.width(120, said, { answers: false });
+  assert.deepEqual(told.slice(0, 3), [false, true, 'rows']);
+  // The scrollback was cleared: there is nothing to put back.
+  const cleared = cliAt(120);
+  await cleared.start(said);
+  await cleared.width(42, said);
+  cleared.terminal.clear();
+  const left = flat(cleared.rowsNow());
+  await cleared.width(120, said, { answers: false });
+  assert.equal(flat(cleared.rowsNow()), left);
+});
+
+test('what is read further up is still in sight when the rows are back', async () => {
+  const said = (cols) => layOut(PARAGRAPHS, cols);
+  const cli = cliAt(120);
+  await cli.start(said);
+  await cli.width(42, said);
+  const { active } = cli.terminal.buffer;
+  const row = cli.rowsNow().findIndex((text) => text.startsWith('  Item 12:'));
+  cli.terminal.scrollToLine(row);
+  await cli.width(120, said);
+  assert.match(active.getLine(active.viewportY).translateToString(true), /^ {2}Item 12:/);
+});
+
 // The CLI goes on printing after a change of width, lines with words in common with
 // some further up, as a log has. An old copy went on being looked for among them.
 // Which lines meet is a matter of timing, so it prints at several speeds.
