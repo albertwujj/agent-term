@@ -22,6 +22,21 @@
 - PTY layer identical; only rendering differs
 - Native Windows (cmd/PowerShell) not needed for Claude Code workflow
 
+## Dock tile: the letters alone
+
+Decided on 2026-12-29: a session's Dock tile stays its color and the first letters of the prompt, for the clean look. A second row in small print was tried and left out.
+
+![The tile as it is, on the left, and six with the small print, in the Dock](../../assets/dock-small-print-tried.png)
+
+**Why it was tried:** a few letters are often not enough on their own. Of 56 sessions in one log, 26 shared theirs with another ("In", "When"), and only the color told those apart. The small print was to be a reminder until the user knows the tile.
+
+**What came closest** is in the picture: the prompt goes on in a bar under the letters, cut where the room ends. The type sizes are 44% of the tile and 13%, the same on every tile, and the bar is a little lighter than the tile (`oklch(72% 0.24 h)` on `oklch(65% 0.27 h)`).
+
+**What was learned, if it is taken up again:**
+- Only what the user typed belongs on the tile, as that is what they remember. The CLI's title was tried in the bar and dropped.
+- The tile keeps the size and the rounded square of the other apps. macOS 26.5 shows any shape a running app sets, but a larger tile makes the Dock look untidy.
+- The blue working bar stays. Electron draws it, and it goes when the tile is set again while it shows, until `setProgressBar` is called again.
+
 ## Intelligent layer approach (Updated)
 
 ### Terminology: Lines vs Rows
