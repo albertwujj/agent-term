@@ -275,11 +275,42 @@ function shellGlyph(cx, cy, size, color) {
     ctx.stroke();`;
 }
 
+// The prompt as the tile has it while the pointer is on a tile (dock-hover.js):
+// from its first word on, in capital as the letters are. Longer than any tile holds.
+const DOCK_WORDS_MAX = 160;
+function dockWords(prompt) {
+  const start = (prompt || '').search(/[\p{L}\p{N}]/u);
+  if (start < 0) return '';
+  const words = [...prompt.slice(start).replace(/\s+/g, ' ')].slice(0, DOCK_WORDS_MAX);
+  return words[0].toUpperCase() + words.slice(1).join('');
+}
+
+// Lines of whole words, `max` of them at most; a word too long for a line, or a
+// sentence without spaces, breaks where the line ends. It runs in the page too.
+function wrapWords(text, fits, max) {
+  const lines = [];
+  let rest = [...text];
+  while (rest.length && lines.length < max) {
+    let end = rest.length;
+    while (end > 1 && !fits(rest.slice(0, end).join(''))) end -= 1;
+    if (end < rest.length && rest[end] !== ' ') {
+      const space = rest.lastIndexOf(' ', end);
+      if (space > 0) end = space;
+    }
+    lines.push(rest.slice(0, end).join(''));
+    rest = rest.slice(end);
+    if (rest[0] === ' ') rest.shift();
+  }
+  return lines;
+}
+
 // Returns the canvas script for executeJavaScript (same contract as
 // iconRenderScript: a JSON string { url, n }). With neither a hue nor a
 // brand glyph it draws the app tile, or a shell's. The glyph is for a tile
-// with no letters, as before a prompt, or for one in Chinese.
-function dockIconScript({ hue = null, letterCandidates: letterCandidatesArr = null, brandSvg: glyph = null, shell = false } = {}) {
+// with no letters, as before a prompt, or for one in Chinese. With words, from
+// dockWords, the answer has a second tile, `words`: the prompt in place of the
+// letters, with those letters in white where they are in it.
+function dockIconScript({ hue = null, letterCandidates: letterCandidatesArr = null, brandSvg: glyph = null, shell = false, words = '' } = {}) {
   const hasHue = typeof hue === 'number' && Number.isFinite(hue);
   const candidates = (Array.isArray(letterCandidatesArr) && letterCandidatesArr.length > 0)
     ? letterCandidatesArr
@@ -296,6 +327,7 @@ function dockIconScript({ hue = null, letterCandidates: letterCandidatesArr = nu
     const c = document.createElement('canvas');
     c.width = C; c.height = C;
     const ctx = c.getContext('2d');
+    const fontFamily = 'system-ui, -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif';
 
     // Apple's macOS icon grid: the tile is 824/1024 of the canvas, centred,
     // with a corner radius near 22.4% of the tile edge.
@@ -321,6 +353,36 @@ function dockIconScript({ hue = null, letterCandidates: letterCandidatesArr = nu
 
     const cx = pad + tile / 2;
     const cy = pad + tile / 2;
+
+    const words = ${JSON.stringify(words)};
+    const plate = document.createElement('canvas');
+    if (words) {
+      plate.width = C; plate.height = C;
+      plate.getContext('2d').drawImage(c, 0, 0);
+    }
+    ${wrapWords}
+    function wordsTile(n) {
+      if (!words) return null;
+      const on = plate.getContext('2d');
+      const weigh = (weight) => { on.font = weight + ' ' + Math.round(tile * 0.155) + 'px ' + fontFamily; };
+      on.textBaseline = 'middle';
+      on.letterSpacing = (tile * 0.0026) + 'px';
+      weigh(500);
+      const lines = wrapWords(words, (line) => on.measureText(line).width <= tile * 0.92, 4);
+      const first = n ? lines[0].search(/[A-Za-z0-9]/) : -1; // where the letters are
+      lines.forEach((line, i) => {
+        const cut = i || first < 0 ? [line, '', ''] : [line.slice(0, first), line.slice(first, first + n), line.slice(first + n)];
+        const width = (part, k) => { weigh(k === 1 ? 700 : 500); return on.measureText(part).width; };
+        let x = cx - cut.reduce((sum, part, k) => sum + width(part, k), 0) / 2;
+        cut.forEach((part, k) => {
+          const wide = width(part, k);
+          on.fillStyle = k === 1 ? '#ffffff' : '#000000';
+          on.fillText(part, x, cy + (i - (lines.length - 1) / 2) * tile * 0.19);
+          x += wide;
+        });
+      });
+      return plate.toDataURL('image/png');
+    }
 
     const hasHue = ${hasHue};
     const brandSvg = ${JSON.stringify(brandSvg || '')};
@@ -358,11 +420,10 @@ function dockIconScript({ hue = null, letterCandidates: letterCandidatesArr = nu
       }
       const drawSize = Math.round(tile * 0.58);
       ctx.drawImage(img, Math.round(cx - drawSize / 2), Math.round(cy - drawSize / 2), drawSize, drawSize);
-      return JSON.stringify({ url: c.toDataURL('image/png'), n: 0 });
+      return JSON.stringify({ url: c.toDataURL('image/png'), n: 0, words: wordsTile(0) });
     }
 
     const candidates = ${JSON.stringify(candidates)};
-    const fontFamily = 'system-ui, -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif';
     const targetFontPx = Math.round(tile * 0.44);
     const maxInkWidth = Math.round(tile * 0.82);
 
@@ -412,7 +473,7 @@ function dockIconScript({ hue = null, letterCandidates: letterCandidatesArr = nu
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = '#ffffff';
     ctx.fillText(chosen.letters, cx, cy + chosen.capH / 2);   // cap-centred
-    return JSON.stringify({ url: c.toDataURL('image/png'), n: chosen.letters.length });
+    return JSON.stringify({ url: c.toDataURL('image/png'), n: chosen.letters.length, words: wordsTile(chosen.letters.length) });
   })()`;
 }
 
@@ -651,6 +712,8 @@ module.exports = {
   DOCK_ICON_PX,
   dockIconScript,
   dockLetterCandidates,
+  dockWords,
+  wrapWords,
   truncatePathsForTaskbar,
   extractPathsAndUrls,
   splitChromeTopAndOverflow,

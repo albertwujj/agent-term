@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, nativeTheme, Menu, dialog, clipboard, shell, nativeImage, screen, globalShortcut, session, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, nativeTheme, Menu, dialog, clipboard, shell, nativeImage, screen, globalShortcut, session, powerMonitor, systemPreferences } = require('electron');
 const { execFile, spawn } = require('child_process');
 const path = require('path');
 const os = require('os');
@@ -98,6 +98,7 @@ const {
   pickerIconScript,
   shellIconScript,
   dockLetterCandidates,
+  dockWords,
   truncatePathsForTaskbar,
   extractPathsAndUrls,
   splitChromeTopAndOverflow,
@@ -111,7 +112,9 @@ const {
   resolveLatestRelaunchTarget,
   spawnNewInstance,
 } = require('./relaunch');
-const { namedLaunchPath, restoreNamedBundleLink } = require('./electron-app-name');
+const { APP_NAME, namedLaunchPath, restoreNamedBundleLink } = require('./electron-app-name');
+const { createDockHover } = require('./dock-hover');
+const { createDockTiles } = require('./dock-tiles');
 const { launchEnvFile, writeLaunchEnv, taskbarTask } = require('./windows-launch-env');
 // Successors (Cmd/Ctrl+Shift+N, relaunch) start from the path that carries the
 // app's name; on macOS that is the AgentTerm.app link the build makes.
@@ -1048,6 +1051,7 @@ async function makeDockIconImage({ hue = null, prompt = '', cli = null, shell = 
     letterCandidates: dockLetterCandidates(prompt),
     brandSvg: cliIcons.iconSvg(cli, 256, '#ffffff'),
     shell,
+    words: dockWords(prompt),
   });
   if (!script) return null;
   const raw = await mainWindow.webContents.executeJavaScript(script);
@@ -1056,16 +1060,34 @@ async function makeDockIconImage({ hue = null, prompt = '', cli = null, shell = 
   if (!parsed || !parsed.url) return null;
   const img = nativeImage.createFromDataURL(parsed.url);
   if (img.isEmpty()) return null;
-  return { img };
+  return { img, words: parsed.words ? nativeImage.createFromDataURL(parsed.words) : null };
 }
 
-// The last icon set, drawn again when a hidden window's Dock tile returns.
-let lastDockIcon = null;
-function setDockIcon(img) {
+// The n images on the way from one to the other, for the tile's fade.
+function imagesBetween(a, b, n) {
+  const [from, to, size] = [a.toBitmap(), b.toBitmap(), a.getSize()];
+  return Array.from({ length: n }, (_, i) => {
+    const share = (i + 1) / (n + 1);
+    const mixed = Buffer.allocUnsafe(from.length);
+    for (let at = 0; at < from.length; at++) mixed[at] = from[at] + (to[at] - from[at]) * share;
+    return nativeImage.createFromBitmap(mixed, size);
+  });
+}
+
+const dockTile = createDockHover({
+  look: () => (windowHidden ? null : { point: screen.getCursorScreenPoint(), displays: screen.getAllDisplays() }),
+  isOurs: createDockTiles({ name: APP_NAME, isTrusted: () => systemPreferences.isTrustedAccessibilityClient(false), log: (line) => log(line) }),
+  set: (img) => {
+    try { app.dock.setIcon(img); } catch {}
+    if (progressBarOn) showProgressBar(); // a new image takes it off the tile
+  },
+  between: imagesBetween,
+});
+
+// words: the tile while the pointer is on one of ours (dock-hover.js), if it has them.
+function setDockIcon(img, words = null) {
   if (process.platform !== 'darwin' || !app.dock || !img) return;
-  lastDockIcon = img;
-  try { app.dock.setIcon(img); } catch {}
-  if (progressBarOn) showProgressBar(); // a new image takes it off the tile
+  dockTile.show(img, words);
 }
 
 function relativeTime(ageMs) {
@@ -1788,7 +1810,7 @@ function renderIdentityIconAndTitle() {
     (async () => {
       try {
         const result = await makeDockIconImage({ hue: lockedHue, prompt: sessionNamed ? displayText : '', cli: detectedCli });
-        if (result) setDockIcon(result.img);
+        if (result) setDockIcon(result.img, result.words);
       } catch {}
     })();
     return;
@@ -2409,7 +2431,7 @@ function showWindow(over = null) {
   try { mainWindow.focus(); } catch {}
   // The taskbar button or Dock tile is a new one: draw on it again what this
   // window had drawn on the old.
-  setDockIcon(lastDockIcon);
+  dockTile.redraw();
   if (progressBarOn) showProgressBar();
 }
 

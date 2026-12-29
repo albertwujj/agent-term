@@ -2,7 +2,7 @@
 // at the machine does not notice the test: its windows are drawn but fully transparent,
 // clicks go through them, and the keyboard stays the user's, and on macOS the Dock and
 // the clipboard too.
-const { app, screen } = require('electron');
+const { app, screen, systemPreferences } = require('electron');
 
 const mac = process.platform === 'darwin';
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows'); // drawn under the user's windows too
@@ -44,6 +44,12 @@ if (mac) {
   app.dock.show = async () => { docked = true; };
   app.dock.hide = () => { docked = false; };
   app.dock.isVisible = () => docked;
+  // Nor does the app see their pointer, or ask their Dock what it is on.
+  app.once('ready', () => {
+    const { x, y, width, height } = screen.getPrimaryDisplay().bounds;
+    screen.getCursorScreenPoint = () => ({ x: x + width / 2, y: y + height / 2 });
+    systemPreferences.isTrustedAccessibilityClient = () => false;
+  });
 
   const koffi = require('koffi');
   const objc = koffi.load('/usr/lib/libobjc.A.dylib');

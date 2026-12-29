@@ -1,7 +1,7 @@
 // Tests for src/icon-render.js — pure JS helpers, runs in Node.
 
 const assert = require('assert');
-const { truncatePathsForTaskbar, extractPathsAndUrls, dockIconScript, dockLetterCandidates, letterCandidates, pickerIconScript, shellIconScript } = require('../src/icon-render');
+const { truncatePathsForTaskbar, extractPathsAndUrls, dockIconScript, dockLetterCandidates, dockWords, wrapWords, letterCandidates, pickerIconScript, shellIconScript } = require('../src/icon-render');
 const { brandIconScript } = require('../src/cli-icons');
 const { createTaskbarIconRestorer } = require('../src/taskbar-icon');
 
@@ -286,6 +286,27 @@ test('the brand glyph is for a tile without letters, as for a prompt in Chinese'
   const tile = (prompt) => dockIconScript({ hue: 48, letterCandidates: dockLetterCandidates(prompt), brandSvg: '<svg id="brand"/>' });
   assert.ok(tile('修复窗口标题').includes('<svg id=\\"brand\\"/>'));
   assert.ok(!tile('fix the title').includes('<svg'));
+});
+
+test('the words of a tile are the prompt from its first word on, on one line', () => {
+  assert.strictEqual(dockWords('"please fix\n  the syntax"'), 'Please fix the syntax"');
+  assert.strictEqual(dockWords('修复窗口标题'), '修复窗口标题');
+  assert.strictEqual(dockWords('...'), '');
+  assert.strictEqual(dockWords(null), '');
+  assert.ok(dockWords('word '.repeat(200)).length <= 160);
+  const tile = (words) => dockIconScript({ hue: 48, letterCandidates: ['Migr', 'Mig', 'Mi'], words });
+  for (const script of [tile('Migrate the schema'), tile('')]) new Function(script); // it parses
+  assert.ok(tile('Migrate the schema').includes('const words = "Migrate the schema"'));
+});
+
+test('they break between words, and inside one only where a line cannot hold it', () => {
+  const wrap = (text, wide, max = 4) => wrapWords(text, (line) => [...line].length <= wide, max);
+  assert.deepStrictEqual(wrap('Rationalize viewer auto open, and shrink', 11), ['Rationalize', 'viewer auto', 'open, and', 'shrink']);
+  assert.deepStrictEqual(wrap('Give me a list of movies', 9, 2), ['Give me a', 'list of']);
+  assert.deepStrictEqual(wrap('See internationalization', 9), ['See', 'internati', 'onalizati', 'on']);
+  assert.deepStrictEqual(wrap('修复窗口标题和图标', 4), ['修复窗口', '标题和图', '标']);
+  assert.deepStrictEqual(wrap('🙂🙂🙂', 2), ['🙂🙂', '🙂']);
+  assert.deepStrictEqual(wrap('', 9), []);
 });
 
 test('a shell has a prompt of its own on both, not the session rows', () => {

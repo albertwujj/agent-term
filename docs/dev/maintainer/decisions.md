@@ -22,18 +22,24 @@
 - PTY layer identical; only rendering differs
 - Native Windows (cmd/PowerShell) not needed for Claude Code workflow
 
-## Dock tile: the letters alone
+## Dock tile: the letters alone, and the words under the pointer
 
-Decided on 2026-12-29: a session's Dock tile stays its color and the first letters of the prompt, for the clean look. A second row in small print was tried and left out.
+Decided on 2026-12-29: a session's Dock tile stays its color and the first letters of the prompt, for the clean look. While the pointer is on a tile of AgentTerm's, every session's tile has the prompt's first words instead ([src/dock-hover.js](../../../src/dock-hover.js)).
+
+**Why the letters are not enough:** of 56 sessions in one log, 26 shared theirs with another ("In", "When"), and only the color told those apart. The words are a reminder until the user knows the tile.
+
+**Tried first: the words always there,** in small print on a bar under the letters. It was left out, as it made the Dock busy.
 
 ![The tile as it is, on the left, and six with the small print, in the Dock](../../assets/dock-small-print-tried.png)
 
-**Why it was tried:** a few letters are often not enough on their own. Of 56 sessions in one log, 26 shared theirs with another ("In", "When"), and only the color told those apart. The small print was to be a reminder until the user knows the tile.
+**What the words look like, and why:**
+- They take the whole tile. Under letters that stay in place there is room for one line, some 13 characters; the whole tile has four, which hold most prompts to the end.
+- They start from the prompt's first letter, not where the large letters end: "Rationalize viewer" reads at once, "onalize viewer" does not. The large letters are white in them, to tie the two together.
+- The letters fade into the words. Letters that move up to make room jump.
+- The tiles of all the sessions turn, not the one alone: the pointer comes to compare them. The Dock does not say whose each tile is either, as they have one name.
 
-**What came closest** is in the picture: the prompt goes on in a bar under the letters, cut where the room ends. The type sizes are 44% of the tile and 13%, the same on every tile, and the bar is a little lighter than the tile (`oklch(72% 0.24 h)` on `oklch(65% 0.27 h)`).
-
-**What was learned, if it is taken up again:**
-- Only what the user typed belongs on the tile, as that is what they remember. The CLI's title was tried in the bar and dropped.
+**What else was learned:**
+- Only what the user typed belongs on the tile, as that is what they remember. The CLI's title was tried and dropped.
 - The tile keeps the size and the rounded square of the other apps. macOS 26.5 shows any shape a running app sets, but a larger tile makes the Dock look untidy.
 - The blue working bar stays. Electron draws it, and it goes when the tile is set again while it shows, until `setProgressBar` is called again.
 
