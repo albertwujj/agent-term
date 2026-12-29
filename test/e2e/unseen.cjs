@@ -76,6 +76,13 @@ if (mac) {
   const activate = objc.func('objc_msgSend', 'bool', ['void *', 'void *', 'size_t']);
   app.on('did-become-active', () => activate(before, selector('activateWithOptions:'), 0));
 
+  // A window has the size a test asks for. macOS keeps one within what the Dock leaves of
+  // the screen, and how much that is is up to the user.
+  koffi.struct('NSRect', { x: 'double', y: 'double', width: 'double', height: 'double' });
+  const constrain = koffi.pointer(koffi.proto('NSRect constrainFrameRect(void *, void *, NSRect, void *)'));
+  const setOwnBody = objc.func('method_setImplementation', 'void *', ['void *', constrain]);
+  setOwnBody(method(classNamed('NSWindow'), selector('constrainFrameRect:toScreen:')), koffi.register((_window, _name, frame) => frame, constrain));
+
   // A clipboard of its own. AppKit has one object for the user's, which Chromium asks for
   // by name each time: here it is made to stand for another, in this process only.
   const pasteboards = classNamed('NSPasteboard');
