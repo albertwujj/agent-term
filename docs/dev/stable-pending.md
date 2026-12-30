@@ -19,4 +19,4 @@ How the agents there work through this list and report is in [mac-windows-collab
 
 ## stable/mac
 
-- **A window whose terminal is in Chrome lists its tabs**, with the user's own Chrome: how it looks, Enter after a switch to the window, and `Cmd+Shift+U` in the panel. There the list starts on the document open in the window, and Enter puts the terminal beside it.
+No entries.
