@@ -16,6 +16,7 @@ import { createRequire } from 'node:module';
 import { chromium } from 'playwright-core';
 import { launchElectron, followMainLog, CHECKOUT_DIR } from './electron.mjs';
 import { asClaude } from './fake-cli.mjs';
+import { pressViewBar } from './view-switch.mjs';
 
 const require = createRequire(import.meta.url);
 const CHROME = process.env.AGENT_TERM_CHROME || {
@@ -198,6 +199,27 @@ try {
   await until('the terminal beside it', async () => !(await inPanel()) && !(await page.locator('.at-panel-cover').count()));
   await sleep(800);
   assert.equal(gone(), 3, 'and the window stays');
+
+  // ---- the document open in the window, asked for from the panel ----
+
+  // On the screen of the window, hidden there: Enter goes to it either way, for in
+  // Chrome the user is not looking at it.
+  const first = () => page.evaluate(() => { const row = document.querySelector('.at-vsel-row-selected'); return `${row.querySelector('.at-vsel-key').textContent.split('/').pop()} ${(row.querySelector('.at-vsel-state') || { textContent: '' }).textContent}`; });
+  for (const mark of ['open', 'hidden']) {
+    if (mark === 'hidden') { await pressViewBar(page); await until('rolled up', async () => !(await page.locator('.vb-shell.vb-md.open').count())); }
+    await openLink(ONE);
+    await until('the terminal in the panel', inPanel);
+    await focus(false);
+    await sleep(600);
+    await panel.evaluate(() => window.agentTermPanel.terminal.focus());
+    await chord();
+    await until('the list, in the window', () => page.locator('.at-vsel-row-selected').count());
+    assert.equal(await first(), `plan.md ${mark}`);
+    await page.keyboard.press('Enter');
+    await until(`the terminal beside the ${mark} one`, async () => !(await inPanel()) && await page.locator('.vb-shell.vb-md.open').count() && !(await page.locator('.at-panel-cover').count()));
+    await sleep(800);
+    assert.equal(gone(), 3, 'and the window stays');
+  }
 
   assert.deepEqual(errors, []);
   console.log('PASS chrome panel list: the tabs a window has in Chrome, and the list of files from the panel');

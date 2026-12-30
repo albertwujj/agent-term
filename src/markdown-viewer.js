@@ -13215,6 +13215,7 @@ function createMarkdownViewer({
     // Visible on screen — narrower than isOpen(), which also counts the rolled-up
     // band (ownership for mutual exclusion). Search scope keys off this.
     isVisible: () => band.isOpen(),
+    isHidden: () => !!state.shell && band.isHidden(),
     navigateSearch,
     open,
     // The thread a reference in the terminal names, in its document.

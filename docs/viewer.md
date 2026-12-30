@@ -4,7 +4,7 @@ Open Markdown documents and code reviews in the terminal window. The viewer also
 
 ## Find and open a file
 
-Clicking what the agent prints is the usual way in ([what a click does](clicks.md)). `Ctrl/Cmd+Shift+U` opens one without a click: a list of what you opened and what the session has shown, filtered as you type.
+Clicking what the agent prints is the usual way in ([what a click does](clicks.md)). `Ctrl/Cmd+Shift+U` opens one without a click: a list of what you opened and what the session has shown, filtered as you type. `Enter` right away brings back a viewer you hid, or, with one on the screen, goes to the one before it.
 
 Typing also reaches past the session: type a name and nearby files are searched as well, the repo's first, so a file the session never showed can still be opened.
 

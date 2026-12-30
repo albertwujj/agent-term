@@ -4,10 +4,11 @@
 // no framework — patterned on sessions-picker.
 //
 // The rows come in two tiers (viewer-history.js): viewers you opened, most
-// recent first, then what the terminal printed and you never opened. The open
-// viewer is left out, since the list is where to go and the band's bar says
-// where you are, so the top row is one hop back along your path, the row under
-// it two, and Enter on the initial selection is "back".
+// recent first, then what the terminal printed and you never opened. The viewer
+// you have open is always the first row, marked "open", or "hidden" while it is
+// rolled up. Enter on the initial selection opens the last viewer that is not
+// in front of you: the open one itself while it is out of sight, and the row
+// under it, one hop back along your path, while you are looking at it.
 //
 // The known list is what this session has shown. A resumed session reprints a
 // slice of its transcript, so a doc from before that slice is not in it, and a
@@ -29,11 +30,12 @@
 //   const handle = createViewerSelector({
 //     entries: [{ kind: 'md'|'url'|'review', key, viewed }, ...],
 //                       // tiered: viewed first, most recent first, then printed
-//     current: { kind, key } | null,   // the viewer open right now, if any:
-//                       // left out of the switch list; when a typed name
-//                       // matches it, listed last among the viewed rows and
-//                       // marked open (picking it closes the selector)
-//     onPick(entry):    user chose an entry to open; a disk row carries
+//     current: { kind, key, hidden, inSight } | null,   // the viewer open
+//                       // right now, if any. hidden: rolled up, which its row
+//                       // says. inSight: the user is looking at it, so the
+//                       // selection starts under it
+//     onPick(entry):    user chose an entry to open; the open viewer's row
+//                       carries open: true; a disk row carries
 //                       source: 'disk' and an absolute path as its key, kind
 //                       'md' for a doc and 'file' for anything else the band
 //                       renders (opened through the file route), or kind
@@ -131,15 +133,12 @@ function createViewerSelector({
   startDiskSearch,
   cancelDiskSearch,
 } = {}) {
-  // The open viewer is left out of the rows: the top row is one hop back, and
-  // Enter on the initial selection is "back".
-  let all = entries
-    .filter((e) => !sameEntry(e, current))
-    .map((e) => ({ kind: e.kind, key: e.key }));
+  let all = [
+    ...(current ? [{ kind: current.kind, key: current.key, open: true }] : []),
+    ...entries.filter((e) => !sameEntry(e, current)).map((e) => ({ kind: e.kind, key: e.key })),
+  ];
   const viewedIds = new Set(entries.filter((e) => e.viewed).map((e) => `${e.kind}\0${e.key}`));
   const isViewed = (entry) => entry.open || viewedIds.has(`${entry.kind}\0${entry.key}`);
-  // Known rows plus the open viewer: left out of the rows, still a known file.
-  const knownEntries = () => (current ? [...all, current] : all);
   let filterText = '';
   let visibleRows = [];
   // The one disk walk of this open: null until the filter first qualifies.
@@ -147,6 +146,8 @@ function createViewerSelector({
   // shape the labels.
   let disk = null;
   const diskSearchAvailable = typeof startDiskSearch === 'function';
+  // Past the viewer the user is looking at, if there is a row past it.
+  const firstSelection = () => (current && current.inSight && visibleRows.length > 1 && visibleRows[0].open ? 1 : 0);
   let selectedIndex = 0;
 
   // ---- DOM ----
@@ -199,14 +200,7 @@ function createViewerSelector({
   function filterEntries(text) {
     const terms = parseSearchTerms(text);
     if (terms.length === 0) return { list: all, terms };
-    const list = all.filter((entry) => textMatchesSearchTerms(entry.key, terms));
-    // A typed name is a search, and the open viewer is its answer as much as
-    // any other row: listed last among the viewed rows and marked open, so a
-    // name the filter matches is never on screen nowhere.
-    if (current && textMatchesSearchTerms(current.key, terms)) {
-      list.push({ kind: current.kind, key: current.key, open: true });
-    }
-    return { list, terms };
+    return { list: all.filter((entry) => textMatchesSearchTerms(entry.key, terms)), terms };
   }
 
   // ---- disk search ----
@@ -245,13 +239,12 @@ function createViewerSelector({
     render();
   }
 
-  // A cover holds only while the covering row is on screen for this filter
-  // (the open viewer included, which the filter lists like any other): a file
-  // the filter matches is then always reachable, as the known row or as its
-  // own disk row, never hidden behind a row the filter dropped.
+  // A cover holds only while the covering row is on screen for this filter: a
+  // file the filter matches is then always reachable, as the known row or as
+  // its own disk row, never hidden behind a row the filter dropped.
   function filterDiskEntries(terms) {
     if (!disk || terms.length === 0) return [];
-    const covering = knownEntries().filter((known) => textMatchesSearchTerms(known.key, terms));
+    const covering = all.filter((known) => textMatchesSearchTerms(known.key, terms));
     return disk.files.filter((entry) =>
       textMatchesSearchTerms(entry.label, terms)
       && !covering.some((known) => knownCoversDiskEntry(known, entry)));
@@ -273,13 +266,13 @@ function createViewerSelector({
     row.className = 'at-vsel-row';
     const tag = entryTag(entry);
     // A disk row shows its age: the section is ordered by it. The open
-    // viewer's row says it is open.
-    const note = entry.source === 'disk' ? diskAge(entry.modified) : (entry.open ? 'open' : '');
-    const age = note ? `<span class="at-vsel-age">${escapeHtml(note)}</span>` : '';
+    // viewer's row says it is open, or hidden.
+    const age = entry.source === 'disk' ? `<span class="at-vsel-age">${escapeHtml(diskAge(entry.modified))}</span>` : '';
+    const state = entry.open ? `<span class="at-vsel-state${current.hidden ? ' hidden' : ''}">${current.hidden ? 'hidden' : 'open'}</span>` : '';
     row.innerHTML = `
       <span class="at-vsel-stripe" style="background:oklch(60% 0.14 ${TAG_HUES[tag]})"></span>
       <span class="at-vsel-key">${highlightTerms(entry.label || entry.key, terms)}</span>
-      ${age}
+      ${age}${state}
       <span class="at-vsel-tag">${tag}</span>
     `;
     row.addEventListener('click', () => activate(i));
@@ -304,13 +297,10 @@ function createViewerSelector({
     // The two tiers under their own headings; an empty tier shows no heading.
     const viewed = list.filter(isViewed);
     const printed = list.filter((entry) => !isViewed(entry));
+    const none = (words) => divider(escapeHtml(diskSearchAvailable ? `${words} · type a name to find one on disk` : words));
     if (list.length === 0) {
-      if (filterDisplay) {
-        divider(`No viewers match ${term}`);
-      } else {
-        const none = current ? 'No other viewers' : 'No viewers yet';
-        divider(escapeHtml(diskSearchAvailable ? `${none} · type a name to find one on disk` : none));
-      }
+      if (filterDisplay) divider(`No viewers match ${term}`);
+      else none('No viewers yet');
     }
     const tier = (label, rows, offset) => {
       if (rows.length === 0) return;
@@ -319,6 +309,7 @@ function createViewerSelector({
     };
     tier('Recent viewers', viewed, 0);
     tier('Printed in the terminal', printed, viewed.length);
+    if (!filterDisplay && list.length === 1 && list[0].open) none('No other viewers');
 
     // Disk section: present once the walk has started (three typed
     // characters), under the known rows, capped so a broad term asks for
@@ -343,6 +334,13 @@ function createViewerSelector({
     applySelectionStyles();
   }
 
+  // The rows of another filter, with the selection where it starts.
+  function renderAfresh() {
+    render();
+    selectedIndex = firstSelection();
+    applySelectionStyles();
+  }
+
   function applySelectionStyles() {
     const rows = listEl.querySelectorAll('.at-vsel-row');
     rows.forEach((r, idx) => {
@@ -362,11 +360,6 @@ function createViewerSelector({
   function activate(index) {
     const entry = visibleRows[index];
     if (!entry) return;
-    // The open viewer is already where a pick would land.
-    if (entry.open) {
-      if (typeof onClose === 'function') onClose();
-      return;
-    }
     if (typeof onPick === 'function') onPick({ ...entry });
   }
 
@@ -410,9 +403,8 @@ function createViewerSelector({
 
   input.addEventListener('input', () => {
     filterText = input.value;
-    selectedIndex = 0;
     if (diskTermLength(filterText) >= DISK_SEARCH_MIN_CHARS) ensureDiskSearch();
-    render();
+    renderAfresh();
   });
   input.addEventListener('keydown', onKeyDown);
 
@@ -424,7 +416,7 @@ function createViewerSelector({
 
   document.body.appendChild(overlay);
   raise(overlay); // over a view that fills the window (top-layer.js)
-  render();
+  renderAfresh();
   // Defer focus so the event that triggered the selector doesn't blur us.
   setTimeout(() => input.focus(), 0);
 
@@ -561,6 +553,19 @@ function injectStyles() {
   text-align: right;
   font-size: 11px;
   color: #8a9098;
+}
+.at-vsel-state {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border: 1px solid #58a673;
+  border-radius: 999px;
+  font-size: 11px;
+  color: #0f1a13;
+  background: #58a673;
+}
+.at-vsel-state.hidden {
+  color: #8fd0a6;
+  background: transparent;
 }
 .at-vsel-tag {
   flex: 0 0 auto;

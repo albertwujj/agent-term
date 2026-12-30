@@ -255,7 +255,7 @@ function getWebViewer() {
 // the list the selector (Cmd/Ctrl+Shift+U) offers, in two tiers: what you
 // opened, most recent first, then what the terminal printed and you never
 // opened. Every open records, so the viewed tier is your own path through the
-// docs and its top row (the open viewer left out) is one hop back. Entries
+// docs: the open viewer, then the one before it. Entries
 // dedupe by exact viewer identity, not kind.
 const viewerHistory = new ViewerHistory({ limit: 100 });
 const viewerValidationMemory = new ViewerValidationMemory();
@@ -264,7 +264,7 @@ function recordViewer(kind, key) {
 }
 
 // ✕ on a band = "done" with that viewer: close it and drop it from the viewed tier,
-// so the selector's top row is the one before it. Guarded so the PROGRAMMATIC
+// so the one before it is the selector's top row. Guarded so the PROGRAMMATIC
 // switch-closes below don't trip it — a switch must keep the path so you can still
 // go back. onClose runs synchronously inside close(), so the flag is set only for
 // the duration of the close.
@@ -884,9 +884,12 @@ async function toggleViewerSelector() {
   viewerSelectorOpening = false;
   viewerHistory.merge(discovered);
   const entries = viewerHistory.entries();
+  const open = bandOwningViewer();
+  const hidden = !!open && open.isHidden();
   activeViewerSelector = createViewerSelector({
     entries,
-    current: viewerHistory.current,
+    // Asked for in the Chrome panel, the user was looking at Chrome.
+    current: open && viewerHistory.current && { ...viewerHistory.current, hidden, inSight: !hidden && !viewerSelectorOfPanel },
     startDiskSearch: (payload) => window.pty.startViewerDiskSearch(payload),
     cancelDiskSearch: (requestId) => window.pty.cancelViewerDiskSearch(requestId),
     onPick: (entry) => {
@@ -914,8 +917,16 @@ window.pty.onPanelSelector(() => {
 // treatment: a bare name with several same-named files surfaces the chooser
 // instead of silently opening the resolver's top choice. Dismissing the chooser
 // neither purges nor toasts — the user saw the matches and declined.
+// The open viewer is there already: it is shown if it was hidden, as it was left.
 // Resolves to true if it opened in this window.
 async function openViewerSelection(entry) {
+  if (entry.open) {
+    const viewer = bandOwningViewer();
+    if (viewer) {
+      if (viewer.isHidden()) viewer.toggle();
+      return true;
+    }
+  }
   // A disk row for a file the band renders (image, video, audio, pdf, html):
   // the file route resolves it to a file:// URL and records it, the way a
   // click on it in the terminal would.

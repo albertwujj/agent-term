@@ -1055,6 +1055,7 @@ function createWebViewer({
     // instead of leaving its handle stacked under the other viewer. Matches the md
     // viewer's isOpen(). (Internal strict-open checks use band.isOpen() directly.)
     isOpen: () => band.isOpen() || band.isHidden(),
+    isHidden: () => band.isHidden(),
     // The three columns, as the md viewer says its own view (renderer.js
     // asks whichever viewer has the window).
     enterColumn,

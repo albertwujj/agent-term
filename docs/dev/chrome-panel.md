@@ -98,7 +98,7 @@ The user can also come to the window of a session whose terminal is in Chrome, b
 
 The window never goes to Chrome by itself. With one tab it did, half a second after the switch, and was taken out again on 2026-12-30. Where the window or Chrome is in full screen, macOS slides to the window and at once back, and the user lost track of where they were. The slide also takes most of the half second: macOS gives the focus some 380 ms before it says that the space has changed.
 
-`Ctrl/Cmd+Shift+U` in the panel brings the window forward with its list of files. A file that is picked is read there, with the terminal beside it, as for a link. With nothing picked, Chrome comes back.
+`Ctrl/Cmd+Shift+U` in the panel brings the window forward with its list of files. The list starts on the document open in the window, on the screen there or hidden, since in Chrome the user is not looking at it. A file that is picked is read there, with the terminal beside it, as for a link. With nothing picked, Chrome comes back.
 
 ## Pages the agent changed
 

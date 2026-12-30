@@ -151,21 +151,44 @@ await test('click picks the clicked entry', () => {
   selector.destroy();
 });
 
-await test('the open viewer is left out, so the first row is one hop back', () => {
-  let picked = null;
+await test('the open viewer is the first row, marked, and the selection starts on what is not in front of the user', () => {
+  const start = (current, entries = ENTRIES.map((e, i) => ({ ...e, viewed: i < 3 }))) => {
+    let picked = null;
+    const selector = createViewerSelector({ entries, current, onPick: (entry) => { picked = entry; } });
+    const rows = [...document.querySelectorAll('.at-vsel-row')];
+    const marks = rows.map((r) => (r.querySelector('.at-vsel-state') || { textContent: '' }).textContent);
+    key(document.querySelector('.at-vsel-input'), 'Enter');
+    selector.destroy();
+    return { keys: rows.map((r) => r.querySelector('.at-vsel-key').textContent), marks, picked };
+  };
+  const all = ENTRIES.map((e) => e.key);
+
+  const looking = start({ ...ENTRIES[0], hidden: false, inSight: true });
+  assert.deepStrictEqual(looking, { keys: all, marks: ['open', '', '', ''], picked: ENTRIES[1] });
+
+  const rolledUp = start({ ...ENTRIES[0], hidden: true, inSight: false });
+  assert.deepStrictEqual(rolledUp, { keys: all, marks: ['hidden', '', '', ''], picked: { ...ENTRIES[0], open: true } });
+
+  // Asked for in the Chrome panel: open in the window, and not in front of the user.
+  const elsewhere = start({ ...ENTRIES[0], hidden: false, inSight: false });
+  assert.deepStrictEqual(elsewhere, { keys: all, marks: ['open', '', '', ''], picked: { ...ENTRIES[0], open: true } });
+
+  // First wherever its entry is.
+  assert.deepStrictEqual(start({ ...ENTRIES[2], hidden: true, inSight: false }).keys, [all[2], all[0], all[1], all[3]]);
+});
+
+await test('a filter keeps the selection off the viewer in front of the user, unless it is the one match', () => {
   const selector = createViewerSelector({
-    entries: ENTRIES.map((e, i) => ({ ...e, viewed: i < 3 })),
-    current: ENTRIES[0],
-    onPick: (entry) => { picked = entry; },
+    entries: [{ kind: 'md', key: '/r/plan.md', viewed: true }, { kind: 'md', key: '/r/plan-2.md', viewed: true }, { kind: 'md', key: '/r/notes.md', viewed: true }],
+    current: { kind: 'md', key: '/r/plan.md', hidden: false, inSight: true },
+    onPick: () => {},
   });
-
-  const rows = [...document.querySelectorAll('.at-vsel-row')];
-  assert.strictEqual(rows.length, 3);
-  assert.ok(!rows.some((r) => r.textContent.includes('/home/user/notes/design.md')));
-  assert.strictEqual(selector._state().selectedIndex, 0);
-  key(document.querySelector('.at-vsel-input'), 'Enter');
-  assert.deepStrictEqual(picked, { kind: 'url', key: 'https://code.example.com/c/repo/+/42' });
-
+  const el = document.querySelector('.at-vsel-input');
+  const at = (text) => { input(el, text); const { selectedIndex, visibleRows } = selector._state(); return visibleRows[selectedIndex].key; };
+  assert.strictEqual(at('plan'), '/r/plan-2.md');
+  assert.strictEqual(at('plan.'), '/r/plan.md');
+  assert.strictEqual(at('notes'), '/r/notes.md');
+  assert.strictEqual(at(''), '/r/plan-2.md');
   selector.destroy();
 });
 
@@ -203,14 +226,15 @@ await test('opened viewers sit above printed candidates under their own headings
 await test('with only the open viewer known, the list says there is no other viewer', () => {
   const selector = createViewerSelector({
     entries: [{ ...ENTRIES[0], viewed: true }],
-    current: ENTRIES[0],
+    current: { ...ENTRIES[0], hidden: false, inSight: true },
     onPick: () => {},
     startDiskSearch: () => {},
   });
-  assert.strictEqual(document.querySelectorAll('.at-vsel-row').length, 0);
-  assert.strictEqual(
-    document.querySelector('.at-vsel-divider').textContent,
-    'No other viewers · type a name to find one on disk'
+  assert.strictEqual(document.querySelectorAll('.at-vsel-row').length, 1);
+  assert.strictEqual(selector._state().selectedIndex, 0);
+  assert.deepStrictEqual(
+    [...document.querySelectorAll('.at-vsel-divider')].map((d) => d.textContent),
+    ['Recent viewers', 'No other viewers · type a name to find one on disk']
   );
   selector.destroy();
 });
@@ -662,15 +686,14 @@ await test('a file:// row the terminal printed hides its disk copy', () => {
   selector.destroy();
 });
 
-await test('a typed name that matches the open viewer lists it, marked open, and it hides its disk copy', () => {
+await test('the open viewer hides its disk copy, is picked as open, and is not forgotten', () => {
   const spy = diskSpy();
   const doc = { kind: 'md', key: '/Users/u/repo/docs/open.md', viewed: true };
   let picked = null;
-  let closed = 0;
   let removed = null;
   const selector = createViewerSelector({
-    entries: [doc], current: doc,
-    onPick: (e) => { picked = e; }, onClose: () => { closed++; }, onRemove: (e) => { removed = e; },
+    entries: [doc], current: { ...doc, hidden: false, inSight: true },
+    onPick: (e) => { picked = e; }, onRemove: (e) => { removed = e; },
     ...spy,
   });
   const el = document.querySelector('.at-vsel-input');
@@ -681,14 +704,12 @@ await test('a typed name that matches the open viewer lists it, marked open, and
     rows.map((r) => r.querySelector('.at-vsel-key').textContent),
     ['/Users/u/repo/docs/open.md', 'docs/open-2.md'],
   );
-  assert.strictEqual(rows[0].querySelector('.at-vsel-age').textContent, 'open');
+  assert.strictEqual(rows[0].querySelector('.at-vsel-state').textContent, 'open');
   assert.strictEqual(document.querySelector('.at-vsel-divider').textContent, 'Recent viewers — 1 matching open');
-  // Enter on the open viewer closes the selector; Delete leaves it alone.
   key(el, 'Delete');
   assert.strictEqual(removed, null);
   key(el, 'Enter');
-  assert.strictEqual(picked, null);
-  assert.strictEqual(closed, 1);
+  assert.deepStrictEqual(picked, { kind: 'md', key: doc.key, open: true });
   selector.destroy();
 });
 
