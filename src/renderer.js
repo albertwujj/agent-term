@@ -1182,6 +1182,7 @@ if (window.pty.platform !== 'darwin') {
 // CLI's old copy of its screen taken out after it.
 const regrid = createRegrid({
   terminal,
+  conpty: window.pty.platform === 'win32',
   moving: (done) => {
     if (!done) comments.disarm();
     comments.moving(done);

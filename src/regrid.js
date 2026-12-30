@@ -38,10 +38,10 @@ const MOST_KEPT = 3; // widths that rows are kept of
 
 // moving(done): rows are about to be taken out or put back, and have been. What
 // is kept by a row's marker goes with a row that does. rowsMoved(): what is kept
-// by a row's number is wrong.
-function createRegrid({ terminal, moving = () => {}, rowsMoved = () => {} }) {
+// by a row's number is wrong. conpty: as for watchWidths.
+function createRegrid({ terminal, conpty = false, moving = () => {}, rowsMoved = () => {} }) {
   const resize = terminal.resize.bind(terminal);
-  watchWidths(terminal);
+  watchWidths(terminal, { conpty });
   let changing = false;
   let repaint = null; // the CLI's answer to a change of width, while it is awaited
   const wider = new Map(); // the rows of each wider terminal there was (keepRows), by its width

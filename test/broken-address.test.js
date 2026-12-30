@@ -170,9 +170,9 @@ test('a row that had room is no broken one at another width', async () => {
 });
 
 test('rows printed again have the width there is, with a full scrollback too', async () => {
-  for (const scrollback of [1000, 5]) {
+  for (const scrollback of [1000, 5]) for (const conpty of [false, true]) {
     const terminal = make(43, scrollback);
-    createRegrid({ terminal });
+    createRegrid({ terminal, conpty });
     await write(terminal, Array.from({ length: 40 }, (_, i) => `row ${i}\r\n`).join(''));
     terminal.resize(100, 20);
     // In 43 columns there would be no room after it.
@@ -205,6 +205,78 @@ test('nor is it lost where the rows of a wider terminal are put back', async () 
   terminal.resize(100, 20);
   assert.equal(terminal.buffer.active.getLine(rowOf(terminal, 'word0 ')).translateToString(true), said(100)[30], 'they are back');
   found(terminal, PAGE, ['Web page', 'gent-term/security'], 'after them');
+});
+
+// As ConPTY prints its screen after a change of size (fixtures/conpty-resize.json): each
+// line from the first on, and the rest of the rows blank. It has no scrollback to fill a
+// wider screen from, so they come out higher than xterm has them.
+const OVER_ROWS = `${FOO}/and/more/of/it/that/takes/another/row/of/a/w`;
+const brokenFor = (cols) => OVER_ROWS.match(new RegExp(`.{1,${cols - 4}}`, 'g')).map((row, i) => (i ? '  ' : '> ') + row);
+function conptyPrint(lines, cols, { shown = true } = {}) {
+  const rowsOf = (line) => Math.max(1, Math.ceil(line.length / Math.min(cols, 44)));
+  let [from, used] = [lines.length, 0];
+  while (from > 0 && used + rowsOf(lines[from - 1]) <= 20) used += rowsOf(lines[from -= 1]);
+  const its = lines.slice(from);
+  const rows = its.reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / cols)), 0);
+  return `\x1b[?25l\x1b[H${its.join('\x1b[K\r\n')}\x1b[K${'\r\n\x1b[K'.repeat(20 - rows)}\x1b[${rows};3H${shown ? '\x1b[?25h' : ''}`;
+}
+const starts = (terminal, text) => {
+  const { active } = terminal.buffer;
+  return Array.from({ length: active.length }, (_, row) => row)
+    .filter((row) => !active.getLine(row).isWrapped && active.getLine(row).translateToString(true).startsWith(text));
+};
+const isWhole = (terminal, rows, when) => {
+  for (const row of rows) {
+    const at = starts(terminal, row.slice(0, 30));
+    assert.ok(at.length, `${row} is there ${when}`);
+    for (const one of at) assert.deepEqual(whole(terminal, one), [OVER_ROWS], `${row} ${when}`);
+  }
+};
+
+test('an address is whole after ConPTY has printed its screen again', async () => {
+  for (const before of [2, 60]) for (const shown of [true, false]) for (const widths of [[44, 119, 44, 119], [119, 44, 119], [60, 100, 150]]) {
+    const terminal = make(widths[0]);
+    createRegrid({ terminal, conpty: true });
+    const rows = brokenFor(widths[0]);
+    const lines = [...Array.from({ length: before }, (_, i) => `said ${i}${' word'.repeat(i % 9)}`), ...rows, '$ '];
+    await write(terminal, lines.join('\r\n'));
+    for (const cols of widths.slice(1)) {
+      terminal.resize(cols, 20);
+      await write(terminal, conptyPrint(lines, cols, { shown }));
+      isWhole(terminal, rows, `at ${cols} of ${widths}, after ${before} lines, cursor ${shown ? 'shown' : 'hidden'}`);
+    }
+    // A change of height alone has it printed again too, at the same width.
+    await write(terminal, conptyPrint(lines, terminal.cols, { shown }));
+    isWhole(terminal, rows, `printed once more at ${terminal.cols}`);
+  }
+});
+
+test('also at the top of its screen, or below what is left of a line there', async () => {
+  for (const top of [[], ['of a long line']]) {
+    const terminal = make(44);
+    createRegrid({ terminal, conpty: true });
+    const rows = brokenFor(44);
+    const lines = [...Array.from({ length: 40 }, (_, i) => `said ${i}`), `the first rows ${'of a long line '.repeat(8)}`.trim(), ...rows, '$ '];
+    await write(terminal, lines.join('\r\n'));
+    terminal.resize(119, 20);
+    await write(terminal, conptyPrint([...top, ...rows, '$ '], 119));
+    isWhole(terminal, rows, `below ${top.length} rows`);
+  }
+});
+
+test('and after the CLI has then broken it for the new width, with a last piece like the old one', async () => {
+  const [narrow, wide] = [brokenFor(44), brokenFor(84)];
+  assert.equal(narrow.at(-1), wide.at(-1));
+  for (const shown of [true, false]) {
+    const terminal = make(44);
+    createRegrid({ terminal, conpty: true });
+    const said = ['said before', 'and this'];
+    await write(terminal, [...said, ...narrow, '$ '].join('\r\n'));
+    terminal.resize(84, 20);
+    await write(terminal, conptyPrint([...said, ...narrow, '$ '], 84, { shown }));
+    await write(terminal, conptyPrint([...said, ...wide, '$ '], 84, { shown }));
+    isWhole(terminal, wide, `cursor ${shown ? 'shown' : 'hidden'}`);
+  }
 });
 
 test('a copy of the terminal knows the widths as well', async () => {

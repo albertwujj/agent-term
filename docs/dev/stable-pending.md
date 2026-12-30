@@ -12,10 +12,8 @@ No entries.
 
 How the agents there work through this list and report is in [mac-windows-collab.md](mac-windows-collab.md).
 
-- **An address broken over rows opens whole after a change of width.** In the Windows app, where ConPTY passes on what the shell and the CLI print, a press on each row of the address opens all of it:
-  - First, a message with a long address, sent in Claude Code while Chrome's panel has the terminal: there, and back in the window. And one sent in the window, once the panel has the terminal.
-  - A long command with an address, run in bash in a narrow window: there, and after the window is made wide.
-- **A command that is typed and not run is no worse than before after a change of width** (#116). The steps of the issue at 9a774cb, in the Windows app. If the command is there twice and garbled at that commit too, this holds nothing up.
+- **An address broken over rows opens whole after a change of width.** `chrome-panel-links.mjs` passes with Windows' own Node, Electron and Chrome, as `chrome-panel-text.mjs` was run there for #110: `AGENT_TERM_CHROME` is the path of `chrome.exe`, without which the script skips. It has a CLI's message with a long address go from the window to Chrome's panel and back, and presses its rows in both. ConPTY prints its screen again on the way, which the fix since f5784da is for.
+- `npm test` in WSL, for that fix.
 
 ## stable/mac
 

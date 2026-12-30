@@ -71,7 +71,7 @@ const fit = new FitAddon();
 terminal.loadAddon(fit);
 terminal.open(grid);
 keepWraps(terminal);
-watchWidths(terminal);
+watchWidths(terminal, { conpty: platform === 'win32' });
 
 window.agentTermPanel = { terminal }; // for tests
 
