@@ -69,8 +69,9 @@ function ensureStyles() {
     }
     .at-panel-words .at-panel-tabs button:hover { background: rgba(15, 23, 42, 0.08); }
     .at-panel-cover .at-panel-words .at-panel-tabs button:hover { background: rgba(255, 255, 255, 0.1); }
-    .at-panel-words .at-panel-tabs button:focus-visible { background: rgba(15, 23, 42, 0.08); outline: none; }
-    .at-panel-cover .at-panel-words .at-panel-tabs button:focus-visible { background: rgba(255, 255, 255, 0.1); outline: none; }
+    /* The one Enter goes to, marked also where the pointer put the keyboard on it. */
+    .at-panel-words .at-panel-tabs button:focus { background: rgba(15, 23, 42, 0.08); outline: none; }
+    .at-panel-cover .at-panel-words .at-panel-tabs button:focus { background: rgba(255, 255, 255, 0.1); outline: none; }
     .at-panel-tabs span { overflow: hidden; text-overflow: ellipsis; }
     /* Many icons are see-through, and dark or light as for a tab of the other shade. */
     .at-panel-tabs .icon {
@@ -83,7 +84,7 @@ function ensureStyles() {
     .at-panel-tabs .where.apart { flex-shrink: 1; }
     .at-panel-tabs .last { flex: none; margin-left: auto; padding-left: 14px; font-size: 13px; opacity: 0.65; }
     .at-panel-tabs button::after { content: '↵'; flex: none; font-size: 13px; opacity: 0; }
-    .at-panel-tabs button:focus-visible::after { opacity: 0.65; }
+    .at-panel-tabs button:focus::after { opacity: 0.65; }
   `;
   document.head.appendChild(style);
 }
@@ -120,9 +121,10 @@ function createPanelCover({ ways, top = () => 0, hidden = () => {} }) {
     }
     return seen;
   };
-  function press(onPress, ...content) {
+  function press(to, onPress, ...content) {
     const button = document.createElement('button');
     button.type = 'button';
+    button.dataset.to = to;
     button.append(...content);
     button.addEventListener('click', onPress);
     return button;
@@ -143,26 +145,30 @@ function createPanelCover({ ways, top = () => 0, hidden = () => {} }) {
     } else tile.innerHTML = GLOBE;
     return tile;
   }
+  const firstRow = (box) => box.querySelector('.at-panel-tabs button');
   function fill(box) {
-    const at = [...box.querySelectorAll('button')].indexOf(document.activeElement);
+    const had = box.contains(document.activeElement) ? document.activeElement : null;
+    const hadFirst = !!had && had === firstRow(box);
     const said = document.createElement('div');
     said.textContent = SAID;
     const row = document.createElement('div');
     row.className = 'at-panel-ways';
     // Until its tabs are known, a button for the one in front last.
-    for (const [way, label] of WAYS) if (!tabs.length || way !== 'toTab') row.append(press(() => ways[way](), label));
+    for (const [way, label] of WAYS) if (!tabs.length || way !== 'toTab') row.append(press(way, () => ways[way](), label));
     const list = document.createElement('div');
     list.className = 'at-panel-tabs';
     list.style.setProperty('--at-tabs-rows', tabs.length);
     tabRows(tabs).forEach(({ id, title, url, icon, pale, where, apart }, index) => {
-      const button = press(() => ways.toTab(id), iconOf(icon, pale), part('title', title));
+      const button = press(id, () => ways.toTab(id), iconOf(icon, pale), part('title', title));
       button.title = url;
       if (where) button.append(part(apart ? 'where apart' : 'where', where));
       if (!index && tabs.length > 1) button.append(part('last', 'Last used'));
       list.append(button);
     });
     box.replaceChildren(said, ...(tabs.length ? [list] : []), row);
-    if (at >= 0) (box.querySelectorAll('button')[at] || box.querySelector('button')).focus();
+    // The selection stays with its tab, wherever that is now. On the tab in front last, it
+    // is on the one that is so now.
+    if (had) ((!hadFirst && [...box.querySelectorAll('button')].find((one) => one.dataset.to === had.dataset.to)) || box.querySelector('button')).focus({ preventScroll: true });
   }
   function words() {
     ensureStyles();
@@ -185,12 +191,13 @@ function createPanelCover({ ways, top = () => 0, hidden = () => {} }) {
       inPlace().forEach(fill);
       look();
     },
-    // The user is in the window: the keyboard goes to the tab in front last, where nothing
-    // else has it, and Enter goes there. The window does not go by itself. It did, after a
+    // The user came to the window: the keyboard goes to the tab in front last, unless it is
+    // with something other than this, and Enter goes there. The window does not go by itself. It did, after a
     // moment, and with macOS sliding to it and back again nobody knew where they were.
     focusTab() {
-      if (!tabs.length || !inSight() || (document.activeElement && document.activeElement !== document.body)) return;
-      const first = inPlace().map((box) => box.querySelector('.at-panel-tabs button')).find((one) => one && one.checkVisibility({ visibilityProperty: true }));
+      const at = document.activeElement;
+      if (!tabs.length || !inSight() || (at && at !== document.body && !at.closest('.at-panel-words'))) return;
+      const first = inPlace().map(firstRow).find((one) => one && one.checkVisibility({ visibilityProperty: true }));
       if (first) first.focus({ preventScroll: true });
     },
     show(on) {

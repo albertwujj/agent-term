@@ -155,7 +155,7 @@ try {
   assert.equal(await panel.evaluate(() => document.activeElement.textContent), 'Resume: first task here', 'the keyboard is there');
   await panel.keyboard.press('Enter');
   await until('it resumes in the panel', async () => (await screen()).split('claude is here').length > 1 && (sessionsLog.readActiveFile(userData, first) || {}).pid === one.pid);
-  assert.equal(await sheet(), '');
+  await until('with nothing over it', async () => (await sheet()) === '');
   assert.ok(await has(panel, '.at-resume-hint'), 'the band says how the resume goes on');
   await shot('band');
   await sleep(1000);

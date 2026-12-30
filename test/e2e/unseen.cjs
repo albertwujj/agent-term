@@ -2,11 +2,15 @@
 // at the machine does not notice the test: its windows are drawn but fully transparent,
 // clicks go through them, and the keyboard stays the user's, and on macOS the Dock and
 // the clipboard too.
-const { app, screen, systemPreferences } = require('electron');
+const { app, dialog, screen, systemPreferences } = require('electron');
 
 const mac = process.platform === 'darwin';
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows'); // drawn under the user's windows too
 if (!mac) app.commandLine.appendSwitch('force-device-scale-factor', '1'); // as large at any scaling of the display
+
+// A launch that fails says so in a box, which would be on their screen and hold the test
+// until it is closed.
+dialog.showErrorBox = (title, content) => console.error(`${title}: ${content}`);
 
 // What the app asks of the focus and of the Dock is kept here and answered from here, as
 // if nothing else were on the screen.
