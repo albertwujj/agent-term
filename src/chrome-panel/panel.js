@@ -19,6 +19,8 @@ import { altArrowInput, handleTerminalKeydown } from '../terminal-keyboard';
 import { emptyRowsBelow } from '../terminal-dock';
 import { paletteOf, rowsHtml } from '../terminal-rows';
 import { TERMINAL_FONT, TERMINAL_THEME } from '../terminal-theme';
+import { keepWraps } from '../kept-wraps';
+import { putWidths, watchWidths } from '../printed-widths';
 import { createPausedPill } from '../paused-pill';
 import { toast } from '../comment-ui';
 import { piecer } from '../panel/wire';
@@ -68,6 +70,8 @@ const terminal = new Terminal({
 const fit = new FitAddon();
 terminal.loadAddon(fit);
 terminal.open(grid);
+keepWraps(terminal);
+watchWidths(terminal);
 
 window.agentTermPanel = { terminal }; // for tests
 
@@ -934,6 +938,8 @@ function heard(message) {
   } else if (message.type === 'output') terminal.write(message.data);
   else if (message.type === 'links') {
     terminal.write('', () => { try { putLinks(terminal, message.links); } catch {} });
+  } else if (message.type === 'widths') {
+    terminal.write('', () => { try { putWidths(terminal, message.widths); } catch {} });
   } else if (message.type === 'open') openFor(message, shown.id);
   else if (message.type === 'come-forward') showSession(message.pages, shown.id);
   else if (message.type === 'updated') refresh.updated(message.url);

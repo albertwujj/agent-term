@@ -311,7 +311,7 @@ function createPanelServer({
     },
     // The panel with the terminal goes to another window's.
     go(id) { if (owner) send(owner.socket, { type: 'go', id: String(id) }); },
-    copy({ id, cols, rows, data, after, links = [], comments, front = null, picker = null }) {
+    copy({ id, cols, rows, data, after, links = [], widths = [], comments, front = null, picker = null }) {
       if (!owner || owner.id !== id || !owner.held) return; // taken again, or given back, meanwhile
       const later = owner.held.slice(after);
       owner.held = null;
@@ -319,6 +319,7 @@ function createPanelServer({
       send(owner.socket, { type: 'copy', cols, rows });
       for (const part of parts(data)) send(owner.socket, { type: 'output', data: part });
       for (let i = 0; i < links.length; i += LINKS_AT_ONCE) send(owner.socket, { type: 'links', links: links.slice(i, i + LINKS_AT_ONCE) });
+      if (widths.length) send(owner.socket, { type: 'widths', widths });
       for (const comment of waiting) send(owner.socket, { type: 'waiting', comment }); // one at a time, for Chrome's limit
       send(owner.socket, { type: 'elsewhere', ...elsewhere });
       send(owner.socket, { type: 'copied' });

@@ -12,6 +12,7 @@
 // screen again (regrid.js), each way, and before the panel gets its copy.
 
 const { SerializeAddon } = require('@xterm/addon-serialize');
+const { widthsIn } = require('../printed-widths');
 const { linksIn } = require('./links');
 
 // What a panel gets of the scrollback. The rest is here when it comes back.
@@ -81,6 +82,7 @@ function createPanelHold({ terminal, regrid, send, beforeTake, accept = () => {}
       after: taken.parsed,
       data: serializer.serialize({ scrollback: SCROLLBACK }) + modesLeftOut(terminal),
       links: linksIn(terminal, SCROLLBACK),
+      widths: widthsIn(terminal, SCROLLBACK),
       comments: lent,
       front: stood,
     });

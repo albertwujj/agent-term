@@ -75,6 +75,8 @@ const { raise } = require('./top-layer');
 const { TERMINAL_FONT, TERMINAL_THEME } = require('./terminal-theme');
 const { createPanelHold } = require('./panel/page');
 const { createRegrid } = require('./regrid');
+const { keepWraps } = require('./kept-wraps');
+const { printedCols } = require('./printed-widths');
 const { rowOfSpot } = require('./panel/spot');
 const { createPanelCover } = require('./panel/cover');
 
@@ -1130,6 +1132,7 @@ terminal.loadAddon(fitAddon);
 const container = document.getElementById('terminal');
 terminal.open(container);
 keepRowsBelowCursor(terminal);
+keepWraps(terminal);
 if (window.pty.platform === 'win32') keepConptyScreen(terminal, () => !currentCli);
 const screenElement = document.querySelector('.xterm-screen');
 
@@ -4428,7 +4431,7 @@ function resolveLineRefFileContext(bufferRow, startOffset, endOffset) {
 // `name`, only when that name is the path's last piece.
 function brokenPathEndingOn(buffer, row, name = '') {
   const last = bufferLogicalLineStart(buffer, row);
-  const target = rendererWrappedTargetsAt(buffer, last, markedAt).find(({ entry, tailRow, lines, spans }) => {
+  const target = rendererWrappedTargetsAt(buffer, last, knownOfRows).find(({ entry, tailRow, lines, spans }) => {
     if (tailRow !== last || (entry.kind !== 'md' && entry.kind !== 'file')) return false;
     const { start, end } = spans[spans.length - 1];
     return lines[lines.length - 1].text.slice(start, end).startsWith(name);
@@ -5256,14 +5259,18 @@ function getRowText(bufferLineIndex) {
   return logical ? { text: logical.text, endIndex: logical.endRow } : { text: '', endIndex: bufferLineIndex };
 }
 
-const markedAt = (row, col) => markedUri(terminal, row, col);
+// What rows printed by a CLI do not say themselves (analyzeRendererWrappedTarget).
+const knownOfRows = {
+  uriAt: (row, col) => markedUri(terminal, row, col),
+  colsAt: (row) => printedCols(terminal, row),
+};
 
 // Where a decoration pass starts: the logical line holding `row`, backed up to
 // the head of any renderer-wrapped target that line continues, so a viewport
 // opening on a continuation row still decorates the join whole rather than
 // its tail as a misleading standalone `ng.md` target.
 function decorationScanStart(buffer, row) {
-  return rendererWrappedRunStart(buffer, row, markedAt);
+  return rendererWrappedRunStart(buffer, row, knownOfRows);
 }
 
 function getMouseBufferPosition(event) {
@@ -5360,7 +5367,7 @@ function clickableMatchAt({ buffer, bufferRow, col }) {
   // file is confirmed, and holds them back while that check is in flight. A
   // join that names no file leaves its fragments to the ordinary matchers.
   const claimed = [];
-  for (const analysis of rendererWrappedTargetsAt(buffer, logicalStart, markedAt)) {
+  for (const analysis of rendererWrappedTargetsAt(buffer, logicalStart, knownOfRows)) {
     const { status } = ensureRendererWrappedViewerValidation(analysis.entry);
     if (status === 'invalid') continue;
     const segment = analysis.segments.find((candidate) => (
@@ -5622,8 +5629,8 @@ function decorateImageAttachmentRow(buffer, row) {
 // run's last row, or -1 when `row` begins no wrapped target.
 function decorateRendererWrappedTargetRow(buffer, row) {
   const joins = [];
-  for (let analysis = analyzeRendererWrappedTarget(buffer, row, markedAt); analysis;
-    analysis = analyzeRendererWrappedTarget(buffer, analysis.tailRow, markedAt)) {
+  for (let analysis = analyzeRendererWrappedTarget(buffer, row, knownOfRows); analysis;
+    analysis = analyzeRendererWrappedTarget(buffer, analysis.tailRow, knownOfRows)) {
     joins.push({ analysis, validation: ensureRendererWrappedViewerValidation(analysis.entry) });
   }
   if (!joins.length) return -1;

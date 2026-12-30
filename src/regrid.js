@@ -7,6 +7,7 @@
 // The rows of a wider terminal are kept meanwhile, and are back where they were when it
 // has that width again.
 
+const { watchWidths, widthChanged } = require('./printed-widths');
 const { dropStale, keepRows, markRow, mendRows, putBack, remember, restoreRows } = require('./repaint');
 
 // A CLI answers a change of width within some 100 ms, and later on a machine
@@ -40,6 +41,7 @@ const MOST_KEPT = 3; // widths that rows are kept of
 // by a row's number is wrong.
 function createRegrid({ terminal, moving = () => {}, rowsMoved = () => {} }) {
   const resize = terminal.resize.bind(terminal);
+  watchWidths(terminal);
   let changing = false;
   let repaint = null; // the CLI's answer to a change of width, while it is awaited
   const wider = new Map(); // the rows of each wider terminal there was (keepRows), by its width
@@ -110,6 +112,7 @@ function createRegrid({ terminal, moving = () => {}, rowsMoved = () => {} }) {
       if (repaint) repaint.serve(done, late); else done();
       return;
     }
+    widthChanged(terminal, cols);
     if (repaint) {
       const owed = repaint.owed();
       if (owed) done = () => { owed(); next(); };

@@ -26,11 +26,15 @@ const PIECE_RE = /^(?:[^/?-]|\/(?=\d))*[/?-]?/; // up to where Codex would break
 const CUT_ROOM = 2; // the most cells a cut leaves free
 const MAX_ROWS = 16;
 
-// The cells left on a row after a part of an address, up to a box's side.
-function roomAfter({ line, start, text }) {
+// The cells left on a row after a part of an address, up to a box's side. `width`: what
+// the row was printed for, { cols }, where the terminal has another, `grid`, by now.
+function roomAfter({ line, start, text, width }) {
   const rest = line.text.slice(start + text.length);
   const box = new RegExp(`^([ \\t]*)${BOX}`).exec(rest);
-  return box ? Math.max(0, box[1].length - 1) : rest.length;
+  if (box) return Math.max(0, box[1].length - 1);
+  if (!width) return rest.length;
+  const end = line.rows.length * width.grid - rest.length; // in cells, of which a wide character has two
+  return (width.cols - (end % width.cols)) % width.cols;
 }
 
 function runsOn(parts, next, length) {
@@ -52,19 +56,21 @@ function runsOn(parts, next, length) {
   // A word, with prose after it: the address's own only if that is too long for
   // a row, or it would have been moved to one and not cut, and if its rows all
   // end in the same column, where the cut is.
-  const row = last.line.rows[last.line.rows.length - 1].text.length;
+  const row = last.width ? last.width.cols : last.line.rows[last.line.rows.length - 1].text.length;
   return cut && next.start + length + next.text.length > row - room && parts.every((part) => roomAfter(part) === room);
 }
 
 // `head` is a logical line of the buffer ({ text, rows }, the text with its
 // trailing cells) and `lineAfter(line)` the one below it, or null. `markAt(line,
 // index)` is the address of the link the CLI marked there, or null: a marked one
-// goes on only where that mark does. Returns { uri, parts: [{ line, start, end }] }
-// for an address that `head` ends in and the lines below go on with, or null.
-function brokenAddress(head, lineAfter, markAt = () => null) {
+// goes on only where that mark does. `widthOf(line)` is roomAfter's `width`, or null.
+// Returns { uri, parts: [{ line, start, end }] } for an address that `head` ends in and
+// the lines below go on with, or null.
+function brokenAddress(head, lineAfter, markAt = () => null, widthOf = () => null) {
   const opening = OPENING_RE.exec(head.text.replace(ROW_END_RE, ''));
   if (!opening) return null;
-  const parts = [{ line: head, start: opening.index, text: opening[0], alone: true }];
+  const width = widthOf(head);
+  const parts = [{ line: head, start: opening.index, text: opening[0], width, alone: true }];
   let mark; // read once there is a line that may go on with it
   let whole = opening[0];
   while (parts.length < MAX_ROWS) {
@@ -72,7 +78,8 @@ function brokenAddress(head, lineAfter, markAt = () => null) {
     const line = last.alone ? lineAfter(last.line) : null;
     const found = line && !LIST_ITEM_RE.test(line.text) && CONTINUATION_RE.exec(line.text);
     if (!found) break;
-    const next = { line, start: found[1].length, text: found[2], alone: MIDDLE_ROW_RE.test(line.text) };
+    const next = { line, start: found[1].length, text: found[2], width: widthOf(line), alone: MIDDLE_ROW_RE.test(line.text) };
+    if ((next.width && next.width.cols) !== (width && width.cols)) break; // not printed with it
     if (!runsOn(parts, next, whole.length)) break;
     if (mark === undefined) mark = markAt(head, opening.index);
     if (markAt(line, next.start) !== mark) break;

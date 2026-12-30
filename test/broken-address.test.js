@@ -5,6 +5,9 @@ const assert = require('node:assert/strict');
 const { Terminal } = require('@xterm/xterm');
 const { analyzeRendererWrappedTarget, rendererWrappedTargetsAt } = require('../src/viewer-history');
 const { markedUri } = require('../src/marked-links');
+const { keepWraps } = require('../src/kept-wraps');
+const { printedCols, putWidths, watchWidths, widthsIn } = require('../src/printed-widths');
+const { createRegrid } = require('../src/regrid');
 
 const FOO = 'https://gerrit.example.com/c/platform/build/+/123456/7/src/main/java/com/example/platform/service/implementation/Foo.java';
 
@@ -105,7 +108,153 @@ for (const [name, [rows, wanted]] of Object.entries(MARKED)) {
     await new Promise((resolve) => terminal.write(rows.join('\r\n'), resolve));
     const { active } = terminal.buffer;
     wanted.forEach((keys, row) => assert.deepEqual(
-      rendererWrappedTargetsAt(active, row, (y, x) => markedUri(terminal, y, x)).map(({ entry }) => `${entry.kind}:${entry.key}`), keys, `row ${row}`,
+      rendererWrappedTargetsAt(active, row, { uriAt: (y, x) => markedUri(terminal, y, x) }).map(({ entry }) => `${entry.kind}:${entry.key}`), keys, `row ${row}`,
     ));
   });
 }
+
+// The rows stay as they were printed when the terminal gets another width.
+const write = (terminal, data) => new Promise((resolve) => terminal.write(data, resolve));
+const make = (cols, scrollback = 1000) => new Terminal({ cols, rows: 20, scrollback, allowProposedApi: true });
+const whole = (terminal, row) => rendererWrappedTargetsAt(terminal.buffer.active, row, { colsAt: (y) => printedCols(terminal, y) }).map(({ entry }) => entry.key);
+const rowOf = (terminal, text) => {
+  const { active } = terminal.buffer;
+  for (let row = 0; row < active.length; row += 1) if (active.getLine(row).translateToString(true).includes(text)) return row;
+  throw new Error(`no row has ${text}`);
+};
+const PAGE = 'https://github.com/albertwujj/agent-term/security/dependabot';
+const SENT = [
+  '❯ Web page https://github.com/albertwujj/a ', '  gent-term/security/dependabot            ',
+  '  "Dependabot alerts ·                     ', '  albertwujj/agent-term":handle it.        '];
+const found = (terminal, uri, pieces, when) => {
+  for (const piece of pieces) assert.deepEqual(whole(terminal, rowOf(terminal, piece)), [uri], `${piece} ${when}`);
+};
+
+test('an address broken in the Chrome panel is whole in the window, each time it is back', async () => {
+  const terminal = make(43);
+  createRegrid({ terminal });
+  await write(terminal, [...SENT, '', '● Done.', ''].join('\r\n'));
+  for (const cols of [43, 165, 43, 165, 60, 100]) {
+    terminal.resize(cols, 20);
+    found(terminal, PAGE, ['Web page', 'gent-term/security'], `at ${cols}`);
+  }
+});
+
+test('one broken in the window is whole in the narrower panel, over rows of two kinds', async () => {
+  const rows = [`  ${FOO.slice(0, 98)}`, `  ${FOO.slice(98)} for you`, ''];
+  const terminal = make(100);
+  createRegrid({ terminal });
+  await write(terminal, rows.join('\r\n'));
+  for (const cols of [100, 43, 71, 165]) {
+    terminal.resize(cols, 20);
+    found(terminal, FOO, ['https://gerrit', FOO.slice(98, 110)], `at ${cols}`);
+  }
+});
+
+test('wide characters before one are two cells each', async () => {
+  const terminal = make(43);
+  createRegrid({ terminal });
+  await write(terminal, ['❯ 请看这个网页 https://github.com/albertwuj ', '  j/agent-term/security/dependabot         ', ''].join('\r\n'));
+  terminal.resize(165, 20);
+  found(terminal, PAGE, ['https://', 'j/agent-term/security'], 'at 165');
+});
+
+test('a row that had room is no broken one at another width', async () => {
+  const terminal = make(60);
+  createRegrid({ terminal });
+  await write(terminal, ['  See https://example.com/a/longer/page.html', '  docs/setup.md', ''].join('\r\n'));
+  for (const cols of [44, 60, 45, 88, 165]) {
+    terminal.resize(cols, 20);
+    assert.deepEqual(whole(terminal, 0), [], `at ${cols}`);
+  }
+});
+
+test('rows printed again have the width there is, with a full scrollback too', async () => {
+  for (const scrollback of [1000, 5]) {
+    const terminal = make(43, scrollback);
+    createRegrid({ terminal });
+    await write(terminal, Array.from({ length: 40 }, (_, i) => `row ${i}\r\n`).join(''));
+    terminal.resize(100, 20);
+    // In 43 columns there would be no room after it.
+    const rows = ['  See https://example.com/a/page/of/words/x', '  docs/setup.md'];
+    await write(terminal, `\x1b[H\x1b[2J${rows.join('\r\n')}`);
+    assert.deepEqual(whole(terminal, rowOf(terminal, 'See https')), [], 'from the first row');
+    await write(terminal, `${'\r\n'.repeat(30)}${rows.join('\r\n')}\r\n`);
+    const { active } = terminal.buffer;
+    for (let row = 0; row < active.length; row += 1) assert.deepEqual(whole(terminal, row), [], `below, ${scrollback} rows kept`);
+  }
+});
+
+test('nor is it lost where the rows of a wider terminal are put back', async () => {
+  const words = Array.from({ length: 30 }, (_, i) => `word${i}`).join(' ');
+  const said = (cols) => [...Array.from({ length: 30 }, (_, i) => `said before, ${i}`),
+    ...words.match(new RegExp(`.{1,${cols - 1}}(?: |$)`, 'g')).map((row) => row.trimEnd())];
+  const terminal = make(100);
+  const regrid = createRegrid({ terminal });
+  const print = async (rows) => { await write(terminal, `${rows.join('\r\n')}\r\n`); regrid.heard(); };
+  await print(said(100));
+  terminal.resize(43, 20);
+  await print(SENT);
+  terminal.resize(100, 20);
+  terminal.resize(43, 20);
+  // The CLI prints its last rows again, and once the old copy is out it goes on.
+  await write(terminal, '\x1b[H\x1b[2J');
+  await print([...said(43), ...SENT].slice(-19));
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  await print(Array(40).fill('more'));
+  terminal.resize(100, 20);
+  assert.equal(terminal.buffer.active.getLine(rowOf(terminal, 'word0 ')).translateToString(true), said(100)[30], 'they are back');
+  found(terminal, PAGE, ['Web page', 'gent-term/security'], 'after them');
+});
+
+test('a copy of the terminal knows the widths as well', async () => {
+  const { SerializeAddon } = require('@xterm/addon-serialize');
+  const from = make(165);
+  createRegrid({ terminal: from });
+  await write(from, `${'before\r\n'.repeat(30)}  ${FOO}${FOO.slice(-43)}\r\n`);
+  from.resize(43, 20);
+  await write(from, `${SENT.join('\r\n')}\r\n`);
+  from.resize(100, 20);
+  await write(from, 'after\r\n'.repeat(30));
+  const serializer = new SerializeAddon();
+  from.loadAddon(serializer);
+  const to = make(100);
+  watchWidths(to);
+  await write(to, `\x1bc${serializer.serialize({ scrollback: 1000 })}`);
+  putWidths(to, JSON.parse(JSON.stringify(widthsIn(from, 1000))));
+  const widthsOf = (terminal) => Array.from({ length: terminal.buffer.active.length }, (_, row) => (
+    terminal.buffer.active.getLine(row).isWrapped ? 'on' : printedCols(terminal, row)));
+  assert.deepEqual(widthsOf(to), widthsOf(from));
+  assert.deepEqual([...new Set(widthsOf(from))], [165, 'on', 43, null]);
+  found(to, PAGE, ['Web page', 'gent-term/security'], 'in the copy');
+});
+
+// What zsh 5.9 writes for a command typed in 43 columns (2026-12-29).
+const TYPED = [
+  'user@Computers-Mac-mini agent-term % claude', " \r\x1b[K \r --prefill 'Web page https://github.com/alb",
+  ' \r\x1b[Ke\rertwujj/agent-term/security/dependabot "Dep', ' \r\x1b[Ke\rendabot alerts · albertwujj/agent-term":\''].join('');
+test('a command that zsh shows over rows is one line', async () => {
+  const terminal = make(43);
+  createRegrid({ terminal });
+  keepWraps(terminal);
+  await write(terminal, TYPED);
+  const { active } = terminal.buffer;
+  assert.deepEqual([0, 1, 2, 3].map((row) => active.getLine(row).isWrapped), [false, true, true, true]);
+  await write(terminal, '\r\r\n● Done.');
+  terminal.resize(200, 20);
+  assert.equal(active.getLine(0).translateToString(true), `user@Computers-Mac-mini agent-term % claude --prefill 'Web page ${PAGE} "Dependabot alerts · albertwujj/agent-term":'`);
+});
+
+test('and a row that is cleared to be another line is one', async () => {
+  const wraps = async (data) => {
+    const terminal = make(20);
+    keepWraps(terminal);
+    await write(terminal, `${'a'.repeat(20)}${data}`);
+    const line = terminal.buffer.active.getLine(1);
+    return [line.isWrapped, line.translateToString(true)];
+  };
+  assert.deepEqual(await wraps(' \r\x1b[K'), [true, '']); // zsh's, at the end of a command that fills its rows
+  assert.deepEqual(await wraps('bc\r\x1b[Know'), [false, 'now']); // it has text
+  assert.deepEqual(await wraps('bc\r  \x1b[2K\rnow'), [false, 'now']); // cleared whole
+  assert.deepEqual(await wraps('bc\r  \r\x1b[44m \r\x1b[K'), [false, '']); // in a colour
+});

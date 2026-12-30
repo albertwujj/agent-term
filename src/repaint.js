@@ -32,6 +32,7 @@
 // CLI's.
 
 const { drawnTables, firstOfList, isInGrid, saysOpen } = require('./drawn-tables');
+const { cloneLine } = require('./printed-widths');
 
 const LOOK_BACK = 1200; // rows of scrollback the old copy is looked for in
 const LEAST_TEXT = 24; // less than this in common is chance, but for shortCopy
@@ -543,7 +544,7 @@ function keepRows(terminal) {
   const base = markRow(terminal, first);
   if (!base) return null;
   const lines = [];
-  for (let row = first; row < (rule === undefined ? endOf(said, last) : rule); row += 1) lines.push(own.lines.get(row).clone());
+  for (let row = first; row < (rule === undefined ? endOf(said, last) : rule); row += 1) lines.push(cloneLine(own.lines.get(row)));
   return { cols: terminal.cols, base, lines };
 }
 
@@ -661,7 +662,7 @@ function restoreRows(terminal, { cols, base, lines }, found = () => {}) {
   const isRead = read > nowFrom && read < nowTo;
   const place = startAt(now, read);
   const part = isRead && parts.find(({ j, length }) => place >= j && place < j + length);
-  buffer.lines.splice(first + nowFrom, before, ...lines.slice(from, to).map((line) => line.clone()));
+  buffer.lines.splice(first + nowFrom, before, ...lines.slice(from, to).map(cloneLine));
   const cut = keep ? cutRow(terminal, first + nowFrom + count - 1, keep) : null;
   buffer.ybase -= before - count;
   if (read >= nowTo) buffer.ydisp -= before - count;
@@ -719,7 +720,7 @@ function mendRows(terminal, start, { cut, lines, to }, found = () => {}) {
   found();
   if (cut) cut.line.copyFrom(cut.was);
   const { length } = buffer.lines;
-  if (best.at > own) buffer.lines.splice(start, 0, ...lines.slice(own, best.at).map((line) => line.clone()));
+  if (best.at > own) buffer.lines.splice(start, 0, ...lines.slice(own, best.at).map(cloneLine));
   if (best.at < own) buffer.lines.splice(start - (own - best.at), own - best.at);
   const more = buffer.lines.length - length; // fewer where the scrollback is full
   buffer.ybase += more;

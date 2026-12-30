@@ -22,6 +22,11 @@
 // file named from the project's folder, and asserts that both halves are
 // underlined and that a click on either, or on a changed line below, opens it.
 //
+// In a narrow window, a command with an address that zsh shows over rows, and the
+// message that Claude Code broke for that width. The window is made wide then, and
+// the fifth layout asserts that the address is one link in each: a click on any
+// piece of it opens all of it.
+//
 // Run: npm run test:e2e   (builds the renderer first, then this)
 
 import { launchElectron } from './electron.mjs';
@@ -200,6 +205,45 @@ async function main() {
         }
       }
     }
+
+    // Which address a press leads to, without a page of it being opened.
+    await app.evaluate(({ shell }) => {
+      globalThis.handed = [];
+      shell.openExternal = (address) => { globalThis.handed.push(address); return Promise.resolve(); };
+    });
+    await page.evaluate(() => document.querySelector('.vb-shell.vb-md.open .vb-close')?.click());
+    const size = (width) => app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setSize(w, 980), width);
+    const print = async (data) => {
+      await app.evaluate(({ BrowserWindow }, text) => BrowserWindow.getAllWindows()[0].webContents.send('pty-output', text), data);
+      await sleep(1500);
+    };
+    await size(520);
+    await sleep(1000);
+    const ruler = 'https://example.com/ruler';
+    await print(`\x1b[2J\x1b[H${ruler}\r\n\r\n`);
+    const cell = (await visibleDecorations(page))[0].w / ruler.length;
+    const narrow = Math.round(await page.evaluate(() => document.querySelector('.xterm-screen').getBoundingClientRect().width) / cell);
+    const shown = 'https://example.com/a-project/of-some-kind/security/dependabot-alerts/of-this-project';
+    const typed = `user@mac agent-term % claude --prefill 'Web page ${shown} "Alerts":'`;
+    const command = typed.match(new RegExp(`.{1,${narrow}}`, 'g')).map((row, i) => (i ? ` \r\x1b[K${row[0]}\r${row}` : row)).join('');
+    const message = [`❯ Web page ${shown.slice(0, narrow - 12)} `, `  ${shown.slice(narrow - 12)}`, '  "Alerts":handle it.'];
+    await print(`\x1b[2J\x1b[H${command}\r\r\n\r\n${message.join('\r\n')}\r\n\r\n`);
+    await size(1750);
+    await sleep(2500);
+    if (process.env.AGENT_TERM_SHOTS) await page.screenshot({ path: path.join(process.env.AGENT_TERM_SHOTS, 'made-wide.png') });
+    const pieces = await visibleDecorations(page);
+    check('an address in a command and in a message, once the window is wide: one piece, and two', pieces.length === 3, JSON.stringify(pieces));
+    for (const [index, piece] of pieces.entries()) {
+      await page.mouse.move(5, 5);
+      await page.mouse.move(piece.x + piece.w / 2, piece.y + piece.h / 2);
+      await sleep(300);
+      const together = (await visibleDecorations(page)).filter((d) => d.background && d.background !== 'transparent');
+      check(`piece ${index + 1} lights up with the rest of it`, together.length === (index ? 2 : 1), JSON.stringify(together));
+      await page.mouse.click(piece.x + piece.w / 2, piece.y + piece.h / 2);
+      await sleep(600);
+    }
+    const handed = await app.evaluate(() => globalThis.handed);
+    check('and a click on any opens the whole address', handed.length === 3 && handed.every((address) => address === shown), JSON.stringify(handed));
   } finally {
     await app.close();
     fs.rmSync(tmp, { recursive: true, force: true });

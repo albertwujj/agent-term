@@ -323,9 +323,11 @@ function physicalSegmentsForLogicalSpan(logical, segment) {
 // physical segments so terminal decoration and hit testing can still address
 // every visible fragment of the joined target, and the span each line gives up
 // to it (`spans`, offsets into that line's text) so the rest of its first and
-// last lines can still be matched on its own. `uriAt(row, col)` is the address of
-// the link the CLI marked at a cell, or null (marked-links.js).
-function analyzeRendererWrappedTarget(buffer, headRow, uriAt) {
+// last lines can still be matched on its own. `known` is what the text does not say:
+// `uriAt(row, col)`, the address of the link the CLI marked at a cell, or null
+// (marked-links.js), and `colsAt(row)`, the width that the line beginning there was
+// printed for, or null where that is the terminal's (printed-widths.js).
+function analyzeRendererWrappedTarget(buffer, headRow, known) {
   if (!buffer || headRow < 0) return null;
   const headStart = bufferLogicalLineStart(buffer, headRow);
   if (headStart !== headRow) return null;
@@ -351,7 +353,7 @@ function analyzeRendererWrappedTarget(buffer, headRow, uriAt) {
     read.map((line) => line.text).join('\n'),
     FILE_PATH_WRAPPED_SOURCE
   ).find((match) => match.rendererWrapped && match.segments[0].lineIndex === 0);
-  if (!parsed) return analyzeBrokenAddress(buffer, head, uriAt);
+  if (!parsed) return analyzeBrokenAddress(buffer, head, known);
 
   const logicalLines = read.slice(0, parsed.segments.length);
   const tail = logicalLines[logicalLines.length - 1];
@@ -377,13 +379,16 @@ function analyzeRendererWrappedTarget(buffer, headRow, uriAt) {
   };
 }
 
-function analyzeBrokenAddress(buffer, head, uriAt) {
+function analyzeBrokenAddress(buffer, head, { uriAt, colsAt } = {}) {
   const found = brokenAddress(head, (line) => {
     const next = buffer.getLine(line.endRow + 1);
     return next && !next.isWrapped ? readBufferLogicalLine(buffer, line.endRow + 1) : null;
   }, uriAt && ((line, index) => {
     const at = logicalCells(buffer, line.startRow).cells[index];
     return at ? uriAt(at.row, at.col) : null;
+  }), colsAt && ((line) => {
+    const cols = colsAt(line.startRow);
+    return cols ? { cols, grid: buffer.getLine(line.startRow).length } : null;
   }));
   if (!found) return null;
   const lines = found.parts.map(({ line }) => line);
@@ -405,12 +410,12 @@ function analyzeBrokenAddress(buffer, head, uriAt) {
 // begins: that line's start, backed up to the head of each target it or an
 // earlier head continues. A line above is passed over while it is a whole
 // fragment (the middle of a target whose head is higher still), never further.
-function rendererWrappedRunStart(buffer, row, uriAt) {
+function rendererWrappedRunStart(buffer, row, known) {
   let start = bufferLogicalLineStart(buffer, row);
   let probe = start;
   for (let hops = 1; probe > 0 && hops < RENDERER_WRAP_MAX_LINES; hops++) {
     probe = bufferLogicalLineStart(buffer, probe - 1);
-    const analysis = analyzeRendererWrappedTarget(buffer, probe, uriAt);
+    const analysis = analyzeRendererWrappedTarget(buffer, probe, known);
     if (analysis && analysis.tailRow >= start) {
       start = probe;
       hops = 0;
@@ -426,11 +431,11 @@ function rendererWrappedRunStart(buffer, row, uriAt) {
 // The renderer-wrapped targets with a fragment on the logical line starting at
 // `logicalStart`, as a decoration pass chains them from the run's head: the
 // one the line continues or sits in the middle of, and the one it begins.
-function rendererWrappedTargetsAt(buffer, logicalStart, uriAt) {
+function rendererWrappedTargetsAt(buffer, logicalStart, known) {
   const analyses = [];
-  for (let analysis = analyzeRendererWrappedTarget(buffer, rendererWrappedRunStart(buffer, logicalStart, uriAt), uriAt);
+  for (let analysis = analyzeRendererWrappedTarget(buffer, rendererWrappedRunStart(buffer, logicalStart, known), known);
     analysis && analysis.headRow <= logicalStart;
-    analysis = analyzeRendererWrappedTarget(buffer, analysis.tailRow, uriAt)) {
+    analysis = analyzeRendererWrappedTarget(buffer, analysis.tailRow, known)) {
     if (analysis.tailRow >= logicalStart) analyses.push(analysis);
   }
   return analyses;

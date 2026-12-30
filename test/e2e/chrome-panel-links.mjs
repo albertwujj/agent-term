@@ -1,8 +1,9 @@
 // A link clicked in the terminal, with the Chrome side panel: the page opens
 // beside the panel and the terminal goes there. Clicked again, the tab that has
 // the page is shown as it was left. With no panel open the browser is handed the
-// link, and a panel opened next takes the terminal the link was in. A comment
-// written in the panel reaches the CLI.
+// link, and a panel opened next takes the terminal the link was in. An address that
+// the CLI broke for the width of one is whole in the other. A comment written in the
+// panel reaches the CLI.
 //
 // Chrome and the panel are run as in chrome-panel.mjs, the panel's page as a tab.
 // Run after npm run build: node test/e2e/chrome-panel-links.mjs
@@ -261,6 +262,14 @@ try {
     assert.equal((await tabs()).length, before + 3);
   }
 
+  // And one that was broken for the window's width, and wraps here.
+  await panel.bringToFront();
+  const shownIn = (target, texts) => target.evaluate((all) => all.find((text) => (
+    [...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.includes(text)))), texts);
+  await press(panel, await shownIn(panel, wide[wide.length - 1].split('/').filter((part) => /^part-\d+$/.test(part))));
+  await until('the whole of that in front', async () => (await front()) === typed);
+  assert.equal((await tabs()).length, before + 4);
+
   // A comment on a word, by a double click.
   await panel.bringToFront();
   const word = await panel.evaluate(() => {
@@ -285,21 +294,35 @@ try {
   await press(page, 'CHANGE-ONE');
   await until('the terminal in the panel', inPanel);
   assert.equal(await front(), file, 'the tab of the change, where it was left');
-  assert.equal((await tabs()).length, before + 3);
-  assert.equal(asked.length, 4);
+  assert.equal((await tabs()).length, before + 4);
+  assert.equal(asked.length, 5);
+
+  // And one that was broken for the panel's width, by any row of it.
+  for (const row of [narrow[0], narrow[2], narrow[narrow.length - 1]]) {
+    await panel.bringToFront();
+    await panel.click('#yield');
+    await until('given back again', async () => !(await inPanel()) && (await page.locator('.at-panel-cover').count()) === 0);
+    await sleep(400);
+    if (shots && row === narrow[0]) await page.screenshot({ path: path.join(shots, 'panel-to-window.png') });
+    await press(page, row);
+    await until('the terminal in the panel again', inPanel);
+    assert.equal(await front(), typedToo, 'the whole of it');
+    assert.equal((await tabs()).length, before + 4);
+  }
   assert.deepEqual(await handed(), [change, typed, typed], 'the browser is not handed it as well');
 
   // Not from the terminal: a link of a page's own that opens a window.
   await page.evaluate((url) => { window.open(url); }, plain);
   await until('that page beside the panel too', async () => (await front()) === plain);
-  assert.equal((await tabs()).length, before + 3);
+  assert.equal((await tabs()).length, before + 4);
   assert.equal((await handed()).length, 3);
 
   // The panel closed.
+  const forwards = await forward();
   await panel.close();
   await until('the terminal back', async () => (await page.locator('.at-panel-cover').count()) === 0);
   await sleep(400);
-  assert.equal(await forward(), 1, 'a panel closed leaves the reader with the page');
+  assert.equal(await forward(), forwards, 'a panel closed leaves the reader with the page');
   await pressToBrowser('FILE-HEAD', 4);
   assert.equal((await handed())[3], file);
 
