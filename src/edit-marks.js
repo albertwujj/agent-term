@@ -811,6 +811,59 @@ function blockEndAtPoint(block, x, y) {
   return null;
 }
 
+// Where a caret at (x, y) would land in text: { node, offset }, or null.
+function textAtPoint(x, y) {
+  if (typeof document.caretRangeFromPoint !== 'function') return null;
+  let hit = null;
+  try { hit = document.caretRangeFromPoint(x, y); } catch { return null; }
+  return hit && hit.startContainer.nodeType === 3 ? { node: hit.startContainer, offset: hit.startOffset } : null;
+}
+
+// The start of a block is a gap too, the place to add a word before the first
+// one: a click on the near (left) half of its first character, or on the spot
+// just before it, as wide as the end's. In a table every cell has its start.
+// The caret has to land there too, except in an open edit: from outside an
+// editable block Chromium's hit-test finds none of its text, and the
+// character's box alone tells.
+// Returns { node, offset } of the start, or null.
+function blockStartAtPoint(block, x, y) {
+  if (!block) return null;
+  const hit = textAtPoint(x, y);
+  const inside = !!hit && block.contains(hit.node);
+  if (inside ? isBetweenCells(hit.node) : block.getAttribute('contenteditable') !== 'true') return null;
+  const scope = (inside && cellOf(hit.node, block)) || block;
+  const node = textNodesOf(scope).find((n) => /\S/.test(n.data));
+  const parent = node && node.parentElement;
+  if (!parent || parent.closest('pre') || parent.closest(GAP_MARKS)) return null;
+  const first = node.data.search(/\S/);
+  const box = document.createRange();
+  box.setStart(node, first);
+  box.setEnd(node, first + 1);
+  if (inside && box.comparePoint(hit.node, hit.offset) > 0) return null;
+  if (inside && hit.node === node && hit.offset > first) return null;
+  const r = Array.from(box.getClientRects()).find((b) => b.width > 0);
+  const onIt = !!r && x >= r.left - Math.max(END_SPOT_MIN, r.height / 2) && x < r.left + r.width / 2
+    && y >= r.top && y <= r.bottom;
+  return onIt ? { node, offset: first } : null;
+}
+
+// The block a click at (x, y) on `el` is for: the one under it, or the one
+// whose start is there. The spot before a block's first character lies outside
+// the block's box, in the margin (or a list's gutter), where the element under
+// the pointer is not the block, though it may be one the block is in. `blockOf`
+// is the page's own rule for the block a node is in, and `editing` the block of
+// its open edit, which the hit-test does not find from outside. Null for
+// neither.
+function blockAtPoint(el, x, y, blockOf, editing = null) {
+  const under = blockOf(el);
+  const text = textAtPoint(x, y);
+  for (const block of [editing, text && blockOf(text.node)]) {
+    if (!block || block === under || (under && !under.contains(block))) continue;
+    if (blockStartAtPoint(block, x, y)) return block;
+  }
+  return under;
+}
+
 // A table cell with no text of the page's has no last character to click
 // after, so all of it is its end: a click anywhere in it is the way to fill
 // it in. A cell holding only an image is not empty; one holding only words
@@ -1144,6 +1197,8 @@ module.exports = {
   createMarkEngine,
   gapCharAtPoint,
   blockEndAtPoint,
+  blockStartAtPoint,
+  blockAtPoint,
   emptyCellAtPoint,
   settleGapInsertions,
   markGapCaret,

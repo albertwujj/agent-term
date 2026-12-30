@@ -83,7 +83,8 @@ try {
   await page.waitForTimeout(600);
 
   // A point in cell (row, col) of the left page's table: on the near or far
-  // half of its first or last letter, just after its text, or at its middle
+  // half ('start', 'word') of its first letter, on the near half of its last
+  // ('end'), just after its text, or at its middle
   // (an empty cell has only a middle).
   const point = (row, col, where) => page.evaluate(([row, col, where]) => {
     const cell = document.querySelector('.primary .md-viewer-body table').querySelectorAll('tr')[row].children[col];
@@ -104,6 +105,7 @@ try {
     const last = letter(lastNode, lastNode.data.search(/\S\s*$/));
     const y = last.top + last.height / 2;
     if (where === 'start') return { x: first.left + first.width * 0.25, y: first.top + first.height / 2 };
+    if (where === 'word') return { x: first.left + first.width * 0.75, y: first.top + first.height / 2 };
     if (where === 'end') return { x: last.left + last.width * 0.75, y };
     if (where === 'after') return { x: last.right + 4, y };
     if (where === 'blank') return { x: box.right - 5, y };
@@ -166,18 +168,28 @@ try {
   const before = await table();
 
   // --- a word, a cell's blank part, a header: each arms its own cell ---
-  assert.equal(await hover(2, 1, 'start'), false, 'no edit caret shows over the start of a cell\'s first word');
-  await click(2, 1, 'start');
+  assert.equal(await hover(2, 1, 'word'), false, 'no edit caret shows over a cell\'s first word');
+  await click(2, 1, 'word');
   let now = await table();
-  assert.deepEqual([now.editing, now.washed], [false, ['2,1']], 'a click on the start of a cell\'s first word arms that cell');
+  assert.deepEqual([now.editing, now.washed], [false, ['2,1']], 'a click on a cell\'s first word arms that cell');
   await click(1, 1, 'blank');
   assert.deepEqual((await table()).washed, ['1,1'], 'the blank part of a cell arms it');
-  await click(0, 3, 'start');
+  await click(0, 3, 'word');
   assert.deepEqual((await table()).washed, ['0,3'], 'a header cell is armed the same way');
   console.log('PASS a click arms the one cell it is in');
 
+  // --- the start of a cell is its own, never the end of the cell before it ---
+  assert.equal(await hover(2, 1, 'start'), true, 'the edit caret shows over the start of a cell');
+  await click(2, 1, 'start');
+  now = await table();
+  assert.deepEqual([now.editing, now.caret], [true, '2,1'], 'a click there opens the edit in that cell');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(250);
+  assert.deepEqual((await table()).cells, before.cells, 'and Esc leaves the table as it was');
+  console.log('PASS a click on the start of a cell opens that cell');
+
   // --- the comment is about that cell ---
-  await click(3, 3, 'start'); // the second "Yes" of the Decision column
+  await click(3, 3, 'word'); // the second "Yes" of the Decision column
   await page.keyboard.type('should be No');
   await page.waitForTimeout(300);
   now = await table();
@@ -218,7 +230,7 @@ try {
     'sent, it is its cell\'s mark: the table is whole again and nothing rests under it');
   assert.deepEqual(now.marks, [['3,3', 'sent', 'rgb(100, 116, 139)', 'should be No', 'none']]);
   // A click on the marked cell opens it under the cell's row, and arms the cell.
-  await click(3, 3, 'start');
+  await click(3, 3, 'word');
   now = await table();
   assert.deepEqual([await underRows(), now.washed], [['thread-card@3,3'], ['3,3']], 'a click on the marked cell opens its thread under its row');
   assert.equal(await copiesAlike(), true);
@@ -244,8 +256,8 @@ try {
     assert.deepEqual([now.editing, now.caret, now.drawnCaret], [true, `${row},${col}`, `${row},${col}`],
       `a click at the end of cell ${row},${col} (${where}) opens the caret there, drawn inside the cell`);
     assert.equal(now.height, before.height, 'the table keeps its height: the caret takes no row of its own');
-    assert.equal(await hover(row, col, 'start'), true, `with cell ${row},${col}'s edit open, the pointer is amber over its words`);
-    assert.equal(await hover(1, 0, 'start'), false, 'and plain over another cell\'s, where a click ends the edit');
+    assert.equal(await hover(row, col, 'word'), true, `with cell ${row},${col}'s edit open, the pointer is amber over its words`);
+    assert.equal(await hover(1, 0, 'word'), false, 'and plain over another cell\'s, where a click ends the edit');
     await page.keyboard.press('Escape');
     await page.waitForTimeout(250);
   }

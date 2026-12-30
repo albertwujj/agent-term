@@ -78,7 +78,8 @@ function check(name, ok, detail) {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function click(el) { el.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })); }
-function mousedown(el) { el.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true })); }
+// A press away from the edit: clear of the box every character is given below.
+function mousedown(el) { el.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true, clientX: 500, clientY: 500 })); }
 function key(el, opts) {
   el.dispatchEvent(new dom.window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...opts }));
 }

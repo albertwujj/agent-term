@@ -127,7 +127,7 @@ try {
           range.setStart(n, from);
           range.setEnd(n, ${at === null ? `i + ${word.length}` : `from + 1`});
           const r = range.getBoundingClientRect();
-          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2, left: r.left };
         }
       }
     }
@@ -261,6 +261,29 @@ try {
   await waitFor(() => inReview('!document.querySelector("#commit .md-rendered-editing")'), 'Esc did not close the editor');
   await hintIs('');
   console.log('PASS in the commit message a word arms its paragraph and a gap opens the editor, the bar saying which');
+
+  // The start of a block is a gap too, reached from the margin just before
+  // its first letter; a press there goes on with its open edit.
+  const start = await wordIn(BODY, 'The window', { at: 0 });
+  const edit = () => inReview(`(() => { const e = document.querySelector('#commit .md-rendered-editing'); const s = getSelection();
+    return e && { text: e.textContent, block: e.classList.contains('md-gap-caret'), at: s.rangeCount && e.contains(s.focusNode) ? s.focusOffset : null }; })()`);
+  await press({ x: start.left - 5, y: start.y });
+  assert.deepEqual(await waitFor(edit, 'a click just before the first letter did not open the editor'),
+    { text: 'The window is half as long.', block: true, at: 0 }, 'the caret is before the first letter');
+  assert.equal(await inReview('document.body.classList.contains("rv-gap-hover")'), true, 'and the pointer is amber there');
+  // An edit that closes and opens again looks the same: count the closings.
+  await inReview(`(() => { window.__rests = 0; const e = document.querySelector('#commit .md-rendered-editing');
+    new MutationObserver(() => { if (!e.classList.contains('md-rendered-editing')) window.__rests += 1; }).observe(e, { attributes: true, attributeFilter: ['class'] }); return 1; })()`);
+  await press(await wordIn(BODY, 'half as', { at: 4 }));
+  assert.notEqual((await edit()).at, 0, 'a click further on moves the caret');
+  await press({ x: start.left - 5, y: start.y });
+  assert.deepEqual(await edit(), { text: 'The window is half as long.', block: true, at: 0 }, 'a press before the first letter takes the caret back to the start');
+  assert.equal(await inReview('window.__rests === 0'), true, 'in the same edit, never closed');
+  await tap('Escape');
+  await waitFor(async () => !(await edit()), 'Esc did not close the editor');
+  await press({ x: start.left - 30, y: start.y });
+  assert.equal(await edit(), null, 'further out is the page\'s margin');
+  console.log('PASS a click just before a block\'s first letter opens the editor at its start');
 
   // --- a link in the prose is text; ⌘-click follows it ---
   const hash = () => inReview('location.hash');

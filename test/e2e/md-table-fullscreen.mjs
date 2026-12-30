@@ -829,7 +829,7 @@ try {
   assert.deepEqual([nested.top, nested.left], [bandTop, 16], 'the table sits where any table does');
   const nestedCell = await page.evaluate(() => {
     const box = document.querySelector('.primary .md-viewer-body blockquote table').rows[1].cells[1].getBoundingClientRect();
-    return { x: box.left + 16, y: box.top + box.height / 2 };
+    return { x: box.right - 8, y: box.top + box.height / 2 };
   });
   await page.mouse.click(nestedCell.x, nestedCell.y);
   await page.keyboard.type('nested');

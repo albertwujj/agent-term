@@ -781,6 +781,7 @@ installWebViewerPreloadCommon({ ipcRenderer, platform: process.platform });
         disarmQuote();
       }
       if (t.closest(CONTROLS)) return;
+      if (commitEdit && commitEdit.isEditing()) return; // pressed in the margin at its block's start, the edit goes on
       const code = t.closest('td.code[data-line][data-side]');
       if (code) {
         const ln = lineNumberOf(code);

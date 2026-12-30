@@ -2,8 +2,10 @@
 //
 // A click on a space opens the edit caret there. So does a click on the
 // punctuation after a word, which puts the caret before it (the way to add a
-// word before a full stop), and a click on the spot just after a block's last
-// character, which puts it at the end. The rules are unit-tested on a mocked
+// word before a full stop), a click on the spot just after a block's last
+// character, which puts it at the end, and one on the near half of its first
+// character or in the margin just before it, which puts it at the start. The
+// rules are unit-tested on a mocked
 // line in test/click-gap.test.js; here real character boxes are clicked.
 import assert from 'node:assert/strict';
 import { launchElectron } from './electron.mjs';
@@ -173,6 +175,44 @@ try {
   }
   console.log('PASS the spot just after a block\'s last character adds a word at its end');
 
+  // --- the start of a block: its first letter's near half, and the margin before it ---
+  {
+    const letter = await charBox('A final', 'A final', 0);
+    for (const x of [letter.left + letter.width * 0.25, letter.left - 6]) {
+      const amber = await click(x, letter.y);
+      const opened = await state('A final');
+      assert.equal(amber, true, 'the pointer shows the edit caret at the start');
+      assert.deepEqual([opened.editing, opened.gapCaret, opened.endCaret, opened.caret], [true, true, false, 0], 'a click there opens the caret before the first letter');
+      if (process.env.AT_SHOTS) await page.screenshot({ path: path.join(process.env.AT_SHOTS, 'block-start.png'), caret: 'initial' });
+      await page.keyboard.type('Now');
+      assert.equal((await page.locator('.primary .md-rendered-editing').textContent()), `Now ${LAST}`, 'a word typed there gets a space after it and none before');
+      await revert();
+    }
+    const the = await charBox('The timer', 'The timer', 0);
+    const far = await click(the.left + the.width * 0.75, the.y);
+    assert.deepEqual([far, (await state('The timer')).armed], [false, true], 'the letter\'s far half comments');
+    await revert();
+    const out = await click(letter.left - 18, letter.y);
+    const margin = await state('A final');
+    assert.deepEqual([out, margin.editing, margin.armed], [false, false, false], 'further out is the page\'s margin');
+
+    // From an open edit: the same block's start goes on with it, another's
+    // ends it and opens there.
+    const space = await charBox('A final', ' line', 0);
+    await click(space.left + space.width / 2, space.y);
+    await page.keyboard.type('new');
+    assert.equal(await click(letter.left - 6, letter.y), true, 'the start of the open edit\'s block is amber too');
+    const kept = await state('A final');
+    assert.deepEqual([kept.editing, kept.gapCaret, kept.caret, kept.text], [true, true, 0, 'A final new line here.'], 'a click there moves the caret to the start of the same edit');
+    await revert();
+    await click(space.left + space.width / 2, space.y);
+    await click(the.left - 6, the.y);
+    const moved = await state('The timer');
+    assert.deepEqual([(await state('A final')).editing, moved.editing, moved.caret], [false, true, 0], 'another block\'s start opens the edit there');
+    await revert();
+  }
+  console.log('PASS a block\'s start, and the margin just before it, adds a word before its first');
+
   // --- code: a stop after a code span is prose, and what is typed there is too ---
   {
     const stop = await charBox('Run ', '. Then', 0);
@@ -206,6 +246,17 @@ try {
     await revert();
   }
   console.log('PASS the pointer is amber over all of an open edit, where a click on a word edits on');
+
+  // --- a double click in the margin before a block still asks for the column ---
+  // Its first click opens the edit at the block's start. Last, since it
+  // leaves the pages.
+  {
+    const letter = await charBox('A final', 'A final', 0);
+    await page.mouse.dblclick(letter.left - 6, letter.y);
+    await page.waitForFunction(() => !!document.querySelector('.md-viewer-scroll:popover-open'), null, { timeout: 5000 });
+    assert.equal(await page.locator('.md-rendered-editing').count(), 0, 'and leaves no edit open');
+  }
+  console.log('PASS a double click just before a block\'s first letter still opens the column');
 
   assert.deepEqual(errors, [], 'no renderer errors');
 } finally {

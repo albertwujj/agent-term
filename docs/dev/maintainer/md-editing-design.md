@@ -1217,6 +1217,20 @@ height (about a letter, the font setting both), and the caret may land past
 white space that trails the text. The rest of a blank line still arms the
 block for a comment.
 
+**A block's start is a gap as well** (2026-12-29). The arrows could rest the
+caret before a block's first word and a word typed there got its space, but no
+click reached it and the pointer stayed plain, so adding a word at the
+beginning of a paragraph took a click after its first word and a ←. The near
+half of the first character is the start, and so is the spot just before it, as
+wide as the end's (`blockStartAtPoint`); a table's cells each have one. That
+spot is outside the block's box, in the page's margin or a list's gutter, so
+the block is found from the point rather than from the element under it
+(`blockAtPoint`), and never over another block's text. Chromium's hit-test
+finds no text of an editable block from outside it, so a page also names the
+block of its open edit: a press at that block's start goes on with the edit.
+Only a single click counts there: a double click in the margin still asks for
+the column, or a review's three columns.
+
 `test/click-gap.test.js` lays a block out on a mocked line and clicks each
 half of each character; `test/e2e/md-click-insert.mjs` clicks real boxes.
 
@@ -1256,9 +1270,9 @@ cell's", below, which also stops the arrows at the cell's edge.)
   and `threads.py` prints this one). An open card's readback looks
   for the quote in that row and column (`tableAnchorScope`). Words selected
   in a cell get the same context, where they had the whole table's text.
-- **Every cell has an end, and an empty cell is all end.** The gap tests
+- **Every cell has a start and an end, and an empty cell is all end.** The gap tests
   read the clicked cell's text alone (`cellOf` in `edit-marks.js`), so a gap
-  never runs from one cell into the next and the end spot is each cell's. An
+  never runs from one cell into the next and the start and end spots are each cell's. An
   empty cell has no last character to click after, so a click anywhere in it
   opens the caret there (`emptyCellAtPoint`); a cell holding only words you
   typed counts as empty, since nothing of the page's is there to comment on.

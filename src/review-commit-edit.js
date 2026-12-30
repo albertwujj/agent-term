@@ -44,6 +44,8 @@ const {
   createMarkEngine,
   gapCharAtPoint,
   blockEndAtPoint,
+  blockStartAtPoint,
+  blockAtPoint,
   settleGapInsertions,
   markGapCaret,
   unmarkGapCaret,
@@ -400,14 +402,14 @@ function createCommitEditController(io) {
   let blockComment = null;
 
   // The gap under (x, y) as a text offset: just before the space between two
-  // words, or after the block's last word. Null elsewhere, and on a space
-  // between words git removed: the file has no such spot.
+  // words, before the block's first word or after its last. Null elsewhere,
+  // and by words git removed: the file has no such spot.
   function gapOffsetIn(block, x, y) {
+    const removed = (node) => !!(node.parentElement && node.parentElement.closest(GIT_DEL));
     const gap = gapCharAtPoint(block, x, y);
-    if (gap) {
-      const el = gap.node.parentElement;
-      return el && el.closest(GIT_DEL) ? null : textOffsetIn(block, gap.node, gap.index);
-    }
+    if (gap) return removed(gap.node) ? null : textOffsetIn(block, gap.node, gap.index);
+    const start = blockStartAtPoint(block, x, y);
+    if (start) return removed(start.node) ? null : textOffsetIn(block, start.node, start.offset);
     const end = blockEndAtPoint(block, x, y);
     return end ? textOffsetIn(block, end.node, end.offset) : null;
   }
@@ -422,7 +424,9 @@ function createCommitEditController(io) {
     if (!t || !t.closest) { disarm(); return; }
     if (t.closest(OVERLAY_SEL)) return; // clicks in overlay UI never disarm-toggle
     blockComment = null;
-    const block = editableBlockOf(t);
+    // A double click in the margin asks for the three columns, so only a
+    // single one is at a block's start.
+    const block = event.detail <= 1 ? blockAtPoint(t, event.clientX, event.clientY, editableBlockOf) : editableBlockOf(t);
     if (!block) { disarm(); return; }
     const doc = isDocBlock(block);
     const sel = window.getSelection && window.getSelection();
@@ -437,8 +441,8 @@ function createCommitEditController(io) {
       return;
     }
     // What's under the pointer picks the state: the user's own mark reopens
-    // the edit at the click; a gap between two words (or after the last one)
-    // opens the editor there; a word arms the block for a comment.
+    // the edit at the click; a gap between two words, or the block's start or
+    // end, opens the editor there; a word arms the block for a comment.
     let range = null;
     if (document.caretRangeFromPoint) range = document.caretRangeFromPoint(event.clientX, event.clientY);
     const at = range && block.contains(range.startContainer) ? textOffsetIn(block, range.startContainer, range.startOffset) : null;
@@ -995,6 +999,15 @@ function createCommitEditController(io) {
     }
     if (session.block.contains(t)) return;
     if (session.composerWrap && session.composerWrap.contains(t)) return;
+    // In the margin just before the block's first letter: the edit goes on,
+    // at the block's start.
+    if (event.button === 0 && event.detail <= 1 && t.closest && !t.closest(OVERLAY_SEL)
+      && blockAtPoint(t, event.clientX, event.clientY, editableBlockOf, session.block) === session.block) {
+      event.preventDefault();
+      session.block.focus({ preventScroll: true });
+      showGapCaret(gapOffsetIn(session.block, event.clientX, event.clientY));
+      return;
+    }
     commit(false);
   }
 
@@ -1209,7 +1222,7 @@ function createCommitEditController(io) {
         try { el = document.elementFromPoint(p.x, p.y); } catch {}
       }
       el = el || p.el;
-      const block = editableBlockOf(el);
+      const block = el.closest(OVERLAY_SEL) ? null : blockAtPoint(el, p.x, p.y, editableBlockOf, session && session.block);
       const editable = block && (!block.classList.contains('rv-edit-decorated') || revisitInfo.has(block));
       const editsOn = !!session && block === session.block;
       document.body.classList.toggle('rv-gap-hover', !!(editsOn || (editable && gapOffsetIn(block, p.x, p.y) != null)));

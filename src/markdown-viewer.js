@@ -42,6 +42,8 @@ const {
   createMarkEngine,
   gapCharAtPoint,
   blockEndAtPoint,
+  blockStartAtPoint,
+  blockAtPoint,
   emptyCellAtPoint,
   settleGapInsertions,
   markGapCaret,
@@ -5452,7 +5454,7 @@ function createMarkdownViewer({
   // spot. Returns whether the press goes on to start a drag.
   function carryPressPastEdit(event, point) {
     const session = state.editing;
-    const pressed = event.target && event.target.closest ? event.target.closest('[data-md-anchor-id]') : null;
+    const pressed = pressedBlock(event);
     if (!pressed || !state.spreadLayout || !state.spreadLayout.contains(pressed)) return false;
     event.preventDefault(); // focus stays on the surface until the commit hands it on
     document.addEventListener('mouseup', swallowClick, { capture: true, once: true });
@@ -5466,6 +5468,13 @@ function createMarkdownViewer({
       ? gapOffsetAt(pressed, event.clientX, event.clientY)
       : null;
     const cellIndex = cellIndexOf(pressed, cellOf(event.target, pressed));
+    // In the margin before the edited block itself: the edit goes on, at its
+    // start.
+    if (pressed === session.el && gap != null && !pressed.contains(event.target)) {
+      session.el.focus({ preventScroll: true });
+      showGapCaret(session, gap);
+      return false;
+    }
     // The edited block's other copy: the edit goes on there. In a table the
     // edit is one cell's, so only that cell's other copy carries it on; a
     // press on another cell, in either copy, ends it as a press on another
@@ -12160,6 +12169,24 @@ function createMarkdownViewer({
     };
   }
 
+  function anchorBlockOf(node) {
+    const el = node && node.nodeType === 3 ? node.parentElement : node;
+    return el && el.closest ? el.closest('[data-md-anchor-id]') : null;
+  }
+
+  // The block a press or its click is for, a block's start in the margin
+  // included. A double click in the margin asks for the column (blockBeside),
+  // so only a single one is at a start.
+  function pressedBlock(event) {
+    const el = event.target;
+    return event.detail > 1 ? anchorBlockOf(el) : blockFor(el, event.clientX, event.clientY);
+  }
+
+  function blockFor(el, x, y) {
+    if (!el || !el.closest || el.closest(PAGE_CHROME)) return anchorBlockOf(el);
+    return blockAtPoint(el, x, y, anchorBlockOf, state.editing && state.editing.el);
+  }
+
   function handleArticleClick(event) {
     if (!band.isOpen()) return; // the shell stays mounted while closed; nothing here is live
     // The click that ends a virtual drag is the drag's release, not a click.
@@ -12192,9 +12219,7 @@ function createMarkdownViewer({
       return;
     }
 
-    const target = event.target && event.target.closest
-      ? event.target.closest('[data-md-anchor-id]')
-      : null;
+    const target = pressedBlock(event);
     if (!target || !state.spreadLayout || !state.spreadLayout.contains(target)) return;
     if (state.activeCard && state.activeCard.card.contains(event.target)) return;
 
@@ -12272,9 +12297,9 @@ function createMarkdownViewer({
 
   // On-screen offset of the gap under (x, y), or null: the caret spot just
   // before the space between two words or before the punctuation after one,
-  // after a block's last word, or in a table at the end of the clicked cell,
-  // which for an empty cell is anywhere in it. A sealed block takes no
-  // edits, so a click there stays a block click.
+  // before a block's first word or after its last, or in a table at the start
+  // or end of the clicked cell, which for an empty cell is anywhere in it. A
+  // sealed block takes no edits, so a click there stays a block click.
   function gapOffsetAt(target, x, y) {
     if (!target || (target.closest && target.closest('.md-sealed'))) return null;
     // A sealed cell of a table takes none either; the cells beside it do.
@@ -12284,8 +12309,8 @@ function createMarkdownViewer({
     };
     const gap = gapCharAtPoint(target, x, y);
     if (gap) return open(gap.node) ? getTextOffsetWithin(target, gap.node, gap.index, ON_SCREEN) : null;
-    const end = blockEndAtPoint(target, x, y);
-    if (end) return open(end.node) ? getTextOffsetWithin(target, end.node, end.offset, ON_SCREEN) : null;
+    const edge = blockStartAtPoint(target, x, y) || blockEndAtPoint(target, x, y);
+    if (edge) return open(edge.node) ? getTextOffsetWithin(target, edge.node, edge.offset, ON_SCREEN) : null;
     const empty = emptyCellAtPoint(target, x, y);
     return empty && !empty.classList.contains('md-sealed') ? getTextOffsetWithin(target, empty, 0, ON_SCREEN) : null;
   }
@@ -12383,9 +12408,9 @@ function createMarkdownViewer({
       el = el || p.el;
       let on = false;
       if (el && el.closest && !state.vdrag && band.isOpen()) {
-        const target = el.closest('[data-md-anchor-id]');
+        const target = blockFor(el, p.x, p.y);
         on = !!target && layout.contains(target)
-          && (editsOnAt(target, el) || gapOffsetAt(target, p.x, p.y) != null);
+          && (editsOnAt(target, el) || (!el.closest('img') && gapOffsetAt(target, p.x, p.y) != null));
       }
       layout.classList.toggle('md-gap-hover', on);
     });
