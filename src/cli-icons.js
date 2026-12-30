@@ -55,6 +55,12 @@ function iconSvg(cli, sizePx = 16, color) {
   return `<svg class="at-cli-icon at-cli-icon-${cli}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${size}" height="${size}" fill="currentColor"${colorAttr} role="img" aria-label="${title}"><title>${title}</title><path d="${ICON_PATHS[cli]}"/></svg>`;
 }
 
+// The title of a window whose CLI has no prompt yet. Its taskbar button has the
+// CLI's mark, and little room for text: the name is there only without a mark.
+function waitingTitle(cli) {
+  return knownCli(cli) ? 'waiting for prompt' : `${cli} — waiting for prompt`;
+}
+
 // Build a canvas script that renders the cli's brand SVG centered on a
 // 256×256 PNG, suitable for use as a taskbar icon (Electron's setIcon).
 // Used pre-prompt: before the user has typed anything, we don't yet have
@@ -107,5 +113,6 @@ module.exports = {
   ICON_TITLES,
   knownCli,
   iconSvg,
+  waitingTitle,
   brandIconScript,
 };

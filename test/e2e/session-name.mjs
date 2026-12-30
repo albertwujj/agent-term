@@ -100,6 +100,8 @@ try {
   await sleep(400);
   await page.keyboard.type('claude\n');
   await tile('cli');
+  const title = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle());
+  await until('the title of a CLI without a prompt', async () => (await title()) === (onMac ? 'claude' : 'waiting for prompt'));
 
   // A paste, as xterm sends one.
   const send = (keys) => page.evaluate((data) => window.pty.write(data), keys);

@@ -2,7 +2,7 @@
 
 const assert = require('assert');
 const { truncatePathsForTaskbar, extractPathsAndUrls, dockIconScript, dockLetterCandidates, dockWords, wrapWords, letterCandidates, pickerIconScript, shellIconScript } = require('../src/icon-render');
-const { brandIconScript } = require('../src/cli-icons');
+const { brandIconScript, waitingTitle } = require('../src/cli-icons');
 const { createTaskbarIconRestorer } = require('../src/taskbar-icon');
 
 let testsPassed = 0;
@@ -316,6 +316,18 @@ test('a shell has a prompt of its own on both, not the session rows', () => {
   }
   assert.ok(dockIconScript({ shell: true }).includes('if (true)'));
   assert.ok(dockIconScript().includes('if (false)'));
+});
+
+test('on the taskbar it is smaller and lighter than a mark, and the Dock keeps its own', () => {
+  const drawn = (script) => /ctx\.lineWidth = \((.*?)\) \* ([\d.]+);/.exec(script).slice(1);
+  assert.deepStrictEqual(drawn(shellIconScript()), ['C * 0.6', '0.13']);
+  assert.deepStrictEqual(drawn(dockIconScript({ shell: true })), ['tile * 0.56', '0.15']);
+});
+
+test('before a prompt the title has no name that the mark beside it says already', () => {
+  assert.strictEqual(waitingTitle('claude'), 'waiting for prompt');
+  assert.strictEqual(waitingTitle('codex'), 'waiting for prompt');
+  assert.strictEqual(waitingTitle('another'), 'another — waiting for prompt');
 });
 
 test('a prompt of several lines is one line on the taskbar', () => {

@@ -1948,11 +1948,11 @@ function onPromptCaptured(promptText, mentions = null, attachments = [], start =
 function onShellCommandTyped(cmd) {
   // Most recent pre-cliStarted shell command wins. If it matches a known CLI
   // invocation pattern, remember it for the eventual "cli" log entry, and
-  // show the CLI as starting: the chrome band's waiting state at once, and a
-  // title bar naming the CLI so the taskbar button doesn't briefly flash
-  // whatever the CLI sets first (darwin: the band shows the waiting state,
-  // so the title is the CLI name alone). A launch typed by hand and one
-  // typed by the picker both arrive here, so both start the same way.
+  // show the CLI as starting: the chrome band's waiting state at once, and in
+  // the title bar too, so the taskbar button doesn't briefly flash whatever
+  // the CLI sets first (darwin: the band shows the waiting state, so the title
+  // is the CLI name alone). A launch typed by hand and one typed by the picker
+  // both arrive here, so both start the same way.
   const cli = detectCli(cmd);
   startWords = startedOn = null; // of a CLI that did not start
   // A plain shell command is a turn; a CLI launch may reprint a conversation.
@@ -1967,7 +1967,7 @@ function onShellCommandTyped(cmd) {
   syncChromeState();
   try {
     if (mainWindow) {
-      mainWindow.setTitle(process.platform === 'darwin' ? cli : `${cli} — waiting for prompt`);
+      mainWindow.setTitle(process.platform === 'darwin' ? cli : cliIcons.waitingTitle(cli));
     }
   } catch {}
 }
@@ -4161,7 +4161,7 @@ ipcMain.on('set-title', (event, title) => {
   // Title bar rule (in priority order):
   //   1) firstPrompt set: identity drives the visible title (icon + rest),
   //      not the live OSC title — but we still record it
-  //   2) detectedCli set but no prompt: show "<cli> — waiting for prompt"
+  //   2) detectedCli set but no prompt: show "waiting for prompt"
   //   3) shell/no CLI: pass through whatever the CLI/shell pushed
   // darwin: rules 1-2 don't apply — the title is composed from CLI + live
   // task title by syncMacWindowTitle() at the end, after recording.
@@ -4169,7 +4169,7 @@ ipcMain.on('set-title', (event, title) => {
     // already on identity — record below but don't override
   } else if (detectedCli) {
     if (process.platform !== 'darwin') {
-      mainWindow.setTitle(`${detectedCli} — waiting for prompt`);
+      mainWindow.setTitle(cliIcons.waitingTitle(detectedCli));
     }
   } else {
     mainWindow.setTitle(title);

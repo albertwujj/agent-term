@@ -147,7 +147,7 @@ try {
   await page.keyboard.press('Control+C');
   check('main says so', !!(await waitFor(() => /claude is gone before it was a session/.test(log()), 5000)), log().split('\n').filter(l => /\[cli\]/.test(l)).join(' | '));
   await sleep(500);
-  check('the window is a shell\'s again', !(await chromeText(page) || '').includes('waiting for prompt') && !(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle())).includes('claude'));
+  check('the window is a shell\'s again', !(await chromeText(page) || '').includes('waiting for prompt') && !/claude|waiting for prompt/.test(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle())));
   check('with no picker, and nothing on record', !(await pickerOpen(page)) && events('started').length === 0 && events('closed').length === 0);
 
   console.log('1 — a running CLI keeps its window');

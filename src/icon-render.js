@@ -259,11 +259,11 @@ function dockLetterCandidates(prompt) {
 }
 
 // A shell's prompt, >_, `size` wide and centred on (cx, cy), for the Dock tile
-// and the Windows icon alike.
-function shellGlyph(cx, cy, size, color) {
+// and the Windows icon alike. `stroke` is a share of the size.
+function shellGlyph(cx, cy, size, color, stroke = 0.15) {
   return `
     ctx.strokeStyle = ${JSON.stringify(color)};
-    ctx.lineWidth = ${size} * 0.15;
+    ctx.lineWidth = ${size} * ${stroke};
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.beginPath();
@@ -686,14 +686,15 @@ function pickerIconScript() {
   })()`;
 }
 
-// And of a plain shell: its prompt.
+// And of a plain shell: its prompt, smaller than a CLI's mark. As wide as one it reads
+// as oversized letters, since it is made of two thick strokes.
 function shellIconScript() {
   return `(function(){
     const C = 256;
     const c = document.createElement('canvas');
     c.width = C; c.height = C;
     const ctx = c.getContext('2d');
-    ${shellGlyph('(C / 2)', '(C / 2)', '(C * 0.78)', '#cccccc')}
+    ${shellGlyph('(C / 2)', '(C / 2)', '(C * 0.6)', '#cccccc', 0.13)}
     return JSON.stringify({ url: c.toDataURL('image/png') });
   })()`;
 }
