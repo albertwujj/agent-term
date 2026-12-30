@@ -151,6 +151,16 @@ test('no script opens a window of its own way, where the user would see it', () 
   }
 });
 
+// A script left out of the run breaks without anyone hearing of it. A file that
+// exports nothing is a test; the rest are what the tests share.
+test('the end-to-end run has every script', () => {
+  const run = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).scripts['test:e2e'].split(' && ');
+  const left = fs.readdirSync(new URL('./e2e/', import.meta.url)).filter((name) => name.endsWith('.mjs')
+    && !/^export /m.test(fs.readFileSync(new URL(`./e2e/${name}`, import.meta.url), 'utf8'))
+    && !run.includes(`node test/e2e/${name}`));
+  assert.deepEqual(left, [], 'add it to test:e2e in package.json');
+});
+
 test('a launch that names no data folder gets one of its own, not the user\'s', async () => {
   const folders = [];
   const launch = createElectronLauncher({ platform: 'linux', launch: ({ args }) => { folders.push(args.find((arg) => arg.startsWith('--user-data-dir=')).slice(16)); } });

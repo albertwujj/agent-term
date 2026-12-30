@@ -93,26 +93,21 @@ try {
       && /[/\\]review[/\\]main[/\\]main\.html(?:$|[?#])/.test(w.getURL()));
     return guest ? guest.executeJavaScript(code) : null;
   }, code);
-  // The sides, and where the keyboard is: the terminal's, or the page's
-  // (the window's own document, or the review's process).
-  const view = async () => {
-    const host = await page.evaluate(() => {
-      const active = document.activeElement;
-      const sides = [...document.querySelectorAll('.at-terminal-side')];
-      return {
-        awake: sides.some((el) => el.classList.contains('awake') || el.classList.contains('pointed')),
-        sides: sides.length,
-        terminalKeys: !!(active && active.closest && active.closest('.xterm')),
-        mdHint: (document.querySelector('.md-full-view-bar .md-bar-hint.on, .md-viewer-scroll .md-bar-hint.on') || {}).textContent || '',
-        columnHint: (document.querySelector('.web-column-view .md-bar-hint.on') || {}).textContent || '',
-      };
-    });
-    const focused = await app.evaluate(({ webContents }) => {
-      const f = webContents.getFocusedWebContents();
-      return f ? f.getType() : '';
-    });
-    return { ...host, focused };
-  };
+  // The sides, and where the keyboard is: the terminal's, or the review's
+  // page's. The window's own active element tells: a test's window never has
+  // the system's focus (unseen.cjs), so Electron names no focused page.
+  const view = () => page.evaluate(() => {
+    const active = document.activeElement;
+    const sides = [...document.querySelectorAll('.at-terminal-side')];
+    return {
+      awake: sides.some((el) => el.classList.contains('awake') || el.classList.contains('pointed')),
+      sides: sides.length,
+      terminalKeys: !!(active && active.closest && active.closest('.xterm')),
+      reviewKeys: !!(active && active.matches && active.matches('.vb-shell.vb-web webview')),
+      mdHint: (document.querySelector('.md-full-view-bar .md-bar-hint.on, .md-viewer-scroll .md-bar-hint.on') || {}).textContent || '',
+      columnHint: (document.querySelector('.web-column-view .md-bar-hint.on') || {}).textContent || '',
+    };
+  });
   // A drag with the primary button from (ax, ay) to (bx, by), let go of there.
   const drag = async (a, b) => {
     await page.mouse.move(a.x - 20, a.y);
@@ -229,20 +224,31 @@ try {
   await send('open-recent-viewer-url');
   await page.waitForSelector('.vb-shell.vb-web.open', { timeout: 30_000 });
   await waitFor(() => inReview('!!document.querySelector(".prose-region .md-render p")'), 'the review did not draw', 30_000);
-  await sleep(1500);
-  await page.locator('.vb-bar .web-three-columns').click();
+  // A review opens in the three columns.
   await waitFor(() => page.evaluate(() => !!document.querySelector('.web-column-view:popover-open')), 'the three columns did not open');
   await sleep(1800);
   const rvSelection = () => inReview('String(getSelection())');
+  // The paragraph from a word to the end of the line it is on, wherever the
+  // column's width breaks it.
+  const lineFrom = (word) => inReview(`(() => {
+    const n = document.querySelector('.prose-region .md-render p').firstChild;
+    const from = n.data.indexOf(${JSON.stringify(word)});
+    const top = (k) => { const r = document.createRange(); r.setStart(n, k); r.setEnd(n, k + 1); return r.getBoundingClientRect().top; };
+    let to = from;
+    while (to < n.data.length && (/\\s/.test(n.data[to]) || Math.abs(top(to) - top(from)) < 4)) to += 1;
+    return n.data.slice(from, to);
+  })()`);
 
   from = await RV_WORD('counted');
   await drag(from, await sideAt('right', from.y));
   v = await view();
   atRest(v, 'a review, let go of over the Terminal side');
-  assert.equal(v.focused, 'webview', 'the keys go to the review\'s page');
+  assert.equal(v.reviewKeys, true, 'the keys go to the review\'s page');
   assert.equal(v.columnHint, 'type to comment', 'the bar says a key comments on the selection');
   const selected = normalize(await rvSelection());
-  assert.match(selected, /^counted per session now\. It was per request before, and the window was \w+$/, `the selection ends on a whole word (${selected})`);
+  const line = normalize(await lineFrom('counted'));
+  assert.match(line, /^counted per session now\. It was per request before, .*\w$/, `the line breaks inside the sentence (${line})`);
+  assert.equal(selected, line, 'the selection runs to the line\'s last word, whole');
   assert.equal(await inReview('getComputedStyle(document.querySelector(".prose-region .md-render p"), "::selection").backgroundColor'), YELLOW,
     'the selection wears the comment yellow');
   assert.notEqual(await inReview('getComputedStyle(document.querySelector("td.code"), "::selection").backgroundColor'), YELLOW,
@@ -273,7 +279,7 @@ try {
   await drag(from, await sideAt('left', from.y));
   v = await view();
   atRest(v, 'a review, let go of over the Scrollback side');
-  assert.equal(v.focused, 'webview', 'the keys go to the review\'s page');
+  assert.equal(v.reviewKeys, true, 'the keys go to the review\'s page');
   assert.equal(v.columnHint, 'type to comment', 'the bar says a key comments on the selection');
   assert.match(normalize(await rvSelection()), /^The limit is counted .* before$/, 'the selection runs back to the line\'s start');
   console.log('PASS beside a review, a drag let go of over a side leaves the side at rest and the keyboard in the page, the selection in the comment yellow, and a key comments on it');
