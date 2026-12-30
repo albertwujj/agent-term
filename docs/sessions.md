@@ -9,7 +9,11 @@ Every session is a whole OS window; there are no tabs.
 <br><strong>Find any past session: type a few letters. Or start a new one.</strong>
 </p>
 
-Right-click a taskbar button or Dock tile and choose Start or resume session, or press Ctrl/Cmd+Shift+N with an AgentTerm window in front. A new window opens with the picker: your past sessions, filtered as you type by your prompts, the agents' own titles, and the web page a session was started on. Resume one, start a new one (with options, if you want them), or drop to a plain shell. When a session's CLI exits, its window returns to the picker, ready for the next task in a fresh shell. Press Ctrl/Cmd+Shift+N again with the picker in front to bring back the hidden session you used last.
+Open the session picker from the right-click menu on a taskbar button or Dock tile. You can also press `Ctrl/Cmd+Shift+N` with an AgentTerm window in front.
+
+The picker opens in a new window. You can resume a session, start a new one with any CLI options you need, or drop to a plain shell. When you exit a session's CLI, the picker reopens in a fresh shell.
+
+With the picker open, press `Ctrl/Cmd+Shift+N` again to bring back the hidden session you used last.
 
 <a name="start-an-agent"></a>
 
@@ -23,32 +27,38 @@ Right-click a taskbar button or Dock tile and choose Start or resume session, or
 
 [![A button or tile per session: pick the one you meant. Enlarged Mac Dock tiles and Windows taskbar buttons; background session content is blurred.](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/hero-session-switching.gif)](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/hero-session-switching.gif)
 
-On Windows each is its own taskbar button, labeled from the session's initial prompt in a color locked to the session, with a working indicator and a live preview of what it is doing. On a Mac each is its own Dock tile, in the session's color with the first letters of its initial prompt, and a bar beneath it while the agent works. Point at one to read more of its prompt. Run each session full screen and a Mission Control swipe shows every session at once, its initial prompt pinned at the top.
+Each session has its own taskbar button on Windows or Dock tile on a Mac. Both show the session's color and whether the agent is working.
 
-**A tile or a taskbar button is an effective visual signature for your session.** A tile like "[I'd](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/dock-tile.png)" looks thin at first, but its color and the first letters of your own prompt become familiar quickly. A link or a log you paste first is left out of the name, and the picker still finds the session by it.
+**It's easy to recognize what you typed**, so AgentTerm uses the beginning of your first prompt as the label. If you paste a link or an error log and then type “Fix the login bug,” the label starts with “[Fix](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/dock-prompt-hover-c804ec75640b.gif)”. If you need a reminder, hover over the label to see more.
 
-To keep the taskbar and Dock uncluttered, AgentTerm automatically hides sessions you have stopped using, based on your activity, and closing a window hides its session while the CLI runs; the picker brings them back, and brings forward a session whose window is already open.
+A longer version of your first prompt stays visible at the top of each window. On a Mac, run each session full screen and swipe up for Mission Control to see them all at once.
 
-On Windows, a WSL bug can leave a session's `wsl.exe` spinning a CPU core until its shell exits. AgentTerm watches for it, and once that session's Claude is idle with nothing unsent, it restarts the shell in the same window and resumes the Claude session.
+AgentTerm automatically hides idle sessions to keep the taskbar and Dock uncluttered. Closing a window while the CLI is running also hides the session. Choose the session in the picker to bring its window back or move it to the front.
 
 ## Find and resume sessions
 
 [![Find any past session: type a few letters. The same picker frame shown in the README demo.](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/readme/hero-session-resume-7203e443ab10.webp)](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/readme/hero-session-resume-7203e443ab10.webp)
 
+The picker filters past sessions as you type. You can search by session title or by text you typed or pasted into a prompt. If you started a session from a web page, you can also search by page title or URL.
+
+The picker also completes CLI names, so you can type `cl` for Claude Code or `cod` for Codex and press Return to start a new session.
+
 See the [full picker demo](#start-or-resume-a-session).
 
 ## Bootstrap
 
-**Type `npm run start` once, from the directory you want the terminal to open in.** Three ways a window comes to be, and where each starts:
+**Type `npm run start` once, from the directory you want the terminal to open in.**
 
-| Window | How it opens | Starts in |
+| Window | How the picker opens | Starting directory |
 |---|---|---|
-| The first | `npm run start` (from any directory, with `--prefix` pointing to the agent-term source) | the directory you ran npm in |
-| Another | right-click a taskbar button or Dock tile, or `Ctrl/Cmd+Shift+N` with an AgentTerm window in front | the directory the current session's agent was started in; before a first prompt, the window's own start directory |
-| After the last closes | spawned automatically | the same rule, from the window that closed |
+| The first | Run `npm run start` with `--prefix` pointing to the agent-term source | the directory you ran npm in |
+| Another | Right-click a taskbar button or Dock tile, or press `Ctrl/Cmd+Shift+N` with an AgentTerm window in front | the directory where the current session's agent started, or the window's starting directory before the first prompt |
+| After you close the last visible window | A new window opens automatically | the same rule as above, using the window you closed |
+| After you exit a session's CLI | A picker appears even if other windows are open. You can resume the same session to pick up a CLI update. | the previous shell's working directory |
 
 - Every new window picks up the latest source from your agent-term clone; a build that fails stops that launch rather than running stale bundles.
 - If the picker's directory is not the one you want, `cd` there, then start the CLI.
-- To close the last window without getting a fresh one, type `exit`. Like `cd` and the CLI's name, it is just a shell command.
+- In [Chrome’s side panel](chrome-panel.md), you can start Claude Code or Codex on the current tab. Use the suggested directory or choose one from another open AgentTerm window.
+- To close the last window without opening another, type `exit` at the shell prompt.
 
 You can set up the first AgentTerm window to open at sign-in after a reboot. Your coding agent can help with a PowerShell logon task that launches via WSL on Windows, or a per-user LaunchAgent on macOS.
