@@ -81,7 +81,7 @@ const { rowOfSpot } = require('./panel/spot');
 const { createPanelCover } = require('./panel/cover');
 
 // What the window offers while its terminal is in Chrome (WAYS in panel/cover.js).
-const WAYS_FROM_HERE = { toTab: () => window.pty.panelToTab(), takeBack: () => window.pty.panelTakeBack() };
+const WAYS_FROM_HERE = { toTab: (tab = null) => window.pty.panelToTab(tab), takeBack: () => window.pty.panelTakeBack() };
 
 // Custom title-bar / chrome bar — replaces the old session-banner row and
 // the Electron application menu. Mounts once on load and updates in place
@@ -830,9 +830,11 @@ function queueRecentViewerOpen() {
 let activeViewerSelector = null;
 let viewerSelectorOpening = false;
 let viewerSelectorRequest = 0;
+let viewerSelectorOfPanel = false; // it was asked for in the Chrome panel
 function closeViewerSelector() {
   if (!activeViewerSelector && !viewerSelectorOpening) return;
   viewerSelectorOpening = false;
+  viewerSelectorOfPanel = false;
   viewerSelectorRequest++;
   try { if (activeViewerSelector) activeViewerSelector.destroy(); } catch {}
   activeViewerSelector = null;
@@ -865,8 +867,15 @@ function focusAfterModal(before) {
   try { terminal.focus(); } catch {}
 }
 
+// With nothing picked, one asked for in the Chrome panel goes back there.
+function dismissViewerSelector() {
+  const back = viewerSelectorOfPanel && panelHold.isTaken();
+  closeViewerSelector();
+  if (back) window.pty.panelToTab();
+}
+
 async function toggleViewerSelector() {
-  if (activeViewerSelector || viewerSelectorOpening) { closeViewerSelector(); return; }
+  if (activeViewerSelector || viewerSelectorOpening) { dismissViewerSelector(); return; }
   viewerSelectorFocusBefore = document.activeElement;
   viewerSelectorOpening = true;
   const request = ++viewerSelectorRequest;
@@ -881,15 +890,22 @@ async function toggleViewerSelector() {
     startDiskSearch: (payload) => window.pty.startViewerDiskSearch(payload),
     cancelDiskSearch: (requestId) => window.pty.cancelViewerDiskSearch(requestId),
     onPick: (entry) => {
+      const ofPanel = viewerSelectorOfPanel;
       closeViewerSelector();
       viewerNavigationQueue = viewerNavigationQueue
         .then(() => openViewerSelection(entry))
+        .then((opened) => (ofPanel ? goOnHere(opened) : undefined))
         .catch((error) => console.warn('[viewer-selector] open failed', error));
     },
     onRemove: (entry) => { purgeViewerEntry(entry); },
-    onClose: () => { closeViewerSelector(); },
+    onClose: () => { dismissViewerSelector(); },
   });
 }
+// The chord in the Chrome panel: the window has come forward for it.
+window.pty.onPanelSelector(() => {
+  if (!activeViewerSelector && !viewerSelectorOpening) handleViewerShortcut('selector');
+  viewerSelectorOfPanel = !!activeViewerSelector || viewerSelectorOpening;
+});
 
 // A dead entry is purged and reported, never silently skipped — the user picked
 // this entry, so there is no "next" candidate to fall through to.
@@ -898,14 +914,15 @@ async function toggleViewerSelector() {
 // treatment: a bare name with several same-named files surfaces the chooser
 // instead of silently opening the resolver's top choice. Dismissing the chooser
 // neither purges nor toasts — the user saw the matches and declined.
+// Resolves to true if it opened in this window.
 async function openViewerSelection(entry) {
   // A disk row for a file the band renders (image, video, audio, pdf, html):
   // the file route resolves it to a file:// URL and records it, the way a
   // click on it in the terminal would.
   if (entry.kind === 'file') {
-    if (await openFileInViewerBand(entry.key)) return;
+    if (await openFileInViewerBand(entry.key)) return true;
     showToast(`Couldn't open ${entry.key}`, { variant: 'error' });
-    return;
+    return false;
   }
   if (entry.kind === 'md') {
     const choice = await window.pty.resolveMarkdownChoices(entry.key);
@@ -913,18 +930,19 @@ async function openViewerSelection(entry) {
       let openKey = choice.path;
       if (!openKey) {
         openKey = await showPathChooser(choice.choices);
-        if (!openKey) return;
+        if (!openKey) return false;
       }
-      if (await openViewerFromHistory(entry, openKey)) return;
+      if (await openViewerFromHistory(entry, openKey)) return true;
     }
     purgeViewerEntry(entry);
     showToast(`Couldn't locate ${entry.key}`, { variant: 'error' });
-    return;
+    return false;
   }
   const resolved = await resolveViewerEntry(entry);
-  if (resolved && await openViewerFromHistory(entry, resolved.openKey)) return;
+  if (resolved && await openViewerFromHistory(entry, resolved.openKey)) return entry.kind === 'review' || !urlClickWantsExternal(entry.key);
   purgeViewerEntry(entry);
   showToast('Viewer target is gone', { variant: 'error' });
+  return false;
 }
 
 // Whichever band is up — open or rolled up — since both size chords act on it.
@@ -1279,6 +1297,12 @@ const panelCover = createPanelCover({
   top: getVisibleTerminalTop,
   hidden: (on) => chromeBar.setAway(on),
 });
+window.pty.onPanelTabs((tabs) => panelCover.setTabs(tabs));
+window.pty.onPanelGoing((on) => {
+  panelCover.setGoing(on);
+  chromeBar.setGoing(on);
+});
+window.addEventListener('focus', () => { if (panelHold.isTaken()) panelCover.focusTab(); });
 const panelHold = createPanelHold({
   front,
   terminal,

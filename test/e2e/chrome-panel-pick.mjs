@@ -194,7 +194,7 @@ try {
   await until('the picker\'s window closes', () => third.over);
   await tabs.mail.bringToFront();
   await sleep(800);
-  await alpha.page.click('.at-panel-cover button:text-is("Go to tab")');
+  await alpha.page.click('.at-panel-cover .at-panel-tabs button');
   await shows('gone to from its window', 'alpha', 'the alpha task');
   assert.equal(await fronts(), 2, 'Chrome comes to the front for both');
   assert.equal(await came(alpha), 0, 'the window stays where it is');

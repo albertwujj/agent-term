@@ -52,7 +52,11 @@ contextBridge.exposeInMainWorld('pty', {
   panelSay: (message) => ipcRenderer.send('panel-say', message),
   panelShowWindow: () => ipcRenderer.send('panel-show-window'),
   panelTakeBack: () => ipcRenderer.send('panel-take-back'),
-  panelToTab: () => ipcRenderer.send('panel-to-tab'),
+  panelToTab: (tab = null) => ipcRenderer.send('panel-to-tab', tab),
+  // The session's tabs in Chrome, and whether the window is about to go to the one there is.
+  onPanelTabs: (callback) => ipcRenderer.on('panel-tabs', (_event, tabs) => callback(tabs)),
+  onPanelGoing: (callback) => ipcRenderer.on('panel-going', (_event, on) => callback(on)),
+  onPanelSelector: (callback) => ipcRenderer.on('panel-selector', () => callback()),
   panelAgain: () => ipcRenderer.send('panel-again'),
   // The conversation has this web page's address (panel/pages.js).
   pageMentioned: (url) => ipcRenderer.send('page-mentioned', url),

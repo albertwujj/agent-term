@@ -139,7 +139,7 @@ try {
     };
     const named = (name) => [...document.querySelectorAll('button')].filter((one) => one.textContent === name).map((one) => over(one)).filter(Boolean);
     const buttons = named('Take back');
-    const toTab = named('Go to tab');
+    const toTab = [...named('Go to tab'), ...[...document.querySelectorAll('.at-panel-tabs button')].map((one) => over(one)).filter(Boolean)]; // in the session's bar, or by the tab's name
     const rows = [...document.querySelectorAll('.at-terminal-text > div, .xterm-rows > div')].filter((one) => one.textContent.trim() && over(one, one.closest('.at-terminal-text, .xterm'))).length;
     return { buttons: buttons.length, at: buttons[0], tabs: toTab.length, toTab: toTab[0], rows };
   });

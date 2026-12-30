@@ -26,6 +26,7 @@ import { toast } from '../comment-ui';
 import { piecer } from '../panel/wire';
 import { createSearch } from '../search';
 import { isFindShortcut } from '../search-shortcut';
+import { getViewerShortcutAction } from '../viewer-shortcut';
 import { createSessionFront } from '../session-front';
 import { createTabCloser } from './close-tabs';
 import { folderLine, folderText } from './folder';
@@ -47,6 +48,9 @@ const START_MS = 30000; // a window asked for that is not here by then will not 
 const FOLLOW_MS = 350; // a tab passed on the way to another is not gone to
 const USED_MS = 5000; // the window hears this often, at most, that it is in use
 const SAID_MS = 4000;
+const TELL_MS = 60; // the changes a tab makes at once are told as one
+const TITLE_MOST = 300; // characters: a page can give itself any title, and any address
+const URL_MOST = 2000;
 const LARGEST_IMAGE = 40e6; // bytes; Chrome takes 64 MB from a panel at once, and an image grows by a third on the way
 const RESIZED_MS = 250; // a drag of the panel's edge is one change of width
 const platform = /Win/.test(navigator.platform) ? 'win32' : /Mac/.test(navigator.platform) ? 'darwin' : 'linux';
@@ -342,6 +346,7 @@ function withTab(tab, win, key = keyOf(inFront.url)) {
   tabSessions.set(tab, pages.set(key, { id: win.id, session: win.session ?? null }));
   groups.back(tab, win.session ?? null);
   groups.soon();
+  tellTabs();
 }
 // On the way back to a page, the one it was with there.
 function sessionOf(tab, key) {
@@ -356,7 +361,7 @@ function noteWindows(windows) {
   const changed = !windowsNow || facts(windows) !== facts(windowsNow);
   windowsNow = windows;
   for (const { id, inSight } of windows) if (!inSight && !holding.has(id)) away.set(id, 'yield'); // back in sight, it has its terminal
-  if (changed) groups.soon();
+  if (changed) { groups.soon(); tellTabs(); }
 }
 const urlOf = (tab) => tab.pendingUrl || tab.url || '';
 const askForGroups = () => send({ type: 'list', why: 'groups', url: inFront.url });
@@ -381,6 +386,7 @@ const groups = createTabGroups({
     tabSessions.delete(id);
     pageComments.leave(id);
     letGoWithoutTabs();
+    tellTabs();
     if (id !== inFront.tab) return;
     its = undefined;
     askWhose();
@@ -482,8 +488,14 @@ function reopen(win) {
   choose(win);
 }
 chrome.windows.getCurrent().then(({ id: mine }) => {
-  chrome.tabs.onActivated.addListener(({ windowId }) => { if (windowId === mine) follow(); });
-  chrome.tabs.onUpdated.addListener((id, { url, status }, tab) => {
+  chrome.tabs.onActivated.addListener(({ windowId }) => {
+    if (windowId !== mine) return;
+    follow();
+    tellTabs();
+  });
+  for (const event of [chrome.tabs.onAttached, chrome.tabs.onDetached]) event.addListener(tellTabs);
+  chrome.tabs.onUpdated.addListener((id, { url, status, title }, tab) => {
+    if (url || title) tellTabs();
     if (!tab.active || tab.windowId !== mine) return;
     if (url) follow();
     if (status) lookAtPage(id); // it loads, or has
@@ -517,6 +529,7 @@ chrome.tabs.onCreated.addListener((tab) => {
 chrome.tabs.onRemoved.addListener((id) => {
   for (const by of [tabSessions, starting, startIn]) by.delete(id);
   letGoWithoutTabs();
+  tellTabs();
 });
 
 // ---- links ----
@@ -581,18 +594,39 @@ const openFor = ({ url, tab = null, folder = null }, id) => comeForward(id, asyn
 
 // Of the tabs the session is with, or that have a page of its own, the one last in
 // front. With none left it has its last page again, or else an empty tab.
-const showSession = (urls, id) => comeForward(id, async (win) => {
+// tab: the one the user chose in AgentTerm, which may have closed since.
+const showSession = ({ pages: urls, tab: chosen = null }, id) => comeForward(id, async (win) => {
+  if (chosen !== null && await chrome.tabs.update(chosen, { active: true }).catch(() => null)) return;
   const own = new Set(urls.map(keyOf));
-  const keyIn = (tab) => keyOf(urlOf(tab));
   const tabs = (await chrome.tabs.query({ currentWindow: true })).filter((tab) => {
-    const session = sessionOf(tab.id, keyIn(tab));
-    if (session) return isWith(session, win);
-    return own.has(keyIn(tab)) && (groups.outOf(tab.id) ?? NaN) !== win.session;
+    if (sessionIn(tab)) return isWith(sessionIn(tab), win);
+    return own.has(keyOf(urlOf(tab))) && (groups.outOf(tab.id) ?? NaN) !== win.session;
   });
-  if (tabs.length) await chrome.tabs.update(tabs.reduce((a, b) => ((b.lastAccessed || 0) > (a.lastAccessed || 0) ? b : a)).id, { active: true });
+  if (tabs.length) await chrome.tabs.update(tabs.sort(lastFirst)[0].id, { active: true });
   else if (urls.length) await openLink(urls[0], win);
   else await chrome.tabs.create({ active: true });
 });
+
+// The tabs a session has here, told to each window whose terminal is: it goes to the one
+// there is, or lists them (panel/switched.js, panel/cover.js).
+const sessionIn = (tab) => sessionOf(tab.id, keyOf(urlOf(tab)));
+const lastFirst = (a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0);
+const toldTabs = new Map(); // by window, what it was last told
+let telling = 0;
+function tellTabs() {
+  clearTimeout(telling);
+  telling = setTimeout(async () => {
+    const tabs = (await chrome.tabs.query({ currentWindow: true })).sort(lastFirst);
+    for (const id of holding) {
+      const its = tabs.filter((tab) => sessionIn(tab) && isWith(sessionIn(tab), windowOf(id)))
+        .map((tab) => ({ id: tab.id, title: (tab.title || urlOf(tab)).slice(0, TITLE_MOST), url: urlOf(tab).slice(0, URL_MOST) }));
+      const now = JSON.stringify(its);
+      if (toldTabs.get(id) === now) continue;
+      toldTabs.set(id, now);
+      send({ type: 'tabs', tabs: its, to: id });
+    }
+  }, TELL_MS);
+}
 
 const refresh = createRefresh({
   row: createRow(byId('updated')),
@@ -699,6 +733,8 @@ function take(win, { quiet = false } = {}) {
   showName();
   send({ type: 'connect', id: win.id });
   post({ type: 'take', cols: columns() });
+  toldTabs.delete(win.id); // it may have been elsewhere meanwhile
+  tellTabs();
 }
 
 // Output held back while a passage is being read for a comment (surface.js).
@@ -787,6 +823,14 @@ document.addEventListener('keydown', (event) => {
   search.open();
 }, true);
 
+// The list of what AgentTerm can show, which its window has.
+document.addEventListener('keydown', (event) => {
+  if (!live || isCovered() || event.repeat || getViewerShortcutAction(event, platform) !== 'selector') return;
+  event.preventDefault();
+  event.stopPropagation();
+  post({ type: 'selector' });
+}, true);
+
 // ---- what stands in front of the terminal (session-front.js) ----
 
 const act = (name) => (...args) => post({ type: 'act', name, args });
@@ -828,7 +872,7 @@ for (const name of ['keydown', 'pointerdown', 'wheel']) document.addEventListene
 function heardAside(message) {
   const { type, from } = message;
   if (type === 'open') openFor(message, from);
-  else if (type === 'come-forward') showSession(message.pages, from);
+  else if (type === 'come-forward') showSession(message, from);
   else if (type === 'updated') refresh.updated(message.url);
   else if (type === 'close-tabs') closeTabs(from, message);
   else if (type === 'sight') sightOf(from, message.inSight);
@@ -941,7 +985,7 @@ function heard(message) {
   } else if (message.type === 'widths') {
     terminal.write('', () => { try { putWidths(terminal, message.widths); } catch {} });
   } else if (message.type === 'open') openFor(message, shown.id);
-  else if (message.type === 'come-forward') showSession(message.pages, shown.id);
+  else if (message.type === 'come-forward') showSession(message, shown.id);
   else if (message.type === 'updated') refresh.updated(message.url);
   else if (message.type === 'close-tabs') closeTabs(shown.id, message);
   else if (message.type === 'sight') sightOf(shown.id, message.inSight);

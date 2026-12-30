@@ -126,6 +126,7 @@ const { rebuildRuntimeBundles } = require('./runtime-build');
 const { StreamClient } = require('./stream/client');
 const { CHROME_PANEL } = require('./stream/config');
 const { createPanelServer } = require('./panel/server');
+const { createSwitched } = require('./panel/switched');
 const { setUpPanel, hasChrome } = require('./panel/setup');
 const { createPanelOffer } = require('./panel/offer');
 const { createForeground } = require('./win-foreground');
@@ -2268,6 +2269,7 @@ function watchUserInput(contents) {
     if (input.type !== 'keyDown') return;
     noteUserInput();
     notePresence();
+    if (!input.isAutoRepeat) switched.used(); // one still held from the switch is no key pressed here
   });
   // Where the pointer last was. A move event at the same spot is the page
   // changing under a pointer nobody holds, not the user.
@@ -2438,6 +2440,7 @@ async function tellNewCode() {
 function showWindow(over = null) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   if (over) { showOver(over); return; }
+  switched.bring();
   try { mainWindow.show(); } catch {}
   // Another process (the picker's window) is in front; take activation
   // from it, which a plain focus() does not do across apps on macOS.
@@ -2530,14 +2533,23 @@ function bringForward({ over = null } = {}) {
 // In Chrome, the session's panel comes to the front on its tab, and this window
 // stays as it is. False where no panel has it, or could not.
 let cameInChromeAt = null;
-async function goToItsTab(why) {
-  if (!keptInChrome() || !(await chromePanel.comeForward())) return false;
+async function goToItsTab(why, tab = null) {
+  if (!keptInChrome() || !(await chromePanel.comeForward({ tab }))) return false;
   log('[panel] session ' + sessionIndex + ' ' + why + '; Chrome comes forward with it');
   cameInChromeAt = Date.now();
   restartWindowTimer();
   refreshActivityTimestamps();
   return true;
 }
+// And without a press, where the user switched to this window and it has one tab.
+const switched = createSwitched({
+  tabs: () => (keptInChrome() && !closing && mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused() ? chromePanel.tabs() : []),
+  go(tab) {
+    foreground.allowOthers();
+    return goToItsTab('was switched to', tab);
+  },
+  say: (on) => sendHint('panel-going', on),
+});
 // A picker brings this session back ('show' control message). From one that is in
 // Chrome too, the panel goes there by itself (leaveFor). Whatever the code has become
 // meanwhile, it comes back as it is, and the notice offers the restart.
@@ -2812,6 +2824,7 @@ async function closeItsTabs() {
     cancelId: CANCEL,
     noLink: true,
   });
+  switched.bring();
   if (response === CLOSE) await chromePanel.closeTabs();
   if (response === GO) {
     foreground.allowOthers();
@@ -3312,6 +3325,8 @@ function createWindow() {
   // whose window opened behind another app: it keeps the icon and the title it had.
   mainWindow.on('focus', () => restoreTaskbarIconAfter('focus'));
   mainWindow.on('blur', recordInFront);
+  mainWindow.on('focus', () => switched.focused());
+  mainWindow.on('blur', () => switched.left());
   // The end of each full-screen animation, for a view that takes the screen
   // and has to give it back (src/full-view.js): asked to leave while
   // macOS is still animating in, Chromium loses track of where it is.
@@ -3323,6 +3338,7 @@ function createWindow() {
   mainWindow.on('close', (event) => {
     if (quitting || closesForGood) return;
     event.preventDefault();
+    switched.used();
     if (!closing) closing = closeWindow().finally(() => { closing = null; });
   });
   // Windows ends the session by closing windows; those closes are real.
@@ -3730,6 +3746,11 @@ function startChromePanel() {
         if (act === 'show') comeFromChrome();
         sendHint('panel-elsewhere', act);
       },
+      onTabs: (tabs) => sendHint('panel-tabs', tabs),
+      onSelector: () => {
+        comeFromChrome();
+        sendHint('panel-selector');
+      },
       onReturn: (reason, comments, front) => {
         log('[panel] back: ' + reason + (comments && comments.length ? ' with ' + comments.length + ' unsent comment(s)' : ''));
         if (closeOnceLeft) {
@@ -3778,9 +3799,9 @@ ipcMain.on('panel-offer-closed', () => {
   try { if (panelOffer) panelOffer.decline(); }
   catch (err) { log('[panel] the closed offer is not remembered: ' + (err && err.message)); }
 });
-ipcMain.on('panel-to-tab', () => {
+ipcMain.on('panel-to-tab', (_event, tab) => {
   foreground.allowOthers();
-  goToItsTab('was asked for in its window');
+  goToItsTab('was asked for in its window', Number.isInteger(tab) ? tab : null);
 });
 ipcMain.on('panel-take-back', () => { if (chromePanel) chromePanel.giveBack('taken-back'); });
 
@@ -7361,6 +7382,7 @@ async function askSendWithoutRunbook(sender, detail) {
   const { response } = win
     ? await dialog.showMessageBox(win, opts)
     : await dialog.showMessageBox(opts);
+  switched.bring();
   return response === 0;
 }
 

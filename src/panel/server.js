@@ -45,7 +45,7 @@ const OPEN_MS = 2000; // a panel that has not opened the page by then will not
 function createPanelServer({
   dir, platform = process.platform, pid = process.pid, describe, onTake, onInput, onComment, onReturn,
   onFront = () => {}, onMissed = () => {}, onUse = () => {}, onOver = () => {}, onPress = () => {}, onHelp = () => {}, onImage = () => false,
-  onWaiting = () => {}, onElsewhere = () => {}, onStart = () => {}, onResume = () => {}, onReopen = () => {}, startsIn = () => null, sessionId = () => null, browser = () => '', log = () => {},
+  onWaiting = () => {}, onElsewhere = () => {}, onTabs = () => {}, onSelector = () => {}, onStart = () => {}, onResume = () => {}, onReopen = () => {}, startsIn = () => null, sessionId = () => null, browser = () => '', log = () => {},
 }) {
   const pages = createPages({ dir: path.join(dir, 'pages'), sessionId, log });
   const token = crypto.randomBytes(24).toString('hex');
@@ -63,6 +63,7 @@ function createPanelServer({
   let asked = null; // the socket of the panel that was last asked to come forward (ask)
   let answered = null; // called with whether it did
   let tabsTold = null; // the panel asked for the window's tabs, and what is called with them (tabsAsked)
+  let tabs = []; // the session's in the panel's Chrome window, { id, title, url }, the one in front last first
   let linkAt = 0; // when a link was last opened from this window
   let linkInChrome = false; // and whether Chrome got it, where no panel did
   let named = ''; // what `last` was told this window is
@@ -76,6 +77,12 @@ function createPanelServer({
   function setWaiting(comments) {
     waiting = comments;
     onWaiting(comments || []);
+  }
+
+  function setTabs(now) {
+    if (!now.length && !tabs.length) return;
+    tabs = now;
+    onTabs(tabs);
   }
 
   // A session is picked, gets its first prompt or ends while a panel has it.
@@ -93,7 +100,10 @@ function createPanelServer({
     if (!Number.isInteger(cols) || cols < LEAST_COLS || cols > MOST_COLS) return;
     if (!describe().inSight) { send(socket, { type: 'returned', reason: 'hidden' }); return; } // it was hidden meanwhile
     if (owner && owner.socket !== socket) send(owner.socket, { type: 'returned', reason: 'elsewhere' });
-    if (!owner || owner.socket !== socket) toFront = [];
+    if (!owner || owner.socket !== socket) {
+      toFront = [];
+      setTabs([]);
+    }
     takes += 1;
     last = socket;
     owner = { socket, cols, id: takes, held: [], parked: false };
@@ -144,6 +154,7 @@ function createPanelServer({
   function handBack(reason) {
     const [comments, front, missed] = [waiting, inFront, toFront];
     setWaiting(null);
+    setTabs([]);
     inFront = null;
     toFront = null;
     onReturn(reason, comments, front);
@@ -181,6 +192,8 @@ function createPanelServer({
     else if (message.type === 'press') { if (mine) onPress({ spot: message.spot, ms: message.ms, keys: keysOf(message) }); }
     else if (message.type === 'press-off') { if (mine) onPress(null); }
     else if (message.type === 'help') { if (mine) onHelp(message.name); }
+    else if (message.type === 'selector') { if (mine) onSelector(); }
+    else if (message.type === 'tabs') { if (mine && Array.isArray(message.tabs)) setTabs(message.tabs.filter((tab) => tab && Number.isInteger(tab.id))); }
     else if (message.type === 'image') {
       if (mine && typeof message.data === 'string' && !onImage(message.data)) send(socket, { type: 'said', text: 'This image could not be pasted' });
     }
@@ -270,9 +283,11 @@ function createPanelServer({
       linkInChrome = !panel && /chrom/i.test(browser());
       return panel ? ask(panel, { type: 'open', url, tab, folder }) : Promise.resolve(false);
     },
-    // Whether the panel with the terminal came to the front with it.
-    comeForward() {
-      return owner ? ask(owner.socket, { type: 'come-forward', pages: pages.recent(Infinity) }) : Promise.resolve(false);
+    // The tabs the session has there, while a panel has its terminal.
+    tabs: () => (owner ? tabs : []),
+    // Whether the panel with the terminal came to the front with it. tab: on that one of its.
+    comeForward({ tab = null } = {}) {
+      return owner ? ask(owner.socket, { type: 'come-forward', pages: pages.recent(Infinity), tab }) : Promise.resolve(false);
     },
     // This window closes, or is hidden: the tabs that can close with it, { id, title,
     // unsent }, and have them close.
