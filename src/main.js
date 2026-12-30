@@ -126,7 +126,6 @@ const { rebuildRuntimeBundles } = require('./runtime-build');
 const { StreamClient } = require('./stream/client');
 const { CHROME_PANEL } = require('./stream/config');
 const { createPanelServer } = require('./panel/server');
-const { createSwitched } = require('./panel/switched');
 const { setUpPanel, hasChrome } = require('./panel/setup');
 const { createPanelOffer } = require('./panel/offer');
 const { createForeground } = require('./win-foreground');
@@ -2269,7 +2268,6 @@ function watchUserInput(contents) {
     if (input.type !== 'keyDown') return;
     noteUserInput();
     notePresence();
-    if (!input.isAutoRepeat) switched.used(); // one still held from the switch is no key pressed here
   });
   // Where the pointer last was. A move event at the same spot is the page
   // changing under a pointer nobody holds, not the user.
@@ -2440,7 +2438,6 @@ async function tellNewCode() {
 function showWindow(over = null) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   if (over) { showOver(over); return; }
-  switched.bring();
   try { mainWindow.show(); } catch {}
   // Another process (the picker's window) is in front; take activation
   // from it, which a plain focus() does not do across apps on macOS.
@@ -2541,15 +2538,6 @@ async function goToItsTab(why, tab = null) {
   refreshActivityTimestamps();
   return true;
 }
-// And without a press, where the user switched to this window and it has one tab.
-const switched = createSwitched({
-  tabs: () => (keptInChrome() && !closing && mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused() ? chromePanel.tabs() : []),
-  go(tab) {
-    foreground.allowOthers();
-    return goToItsTab('was switched to', tab);
-  },
-  say: (on) => sendHint('panel-going', on),
-});
 // A picker brings this session back ('show' control message). From one that is in
 // Chrome too, the panel goes there by itself (leaveFor). Whatever the code has become
 // meanwhile, it comes back as it is, and the notice offers the restart.
@@ -2824,7 +2812,6 @@ async function closeItsTabs() {
     cancelId: CANCEL,
     noLink: true,
   });
-  switched.bring();
   if (response === CLOSE) await chromePanel.closeTabs();
   if (response === GO) {
     foreground.allowOthers();
@@ -3325,8 +3312,6 @@ function createWindow() {
   // whose window opened behind another app: it keeps the icon and the title it had.
   mainWindow.on('focus', () => restoreTaskbarIconAfter('focus'));
   mainWindow.on('blur', recordInFront);
-  mainWindow.on('focus', () => switched.focused());
-  mainWindow.on('blur', () => switched.left());
   // The end of each full-screen animation, for a view that takes the screen
   // and has to give it back (src/full-view.js): asked to leave while
   // macOS is still animating in, Chromium loses track of where it is.
@@ -3338,7 +3323,6 @@ function createWindow() {
   mainWindow.on('close', (event) => {
     if (quitting || closesForGood) return;
     event.preventDefault();
-    switched.used();
     if (!closing) closing = closeWindow().finally(() => { closing = null; });
   });
   // Windows ends the session by closing windows; those closes are real.
@@ -7382,7 +7366,6 @@ async function askSendWithoutRunbook(sender, detail) {
   const { response } = win
     ? await dialog.showMessageBox(win, opts)
     : await dialog.showMessageBox(opts);
-  switched.bring();
   return response === 0;
 }
 

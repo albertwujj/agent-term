@@ -30,6 +30,7 @@ import { getViewerShortcutAction } from '../viewer-shortcut';
 import { createSessionFront } from '../session-front';
 import { createTabCloser } from './close-tabs';
 import { folderLine, folderText } from './folder';
+import { createIcons } from './icons';
 import { askToLoad, newerIn } from './newer';
 import { createOnePanel } from './one-panel';
 import { createPageComments } from './page-comments';
@@ -494,8 +495,8 @@ chrome.windows.getCurrent().then(({ id: mine }) => {
     tellTabs();
   });
   for (const event of [chrome.tabs.onAttached, chrome.tabs.onDetached]) event.addListener(tellTabs);
-  chrome.tabs.onUpdated.addListener((id, { url, status, title }, tab) => {
-    if (url || title) tellTabs();
+  chrome.tabs.onUpdated.addListener((id, { url, status, title, favIconUrl }, tab) => {
+    if (url || title || favIconUrl) tellTabs();
     if (!tab.active || tab.windowId !== mine) return;
     if (url) follow();
     if (status) lookAtPage(id); // it loads, or has
@@ -607,19 +608,20 @@ const showSession = ({ pages: urls, tab: chosen = null }, id) => comeForward(id,
   else await chrome.tabs.create({ active: true });
 });
 
-// The tabs a session has here, told to each window whose terminal is: it goes to the one
-// there is, or lists them (panel/switched.js, panel/cover.js).
+// The tabs a session has here, told to each window whose terminal is, which lists
+// them (panel/cover.js).
 const sessionIn = (tab) => sessionOf(tab.id, keyOf(urlOf(tab)));
 const lastFirst = (a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0);
 const toldTabs = new Map(); // by window, what it was last told
 let telling = 0;
+const icons = createIcons({ changed: () => tellTabs() });
 function tellTabs() {
   clearTimeout(telling);
   telling = setTimeout(async () => {
     const tabs = (await chrome.tabs.query({ currentWindow: true })).sort(lastFirst);
     for (const id of holding) {
       const its = tabs.filter((tab) => sessionIn(tab) && isWith(sessionIn(tab), windowOf(id)))
-        .map((tab) => ({ id: tab.id, title: (tab.title || urlOf(tab)).slice(0, TITLE_MOST), url: urlOf(tab).slice(0, URL_MOST) }));
+        .map((tab) => ({ id: tab.id, title: (tab.title || urlOf(tab)).slice(0, TITLE_MOST), url: urlOf(tab).slice(0, URL_MOST), icon: icons.of(tab) }));
       const now = JSON.stringify(its);
       if (toldTabs.get(id) === now) continue;
       toldTabs.set(id, now);

@@ -53,7 +53,7 @@
 //     in this window (onSessionsClick; main decides whether it still may).
 
 const { raise } = require('./top-layer');
-const { GOING, SAID, WAYS } = require('./panel/cover');
+const { SAID, WAYS } = require('./panel/cover');
 
 const BAR_HEIGHT_PX = 42;
 // The text slot before any CLI. The picker is up or was dismissed and the
@@ -400,15 +400,14 @@ function renderLockMarkup(lock) {
 
 // The terminal is in the Chrome panel, and a view covers the place in the window
 // that says so (src/panel/cover.js).
-function renderAwayMarkup(away, going) {
+function renderAwayMarkup(away) {
   if (!away) return '';
   const buttons = WAYS.map(([way, label]) => `<button type="button" data-way="${way}">${label}</button>`).join('');
-  return `<span class="at-chrome-away"><span>${going ? GOING : SAID}</span>${buttons}</span>`;
+  return `<span class="at-chrome-away"><span>${SAID}</span>${buttons}</span>`;
 }
 
 let mountedRoot = null;
 let isAway = false;
-let isGoing = false;
 let stylesInjected = false;
 let lastState = null;
 
@@ -504,7 +503,7 @@ function renderBarMarkup(state) {
   return `
     <span class="at-chrome-text${dim ? ' dim' : ''}${sessions ? ' at-chrome-sessions' : ''}">${escapeHtml(text)}</span>
     <span class="at-chrome-grip"></span>
-    ${renderAwayMarkup(s.away, s.going)}
+    ${renderAwayMarkup(s.away)}
     ${renderJobsMarkup(s.jobs)}
     ${renderHeldMarkup(s.heldReports)}
     ${renderLockMarkup(s.lock)}
@@ -547,20 +546,13 @@ function update(payload) {
 }
 
 function draw() {
-  if (mountedRoot) mountedRoot.innerHTML = renderBarMarkup({ ...lastState, away: isAway, going: isGoing });
+  if (mountedRoot) mountedRoot.innerHTML = renderBarMarkup({ ...lastState, away: isAway });
 }
 
 function setAway(on) {
   if (isAway === !!on) return;
   isAway = !!on;
   draw();
-}
-
-// It is about to go to its tab by itself (src/panel/switched.js).
-function setGoing(on) {
-  if (isGoing === !!on) return;
-  isGoing = !!on;
-  if (isAway) draw();
 }
 
 function mount(opts) {
@@ -581,5 +573,4 @@ module.exports = {
   mount,
   update,
   setAway,
-  setGoing,
 };

@@ -40,6 +40,9 @@ const LEAST_COLS = 20;
 const MOST_COLS = 400;
 const LINKS_AT_ONCE = 100; // well under what Chrome takes in one message
 const keysOf = ({ keys }) => Object.fromEntries(['ctrlKey', 'metaKey', 'altKey'].map((name) => [name, !!(keys && keys[name])]));
+const ICON_RE = /^data:image\/png;base64,[A-Za-z0-9+/=]*$/; // the window shows it, and loads nothing for it
+const tabsIn = (tabs) => tabs.filter((tab) => tab && Number.isInteger(tab.id))
+  .map(({ id, title, url, icon }) => ({ id, title: String(title || ''), url: String(url || ''), icon: ICON_RE.test(icon) ? icon : '' }));
 const OPEN_MS = 2000; // a panel that has not opened the page by then will not
 
 function createPanelServer({
@@ -63,7 +66,7 @@ function createPanelServer({
   let asked = null; // the socket of the panel that was last asked to come forward (ask)
   let answered = null; // called with whether it did
   let tabsTold = null; // the panel asked for the window's tabs, and what is called with them (tabsAsked)
-  let tabs = []; // the session's in the panel's Chrome window, { id, title, url }, the one in front last first
+  let tabs = []; // the session's in the panel's Chrome window, { id, title, url, icon }, the one in front last first
   let linkAt = 0; // when a link was last opened from this window
   let linkInChrome = false; // and whether Chrome got it, where no panel did
   let named = ''; // what `last` was told this window is
@@ -193,7 +196,7 @@ function createPanelServer({
     else if (message.type === 'press-off') { if (mine) onPress(null); }
     else if (message.type === 'help') { if (mine) onHelp(message.name); }
     else if (message.type === 'selector') { if (mine) onSelector(); }
-    else if (message.type === 'tabs') { if (mine && Array.isArray(message.tabs)) setTabs(message.tabs.filter((tab) => tab && Number.isInteger(tab.id))); }
+    else if (message.type === 'tabs') { if (mine && Array.isArray(message.tabs)) setTabs(tabsIn(message.tabs)); }
     else if (message.type === 'image') {
       if (mine && typeof message.data === 'string' && !onImage(message.data)) send(socket, { type: 'said', text: 'This image could not be pasted' });
     }

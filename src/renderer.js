@@ -1298,10 +1298,6 @@ const panelCover = createPanelCover({
   hidden: (on) => chromeBar.setAway(on),
 });
 window.pty.onPanelTabs((tabs) => panelCover.setTabs(tabs));
-window.pty.onPanelGoing((on) => {
-  panelCover.setGoing(on);
-  chromeBar.setGoing(on);
-});
 window.addEventListener('focus', () => { if (panelHold.isTaken()) panelCover.focusTab(); });
 const panelHold = createPanelHold({
   front,

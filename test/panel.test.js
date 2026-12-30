@@ -9,7 +9,6 @@ const net = require('net');
 const os = require('os');
 const path = require('path');
 const { Terminal } = require('@xterm/xterm');
-const { createSwitched } = require('../src/panel/switched');
 const { tabRows } = require('../src/panel/cover');
 const { SEEN_FILE, line, lineReader, nativeFrame, nativeFrames, nativeReader, parts, piecer } = require('../src/panel/wire');
 const { createPanelServer } = require('../src/panel/server');
@@ -1564,13 +1563,13 @@ test('a link clicked in the window goes to the panel that had its terminal last'
 
 test('the window knows the session\'s tabs while a panel has its terminal, and asks for one', () => withServer(async ({ server, events, join, until }) => {
   const [panel, other] = [join(), join()];
-  const tabs = [{ id: 7, title: 'One', url: 'https://a.example/1' }, { id: 8, title: 'Two', url: 'https://a.example/2' }];
+  const tabs = [{ id: 7, title: 'One', url: 'https://a.example/1', icon: 'data:image/png;base64,AAAA' }, { id: 8, title: 'Two', url: 'https://a.example/2', icon: '' }];
   panel.say({ type: 'tabs', tabs }); // not its terminal yet
   panel.say({ type: 'selector' });
   panel.say({ type: 'take', cols: 45 });
   await until(() => events.length === 1);
   assert.deepEqual(server.tabs(), []);
-  panel.say({ type: 'tabs', tabs: [...tabs, { title: 'no number' }, null] });
+  panel.say({ type: 'tabs', tabs: [tabs[0], { ...tabs[1], icon: 'https://a.example/icon.png' }, { title: 'no number' }, null] });
   await until(() => events.length === 2);
   assert.deepEqual(server.tabs(), tabs);
   const came = server.comeForward({ tab: 8 });
@@ -1589,33 +1588,10 @@ test('the window knows the session\'s tabs while a panel has its terminal, and a
     ['take', ['tabs', [7, 8]], 'take', 'selector', ['tabs', []], 'take', 'return']);
 }));
 
-test('a switch to a window with one tab goes there after a moment, unless the user or AgentTerm is up to something in it', async () => {
-  const later = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  const run = async (tabs, act, comes = true) => {
-    const did = [];
-    const switched = createSwitched({ tabs: () => tabs, go: async (id) => { did.push(id); return comes; }, say: (on) => did.push(on), waitMs: 30 });
-    await act(switched, tabs);
-    await later(80);
-    return did;
-  };
-  const one = () => [{ id: 7 }];
-  assert.deepEqual(await run(one(), (it) => it.focused()), [true, 7], 'the words stay until Chrome covers them');
-  assert.deepEqual(await run(one(), async (it) => { it.focused(); await later(60); it.left(); }), [true, 7, false]);
-  assert.deepEqual(await run(one(), (it) => it.focused(), false), [true, 7, false], 'Chrome does not come');
-  assert.deepEqual(await run([], (it) => it.focused()), [], 'its terminal is here');
-  assert.deepEqual(await run([{ id: 7 }, { id: 8 }], (it) => it.focused()), [], 'several are listed');
-  assert.deepEqual(await run(one(), (it, tabs) => { it.focused(); tabs.push({ id: 8 }); }), [true, false], 'a second one opens meanwhile');
-  assert.deepEqual(await run(one(), (it) => { it.focused(); it.left(); }), [true, false], 'the focus went on');
-  assert.deepEqual(await run(one(), (it) => { it.focused(); it.used(); }), [true, false], 'a key is pressed');
-  assert.deepEqual(await run(one(), (it) => { it.bring(); it.focused(); }), [], 'AgentTerm brought it');
-  assert.deepEqual(await run(one(), (it) => { it.focused(); it.bring(); }), [true, false], 'or is said to have a moment late');
-  assert.deepEqual(await run(one(), (it) => { it.bring(); it.focused(); it.left(); it.focused(); }), [true, 7], 'the next switch is the user\'s');
-});
-
-test('tabs of one title are told apart by what differs in their addresses', () => {
+test('a tab is listed with its site, and those of one title with what differs in their addresses', () => {
   const where = (...tabs) => tabRows(tabs.map(([title, url], id) => ({ id, title, url }))).map((row) => row.where);
-  assert.deepEqual(where(['A', 'https://a.example/1'], ['B', 'https://a.example/2']), ['', '']);
-  assert.deepEqual(where(['A', 'https://a.example/1?x=1#y'], ['A', 'https://a.example/2'], ['B', 'https://b.example/']), ['/1?x=1#y', '/2', '']);
+  assert.deepEqual(where(['A', 'https://a.example/1'], ['B', 'https://www.b.example/2'], ['New Tab', 'chrome://newtab/']), ['a.example', 'b.example', '']);
+  assert.deepEqual(where(['A', 'https://a.example/1?x=1#y'], ['A', 'https://a.example/2'], ['B', 'https://b.example/']), ['/1?x=1#y', '/2', 'b.example']);
   assert.deepEqual(where(['A', 'https://a.example/1'], ['A', 'https://b.example/1']), ['a.example/1', 'b.example/1']);
   assert.deepEqual(where(['A', 'https://a.example/1'], ['A', 'not an address']), ['a.example/1', '']);
 });

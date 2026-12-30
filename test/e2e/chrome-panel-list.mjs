@@ -1,12 +1,11 @@
-// The user switches to a window whose terminal is in Chrome. With one tab there, Chrome
-// comes forward on it after a moment, which the window says; not where AgentTerm brought
-// the window forward, a key is pressed, or the focus goes on. With several, the window lists
-// them, and one that is pressed comes to the front. And the chord for the list of what
-// can be opened, pressed in the panel: the window comes for it and stays, with nothing
-// picked Chrome is back, and with a file picked the terminal is beside it.
+// What a window whose terminal is in Chrome has in its place: the session's tabs, by icon,
+// title and site. Where the user comes to the window it stays, whether there is one or
+// several, and Enter or a press goes to a tab. And the chord for the list of what can be
+// opened, pressed in the panel: the window comes for it, with nothing picked Chrome is
+// back, and with a file picked the terminal is beside it.
 //
 // Chrome and the panel are run as in chrome-panel.mjs, the panel's page as a tab.
-// Run after npm run build: node test/e2e/chrome-panel-switch.mjs
+// Run after npm run build: node test/e2e/chrome-panel-list.mjs
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -23,9 +22,9 @@ const CHROME = process.env.AGENT_TERM_CHROME || {
   darwin: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   linux: '/usr/bin/google-chrome',
 }[process.platform];
-if (!CHROME || !fs.existsSync(CHROME)) { console.log('SKIP chrome panel switch: no Google Chrome here'); process.exit(0); }
+if (!CHROME || !fs.existsSync(CHROME)) { console.log('SKIP chrome panel list: no Google Chrome here'); process.exit(0); }
 
-const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'at-switch-')));
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'at-list-')));
 const userData = path.join(tmp, 'app');
 const profile = path.join(tmp, 'chrome');
 const project = path.join(tmp, 'project');
@@ -42,8 +41,13 @@ async function until(what, check, ms = 15_000) {
 }
 
 const site = http.createServer((request, response) => {
+  if (request.url === '/icon.svg') {
+    response.setHeader('content-type', 'image/svg+xml');
+    response.end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="8" fill="#1f883d"/></svg>');
+    return;
+  }
   response.setHeader('content-type', 'text/html; charset=utf-8');
-  response.end(`<title>${/[12]$/.test(request.url) ? 'The change' : 'Another'}</title><p>one`);
+  response.end(`${request.url.endsWith('1') ? '<link rel="icon" href="/icon.svg">' : '<link rel="icon" href="data:,">'}<title>${/[12]$/.test(request.url) ? 'The change' : 'Another'}</title><p>one`);
 });
 await new Promise((resolve) => site.listen(0, '127.0.0.1', resolve));
 const [ONE, TWO, THREE] = [1, 2, 3].map((n) => `http://127.0.0.1:${site.address().port}/c/${n}`);
@@ -100,48 +104,38 @@ try {
 
   await until('the CLI known', () => panel.evaluate(() => !!document.querySelector('#sheet button.open')));
   const openLink = (url) => page.evaluate((to) => { window.pty.openURL(to); }, url);
-  const said = () => page.evaluate(() => document.querySelector('.at-panel-cover .at-panel-said')?.textContent);
-  const buttons = () => page.evaluate(() => [...document.querySelectorAll('.at-panel-cover button')].map((one) => [...one.childNodes].map((part) => part.textContent).join(' | ')));
+  const buttons = () => page.evaluate(() => [...document.querySelectorAll('.at-panel-cover button')].map((one) => [...one.childNodes].map((part) => part.textContent).filter(Boolean).join(' | ')));
   const inFront = () => panel.evaluate(async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0].url);
   const count = (text) => log.text.split(text).length - 1;
-  const went = () => count('was switched to; Chrome comes forward');
-  const IN_CHROME = 'This terminal is in Chrome';
-  const picture = async (name) => { if (shots) { await sleep(300); await page.screenshot({ path: path.join(shots, `switch-${name}.png`) }); } };
-  const stays = async (what, before) => {
-    await sleep(900);
-    assert.equal(went(), before, `${what}: Chrome does not come forward`);
-    assert.equal(await said(), IN_CHROME, what);
+  const gone = () => count('Chrome comes forward with it');
+  const picture = async (name) => { if (shots) { await sleep(300); await page.screenshot({ path: path.join(shots, `list-${name}.png`) }); } };
+  // The user comes to the window, whose page is told so by Electron only with a real focus.
+  const come = async () => {
+    await page.evaluate(() => { if (document.activeElement) document.activeElement.blur(); });
+    await focus(true);
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   };
+  const selected = () => page.evaluate(() => (document.activeElement.closest('.at-panel-tabs') ? document.activeElement.title : null));
+  const SITE = `127.0.0.1:${site.address().port}`;
 
   // ---- one tab ----
 
   await openLink(ONE);
   await until('the terminal in the panel', inPanel);
-  await until('its tab, by name', async () => (await buttons()).join() === 'The change,Take back');
+  await until('its tab, by title and site', async () => (await buttons()).join() === `The change | ${SITE},Take back`);
   assert.equal(await page.locator('.at-panel-tabs button').getAttribute('title'), ONE);
+  await until('its icon', () => page.evaluate(() => { const icon = document.querySelector('.at-panel-tabs img'); return icon && icon.src.startsWith('data:image/png') && icon.naturalWidth === 32; }));
   await focus(false);
-  await stays('nobody switched', 0);
-  await panel.evaluate(async () => { const [tab] = await chrome.tabs.query({ url: '*://*/panel.html' }); await chrome.tabs.update((tab || await chrome.tabs.getCurrent()).id, { active: true }); });
-  const began = Date.now();
-  await focus(true);
-  await until('it says where it goes', async () => (await said()) === 'Going to its tab in Chrome…', 400);
-  assert.deepEqual(await buttons(), ['The change', 'Take back'], 'and nothing else changes');
-  await picture('going');
-  await until('Chrome comes forward', () => went() === 1);
-  assert.ok(Date.now() - began >= 480, `after a moment: ${Date.now() - began} ms`);
+  await panel.evaluate(async () => { await chrome.tabs.update((await chrome.tabs.getCurrent()).id, { active: true }); });
+  await come();
+  await sleep(1200);
+  assert.equal(gone(), 0, 'the window stays');
+  assert.equal(await selected(), ONE);
+  await picture('one');
+  await page.keyboard.press('Enter');
+  await until('Chrome comes forward', () => gone() === 1);
   assert.equal(await inFront(), ONE);
   assert.ok(await inPanel(), 'the terminal stays there');
-  await focus(false);
-  await until('the words as they were', async () => (await said()) === IN_CHROME);
-
-  await focus(true);
-  await focus(false);
-  await stays('the focus went on', 1);
-  await focus(true);
-  await app.evaluate(({ BrowserWindow }) => { // Playwright's own keys do not pass through the main process
-    for (const type of ['keyDown', 'keyUp']) BrowserWindow.getAllWindows()[0].webContents.sendInputEvent({ type, keyCode: 'Shift' });
-  });
-  await stays('a key is pressed', 1);
   await focus(false);
 
   // ---- the list of what can be opened, from the panel ----
@@ -151,10 +145,8 @@ try {
   await panel.evaluate(() => window.agentTermPanel.terminal.focus());
   await chord();
   await until('the list, in the window', selector);
-  await stays('AgentTerm brought the window', 1);
-  assert.equal(await selector(), 1, 'the list is still there');
   await page.keyboard.press('Escape');
-  await until('Chrome is back with nothing picked', () => count('was asked for in its window') === 1);
+  await until('Chrome is back with nothing picked', () => gone() === 2);
   assert.ok(await inPanel());
   await focus(false);
 
@@ -164,13 +156,11 @@ try {
   await until('the second', async () => (await buttons()).length === 3);
   await openLink(THREE);
   await until('all three', async () => (await buttons()).length === 4);
-  assert.deepEqual(await buttons(), ['Another | Last used', 'The change | /c/2', 'The change | /c/1', 'Take back']);
+  assert.deepEqual(await buttons(), [`Another | ${SITE} | Last used`, 'The change | /c/2', 'The change | /c/1', 'Take back']);
   assert.equal(await page.locator('.at-panel-tabs button').nth(1).getAttribute('title'), TWO);
-  await page.evaluate(() => document.activeElement.blur());
-  await focus(true);
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await stays('several', 1);
-  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'AnotherLast used', 'Enter goes to the last');
+  await focus(false);
+  await come();
+  assert.equal(await selected(), THREE, 'Enter goes to the last');
   await picture('several');
   const fits = () => page.evaluate(() => {
     const box = document.querySelector('.at-panel-cover .at-panel-words');
@@ -187,18 +177,15 @@ try {
   await resize(1500, 860);
   await sleep(400);
   await page.locator('.at-panel-tabs button').nth(2).click();
-  await until('Chrome comes forward', () => count('was asked for in its window') === 2);
+  await until('Chrome comes forward', () => gone() === 3);
   await until('on the tab pressed', async () => (await inFront()) === ONE);
   await until('which is the last used now', async () => (await buttons())[0] === 'The change | /c/1 | Last used');
   await focus(false);
 
-  // One of them left, and a switch goes there.
+  // A page with no icon has another in its place.
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.at-panel-tabs .icon')].map((one) => one.firstChild.nodeName)), ['IMG', 'svg', 'svg']);
   await panel.evaluate(async (urls) => { for (const tab of await chrome.tabs.query({})) if (urls.includes(tab.url)) await chrome.tabs.remove(tab.id); }, [ONE, THREE]);
-  await until('one is left', async () => (await buttons()).join() === 'The change,Take back');
-  await focus(true);
-  await until('Chrome comes forward', () => went() === 2);
-  assert.equal(await inFront(), TWO);
-  await focus(false);
+  await until('one is left', async () => (await buttons()).join() === `The change | ${SITE},Take back`);
 
   // ---- a file picked ----
 
@@ -210,10 +197,10 @@ try {
   await page.waitForSelector('.md-viewer-body h1');
   await until('the terminal beside it', async () => !(await inPanel()) && !(await page.locator('.at-panel-cover').count()));
   await sleep(800);
-  assert.equal(went(), 2, 'and the window stays');
+  assert.equal(gone(), 3, 'and the window stays');
 
   assert.deepEqual(errors, []);
-  console.log('PASS chrome panel switch: to its one tab, a list of several, and the list of files from the panel');
+  console.log('PASS chrome panel list: the tabs a window has in Chrome, and the list of files from the panel');
 } finally {
   if (context) await context.close().catch(() => {});
   if (app) await app.close().catch(() => {});

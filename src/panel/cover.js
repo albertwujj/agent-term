@@ -8,24 +8,28 @@
 // view (chrome-bar.js).
 
 const SAID = 'This terminal is in Chrome';
-const GOING = 'Going to its tab in Chrome…'; // by itself (switched.js)
 const WAYS = [['toTab', 'Go to tab'], ['takeBack', 'Take back']];
 const STYLE_ID = 'at-panel-cover-style';
 const LOOK_MS = 200;
 const ROOM = 10; // over the words and under them, at the least
 
-// Its tabs by their titles, and those of one title by what else tells them apart: the path,
-// with the site where that is not the same.
+// Its tabs by title and site, and those of one title by what else tells them apart: the
+// path, with the site where that is not the same.
 function tabRows(tabs) {
-  const parts = ({ url }) => { try { return new URL(url); } catch { return null; } };
+  const parts = ({ url }) => { try { return /^https?:/.test(url) ? new URL(url) : null; } catch { return null; } };
+  const site = ({ host }) => host.replace(/^www\./, '');
   return tabs.map((tab) => {
     const same = tabs.filter(({ title }) => title === tab.title);
-    const at = same.length > 1 && parts(tab);
-    if (!at) return { ...tab, where: '' };
+    const at = parts(tab);
+    const apart = same.length > 1;
+    if (!at || !apart) return { ...tab, where: at ? site(at) : '', apart: false };
     const oneSite = same.every((one) => parts(one)?.host === at.host);
-    return { ...tab, where: `${oneSite ? '' : at.host}${at.pathname}${at.search}${at.hash}` };
+    return { ...tab, where: `${oneSite ? '' : site(at)}${at.pathname}${at.search}${at.hash}`, apart };
   });
 }
+
+// For a page with no icon, or none that can be had.
+const GLOBE = '<svg viewBox="0 0 16 16" fill="none" stroke="#5f6368" stroke-width="1.2"><circle cx="8" cy="8" r="6.2"/><ellipse cx="8" cy="8" rx="2.7" ry="6.2"/><path d="M1.8 8h12.4"/></svg>';
 
 function ensureStyles() {
   if (document.getElementById(STYLE_ID)) return;
@@ -46,14 +50,9 @@ function ensureStyles() {
     .at-panel-ways { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
     /* Two rows and a half are in sight at the least, so that more are seen to be there. */
     .at-panel-tabs {
-      display: flex; flex-direction: column; gap: 6px; width: 34em; max-width: 100%;
+      display: flex; flex-direction: column; gap: 2px; max-width: min(100%, 40em);
       flex-shrink: 1; min-height: min(6.5em, var(--at-tabs-rows) * 2.7em); overflow-y: auto; box-sizing: border-box; padding: 2px;
     }
-    .at-panel-words .at-panel-tabs button { display: flex; align-items: baseline; gap: 10px; flex-shrink: 0; text-align: left; }
-    .at-panel-tabs span { overflow: hidden; text-overflow: ellipsis; }
-    .at-panel-tabs .title { flex: 0 1 auto; }
-    .at-panel-tabs .where { flex: 1 1 0; min-width: 40%; font-size: 13px; opacity: 0.7; }
-    .at-panel-tabs .last { flex: none; margin-left: auto; font-size: 13px; opacity: 0.7; }
     .at-panel-words button:focus-visible { outline: 2px solid #4c8dff; outline-offset: 0; }
     .at-panel-words button {
       font: inherit; color: #1f2937; background: #f6f8fa; border: 1px solid rgba(15, 23, 42, 0.22);
@@ -63,6 +62,27 @@ function ensureStyles() {
     .at-panel-cover .at-panel-words { color: #9aa0a6; }
     .at-panel-cover .at-panel-words button { color: #e8eaed; background: #26282c; border-color: #3c4043; }
     .at-panel-cover .at-panel-words button:hover { background: #303338; }
+    /* A tab is a page's icon and name on the ground itself: in a box it is a field to type in. */
+    .at-panel-words .at-panel-tabs button, .at-panel-cover .at-panel-words .at-panel-tabs button {
+      display: flex; align-items: center; gap: 10px; flex-shrink: 0; text-align: left;
+      background: none; border: none; border-radius: 8px; padding: 8px 14px;
+    }
+    .at-panel-words .at-panel-tabs button:hover { background: rgba(15, 23, 42, 0.08); }
+    .at-panel-cover .at-panel-words .at-panel-tabs button:hover { background: rgba(255, 255, 255, 0.1); }
+    .at-panel-words .at-panel-tabs button:focus-visible { background: rgba(15, 23, 42, 0.08); outline: none; }
+    .at-panel-cover .at-panel-words .at-panel-tabs button:focus-visible { background: rgba(255, 255, 255, 0.1); outline: none; }
+    .at-panel-tabs span { overflow: hidden; text-overflow: ellipsis; }
+    /* Many icons are dark and see-through, as for a light tab. */
+    .at-panel-tabs .icon {
+      flex: none; box-sizing: border-box; width: 22px; height: 22px; padding: 3px; border-radius: 5px; background: #f1f3f4;
+    }
+    .at-panel-tabs .icon > * { display: block; width: 16px; height: 16px; }
+    .at-panel-tabs .title { flex: 0 1 auto; }
+    .at-panel-tabs .where { flex: 0 1000 auto; min-width: 6em; font-size: 13px; opacity: 0.65; }
+    .at-panel-tabs .where.apart { flex-shrink: 1; }
+    .at-panel-tabs .last { flex: none; margin-left: auto; padding-left: 14px; font-size: 13px; opacity: 0.65; }
+    .at-panel-tabs button::after { content: '↵'; flex: none; font-size: 13px; opacity: 0; }
+    .at-panel-tabs button:focus-visible::after { opacity: 0.65; }
   `;
   document.head.appendChild(style);
 }
@@ -75,7 +95,6 @@ function createPanelCover({ ways, top = () => 0, hidden = () => {} }) {
   let timer = 0;
   let isHidden = false;
   let tabs = [];
-  let going = false;
   const boxes = new Set(); // the words, wherever they are now
   const inSight = () => [...document.querySelectorAll('.at-panel-words button')].some((button) => {
     const box = button.getBoundingClientRect();
@@ -113,11 +132,20 @@ function createPanelCover({ ways, top = () => 0, hidden = () => {} }) {
     span.textContent = text;
     return span;
   }
+  function iconOf(icon) {
+    const tile = part('icon', '');
+    if (icon) {
+      const image = document.createElement('img');
+      image.src = icon;
+      image.alt = '';
+      tile.append(image);
+    } else tile.innerHTML = GLOBE;
+    return tile;
+  }
   function fill(box) {
     const at = [...box.querySelectorAll('button')].indexOf(document.activeElement);
     const said = document.createElement('div');
-    said.className = 'at-panel-said';
-    said.textContent = going ? GOING : SAID;
+    said.textContent = SAID;
     const row = document.createElement('div');
     row.className = 'at-panel-ways';
     // Until its tabs are known, a button for the one in front last.
@@ -125,10 +153,10 @@ function createPanelCover({ ways, top = () => 0, hidden = () => {} }) {
     const list = document.createElement('div');
     list.className = 'at-panel-tabs';
     list.style.setProperty('--at-tabs-rows', tabs.length);
-    tabRows(tabs).forEach(({ id, title, url, where }, index) => {
-      const button = press(() => ways.toTab(id), part('title', title));
+    tabRows(tabs).forEach(({ id, title, url, icon, where, apart }, index) => {
+      const button = press(() => ways.toTab(id), iconOf(icon), part('title', title));
       button.title = url;
-      if (where) button.append(part('where', where));
+      if (where) button.append(part(apart ? 'where apart' : 'where', where));
       if (!index && tabs.length > 1) button.append(part('last', 'Last used'));
       list.append(button);
     });
@@ -149,22 +177,18 @@ function createPanelCover({ ways, top = () => 0, hidden = () => {} }) {
   };
   return {
     words,
-    // Its tabs, { id, title, url }, the one in front last first.
+    // Its tabs, { id, title, url, icon }, the one in front last first.
     setTabs(now) {
       if (JSON.stringify(now) === JSON.stringify(tabs)) return;
       tabs = now;
       inPlace().forEach(fill);
       look();
     },
-    // The window is about to go to its one tab. Nothing but the words changes.
-    setGoing(on) {
-      going = on;
-      for (const box of inPlace()) box.querySelector('.at-panel-said').textContent = on ? GOING : SAID;
-    },
-    // With several, the keyboard goes to the tab in front last, where nothing else has it:
-    // Enter goes there.
+    // The user is in the window: the keyboard goes to the tab in front last, where nothing
+    // else has it, and Enter goes there. The window does not go by itself. It did, after a
+    // moment, and with macOS sliding to it and back again nobody knew where they were.
     focusTab() {
-      if (tabs.length < 2 || !inSight() || (document.activeElement && document.activeElement !== document.body)) return;
+      if (!tabs.length || !inSight() || (document.activeElement && document.activeElement !== document.body)) return;
       const first = inPlace().map((box) => box.querySelector('.at-panel-tabs button')).find((one) => one && one.checkVisibility({ visibilityProperty: true }));
       if (first) first.focus({ preventScroll: true });
     },
@@ -185,4 +209,4 @@ function createPanelCover({ ways, top = () => 0, hidden = () => {} }) {
   };
 }
 
-module.exports = { createPanelCover, tabRows, SAID, GOING, WAYS };
+module.exports = { createPanelCover, tabRows, SAID, WAYS };
