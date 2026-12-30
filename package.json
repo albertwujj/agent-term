@@ -85,6 +85,11 @@
     "jsdom": "^27.0.1",
     "playwright-core": "^1.61.1"
   },
+  "overrides": {
+    "@electron/rebuild": {
+      "node-gyp": "^13.2.0"
+    }
+  },
   "allowScripts": {
     "esbuild@0.28.2": true,
     "koffi@2.16.3": true,

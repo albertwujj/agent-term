@@ -12,7 +12,7 @@ No entries.
 
 How the agents there work through this list and report is in [mac-windows-collab.md](mac-windows-collab.md).
 
-No entries.
+- **AgentTerm installs and starts with node-gyp 13.** It compiles node-pty during `npm ci` in WSL, where it needs Node 22.19 or newer. By the steps of [install.md](install.md), in a separate clone: a fresh setup at the newest `main`, and an update to it from `stable/windows`, each until the window opens and its shell answers. In WSL, `npm test` passes after it.
 
 ## stable/mac
 
