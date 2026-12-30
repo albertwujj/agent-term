@@ -621,7 +621,7 @@ function tellTabs() {
     const tabs = (await chrome.tabs.query({ currentWindow: true })).sort(lastFirst);
     for (const id of holding) {
       const its = tabs.filter((tab) => sessionIn(tab) && isWith(sessionIn(tab), windowOf(id)))
-        .map((tab) => ({ id: tab.id, title: (tab.title || urlOf(tab)).slice(0, TITLE_MOST), url: urlOf(tab).slice(0, URL_MOST), icon: icons.of(tab) }));
+        .map((tab) => ({ id: tab.id, title: (tab.title || urlOf(tab)).slice(0, TITLE_MOST), url: urlOf(tab).slice(0, URL_MOST), ...icons.of(tab) }));
       const now = JSON.stringify(its);
       if (toldTabs.get(id) === now) continue;
       toldTabs.set(id, now);

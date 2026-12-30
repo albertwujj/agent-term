@@ -42,13 +42,14 @@ async function until(what, check, ms = 15_000) {
 }
 
 const site = http.createServer((request, response) => {
-  if (request.url === '/icon.svg') {
+  const icon = { '/icon-1.svg': '#1f883d', '/icon-2.svg': 'white' }[request.url]; // the second as a site has it for dark mode
+  if (icon) {
     response.setHeader('content-type', 'image/svg+xml');
-    response.end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="8" fill="#1f883d"/></svg>');
+    response.end(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="8" fill="${icon}"/></svg>`);
     return;
   }
   response.setHeader('content-type', 'text/html; charset=utf-8');
-  response.end(`${request.url.endsWith('1') ? '<link rel="icon" href="/icon.svg">' : '<link rel="icon" href="data:,">'}<title>${/[12]$/.test(request.url) ? 'The change' : 'Another'}</title><p>one`);
+  response.end(`<link rel="icon" href="${/[12]$/.test(request.url) ? `/icon-${request.url.slice(-1)}.svg` : 'data:,'}"><title>${/[12]$/.test(request.url) ? 'The change' : 'Another'}</title><p>one`);
 });
 await new Promise((resolve) => site.listen(0, '127.0.0.1', resolve));
 const [ONE, TWO, THREE] = [1, 2, 3].map((n) => `http://127.0.0.1:${site.address().port}/c/${n}`);
@@ -184,7 +185,9 @@ try {
   await focus(false);
 
   // A page with no icon has another in its place.
-  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.at-panel-tabs .icon')].map((one) => one.firstChild.nodeName)), ['IMG', 'svg', 'svg']);
+  // Each is on a ground it stands out from.
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.at-panel-tabs .icon')].map((one) => `${one.firstChild.nodeName} on ${getComputedStyle(one).backgroundColor}`)),
+    ['IMG on rgb(241, 243, 244)', 'svg on rgb(241, 243, 244)', 'IMG on rgb(60, 64, 67)']);
   await panel.evaluate(async (urls) => { for (const tab of await chrome.tabs.query({})) if (urls.includes(tab.url)) await chrome.tabs.remove(tab.id); }, [ONE, THREE]);
   await until('one is left', async () => (await buttons()).join() === `The change | ${SITE},Take back`);
 

@@ -1561,15 +1561,25 @@ test('a link clicked in the window goes to the panel that had its terminal last'
   assert.equal(await waiting, false, 'closed before it answered');
 }));
 
+const { isPale } = require('../src/panel/pale-icon');
+test('an icon is a light one by what it covers, whatever is see-through', () => {
+  const pixels = (...of) => Uint8ClampedArray.from(of.flat());
+  const [clear, white, grey, github, green, yellow] = [[255, 255, 255, 0], [255, 255, 255, 255], [128, 128, 128, 255], [36, 41, 46, 255], [31, 136, 61, 255], [255, 214, 10, 255]];
+  assert.equal(isPale(pixels(clear, clear, white, clear)), true);
+  assert.equal(isPale(pixels(yellow, clear)), true);
+  for (const dark of [github, green, grey]) assert.equal(isPale(pixels(dark, clear, clear, clear)), false);
+  assert.equal(isPale(pixels(clear, clear)), false, 'with nothing in it');
+});
+
 test('the window knows the session\'s tabs while a panel has its terminal, and asks for one', () => withServer(async ({ server, events, join, until }) => {
   const [panel, other] = [join(), join()];
-  const tabs = [{ id: 7, title: 'One', url: 'https://a.example/1', icon: 'data:image/png;base64,AAAA' }, { id: 8, title: 'Two', url: 'https://a.example/2', icon: '' }];
+  const tabs = [{ id: 7, title: 'One', url: 'https://a.example/1', icon: 'data:image/png;base64,AAAA', pale: true }, { id: 8, title: 'Two', url: 'https://a.example/2', icon: '', pale: false }];
   panel.say({ type: 'tabs', tabs }); // not its terminal yet
   panel.say({ type: 'selector' });
   panel.say({ type: 'take', cols: 45 });
   await until(() => events.length === 1);
   assert.deepEqual(server.tabs(), []);
-  panel.say({ type: 'tabs', tabs: [tabs[0], { ...tabs[1], icon: 'https://a.example/icon.png' }, { title: 'no number' }, null] });
+  panel.say({ type: 'tabs', tabs: [tabs[0], { ...tabs[1], icon: 'https://a.example/icon.png', pale: 'yes' }, { title: 'no number' }, null] });
   await until(() => events.length === 2);
   assert.deepEqual(server.tabs(), tabs);
   const came = server.comeForward({ tab: 8 });

@@ -72,10 +72,11 @@ function ensureStyles() {
     .at-panel-words .at-panel-tabs button:focus-visible { background: rgba(15, 23, 42, 0.08); outline: none; }
     .at-panel-cover .at-panel-words .at-panel-tabs button:focus-visible { background: rgba(255, 255, 255, 0.1); outline: none; }
     .at-panel-tabs span { overflow: hidden; text-overflow: ellipsis; }
-    /* Many icons are dark and see-through, as for a light tab. */
+    /* Many icons are see-through, and dark or light as for a tab of the other shade. */
     .at-panel-tabs .icon {
       flex: none; box-sizing: border-box; width: 22px; height: 22px; padding: 3px; border-radius: 5px; background: #f1f3f4;
     }
+    .at-panel-tabs .icon.pale { background: #3c4043; }
     .at-panel-tabs .icon > * { display: block; width: 16px; height: 16px; }
     .at-panel-tabs .title { flex: 0 1 auto; }
     .at-panel-tabs .where { flex: 0 1000 auto; min-width: 6em; font-size: 13px; opacity: 0.65; }
@@ -132,8 +133,8 @@ function createPanelCover({ ways, top = () => 0, hidden = () => {} }) {
     span.textContent = text;
     return span;
   }
-  function iconOf(icon) {
-    const tile = part('icon', '');
+  function iconOf(icon, pale) {
+    const tile = part(icon && pale ? 'icon pale' : 'icon', '');
     if (icon) {
       const image = document.createElement('img');
       image.src = icon;
@@ -153,8 +154,8 @@ function createPanelCover({ ways, top = () => 0, hidden = () => {} }) {
     const list = document.createElement('div');
     list.className = 'at-panel-tabs';
     list.style.setProperty('--at-tabs-rows', tabs.length);
-    tabRows(tabs).forEach(({ id, title, url, icon, where, apart }, index) => {
-      const button = press(() => ways.toTab(id), iconOf(icon), part('title', title));
+    tabRows(tabs).forEach(({ id, title, url, icon, pale, where, apart }, index) => {
+      const button = press(() => ways.toTab(id), iconOf(icon, pale), part('title', title));
       button.title = url;
       if (where) button.append(part(apart ? 'where apart' : 'where', where));
       if (!index && tabs.length > 1) button.append(part('last', 'Last used'));
@@ -177,7 +178,7 @@ function createPanelCover({ ways, top = () => 0, hidden = () => {} }) {
   };
   return {
     words,
-    // Its tabs, { id, title, url, icon }, the one in front last first.
+    // Its tabs, { id, title, url, icon, pale }, the one in front last first. pale: its icon is a light one.
     setTabs(now) {
       if (JSON.stringify(now) === JSON.stringify(tabs)) return;
       tabs = now;

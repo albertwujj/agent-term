@@ -2531,7 +2531,11 @@ function bringForward({ over = null } = {}) {
 // stays as it is. False where no panel has it, or could not.
 let cameInChromeAt = null;
 async function goToItsTab(why, tab = null) {
-  if (!keptInChrome() || !(await chromePanel.comeForward({ tab }))) return false;
+  if (!keptInChrome()) return false;
+  if (!(await chromePanel.comeForward({ tab }))) {
+    log('[panel] session ' + sessionIndex + ' ' + why + '; Chrome did not come forward');
+    return false;
+  }
   log('[panel] session ' + sessionIndex + ' ' + why + '; Chrome comes forward with it');
   cameInChromeAt = Date.now();
   restartWindowTimer();
