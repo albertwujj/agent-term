@@ -1663,7 +1663,7 @@ async function tryLockIcon(title) {
   // often emit OSC titles for the cwd (e.g., "agent-term"), which would
   // otherwise consume a session-index slot for a non-CLI window.
   if (!detectedCli) return;
-  appIconIsShell = null;
+  appIcon = null;
   iconLocked = true;          // claim the lock synchronously to prevent re-entry while the canvas renders
   lockedTitle = title;
   sessionStartTime = Date.now();
@@ -1959,6 +1959,7 @@ function onShellCommandTyped(cmd) {
   setViewerAutoOpenArmed(!cli);
   if (!cli) { noteShellFolder(); return; }
   detectedCli = cli;
+  applyAppIcon();
   startOptions = launchOptions(cmd);
   pickerOpen = false; // the page closes it at the state below
   clearTerminalForNextSession();
@@ -1978,7 +1979,7 @@ function onShellCommandTyped(cmd) {
 // the original id makes other windows show it as currently active.
 function resumeFromSession(picked) {
   if (!mainWindow) return;
-  appIconIsShell = null;
+  appIcon = null;
   iconLocked = true;
   activeFileWritten = true;
   sessionIndex = picked.id;
@@ -2941,19 +2942,23 @@ function launchNewInstance({
   });
 }
 
-// The tile a window carries while it has no session: the picker's list, or a
-// shell's prompt once the picker is put away.
-let appIconIsShell = null;
+// The tile a window carries while it has no session: the picker's list, a
+// shell's prompt once the picker is put away, or the mark of a CLI from its
+// start on. That one may ask something first (Claude Code, whether to trust the
+// folder), and sets no title, which makes it a session, until it is answered.
+let appIcon = null;
 async function applyAppIcon({ shell = false } = {}) {
-  if (iconLocked || shell === appIconIsShell) return;
-  appIconIsShell = shell;
-  const wanted = () => !iconLocked && appIconIsShell === shell;
+  const cli = detectedCli;
+  const icon = cli || (shell ? 'shell' : 'picker');
+  if (iconLocked || icon === appIcon) return;
+  appIcon = icon;
+  const wanted = () => !iconLocked && appIcon === icon;
   try {
     if (process.platform === 'darwin') {
-      const result = await makeDockIconImage({ shell });
+      const result = await makeDockIconImage({ shell: icon === 'shell', cli });
       if (result && wanted()) setDockIcon(result.img);
     } else if (process.platform === 'win32') {
-      const result = await makeAppIconImage(shell);
+      const result = cli ? await makeBrandIconImage(cli) : await makeAppIconImage(shell);
       if (result && wanted()) setWindowIcon(result.img);
     }
   } catch {}

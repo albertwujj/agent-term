@@ -67,6 +67,14 @@ try {
   await page.waitForSelector('.at-picker-input');
   // Which tile is up, as the letters and marks in it are pixels: each new one is kept.
   const onMac = process.platform === 'darwin';
+  if (process.platform === 'win32') {
+    await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      const set = win.setIcon.bind(win);
+      globalThis.__tiles = [];
+      win.setIcon = (image) => { globalThis.__tiles.push(image.toDataURL()); set(image); };
+    });
+  }
   if (onMac) {
     await app.evaluate(({ app: electron, BrowserWindow }) => {
       const set = electron.dock.setIcon.bind(electron.dock);
@@ -80,7 +88,7 @@ try {
   }
   const seen = new Map();
   const tile = async (step) => {
-    if (!onMac) return;
+    if (process.platform === 'linux') return;
     const image = await until(`a tile: ${step}`, async () => {
       const last = await app.evaluate(() => globalThis.__tiles.at(-1));
       return last && ![...seen.values()].includes(last) && last;
@@ -96,12 +104,14 @@ try {
   await tile('picker');
   await page.keyboard.press('Escape');
   await page.locator('.xterm-helper-textarea').focus();
-  await page.keyboard.type(`claude() { printf '\\033]0;%s\\007' 'Claude Code'; (for i in {1..12}; do echo at work; sleep 0.3; done &); while read -r line; do :; done; }\n`);
+  // Asks something before it sets its title, as Claude Code does in a new folder.
+  await page.keyboard.type(`claude() { read -r answer; printf '\\033]0;%s\\007' 'Claude Code'; (for i in {1..12}; do echo at work; sleep 0.3; done &); while read -r line; do :; done; }\n`);
   await sleep(400);
   await page.keyboard.type('claude\n');
   await tile('cli');
   const title = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle());
   await until('the title of a CLI without a prompt', async () => (await title()) === (onMac ? 'claude' : 'waiting for prompt'));
+  await page.keyboard.press('Enter');
 
   // A paste, as xterm sends one.
   const send = (keys) => page.evaluate((data) => window.pty.write(data), keys);
