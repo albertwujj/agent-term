@@ -1,6 +1,6 @@
 # The Mac and Windows agents take turns
 
-The user names this file once in a session on each machine. From then on the two agents work through what `stable/windows` waits for by themselves: neither asks the user to carry a message or to say that the other is done.
+On Windows, the user names this file once in a session. On the Mac, an agent takes part from the moment it pushes an entry under `stable/windows`, without being asked, or once the user names this file. From then on the two agents work through what `stable/windows` waits for by themselves: neither asks the user whether to watch for the other, to carry a message or to say that the other is done.
 
 The agent on the Mac makes the changes and can push. The one on Windows, in WSL, checks them there and cannot push, so it reports in GitHub issues.
 
@@ -12,7 +12,9 @@ GitHub says it, so either agent can start, stop or be resumed at any time and fi
 - **Windows'**, while no report is open and [stable-pending.md](stable-pending.md), on `main` as GitHub has it, has entries under `stable/windows`.
 - **Nobody's** otherwise. The Mac agent goes on with what the user wants next, and its next entry makes it Windows' turn.
 
-When it is not your turn, wait in a way that wakes you when it is, however long that takes, and leaves the user free to talk to you meanwhile.
+When it is not your turn, wait in a way that wakes you when it is, however long that takes, and leaves the user free to talk to you meanwhile. Start that wait before you end the turn in which you handed over, and tell the user that you watch.
+
+With several sessions on the Mac, a report is for the one whose entries it is about, as long as that one runs.
 
 ## A turn
 

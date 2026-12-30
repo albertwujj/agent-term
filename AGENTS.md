@@ -6,7 +6,7 @@ Electron terminal for coding agents, on macOS and Windows (on Windows the shell 
 
 - [docs/dev/install.md](docs/dev/install.md): getting it running from source on each platform, and the start commands.
 - [docs/dev/development.md](docs/dev/development.md): the edit loop, logs, and the build and test commands.
-- [docs/dev/mac-windows-collab.md](docs/dev/mac-windows-collab.md): how an agent on the Mac and one on Windows take turns, when the user names it.
+- [docs/dev/mac-windows-collab.md](docs/dev/mac-windows-collab.md): how an agent on the Mac and one on Windows take turns. Read it when the user names it, and when you push an entry under `stable/windows` from the Mac: you then watch for the report without being asked.
 - [docs/setup.md](docs/setup.md) and the rest of [docs/](docs/): what users read.
 
 ## Rules for this repo
