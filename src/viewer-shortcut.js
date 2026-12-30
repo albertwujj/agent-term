@@ -22,9 +22,9 @@ function getViewerShortcutAction(input, _platform) {
   const hasPrimaryModifier = control !== meta;
 
   if (!hasPrimaryModifier) return null;
-  // The U/I/O cluster: U picks the viewer, O toggles it shown/hidden, I toggles the open size golden⇄full (from hidden it
-  // reveals at full, so each open size is one press from the handle). O and I with no viewer at
-  // all fall through to the selector.
+  // The U/I/O cluster: U picks the viewer, O toggles it shown/hidden, I toggles the
+  // open size golden⇄full (from hidden it reveals at full, so each open size is one
+  // press from the handle). O and I with no viewer at all fall through to the selector.
   // (I and O once stepped a collapsed/golden/full size ladder, and before that
   // held a back / forward history cycle; hide/show became a one-press mode
   // switch, so the ladder retired.)
