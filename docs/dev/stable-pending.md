@@ -12,10 +12,10 @@ No entries.
 
 How the agents there work through this list and report is in [mac-windows-collab.md](mac-windows-collab.md).
 
-- **An address broken over rows opens whole after a change of width.** In the Windows app, where ConPTY passes on what the shell and the CLI print:
-  - A message with a long address, sent in Claude Code while Chrome's panel has the terminal, opens whole from each of its rows, there and back in the window. So does one that was broken in the window, once the panel has the terminal.
-  - A long command with an address, typed over several rows of a narrow window: the address opens whole from each row, and after the window is made wide. With zsh if it is there, else bash. Editing the command before it is run, back over a row's start and in a window that changes its width, leaves the rows right.
-  - In WSL, `npm test`, `wrapped-path-line.mjs`, `chrome-panel-links.mjs` and `width-copies.mjs` pass.
+- **An address broken over rows opens whole after a change of width.** In the Windows app, where ConPTY passes on what the shell and the CLI print, a press on each row of the address opens all of it:
+  - First, a message with a long address, sent in Claude Code while Chrome's panel has the terminal: there, and back in the window. And one sent in the window, once the panel has the terminal.
+  - A long command with an address, run in bash in a narrow window: there, and after the window is made wide.
+- **A command that is typed and not run is no worse than before after a change of width** (#116). The steps of the issue at 9a774cb, in the Windows app. If the command is there twice and garbled at that commit too, this holds nothing up.
 
 ## stable/mac
 
