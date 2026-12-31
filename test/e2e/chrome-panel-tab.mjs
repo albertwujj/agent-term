@@ -172,11 +172,11 @@ try {
   })()`);
   const goTo = (name) => inPage(name, `await chrome.tabs.update(tab.id, { active: true });`);
   const pageOn = (name) => context.pages().find((page) => page.url().endsWith(`/${name}`));
-  // The panel as it reads: its title, and what is over the terminal, or the terminal's
-  // sign that it is seen.
+  // The panel as it reads: the session's name if it has one, and what is over the
+  // terminal, or the terminal's sign that it is seen.
   const says = () => inPanel(`(() => {
     const sheet = document.body.classList.contains('sheet') && [...document.querySelectorAll('#sheet p, #sheet button')].map((one) => one.innerText.replace(/\\n/g, ' - ').replace(${JSON.stringify(`${tmp}/`)}, ''));
-    return [document.getElementById('title').textContent, ...(sheet || ['(terminal)'])].join(' | ');
+    return [document.getElementById('title').textContent, ...(sheet || ['(terminal)'])].filter(Boolean).join(' | ');
   })()`);
   const reads = async (what, expected) => {
     let now = '';
@@ -207,7 +207,7 @@ try {
   };
   const PARSER = `Fix the parser ${parser.color}`;
   const TABLES = 'Look at src/tables.js and make it faster';
-  const NONE = 'AgentTerm | No session in this tab';
+  const NONE = 'No session in this tab';
   const START = 'New session on this page | claude | codex | parser';
   const EMPTY = 'New session | claude | codex | parser';
   const open = (...names) => `Open sessions | ${names.join(' | ')}`;
@@ -319,7 +319,7 @@ try {
   await parser.app.close();
   await reads('the session ended', `${NONE} | ${START}`);
   await tables.app.close();
-  await reads('and with no window', 'AgentTerm | No AgentTerm window is open.');
+  await reads('and with no window', 'No AgentTerm window is open.');
 
   assert.deepEqual(await inPanel('wrong'), [], 'nothing thrown');
   assert.deepEqual(warned, [], 'no warnings');

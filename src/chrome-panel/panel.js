@@ -140,7 +140,7 @@ function press(el, text, small, onPress) {
 }
 function showName() {
   const win = its === undefined ? shown : its && windowOf(its);
-  byId('title').textContent = win ? nameOf(win) : 'AgentTerm';
+  byId('title').textContent = win ? nameOf(win) : ''; // the bar goes with it
   byId('title').title = win ? nameOf(win) : '';
 }
 const folderName = (folder) => folder.split(/[\\/]/).filter(Boolean).pop() || folder;
@@ -1133,11 +1133,12 @@ above.addEventListener('wheel', (event) => {
   if (height) terminal.scrollLines(Math.trunc(event.deltaY / height) || Math.sign(event.deltaY));
 }, { passive: true });
 
-// What stands in front of the terminal, and the search, begin below the rows.
+// What stands in front of the terminal, and the search, begin below the bar and the rows.
 const overRows = byId('rows');
-new ResizeObserver(() => {
+const overTerminal = new ResizeObserver(() => {
   document.body.style.setProperty('--at-front-top', `${overRows.offsetTop + overRows.offsetHeight}px`);
-}).observe(overRows);
+});
+for (const one of [byId('bar'), overRows]) overTerminal.observe(one);
 
 let resized = 0;
 new ResizeObserver(() => {

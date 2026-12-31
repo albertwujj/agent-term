@@ -16,8 +16,11 @@
     button:hover { background: #26282c; }
     /* The session's name, and all of it the way back: nothing but the name at
        rest, lit under the pointer, as a viewer's rolled-up bar in the window
-       is (viewer-band.js), and of its height. */
+       is (viewer-band.js), and of its height. On a tab with no session it has
+       nothing to name or give back, and is not there: Chrome's own line above the
+       panel has said AgentTerm. */
     #bar { flex: none; display: flex; height: 26px; border-bottom: 1px solid #2a2c30; }
+    #bar:has(#title:empty) { display: none; }
     #bar button { padding: 0 10px; border: 0; border-radius: 0; }
     #others { display: none; color: #e8eaed; }
     #bar:hover #others, #others:focus-visible, #bar:has(:focus-visible) #others { display: block; }
@@ -100,7 +103,7 @@
   </style>
 </head>
 <body class="sheet">
-  <div id="bar"><button id="yield" disabled><span id="title">AgentTerm</span><span id="back">Give back</span></button><button id="others">Sessions</button></div>
+  <div id="bar"><button id="yield" disabled><span id="title"></span><span id="back">Give back</span></button><button id="others">Sessions</button></div>
   <div id="rows">
     <div id="updated" class="row" hidden></div>
     <div id="access" class="row warn" hidden></div>

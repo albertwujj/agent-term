@@ -188,8 +188,12 @@ try {
   const offers = (open, folder = 'parser', on = ' on this page') => `No session in this tab|New session${on}|claude|codex|${folder}|Open sessions|${open}`;
   const isOffered = (what, expected) => until(what, async () => (await offer()) === expected).catch(async (error) => { throw new Error(`${error.message}: ${await offer()}`); });
 
+  // The bar that names the session, and where what stands over the terminal begins.
+  const bar = () => inPanel(`[document.getElementById('bar').offsetHeight, parseFloat(getComputedStyle(document.body).getPropertyValue('--at-front-top'))]`);
+
   // A pull request that no session has.
   await isOffered('it is offered a session', offers('the first taskparser'));
+  assert.deepEqual([await title(), await bar()], ['', [0, 0]], 'with no bar, as there is no session to name');
   const cut = await inPanel(`[...document.querySelectorAll('#sheet *')].filter((one) => (one.scrollWidth > one.clientWidth + 1 && !one.matches('.path')) || one.getBoundingClientRect().right > innerWidth).map((one) => one.textContent)`);
   assert.deepEqual(cut, [], 'in words that fit the panel');
   assert.deepEqual(await inPanel(`[...document.querySelectorAll('#sheet .path')].map((one) => {
@@ -215,6 +219,7 @@ try {
   await until('it says something', offer);
   await sleep(500);
   assert.equal(await offer(), 'Starting claude…', 'which still knows of it');
+  assert.deepEqual(await bar(), [0, 0], 'and has no name for it yet');
   assert.equal(launch.AGENT_TERM_START_CWD, work, 'in the folder of the session shown');
   assert.ok(launch.AGENT_TERM_OVER, 'behind Chrome');
   assert.deepEqual([launch.AGENT_TERM_REPLACES, launch.AGENT_TERM_RESUME_SESSION], [undefined, undefined], 'and the other session stays');
@@ -228,6 +233,7 @@ try {
   assert.equal(wide, await inPanel('agentTermPanel.terminal.cols'), 'at the panel\'s width from the start');
   assert.equal(await two.page.evaluate(() => !!document.querySelector('.at-picker-input')), false, 'with no picker before it');
   await sleep(1000);
+  assert.deepEqual([!!(await title()), await bar()], [true, [26, 26]], 'under its name, which nothing covers');
   await shot('started');
   await type('review this');
   await type('\r');
