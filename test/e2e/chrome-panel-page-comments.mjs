@@ -107,6 +107,7 @@ setInterval(() => {
 console.log('cli READY');
 `);
 const heard = () => fs.readFileSync(heardFile, 'utf8');
+const message = () => heard().replaceAll('\x1b[201~\x1b[200~', ''); // what is quoted and the words are pastes of their own
 const errors = [];
 let app;
 let context;
@@ -250,7 +251,7 @@ try {
   await page.keyboard.press('Enter');
   await nothing('the box is gone');
   await until('it is sent', () => heard().includes('\x1b[201~\r'));
-  assert.equal(heard(), `\x1b[200~${[
+  assert.equal(message(), `\x1b[200~${[
     'My selection and comment on a web page:',
     '| Change 101 "Shorter"',
     `| ${url}`,
@@ -306,9 +307,9 @@ try {
   fs.writeFileSync(heardFile, '');
   await page.keyboard.press('Enter');
   await until('both are sent', () => heard().includes('\x1b[201~\r'));
-  assert.match(heard(), /My selections and comments on a web page:\n\| Change 101 "Shorter"\n/);
-  assert.match(heard(), /\| return parse\(\[selected\]token\[\/selected\]\);\n/);
-  assert.match(heard(), /\nc is a key here\n\[\/Comment\]\n\n\| A \[selected\]saved\[\/selected\] draft open for editing\.\n\[Comment on selection\]\nis it\?\n/);
+  assert.match(message(), /My selections and comments on a web page:\n\| Change 101 "Shorter"\n/);
+  assert.match(message(), /\| return parse\(\[selected\]token\[\/selected\]\);\n/);
+  assert.match(message(), /\nc is a key here\n\[\/Comment\]\n\n\| A \[selected\]saved\[\/selected\] draft open for editing\.\n\[Comment on selection\]\nis it\?\n/);
   await until('none waits', async () => (await waiting()) === '' && (await marked()) === 0);
   assert.equal(await page.evaluate(() => document.activeElement.id), 'edit', 'the keyboard is where it was');
 
@@ -408,7 +409,7 @@ try {
   fs.writeFileSync(heardFile, '');
   await press('Send');
   await until('all are sent', () => heard().includes('\x1b[201~\r'));
-  const all = heard().replace('\x1b[200~', '');
+  const all = message().replace('\x1b[200~', '');
   assert.equal(all.match(/^My selections? and comments? on a web page:$/gm).length, 3, 'a page is said once');
   assert.match(all, /\n\n\| \[selected\]This sentence is much too long\.\[\/selected\]\n\[Comment on selection\]\nall of it\n/);
   for (const text of ['half of it', 'and this', 'all of it', 'kept', 'still', 'mine']) assert.equal(all.split(`\n${text}\n`).length, 2, `${text}, once`);
@@ -431,7 +432,7 @@ try {
   await until('it is open in the panel', () => inPanel(`(document.querySelector('.terminal-comment-bubble textarea') || {}).value === 'alone'`));
   await inPanel(`document.querySelector('.terminal-comment-bubble .cu-primary').click()`);
   await until('it is sent', () => heard().includes('\x1b[201~\r'));
-  assert.match(heard(), /My selection and comment on a web page:\n\| Elsewhere\n\| http.*\n\n\| \[selected\]Another page\.?\[\/selected\]\.?\n\[Comment on selection\]\nalone\n/);
+  assert.match(message(), /My selection and comment on a web page:\n\| Elsewhere\n\| http.*\n\n\| \[selected\]Another page\.?\[\/selected\]\.?\n\[Comment on selection\]\nalone\n/);
 
   assert.deepEqual(await inPanel('wrong'), []);
   assert.deepEqual(errors, [], 'no exceptions');

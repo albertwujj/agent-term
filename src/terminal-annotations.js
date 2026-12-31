@@ -419,14 +419,14 @@ function applyCommonLeadingTrim(rows, selectionMarkersByRow) {
   }
 }
 
-function formatCommentAttachment(comment, { compactLineCommentLabel = false } = {}) {
+function formatCommentAttachment(comment, { compactLineCommentLabel = false, own } = {}) {
   const lines = [];
   if (comment.kind === 'selection' || comment.kind === 'passage') {
     lines.push(commentOnSelectionLabel(comment.selectionNumber));
   } else {
     lines.push(compactLineCommentLabel ? '[Comment]' : '[Comment on line above]');
   }
-  lines.push(normalizeNewlines(comment.comment));
+  lines.push(own(normalizeNewlines(comment.comment)));
   lines.push('[/Comment]');
   return lines;
 }
@@ -451,7 +451,8 @@ function selectionLines(comment) {
   return [...rows.keys()].sort((a, b) => a - b).map((row) => markSelectionsInText(rows.get(row).text, selectionMarkersByRow.get(row) || []));
 }
 
-function buildTerminalCommentBatchMessage(comments) {
+// own: what the user's words are put in as (own-words.js).
+function buildTerminalCommentBatchMessage(comments, { own = (words) => words } = {}) {
   const list = Array.isArray(comments) ? comments : [];
   const { rows, selectionMarkersByRow, commentsByRow } = buildStreamModel(list);
   applyCommonLeadingTrim(rows, selectionMarkersByRow);
@@ -480,6 +481,7 @@ function buildTerminalCommentBatchMessage(comments) {
     for (const comment of commentsForRow) {
       lines.push(...formatCommentAttachment(comment, {
         compactLineCommentLabel: compactLineCommentLabel && comment.kind === 'line',
+        own,
       }));
     }
 

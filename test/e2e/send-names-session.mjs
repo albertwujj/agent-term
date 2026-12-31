@@ -13,7 +13,8 @@
 //   2. a later comment on the document is the next prompt
 //   3. a terminal comment gives the words of its comment, not the output it
 //      quotes
-//   4. a send left in the prompt is no prompt until the user's Enter
+//   4. and so does a comment on a web page
+//   5. a send left in the prompt is no prompt until the user's Enter
 //
 // Run: node test/e2e/send-names-session.mjs
 
@@ -27,6 +28,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const APP_DIR = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..', '..');
 const sessionsLog = require(path.join(APP_DIR, 'src', 'sessions-log.js'));
+const { commentsMessage } = require(path.join(APP_DIR, 'src', 'page-comment.js'));
 const ELECTRON_BIN = process.platform === 'darwin'
   ? path.join(APP_DIR, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron')
   : path.join(APP_DIR, 'node_modules/electron/dist/electron');
@@ -42,6 +44,7 @@ function check(name, cond, detail) {
 const NOTE = 'This doc should be about all copy, every source and destination.';
 const COMMENT = 'This paragraph is too detailed for a user doc.';
 const TERMINAL_WORDS = 'yes, all three, and keep the README line short';
+const PAGE_WORDS = 'say who this is for';
 const LEFT_WORDS = 'cut the last sentence too';
 
 async function waitFor(fn, ms = 8000) {
@@ -80,7 +83,9 @@ async function main() {
     // A fake claude: its banner title, then it reads whatever it is sent.
     // `claude() {` is no launch (no space after the name), so defining it is
     // an ordinary shell command; running it is.
-    await page.keyboard.type(`claude() { printf '\\033]0;%s\\007' 'Claude Code'; while read -r line; do :; done; }`);
+    // A program of its own, or a comment on a web page would be refused: the
+    // shell itself is not to get what a site wrote.
+    await page.keyboard.type(`claude() { sh -c 'printf "\\033]0;Claude Code\\007"; while read -r line; do :; done'; }`);
     await page.keyboard.press('Enter');
     await sleep(400);
     await page.keyboard.type('claude');
@@ -115,31 +120,37 @@ async function main() {
     check('the comment is the next prompt', prompts()[1] === COMMENT, prompts());
 
     console.log('3 — a terminal comment gives its own words');
-    const message = [
-      'My selection and comment on terminal output:',
-      '...',
-      '[selected]  2. README.md:120 still describes the old page.[/selected]',
-      '[Comment on selection]',
-      TERMINAL_WORDS,
-      '[/Comment]',
-      '...',
-    ].join('\n');
+    // What is quoted looks like a comment itself, as one sent before does on the screen.
+    const quoted = ['[Comment on selection]', 'not what the user says', '[/Comment]'];
+    const message = commentsMessage([{
+      kind: 'selection', comment: TERMINAL_WORDS, createdAt: 1, selectedText: quoted.join('\n'),
+      contextLines: quoted.map((text, row) => ({ row, text })), selection: { start: { row: 0, column: 0 }, end: { row: 2, column: 10 } },
+    }]);
     const third = await page.evaluate(async (body) => window.pty.submitInlineComment(body), message);
     check('the send went', third && third.success, third);
     await waitFor(() => prompts().length >= 3);
     check('the comment\'s words are the prompt', prompts()[2] === TERMINAL_WORDS, prompts());
 
-    console.log('4 — a send left in the prompt waits for the Enter');
+    console.log('4 — and so does one on a web page');
+    await sleep(1500);
+    const onPage = await page.evaluate(async (body) => window.pty.submitInlineComment(body), commentsMessage([{
+      kind: 'page', comment: PAGE_WORDS, createdAt: 1, selectedText: quoted.join('\n'), page: { key: 'k', url: 'https://a.example/', title: 'A page', before: '', after: '' },
+    }]));
+    check('the send went', onPage && onPage.success, onPage);
+    await waitFor(() => prompts().length >= 4);
+    check('the comment\'s words are the prompt', prompts()[3] === PAGE_WORDS, prompts());
+
+    console.log('5 — a send left in the prompt waits for the Enter');
     // The last send's Enter follows its echo, a moment after it returns.
     await sleep(1500);
     const fourth = await page.evaluate(async (body) => window.pty.submitInlineComment(body, { toPrompt: true }),
-      `My comment on terminal output:\n...\nline\n[Comment]\n${LEFT_WORDS}\n[/Comment]`);
+      commentsMessage([{ kind: 'line', targetLine: { row: 1, text: 'line' }, comment: LEFT_WORDS, createdAt: 1 }]));
     check('the send went to the prompt', fourth && fourth.success, fourth);
     await sleep(1200);
-    check('no prompt yet', prompts().length === 3, prompts());
+    check('no prompt yet', prompts().length === 4, prompts());
     await page.keyboard.press('Enter');
-    await waitFor(() => prompts().length >= 4);
-    check('the Enter submits the words', prompts()[3] === LEFT_WORDS, prompts());
+    await waitFor(() => prompts().length >= 5);
+    check('the Enter submits the words', prompts()[4] === LEFT_WORDS, prompts());
   } finally {
     await app.close();
   }

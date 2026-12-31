@@ -14,6 +14,7 @@
 // says something.
 
 const { parseEditEnvelope } = require('./edit-marks');
+const { firstOwn } = require('./own-words');
 
 function isUserMessage(m) {
   return !!m && (m.author || 'user') === 'user';
@@ -56,11 +57,7 @@ function threadSendPassage(threads) {
   return unsentBodies(threads).map(editResultText).find(Boolean) || '';
 }
 
-// A terminal comment batch (terminal-annotations.js): the words of its first
-// [Comment…] block.
-function terminalCommentWords(message) {
-  const m = /^\[Comment(?: [^\]\n]*)?\]\n([\s\S]*?)\n\[\/Comment\]$/m.exec(String(message || ''));
-  return m ? m[1].trim() : '';
-}
+// The first words of the user's in a message of comments (page-comment.js).
+const terminalCommentWords = firstOwn;
 
 module.exports = { threadSendWords, threadSendPassage, terminalCommentWords, editResultText };

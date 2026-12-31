@@ -7,6 +7,7 @@
 
 const { commentOnSelectionLabel, pluralize } = require('./comment-format');
 const { buildTerminalCommentBatchMessage, selectionLines } = require('./terminal-annotations');
+const { own } = require('./own-words');
 
 const HEADING = /^My selections? and comments? on a web page:$/m;
 const MOST_SELECTED = 4000;
@@ -39,17 +40,17 @@ function pageCommentMessage(comments) {
   return [...pages].map(([url, those]) => [
     `My ${pluralize(those.length, 'selection')} and ${pluralize(those.length, 'comment')} on a web page:`,
     ...barred([oneLine(those[0].page.title), oneLine(url)].filter(Boolean).join('\n')),
-    ...those.flatMap((one) => ['', ...passage(one), commentOnSelectionLabel(), clean(one.comment).trim(), '[/Comment]']),
+    ...those.flatMap((one) => ['', ...passage(one), commentOnSelectionLabel(), own(clean(one.comment).trim()), '[/Comment]']),
   ].join('\n')).join('\n\n');
 }
 
 // What waits, in one message: the comments on output, and after them those on web
-// pages, which wait with them.
+// pages, which wait with them. The user's words are marked in it (own-words.js).
 function commentsMessage(comments) {
   const onOutput = comments.filter(({ page }) => !page);
   const onPages = comments.filter(({ page }) => page);
   return [
-    ...(onOutput.length ? [buildTerminalCommentBatchMessage(onOutput)] : []),
+    ...(onOutput.length ? [buildTerminalCommentBatchMessage(onOutput, { own })] : []),
     ...(onPages.length ? [pageCommentMessage(onPages)] : []),
   ].join('\n\n');
 }

@@ -48,6 +48,7 @@ if (!app.isPackaged) {
 const { commentHeader } = require('./comment-format');
 const { threadSendWords, threadSendPassage, terminalCommentWords } = require('./sent-words');
 const { quotesPage } = require('./page-comment');
+const { plain, pastesOf } = require('./own-words');
 const { mdStorePosixPath, windowsFromPosix } = require('./md-thread-store');
 const { fileUrl, posixFromFileUrl } = require('./wsl-unc');
 const { threadRefDir, readThreadRef, keepThreadRefs, numberThreads } = require('./thread-ref-index');
@@ -702,10 +703,20 @@ function normalizeInlineCommentSubmission(body) {
     .trim();
 }
 
+// CLIs verified LIVE to take several pastes from one write, each as its own, so
+// that the user's words in a comment are shown as written (own-words.js). Another
+// has the message in one paste, as before. claude: 2.1.358; codex: 0.180.0, both
+// live 2026-12-31.
+const TAKES_SEVERAL_PASTES_CLIS = new Set(['claude', 'codex']);
+function asPastes(text) {
+  const pastes = TAKES_SEVERAL_PASTES_CLIS.has(detectedCli) ? pastesOf(text) : [plain(text)];
+  return pastes.map((one) => `\x1b[200~${one}\x1b[201~`).join('');
+}
+
 function writeAsBracketedPasteSubmission(body, terminator) {
   const text = normalizeInlineCommentSubmission(body);
   if (!text) return false;
-  return writeBodyThenSubmit(`\x1b[200~${text}\x1b[201~`, terminator);
+  return writeBodyThenSubmit(asPastes(text), terminator);
 }
 
 // CLIs verified LIVE to treat a bare LF (Ctrl+J) as insert-newline in their
@@ -753,7 +764,7 @@ function writeAsBracketedPasteToPrompt(body, landed = () => {}) {
     // echoed the last: claude drops the whole paste when LFs share its chunk,
     // and a LF inside the bracket vanishes into a [Pasted text] chip. Same
     // echo-then-finish pattern as a submission, with LFs instead of the CR.
-    const writePaste = () => writeBodyThenSubmit(`\x1b[200~${text}\x1b[201~`, () => {
+    const writePaste = () => writeBodyThenSubmit(asPastes(text), () => {
       ptyProcess.write('\n\n');
       landed();
     });
@@ -761,7 +772,7 @@ function writeAsBracketedPasteToPrompt(body, landed = () => {}) {
     const ok = lfSafe
       ? (holdsInput ? writeBodyThenSubmit('\n', writePaste) : writePaste())
       : (() => {
-          try { ptyProcess.write(`\x1b[200~${holdsInput ? '\n' : ''}${text}\n\n\x1b[201~`); return true; } catch (e) {
+          try { ptyProcess.write(`\x1b[200~${holdsInput ? '\n' : ''}${plain(text)}\n\n\x1b[201~`); return true; } catch (e) {
             log('[to-prompt] body write FAILED: ' + (e && e.message));
             return false;
           }

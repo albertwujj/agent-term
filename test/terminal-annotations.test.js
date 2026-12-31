@@ -3,7 +3,9 @@ const {
   buildTerminalCommentMessage,
   normalizeOutputLine,
 } = require('../src/terminal-annotations');
-const { commentsMessage, quotesPage } = require('../src/page-comment');
+const { commentsMessage: marked, quotesPage } = require('../src/page-comment');
+const { plain } = require('../src/own-words');
+const commentsMessage = (comments) => plain(marked(comments)); // as the CLI gets it
 
 let passed = 0;
 let failed = 0;

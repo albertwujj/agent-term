@@ -1,6 +1,7 @@
 // Tests for src/sent-words.js: the user's words in a comment send.
 
 const assert = require('assert');
+const { own } = require('../src/own-words');
 const { threadSendWords, threadSendPassage, terminalCommentWords, editResultText } = require('../src/sent-words');
 
 let testsPassed = 0;
@@ -73,16 +74,15 @@ test('a terminal comment gives the words of its first comment block', () => {
     '...',
     '[selected]  2. README.md:120 still describes the old page.[/selected]',
     '[Comment on selection]',
-    'yes, all 3. but keep the readme one short',
+    own('yes, all 3. but keep the readme one short'),
     '[/Comment]',
     '...',
   ].join('\n');
   assert.strictEqual(terminalCommentWords(message), 'yes, all 3. but keep the readme one short');
 });
 
-test('a line comment and a numbered selection comment are read too', () => {
-  assert.strictEqual(terminalCommentWords('x\n[Comment]\nwhy this?\n[/Comment]'), 'why this?');
-  assert.strictEqual(terminalCommentWords('x\n[Comment on selection 2]\nand this\n[/Comment]'), 'and this');
+test('a message with no comment in it has none', () => {
+  assert.strictEqual(terminalCommentWords('x\n[Comment]\nquoted\n[/Comment]'), '');
   assert.strictEqual(terminalCommentWords('no comment here'), '');
 });
 

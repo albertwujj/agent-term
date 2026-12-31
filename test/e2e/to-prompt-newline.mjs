@@ -9,8 +9,10 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as url from 'node:url';
+import { createRequire } from 'node:module';
 
 const APP_DIR = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..', '..');
+const { commentsMessage } = createRequire(import.meta.url)(path.join(APP_DIR, 'src', 'page-comment.js'));
 const FIXTURE = path.join(APP_DIR, 'test', 'fixtures', 'raw-composer-cli.py');
 const ELECTRON_BIN = process.platform === 'darwin'
   ? path.join(APP_DIR, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron')
@@ -78,6 +80,14 @@ async function main() {
     await toPrompt('THIRD');
     check('no second newline before the next paste',
       received() === `hello typed\n${paste('SECOND')}\n\n${paste('THIRD')}\n\n`, received());
+
+    console.log('the words of a comment are pastes of their own, short enough to be shown');
+    await write('\x15');
+    await sleep(300);
+    const comment = commentsMessage([{ kind: 'line', targetLine: { row: 1, text: 'output' }, comment: 'a\nb\nc', createdAt: 1 }]);
+    await toPrompt(comment);
+    check('what is quoted is one, and the words are others',
+      received() === `${paste('My comment on terminal output:\n...\noutput\n[Comment]')}${paste('\na\nb')}${paste('\nc\n')}${paste('[/Comment]\n...')}\n\n`, received());
 
     console.log('the shell a CLI left behind runs nothing');
     await write('\x03');
