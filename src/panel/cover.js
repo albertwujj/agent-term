@@ -1,5 +1,5 @@
 // What the window shows where its terminal is while a Chrome panel has it: that
-// it is there, its tabs by name, each the way to it, and the way to have it back. It lies on the terminal and under
+// it is there, its tabs by name, the way to each, and the way to have it back. It lies on the terminal and under
 // the viewers' bands, so a document or a review opened from the panel is read
 // here as before. Beside one the terminal's place is in the view, over this: the
 // dock covers its sides, and has the words from here (terminal-dock.js, away).
@@ -50,7 +50,7 @@ function ensureStyles() {
     .at-panel-ways { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
     /* Two rows and a half are in sight at the least, so that more are seen to be there. */
     .at-panel-tabs {
-      display: flex; flex-direction: column; gap: 2px; max-width: min(100%, 40em);
+      display: flex; flex-direction: column; gap: 6px; max-width: min(100%, 40em);
       flex-shrink: 1; min-height: min(6.5em, var(--at-tabs-rows) * 2.7em); overflow-y: auto; box-sizing: border-box; padding: 2px;
     }
     .at-panel-words button:focus-visible { outline: 2px solid #4c8dff; outline-offset: 0; }
@@ -62,29 +62,25 @@ function ensureStyles() {
     .at-panel-cover .at-panel-words { color: #9aa0a6; }
     .at-panel-cover .at-panel-words button { color: #e8eaed; background: #26282c; border-color: #3c4043; }
     .at-panel-cover .at-panel-words button:hover { background: #303338; }
-    /* A tab is a page's icon and name on the ground itself: in a box it is a field to type in. */
-    .at-panel-words .at-panel-tabs button, .at-panel-cover .at-panel-words .at-panel-tabs button {
-      display: flex; align-items: center; gap: 10px; flex-shrink: 0; text-align: left;
-      background: none; border: none; border-radius: 8px; padding: 8px 14px;
-    }
-    .at-panel-words .at-panel-tabs button:hover { background: rgba(15, 23, 42, 0.08); }
-    .at-panel-cover .at-panel-words .at-panel-tabs button:hover { background: rgba(255, 255, 255, 0.1); }
+    /* A tab is a page's icon, name and site. Several are a button each. One by itself would be
+       taken for a field to type in, border or not: it is named, with a button under it. */
+    .at-panel-tabs button, .at-panel-tab { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+    .at-panel-tabs button { flex-shrink: 0; text-align: left; }
+    .at-panel-tab { max-width: min(100%, 40em); color: #1f2937; }
+    .at-panel-cover .at-panel-tab { color: #e8eaed; }
     /* The one Enter goes to, marked also where the pointer put the keyboard on it. */
-    .at-panel-words .at-panel-tabs button:focus { background: rgba(15, 23, 42, 0.08); outline: none; }
-    .at-panel-cover .at-panel-words .at-panel-tabs button:focus { background: rgba(255, 255, 255, 0.1); outline: none; }
-    .at-panel-tabs span { overflow: hidden; text-overflow: ellipsis; }
+    .at-panel-words button.to-tab:focus { outline: 2px solid #4c8dff; outline-offset: 0; }
+    .at-panel-words span { overflow: hidden; text-overflow: ellipsis; }
     /* Many icons are see-through, and dark or light as for a tab of the other shade. */
-    .at-panel-tabs .icon {
+    .at-panel-words .icon {
       flex: none; box-sizing: border-box; width: 22px; height: 22px; padding: 3px; border-radius: 5px; background: #f1f3f4;
     }
-    .at-panel-tabs .icon.pale { background: #3c4043; }
-    .at-panel-tabs .icon > * { display: block; width: 16px; height: 16px; }
-    .at-panel-tabs .title { flex: 0 1 auto; }
-    .at-panel-tabs .where { flex: 0 1000 auto; min-width: 6em; font-size: 13px; opacity: 0.65; }
-    .at-panel-tabs .where.apart { flex-shrink: 1; }
+    .at-panel-words .icon.pale { background: #3c4043; }
+    .at-panel-words .icon > * { display: block; width: 16px; height: 16px; }
+    .at-panel-words .title { flex: 0 1 auto; }
+    .at-panel-words .where { flex: 0 1000 auto; min-width: 6em; font-size: 13px; opacity: 0.65; }
+    .at-panel-words .where.apart { flex-shrink: 1; }
     .at-panel-tabs .last { flex: none; margin-left: auto; padding-left: 14px; font-size: 13px; opacity: 0.65; }
-    .at-panel-tabs button::after { content: '↵'; flex: none; font-size: 13px; opacity: 0; }
-    .at-panel-tabs button:focus::after { opacity: 0.65; }
   `;
   document.head.appendChild(style);
 }
@@ -145,27 +141,45 @@ function createPanelCover({ ways, top = () => 0, hidden = () => {} }) {
     } else tile.innerHTML = GLOBE;
     return tile;
   }
-  const firstRow = (box) => box.querySelector('.at-panel-tabs button');
+  // The way to the tab in front last is the first button there is.
+  const firstWay = (box) => box.querySelector('button');
+  function nameOf({ title, icon, pale, where, apart }) {
+    const site = where ? [part(apart ? 'where apart' : 'where', where)] : [];
+    return [iconOf(icon, pale), part('title', title), ...site];
+  }
   function fill(box) {
     const had = box.contains(document.activeElement) ? document.activeElement : null;
-    const hadFirst = !!had && had === firstRow(box);
+    const hadFirst = !!had && had === firstWay(box);
     const said = document.createElement('div');
     said.textContent = SAID;
     const row = document.createElement('div');
     row.className = 'at-panel-ways';
-    // Until its tabs are known, a button for the one in front last.
-    for (const [way, label] of WAYS) if (!tabs.length || way !== 'toTab') row.append(press(way, () => ways[way](), label));
-    const list = document.createElement('div');
-    list.className = 'at-panel-tabs';
-    list.style.setProperty('--at-tabs-rows', tabs.length);
-    tabRows(tabs).forEach(({ id, title, url, icon, pale, where, apart }, index) => {
-      const button = press(id, () => ways.toTab(id), iconOf(icon, pale), part('title', title));
-      button.title = url;
-      if (where) button.append(part(apart ? 'where apart' : 'where', where));
-      if (!index && tabs.length > 1) button.append(part('last', 'Last used'));
-      list.append(button);
-    });
-    box.replaceChildren(said, ...(tabs.length ? [list] : []), row);
+    const rows = tabRows(tabs);
+    const goTo = (tab, ...content) => {
+      const button = press(tab.id, () => ways.toTab(tab.id), ...content);
+      button.className = 'to-tab';
+      button.title = tab.url;
+      return button;
+    };
+    let named = [];
+    if (rows.length > 1) {
+      const list = document.createElement('div');
+      list.className = 'at-panel-tabs';
+      list.style.setProperty('--at-tabs-rows', rows.length);
+      list.append(...rows.map((tab, index) => goTo(tab, ...nameOf(tab), ...(index ? [] : [part('last', 'Last used')]))));
+      named = [list];
+    } else if (rows.length) {
+      const only = document.createElement('div');
+      only.className = 'at-panel-tab';
+      only.append(...nameOf(rows[0]));
+      named = [only];
+    }
+    // Until its tabs are known, the one in front last is gone to.
+    for (const [way, label] of WAYS) {
+      if (way === 'toTab' && rows.length) { if (rows.length === 1) row.append(goTo(rows[0], label)); }
+      else row.append(press(way, () => ways[way](), label));
+    }
+    box.replaceChildren(said, ...named, row);
     // The selection stays with its tab, wherever that is now. On the tab in front last, it
     // is on the one that is so now.
     if (had) ((!hadFirst && [...box.querySelectorAll('button')].find((one) => one.dataset.to === had.dataset.to)) || box.querySelector('button')).focus({ preventScroll: true });
@@ -197,7 +211,7 @@ function createPanelCover({ ways, top = () => 0, hidden = () => {} }) {
     focusTab() {
       const at = document.activeElement;
       if (!tabs.length || !inSight() || (at && at !== document.body && !at.closest('.at-panel-words'))) return;
-      const first = inPlace().map(firstRow).find((one) => one && one.checkVisibility({ visibilityProperty: true }));
+      const first = inPlace().map(firstWay).find((one) => one && one.checkVisibility({ visibilityProperty: true }));
       if (first) first.focus({ preventScroll: true });
     },
     show(on) {

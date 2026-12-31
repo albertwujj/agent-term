@@ -119,7 +119,7 @@ try {
   };
   const selected = () => page.evaluate(() => {
     const one = document.activeElement;
-    return one.closest('.at-panel-tabs') && Number(getComputedStyle(one, '::after').opacity) > 0 ? one.title : null; // and marked
+    return one.matches('.to-tab') && getComputedStyle(one).outlineStyle === 'solid' ? one.title : null; // and marked
   });
   const SITE = `127.0.0.1:${site.address().port}`;
 
@@ -127,9 +127,12 @@ try {
 
   await openLink(ONE);
   await until('the terminal in the panel', inPanel);
-  await until('its tab, by title and site', async () => (await buttons()).join() === `The change | ${SITE},Take back`);
-  assert.equal(await page.locator('.at-panel-tabs button').getAttribute('title'), ONE);
-  await until('its icon', () => page.evaluate(() => { const icon = document.querySelector('.at-panel-tabs img'); return icon && icon.src.startsWith('data:image/png') && icon.naturalWidth === 32; }));
+  // Named, and gone to by a button that says so: in a button of its own it was taken for a field.
+  const only = () => page.evaluate(() => { const one = document.querySelector('.at-panel-cover .at-panel-tab'); return one && [...one.childNodes].map((part) => part.textContent).filter(Boolean).join(' | '); });
+  await until('its tab, by title and site', async () => (await only()) === `The change | ${SITE}`);
+  assert.deepEqual(await buttons(), ['Go to tab', 'Take back']);
+  assert.equal(await page.locator('.at-panel-cover .to-tab').getAttribute('title'), ONE);
+  await until('its icon', () => page.evaluate(() => { const icon = document.querySelector('.at-panel-tab img'); return icon && icon.src.startsWith('data:image/png') && icon.naturalWidth === 32; }));
   await focus(false);
   await panel.evaluate(async () => { await chrome.tabs.update((await chrome.tabs.getCurrent()).id, { active: true }); });
   await come();
@@ -209,7 +212,7 @@ try {
   assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.at-panel-tabs .icon')].map((one) => `${one.firstChild.nodeName} on ${getComputedStyle(one).backgroundColor}`)),
     ['IMG on rgb(241, 243, 244)', 'IMG on rgb(60, 64, 67)', 'svg on rgb(241, 243, 244)']);
   await panel.evaluate(async (urls) => { for (const tab of await chrome.tabs.query({})) if (urls.includes(tab.url)) await chrome.tabs.remove(tab.id); }, [ONE, THREE]);
-  await until('one is left', async () => (await buttons()).join() === `The change | ${SITE},Take back`);
+  await until('one is left', async () => (await buttons()).join() === 'Go to tab,Take back' && (await only()) === `The change | ${SITE}`);
 
   // ---- a file picked ----
 
