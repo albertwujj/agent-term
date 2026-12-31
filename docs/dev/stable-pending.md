@@ -12,7 +12,7 @@ No entries.
 
 How the agents there work through this list and report is in [mac-windows-collab.md](mac-windows-collab.md).
 
-- **A window on older dependencies leaves the newer ones** (#131): AgentTerm starts from a clone at this commit with `npm run start`, and `windows-dev-bootstrap.test.js` passes with Windows' own Node.
+No entries.
 
 ## stable/mac
 
