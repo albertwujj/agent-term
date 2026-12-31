@@ -49,7 +49,8 @@ const argsOf = (cli) => { try { return fs.readFileSync(path.join(tmp, `${cli}.ar
 for (const [cli, title] of [['claude', '✳ Claude Code'], ['codex', 'codex']]) {
   fs.writeFileSync(path.join(bin, cli), `#!/bin/sh
 pwd > '${tmp}/${cli}.cwd'
-for one in "$@"; do printf '%s\\n' "$one"; done > '${tmp}/${cli}.args'
+for one in "$@"; do printf '%s\\n' "$one"; done > '${tmp}/${cli}.args.part'
+mv '${tmp}/${cli}.args.part' '${tmp}/${cli}.args'
 printf '\\033]0;${title}\\007\\033[?1004l'
 echo "${cli} is here, $(tput cols) wide"
 while IFS= read -r line; do
@@ -349,10 +350,11 @@ try {
   await until('none again', async () => (await offer()).includes("|New session on this page|claude|codex|the reader's|")).catch(async (error) => { throw new Error(`${error.message}: ${await offer()}`); });
   // A shell with something typed at its prompt is not free, nor is one in another folder:
   // the session has a window of its own.
-  await until('its picker', atPicker);
+  // With the keyboard, which it takes a moment after it is there: Escape would go to the shell.
+  await until('its picker', () => three.page.evaluate(() => !!document.activeElement && document.activeElement.matches('.at-picker-input')));
   await three.page.keyboard.press('Escape');
-  // Its shell is a new one, which takes a second or more in WSL.
-  await until('its shell\'s prompt', () => three.page.evaluate(() => /[%$#>]$/.test([...document.querySelectorAll('.xterm-rows > div')].map((row) => row.textContent.trim()).filter(Boolean).pop() || '')));
+  // Its shell is a new one, which takes a second or more in WSL. AgentTerm types `echo $$` there first.
+  await until('its shell\'s prompt', () => three.page.evaluate(() => /(^|[^$])[%$#>]$/.test([...document.querySelectorAll('.xterm-rows > div')].map((row) => row.textContent.trim()).filter(Boolean).pop() || '')));
   await three.page.keyboard.type('echo half');
   await press('codex');
   assert.equal((await until('a window is asked for', async () => { const all = await launches(three); return all.length && all; }))[0].AGENT_TERM_START_CWD, reader);
