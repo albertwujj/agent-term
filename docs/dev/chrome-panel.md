@@ -82,7 +82,7 @@ A tab of no session, such as a pull request opened from a chat, names a folder a
 
 What the first prompt is depends on the CLI:
 
-- **Claude Code** has the text in its prompt, where the user goes on with what they want. This is `--prefill`, which `claude --help` does not list. It drops spaces at the end of the text, so the address comes before the title and what is typed next cannot run into it.
+- **Claude Code** has the text in its prompt, where the user goes on with what they want. This is `--prefill`, which `claude --help` does not list. It drops spaces at the end of the text, so AgentTerm types one when the CLI sets its title (`noteStartWords` in `main.js`): a key sent with the line that starts it is lost. If it starts with a question, such as whether to trust the folder, that takes the space, so the address still comes before the title and what is typed next cannot run into it.
 - **Codex** can only be sent a first prompt, so the text also asks it to wait.
 - **The title is someone else's text.** It is typed at a shell and read by an agent, so what could end the quoted string, act as a key or name a file is taken out of it, in AgentTerm and not in the extension. What it says is left as it is: in Claude Code the user sees it before it is sent, and Codex has it at once.
 

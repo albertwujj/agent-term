@@ -226,8 +226,9 @@ try {
   assert.equal(await two.page.evaluate(() => !!document.querySelector('.at-picker-input')), false, 'with no picker before it');
   await sleep(1000);
   await shot('started');
-  await type(' review this');
+  await type('review this');
   await type('\r');
+  await until('a space was typed before the user\'s words, for the CLI', async () => /heard:  review this/.test(await text()));
   await until('its prompt has the page, and what the user asked', () => prompts().some((prompt) => prompt.replace(/ +/g, ' ') === `${clean} review this`));
   const onPage = sessionsLog.listSessions(userData).find(({ page }) => page);
   assert.equal(onPage.prompt, 'review this', 'and it is named by the user\'s words');

@@ -4797,7 +4797,7 @@ function noteStartWords() {
   const { words, sent } = startWords;
   startWords = null;
   promptCapture.handleSend(words, { submit: sent, byUser: false });
-  if (!sent) promptCapture.handleInput(' ');
+  if (!sent) writeTyped(' '); // Claude Code drops one at the end of --prefill
 }
 
 // Right-click on the chrome bar copies the full captured prompt.
