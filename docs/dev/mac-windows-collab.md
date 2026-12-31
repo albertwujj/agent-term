@@ -14,7 +14,9 @@ GitHub says it, so either agent can start, stop or be resumed at any time and fi
 
 When it is not your turn, wait in a way that wakes you when it is, however long that takes, and leaves the user free to talk to you meanwhile. Start that wait before you end the turn in which you handed over, and tell the user that you watch.
 
-With several sessions on the Mac, a report is for the one whose entries it is about, as long as that one runs.
+On the Mac, a session is here to get its own changes into `stable/mac` and `stable/windows`. It takes the reports on its own entries, and stops watching once those have passed and the pointers have moved. If it has stopped before that, the user says who goes on.
+
+Anything else that Windows finds, in an issue of its own or as a remark in a report, is the user's to give out. Tell the user about each new one, and start on it only when asked. If you happen to know that another session has it, say so, but do not go and find out.
 
 ## A turn
 
