@@ -77,6 +77,12 @@ const site = http.createServer((request, response) => {
       <script>addEventListener('mouseup', () => setTimeout(() => own.focus(), 300));</script>`);
     return;
   }
+  if (request.url === '/slips') { // out of the frame again as it loads, on a site that lets no frame take it
+    response.setHeader('permissions-policy', 'focus-without-user-activation=()');
+    response.end(`<title>Slips</title><p id="intro">Another page.</p>
+      <script>addEventListener('blur', () => setTimeout(() => window.focus(), 0), { once: true });</script>`);
+    return;
+  }
   if (request.url.startsWith('/c/')) loads += 1;
   response.end(request.url.startsWith('/c/') ? review : '<title>Elsewhere</title><p id="intro">Another page.</p>');
 });
@@ -143,6 +149,8 @@ try {
   const cdp = await context.browser().newBrowserCDPSession();
   const { id } = await cdp.send('Extensions.loadUnpacked', { path: path.join(userData, 'chrome-panel', 'extension') });
   const page = await context.newPage();
+  // As in a browser that is used: Playwright has every frame believe it has the keyboard.
+  await (await context.newCDPSession(page)).send('Emulation.setFocusEmulationEnabled', { enabled: false });
 
   // ---- the page ----
 
@@ -153,6 +161,7 @@ try {
   const nothing = (what, on = page) => until(what, async () => (await layers(on)).length === 0);
   // Drags over a word or more, wherever it is in the page.
   async function pick(where, on = page) {
+    await on.bringToFront(); // as a real press does, from the panel
     await on.evaluate(() => getSelection().removeAllRanges()); // a drag of what is picked out moves it
     const box = await on.evaluate(where);
     await on.mouse.move(box.left + 1, box.top + box.height / 2);
@@ -162,7 +171,7 @@ try {
   }
   const pressButton = async (on = page) => { const at = await button(on); await on.mouse.click(at.x + at.width / 2, at.y + at.height / 2); };
   const inFrame = async (check, on = page) => { const frame = on.frames().find((one) => one.url().includes('box.html')); return frame ? Promise.race([frame.evaluate(check).catch(() => null), sleep(1000)]) : null; }; // one still loading may never answer
-  const boxReady = (on = page) => until('the box takes the keys', () => inFrame(() => document.activeElement.localName === 'textarea', on));
+  const boxReady = (on = page) => until('the box takes the keys', () => inFrame(() => document.hasFocus() && document.activeElement.localName === 'textarea', on));
   const marked = (on = page) => on.evaluate(() => (CSS.highlights.has('agent-term-comment') ? CSS.highlights.get('agent-term-comment').size : 0));
   const keys = () => page.evaluate(() => { const all = window.keys; window.keys = []; return all; });
   const shot = async (name) => { if (shots) await page.screenshot({ path: path.join(shots, `page-${name}.png`) }); };
@@ -394,25 +403,22 @@ try {
   await boxReady();
   await page.keyboard.type('still');
   await shot('closed-off');
-  // As in a browser that is used: Playwright has every frame believe it has the keyboard.
-  const focus = await context.newCDPSession(page);
-  await focus.send('Emulation.setFocusEmulationEnabled', { enabled: false });
-  await page.goto(`${base}/takes`);
-  await page.bringToFront();
-  await pick(INTRO);
-  await pressButton();
-  await theBox();
-  await sleep(1000); // the page has taken it by now
-  await page.keyboard.type('mine');
-  assert.deepEqual([await inFrame(() => document.querySelector('textarea').value), await page.evaluate(() => own.value)], ['mine', ''], 'the box has the keyboard without a click');
-  await focus.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  for (const [at, words] of [['takes', 'mine'], ['slips', 'ours']]) {
+    await page.goto(`${base}/${at}`);
+    await pick(INTRO);
+    await pressButton();
+    await theBox();
+    await sleep(1000); // it has gone by now
+    await page.keyboard.type(words);
+    assert.equal(await inFrame(() => document.querySelector('textarea').value), words, `the box has the keyboard without a click: ${at}`);
+  }
   fs.writeFileSync(heardFile, '');
   await press('Send');
   await until('all are sent', () => heard().includes('\x1b[201~\r'));
   const all = message().replace('\x1b[200~', '');
-  assert.equal(all.match(/^My selections? and comments? on a web page:$/gm).length, 3, 'a page is said once');
+  assert.equal(all.match(/^My selections? and comments? on a web page:$/gm).length, 4, 'a page is said once');
   assert.match(all, /\n\n\| \[selected\]This sentence is much too long\.\[\/selected\]\n\[Comment on selection\]\nall of it\n/);
-  for (const text of ['half of it', 'and this', 'all of it', 'kept', 'still', 'mine']) assert.equal(all.split(`\n${text}\n`).length, 2, `${text}, once`);
+  for (const text of ['half of it', 'and this', 'all of it', 'kept', 'still', 'mine', 'ours']) assert.equal(all.split(`\n${text}\n`).length, 2, `${text}, once`);
   assert.match(all, /\| Closed off\n\| http:\/\/127\.0\.0\.1:\d+\/closed\n\n\| \[selected\]A page that lets nothing in\.?\[\/selected\]/);
   await nothing('and the box is gone');
   await sleep(400);

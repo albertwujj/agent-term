@@ -18,15 +18,23 @@ function look() {
   if (composer) composer.root.classList.toggle('cu-dark', dark);
 }
 
-// A site may take the keyboard for a field of its own as the box opens, and what the
-// user types would go there: the box takes it back then. Later it is the user who
-// goes elsewhere.
+// What the user types is for the box, from when it opens. The page gives the frame the
+// keyboard, but on a page with much in it Chrome can take it back as the frame loads,
+// and a site can keep a frame from taking it by itself: the page is asked again. And
+// a site may take it for a field of its own just then. Later it is the user who goes
+// elsewhere.
 const OPENING_MS = 1500;
 function keepKeyboard({ focus, textarea }) {
   const openedAt = Date.now();
-  textarea.addEventListener('blur', () => setTimeout(() => {
-    if (document.activeElement === document.body && Date.now() - openedAt < OPENING_MS) focus();
-  }, 0));
+  const take = () => {
+    if (document.activeElement === document.body) focus();
+    if (document.hasFocus() || Date.now() - openedAt > OPENING_MS) return;
+    port.postMessage({ type: 'keyboard' });
+    setTimeout(take, 100);
+  };
+  addEventListener('focus', take);
+  textarea.addEventListener('blur', () => setTimeout(take, 0));
+  take();
 }
 
 function open(others) {
@@ -49,7 +57,6 @@ function open(others) {
     ],
   });
   document.body.append(composer.root);
-  composer.focus();
   keepKeyboard(composer);
   new ResizeObserver(() => port.postMessage({ type: 'size', height: Math.ceil(document.body.getBoundingClientRect().height) })).observe(composer.root);
   return composer;

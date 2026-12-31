@@ -77,6 +77,7 @@ export function createPageComments({ comments, dark, isLive, used, onPage, sent,
       if (open !== box) return;
       if (type === 'text') { used(); box.comment.typed(text); }
       else if (type === 'size') box.page.tell({ type: 'size', key: box.key, height });
+      else if (type === 'keyboard') box.page.tell({ type: 'keyboard', key: box.key });
       else if (type === 'drop') box.comment.drop();
       else if (type === 'send') {
         used();

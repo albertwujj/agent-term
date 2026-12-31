@@ -245,6 +245,7 @@ function start(to) {
     else if (type === 'open') { if (asked && asked.key === key) openBox(asked); asked = null; }
     else if (!box || box.key !== key) return;
     else if (type === 'close') closeBox();
+    else if (type === 'keyboard') { box.frame.blur(); box.frame.focus(); } // it may count as focused already
     else if (type === 'size') { box.frame.style.height = `${height}px`; placeBox(); }
   });
   settle();
