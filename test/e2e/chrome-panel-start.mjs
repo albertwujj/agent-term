@@ -33,10 +33,13 @@ const userData = path.join(tmp, 'app');
 const profile = path.join(tmp, 'chrome');
 const home = path.join(tmp, 'home');
 const bin = path.join(tmp, 'bin');
-const work = path.join(tmp, 'parser');
+// Their paths are wider than the panel wherever the temp folder is, as one that is cut
+// is among the checks.
+const projects = path.join(tmp, 'projects-in-a-longer-folder');
+const work = path.join(projects, 'parser');
 const shots = process.env.AGENT_TERM_SHOTS;
-const reader = path.join(tmp, "the reader's");
-for (const dir of [home, bin, work, reader]) fs.mkdirSync(dir);
+const reader = path.join(projects, "the reader's");
+for (const dir of [home, bin, projects, work, reader]) fs.mkdirSync(dir);
 // A report of the focus is nothing typed for the shell, as on Windows, where it gets none.
 for (const [rc, deaf] of [['.bashrc', `bind '"\\e[O": ""' '"\\e[I": ""'`], ['.zshrc', `bindkey -s '\\e[O' '' '\\e[I' ''`], ['.profile', '']]) {
   fs.writeFileSync(path.join(home, rc), `export PATH='${bin}':"$PATH"\n${deaf}\n`);
@@ -181,7 +184,7 @@ try {
     const { result } = await tell('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(shots, `start-${name}.png`), Buffer.from(result.data, 'base64'));
   };
-  const offer = () => inPanel(`document.body.classList.contains('sheet') ? [...document.querySelectorAll('#sheet p, #sheet button')].map((one) => one.textContent.replace(${JSON.stringify(`${tmp}/`)}, '')).join('|') : ''`);
+  const offer = () => inPanel(`document.body.classList.contains('sheet') ? [...document.querySelectorAll('#sheet p, #sheet button')].map((one) => one.textContent.replace(${JSON.stringify(`${projects}/`)}, '')).join('|') : ''`);
   const offers = (open, folder = 'parser', on = ' on this page') => `No session in this tab|New session${on}|claude|codex|${folder}|Open sessions|${open}`;
   const isOffered = (what, expected) => until(what, async () => (await offer()) === expected).catch(async (error) => { throw new Error(`${error.message}: ${await offer()}`); });
 
@@ -342,6 +345,8 @@ try {
   // the session has a window of its own.
   await until('its picker', atPicker);
   await three.page.keyboard.press('Escape');
+  // Its shell is a new one, which takes a second or more in WSL.
+  await until('its shell\'s prompt', () => three.page.evaluate(() => /[%$#>]$/.test([...document.querySelectorAll('.xterm-rows > div')].map((row) => row.textContent.trim()).filter(Boolean).pop() || '')));
   await three.page.keyboard.type('echo half');
   await press('codex');
   assert.equal((await until('a window is asked for', async () => { const all = await launches(three); return all.length && all; }))[0].AGENT_TERM_START_CWD, reader);

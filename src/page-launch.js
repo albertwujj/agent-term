@@ -3,10 +3,9 @@
 //
 // Claude Code has the text in its prompt and waits, for the user to say what they
 // want and press Enter. It drops a space at the end, so that is typed once it runs
-// (noteStartWords in main). Where it takes no key yet, as at a question it starts with,
-// what the user types comes right after the text, and must not run into an address: so
-// the title comes last. Codex has no such option: it is sent the text, which asks it
-// to wait.
+// (noteStartWords in main). The title comes last all the same: without that space, what
+// is typed next would run into an address. Codex has no such option: it is sent the
+// text, which asks it to wait.
 //
 // The title is whatever the page's author wrote, and the line is typed at a shell.
 // So the title and the address have nothing in them that ends a quoted string in any
