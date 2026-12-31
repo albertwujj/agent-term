@@ -72,6 +72,11 @@ const site = http.createServer((request, response) => {
     response.end('<title>Closed off</title><p id="intro">A page that lets nothing in.</p>');
     return;
   }
+  if (request.url === '/takes') { // the keyboard, for a field of its own, a moment after each press
+    response.end(`<title>Takes the keyboard</title><p id="intro">Another page.</p><input id="own">
+      <script>addEventListener('mouseup', () => setTimeout(() => own.focus(), 300));</script>`);
+    return;
+  }
   if (request.url.startsWith('/c/')) loads += 1;
   response.end(request.url.startsWith('/c/') ? review : '<title>Elsewhere</title><p id="intro">Another page.</p>');
 });
@@ -388,13 +393,25 @@ try {
   await boxReady();
   await page.keyboard.type('still');
   await shot('closed-off');
+  // As in a browser that is used: Playwright has every frame believe it has the keyboard.
+  const focus = await context.newCDPSession(page);
+  await focus.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+  await page.goto(`${base}/takes`);
+  await page.bringToFront();
+  await pick(INTRO);
+  await pressButton();
+  await theBox();
+  await sleep(1000); // the page has taken it by now
+  await page.keyboard.type('mine');
+  assert.deepEqual([await inFrame(() => document.querySelector('textarea').value), await page.evaluate(() => own.value)], ['mine', ''], 'the box has the keyboard without a click');
+  await focus.send('Emulation.setFocusEmulationEnabled', { enabled: true });
   fs.writeFileSync(heardFile, '');
   await press('Send');
   await until('all are sent', () => heard().includes('\x1b[201~\r'));
   const all = heard().replace('\x1b[200~', '');
-  assert.equal(all.match(/^My selections? and comments? on a web page:$/gm).length, 2, 'a page is said once');
+  assert.equal(all.match(/^My selections? and comments? on a web page:$/gm).length, 3, 'a page is said once');
   assert.match(all, /\n\n\| \[selected\]This sentence is much too long\.\[\/selected\]\n\[Comment on selection\]\nall of it\n/);
-  for (const text of ['half of it', 'and this', 'all of it', 'kept', 'still']) assert.equal(all.split(`\n${text}\n`).length, 2, `${text}, once`);
+  for (const text of ['half of it', 'and this', 'all of it', 'kept', 'still', 'mine']) assert.equal(all.split(`\n${text}\n`).length, 2, `${text}, once`);
   assert.match(all, /\| Closed off\n\| http:\/\/127\.0\.0\.1:\d+\/closed\n\n\| \[selected\]A page that lets nothing in\.?\[\/selected\]/);
   await nothing('and the box is gone');
   await sleep(400);

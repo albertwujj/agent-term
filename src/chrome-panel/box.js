@@ -18,6 +18,17 @@ function look() {
   if (composer) composer.root.classList.toggle('cu-dark', dark);
 }
 
+// A site may take the keyboard for a field of its own as the box opens, and what the
+// user types would go there: the box takes it back then. Later it is the user who
+// goes elsewhere.
+const OPENING_MS = 1500;
+function keepKeyboard({ focus, textarea }) {
+  const openedAt = Date.now();
+  textarea.addEventListener('blur', () => setTimeout(() => {
+    if (document.activeElement === document.body && Date.now() - openedAt < OPENING_MS) focus();
+  }, 0));
+}
+
 function open(others) {
   const send = (toPrompt) => {
     if (!others && !composer.textarea.value.trim()) return;
@@ -39,6 +50,7 @@ function open(others) {
   });
   document.body.append(composer.root);
   composer.focus();
+  keepKeyboard(composer);
   new ResizeObserver(() => port.postMessage({ type: 'size', height: Math.ceil(document.body.getBoundingClientRect().height) })).observe(composer.root);
   return composer;
 }
