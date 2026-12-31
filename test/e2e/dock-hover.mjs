@@ -1,6 +1,7 @@
 // End-to-end, on macOS: a session's Dock tile has the user's words while the pointer is
 // on it, fades there and back, and keeps the blue bar of an agent at work on the way:
-// while the bar shows, the images go under it, and the tile is not set anew.
+// while the bar shows, the images go under it, and the tile is not set anew. Before any
+// CLI it is the name of the shell's folder, at the picker, in the shell and after a cd.
 //
 // The pointer is made up, and so is a display with a Dock: the user's are left alone. That
 // a tile of another app does not count is asked of the real Dock, so it is not in here
@@ -97,13 +98,37 @@ try {
     for (let n = 0; ;) { await sleep(300); const now = (await tiles()).length; if (now === n) return (await tiles()).slice(from); n = now; }
   };
 
+  await point(800, 850);
+  const atPicker = await settled('the folder comes at the picker', 0);
+  await point(800, 400);
+  await settled('and goes', atPicker.length);
+  let before = (await tiles()).length;
   await page.keyboard.press('Escape');
+  const [shell] = await settled('the shell has its tile', before);
+  before = (await tiles()).length;
+  await point(800, 850);
+  const atShell = await settled('the folder comes in the shell', before);
+  assert.deepEqual([atPicker.length, atShell.length], [5, 5], 'by way of others');
+  assert.equal(atShell.at(-1), atPicker.at(-1), 'the same folder');
+  assert.notEqual(atShell.at(-1), shell);
+  keep('folder', atShell.at(-1));
+  fs.mkdirSync(path.join(scratch, 'agent-stream-hub'));
+  before = (await tiles()).length;
   await page.locator('.xterm-helper-textarea').focus();
+  await page.keyboard.type('cd agent-stream-hub\n');
+  const [other] = await settled('the folder it went to', before);
+  keep('other-folder', other);
+  assert.notEqual(other, atShell.at(-1));
+  await page.keyboard.type('cd .\n');
+  await sleep(2200);
+  assert.equal((await tiles()).length, before + 1, 'and none for the same one');
+  await point(800, 400);
+  assert.equal((await settled('it goes', before + 1)).at(-1), shell);
   await page.keyboard.type(`claude() { printf '\\033]0;%s\\007' 'Claude Code'; while read -r line; do (for i in {1..30}; do echo at work; sleep 0.3; done &); done; }\n`);
   await sleep(400);
-  await point(800, 850);
   await page.keyboard.type('claude\n');
   await sleep(1500);
+  await point(800, 850);
   let count = (await tiles()).length;
   await sleep(500);
   assert.equal((await tiles()).length, count, 'a session with nothing asked yet has no words');
@@ -114,7 +139,7 @@ try {
   keep('clean', clean);
   await until('the agent is at work', async () => (await events()).findLast((one) => !one.startsWith('data:')) === 'bar');
 
-  const before = await events();
+  const quiet = await events();
   const atWork = await tile();
   assert.ok(atWork.bar);
   await point(800, 850);
@@ -124,7 +149,7 @@ try {
   assert.ok(await apart(wordy.png, atWork.png) > 2 * NEAR);
   await point(800, 400);
   await until('they go again', async () => await apart((await tile()).png, atWork.png) < NEAR);
-  assert.deepEqual(await events(), before, 'neither the tile nor the bar was set anew');
+  assert.deepEqual(await events(), quiet, 'neither the tile nor the bar was set anew');
 
   await until('the agent is done', async () => (await events()).at(-1) === 'no bar', 30_000);
   count = (await tiles()).length;

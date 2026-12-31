@@ -104,12 +104,15 @@ try {
   await tile('picker');
   await page.keyboard.press('Escape');
   await page.locator('.xterm-helper-textarea').focus();
+  const title = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle());
+  await page.keyboard.type(`printf '\\033]0;%s\\007' 'me@box: ~/projects/app'; sleep 1\n`);
+  await until('the title of a shell', async () => (await title()) === (onMac ? 'me@box: ~/projects/app' : 'app'));
+  await sleep(1000);
   // Asks something before it sets its title, as Claude Code does in a new folder.
   await page.keyboard.type(`claude() { read -r answer; printf '\\033]0;%s\\007' 'Claude Code'; (for i in {1..12}; do echo at work; sleep 0.3; done &); while read -r line; do :; done; }\n`);
   await sleep(400);
   await page.keyboard.type('claude\n');
   await tile('cli');
-  const title = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle());
   await until('the title of a CLI without a prompt', async () => (await title()) === (onMac ? 'claude' : 'waiting for prompt'));
   await page.keyboard.press('Enter');
 

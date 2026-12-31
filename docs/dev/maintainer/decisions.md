@@ -39,7 +39,7 @@ Decided on 2026-12-29: a session's Dock tile stays its color and the first lette
 - Only the tile under the pointer turns, which keeps the rest of the Dock still. The Dock does not say whose a tile is, as they all have one name, so each process takes the last to come for its own ([src/dock-tiles.js](../../../src/dock-tiles.js)). A badge would tell them apart, but even an empty one shows a red dot.
 
 **What else was learned:**
-- Only what the user typed belongs on the tile, as that is what they remember. The CLI's title was tried and dropped.
+- Only what the user typed belongs on the tile, as that is what they remember. The CLI's title was tried and dropped. Before any CLI there is nothing typed, and the tiles of several shells look the same: under the pointer they have the name of their folder, as it is written, which the user asked for on 2026-12-30 (#130).
 - The tile keeps the size and the rounded square of the other apps. macOS 26.5 shows any shape a running app sets, but a larger tile makes the Dock look untidy.
 - The blue working bar stays. Electron draws it, and `app.dock.setIcon` takes it off until `setProgressBar` is called again. In a fade that made it flash, so while it shows, a fade changes the image under it ([src/dock-image.js](../../../src/dock-image.js)).
 

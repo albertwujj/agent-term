@@ -3,6 +3,7 @@
 const assert = require('assert');
 const { truncatePathsForTaskbar, extractPathsAndUrls, dockIconScript, dockLetterCandidates, dockWords, wrapWords, letterCandidates, pickerIconScript, shellIconScript } = require('../src/icon-render');
 const { brandIconScript, waitingTitle } = require('../src/cli-icons');
+const { folderName, shellTitle } = require('../src/folder-name');
 const { createTaskbarIconRestorer } = require('../src/taskbar-icon');
 
 let testsPassed = 0;
@@ -307,6 +308,8 @@ test('they break between words, and inside one only where a line cannot hold it'
   assert.deepStrictEqual(wrap('修复窗口标题和图标', 4), ['修复窗口', '标题和图', '标']);
   assert.deepStrictEqual(wrap('🙂🙂🙂', 2), ['🙂🙂', '🙂']);
   assert.deepStrictEqual(wrap('', 9), []);
+  assert.deepStrictEqual(wrap('agent-stream-hub', 11), ['agent-', 'stream-hub'], 'a folder, after its hyphen');
+  assert.deepStrictEqual(wrap('open the agent-stream-hub', 11), ['open the', 'agent-', 'stream-hub'], 'though not where a space will do');
 });
 
 test('a shell has a prompt of its own on both, not the session rows', () => {
@@ -328,6 +331,24 @@ test('before a prompt the title has no name that the mark beside it says already
   assert.strictEqual(waitingTitle('claude'), 'waiting for prompt');
   assert.strictEqual(waitingTitle('codex'), 'waiting for prompt');
   assert.strictEqual(waitingTitle('another'), 'another — waiting for prompt');
+});
+
+test('a shell\'s title is its folder alone on the taskbar, on any machine', () => {
+  for (const [title, shown] of [
+    ['user@host: ~/projects/app', 'app'], ['user@host:~/projects/app/', 'app'], ['user@host: /srv/my files', 'my files'],
+    ['user@host: ~', '~'], ['user@host: /', '/'],
+    ['vim notes.md', 'vim notes.md'], ['user@host: vim ~/notes.md', 'user@host: vim ~/notes.md'], ['~/projects/app', '~/projects/app'], ['', ''],
+  ]) assert.strictEqual(shellTitle(title), shown);
+});
+
+test('a window without a CLI has its folder on the Dock tile, as it is written', () => {
+  assert.deepStrictEqual(['/Users/me/app', '/Users/me/app/', '/Users/me', '/', null].map((folder) => folderName(folder, '/Users/me')), ['app', 'app', '~', '/', '']);
+  for (const shell of [true, false]) {
+    const script = dockIconScript({ shell, words: 'app' });
+    new Function(script); // it parses
+    assert.ok(script.includes('const words = "app"') && script.includes('const hasHue = false'));
+    assert.ok(/words: wordsTile\(0\)/.test(script));
+  }
 });
 
 test('a prompt of several lines is one line on the taskbar', () => {

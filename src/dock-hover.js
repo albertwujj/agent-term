@@ -1,6 +1,7 @@
 // macOS: while the pointer is on a session's tile in the Dock, the tile has the user's
 // words on it in place of their first letters; the rest of the time it is the clean
-// tile. The letters fade over into the words and back.
+// tile. The letters fade over into the words and back. A window without a CLI has its
+// folder's name there, as the tiles of several are the same otherwise.
 //
 // Nothing tells an app that the pointer is on its tile, but any app may ask where the
 // pointer is, and the Dock whose tile is there (dock-tiles.js). Where the Dock cannot be

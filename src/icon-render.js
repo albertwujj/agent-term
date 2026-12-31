@@ -285,8 +285,9 @@ function dockWords(prompt) {
   return words[0].toUpperCase() + words.slice(1).join('');
 }
 
-// Lines of whole words, `max` of them at most; a word too long for a line, or a
-// sentence without spaces, breaks where the line ends. It runs in the page too.
+// Lines of whole words, `max` of them at most; a word too long for a line, as a folder's
+// name can be, breaks after a hyphen or the like, and without one, or in a sentence
+// without spaces, where the line ends. It runs in the page too.
 function wrapWords(text, fits, max) {
   const lines = [];
   let rest = [...text];
@@ -295,7 +296,9 @@ function wrapWords(text, fits, max) {
     while (end > 1 && !fits(rest.slice(0, end).join(''))) end -= 1;
     if (end < rest.length && rest[end] !== ' ') {
       const space = rest.lastIndexOf(' ', end);
+      const joint = rest.slice(0, end).findLastIndex((letter) => '-_.'.includes(letter));
       if (space > 0) end = space;
+      else if (joint > 0) end = joint + 1;
     }
     lines.push(rest.slice(0, end).join(''));
     rest = rest.slice(end);
@@ -309,7 +312,8 @@ function wrapWords(text, fits, max) {
 // brand glyph it draws the app tile, or a shell's. The glyph is for a tile
 // with no letters, as before a prompt, or for one in Chinese. With words, from
 // dockWords, the answer has a second tile, `words`: the prompt in place of the
-// letters, with those letters in white where they are in it.
+// letters, with those letters in white where they are in it. Before any CLI they
+// are the folder's name, all in white, as the tile is dark.
 function dockIconScript({ hue = null, letterCandidates: letterCandidatesArr = null, brandSvg: glyph = null, shell = false, words = '' } = {}) {
   const hasHue = typeof hue === 'number' && Number.isFinite(hue);
   const candidates = (Array.isArray(letterCandidatesArr) && letterCandidatesArr.length > 0)
@@ -354,6 +358,7 @@ function dockIconScript({ hue = null, letterCandidates: letterCandidatesArr = nu
     const cx = pad + tile / 2;
     const cy = pad + tile / 2;
 
+    const hasHue = ${hasHue};
     const words = ${JSON.stringify(words)};
     const plate = document.createElement('canvas');
     if (words) {
@@ -376,7 +381,7 @@ function dockIconScript({ hue = null, letterCandidates: letterCandidatesArr = nu
         let x = cx - cut.reduce((sum, part, k) => sum + width(part, k), 0) / 2;
         cut.forEach((part, k) => {
           const wide = width(part, k);
-          on.fillStyle = k === 1 ? '#ffffff' : '#000000';
+          on.fillStyle = k === 1 || !hasHue ? '#ffffff' : '#000000';
           on.fillText(part, x, cy + (i - (lines.length - 1) / 2) * tile * 0.19);
           x += wide;
         });
@@ -384,11 +389,10 @@ function dockIconScript({ hue = null, letterCandidates: letterCandidatesArr = nu
       return plate.toDataURL('image/png');
     }
 
-    const hasHue = ${hasHue};
     const brandSvg = ${JSON.stringify(brandSvg || '')};
     if (${!!shell}) {
       ${shellGlyph('cx', 'cy', '(tile * 0.56)', '#ffffff')}
-      return JSON.stringify({ url: c.toDataURL('image/png'), n: 0 });
+      return JSON.stringify({ url: c.toDataURL('image/png'), n: 0, words: wordsTile(0) });
     }
     if (!hasHue && !brandSvg) {
       // App tile: the picker's list, three rows in session colours with
@@ -406,7 +410,7 @@ function dockIconScript({ hue = null, letterCandidates: letterCandidatesArr = nu
         ctx.roundRect(x0, y, tile * widths[i], rh, rh / 2);
         ctx.fill();
       }
-      return JSON.stringify({ url: c.toDataURL('image/png'), n: 0, rows: true });
+      return JSON.stringify({ url: c.toDataURL('image/png'), n: 0, rows: true, words: wordsTile(0) });
     }
     if (brandSvg) {
       const img = new Image();

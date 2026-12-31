@@ -106,6 +106,7 @@ const {
 const windowCap = require('./window-cap');
 const { createInputClock } = require('./input-clock');
 const cliIcons = require('./cli-icons');
+const { folderName, shellTitle } = require('./folder-name');
 const { pickNextHue } = require('./hue-assign');
 const {
   chooseSuccessorStartCwd,
@@ -1045,14 +1046,14 @@ async function makeAppIconImage(shell) {
 // prompt's leading letters, or the CLI brand glyph while the session has no
 // name; the glyph on a neutral tile pre-prompt; and before any CLI the app
 // tile, session-coloured rows on the neutral tile, or a plain shell's prompt.
-async function makeDockIconImage({ hue = null, prompt = '', cli = null, shell = false } = {}) {
+async function makeDockIconImage({ hue = null, prompt = '', cli = null, shell = false, folder = '' } = {}) {
   if (!mainWindow || !mainWindow.webContents) return null;
   const script = dockIconScript({
     hue: typeof hue === 'number' ? hue : null,
     letterCandidates: dockLetterCandidates(prompt),
     brandSvg: cliIcons.iconSvg(cli, 256, '#ffffff'),
     shell,
-    words: dockWords(prompt),
+    words: folder || dockWords(prompt),
   });
   if (!script) return null;
   const raw = await mainWindow.webContents.executeJavaScript(script);
@@ -2946,17 +2947,20 @@ function launchNewInstance({
 // shell's prompt once the picker is put away, or the mark of a CLI from its
 // start on. That one may ask something first (Claude Code, whether to trust the
 // folder), and sets no title, which makes it a session, until it is answered.
+// In the Dock, the list and the prompt have the folder's name under the pointer.
 let appIcon = null;
 async function applyAppIcon({ shell = false } = {}) {
+  if (iconLocked) return;
   const cli = detectedCli;
-  const icon = cli || (shell ? 'shell' : 'picker');
-  if (iconLocked || icon === appIcon) return;
+  const folder = process.platform === 'darwin' && !cli ? folderName(pickerCwd || shellStartCwd(), homeFolder) : '';
+  const icon = `${cli || (shell ? 'shell' : 'picker')} ${folder}`;
+  if (icon === appIcon) return;
   appIcon = icon;
   const wanted = () => !iconLocked && appIcon === icon;
   try {
     if (process.platform === 'darwin') {
-      const result = await makeDockIconImage({ shell: icon === 'shell', cli });
-      if (result && wanted()) setDockIcon(result.img);
+      const result = await makeDockIconImage({ shell: shell && !cli, cli, folder });
+      if (result && wanted()) setDockIcon(result.img, result.words);
     } else if (process.platform === 'win32') {
       const result = cli ? await makeBrandIconImage(cli) : await makeAppIconImage(shell);
       if (result && wanted()) setWindowIcon(result.img);
@@ -4160,6 +4164,7 @@ ipcMain.on('pty-start', (event, { cols, rows }) => {
 });
 
 let terminalTitle = null; // the last one set in the terminal, shown while no CLI runs
+const titleOfShell = () => (process.platform === 'darwin' ? terminalTitle : shellTitle(terminalTitle));
 ipcMain.on('set-title', (event, title) => {
   if (!mainWindow) return;
   terminalTitle = title;
@@ -4167,7 +4172,8 @@ ipcMain.on('set-title', (event, title) => {
   //   1) firstPrompt set: identity drives the visible title (icon + rest),
   //      not the live OSC title — but we still record it
   //   2) detectedCli set but no prompt: show "waiting for prompt"
-  //   3) shell/no CLI: pass through whatever the CLI/shell pushed
+  //   3) shell/no CLI: pass through whatever the shell pushed, but for its
+  //      prompt's title, of which the taskbar button has the folder alone
   // darwin: rules 1-2 don't apply — the title is composed from CLI + live
   // task title by syncMacWindowTitle() at the end, after recording.
   if (firstPrompt) {
@@ -4177,7 +4183,7 @@ ipcMain.on('set-title', (event, title) => {
       mainWindow.setTitle(cliIcons.waitingTitle(detectedCli));
     }
   } else {
-    mainWindow.setTitle(title);
+    mainWindow.setTitle(titleOfShell());
   }
   tryLockIcon(title);
   // Collect the boot vocabulary: every title key seen before the first
@@ -4735,6 +4741,7 @@ function noteShellFolder() {
       const cwd = await getPrimaryCwd().catch(() => null);
       if (!cwd || detectedCli || cwd === pickerCwd) return;
       pickerCwd = cwd;
+      applyAppIcon({ shell: !pickerOpen });
       if (chromePanel) chromePanel.tellName();
     }, ms);
   }
@@ -6247,7 +6254,7 @@ function backToShell() {
   startOptions = [];
   startWords = startedOn = null;
   applyAppIcon({ shell: true });
-  try { mainWindow.setTitle(terminalTitle || mainWindow.webContents.getTitle()); } catch {}
+  try { mainWindow.setTitle(titleOfShell() || mainWindow.webContents.getTitle()); } catch {}
   syncChromeState();
   if (chromePanel) chromePanel.giveBack('ended');
   noteShellFolder();

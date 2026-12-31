@@ -139,7 +139,7 @@ try {
     globalThis.__tiles = [];
     electron.dock.setIcon = (image) => { globalThis.__tiles.push(image.toDataURL()); set(image); };
   });
-  const tiles = () => app.evaluate(() => globalThis.__tiles);
+  const tile = () => app.evaluate(() => globalThis.__tiles.at(-1));
   await page.keyboard.press('Escape');
   await sleep(300);
   await typeLine(page, `cd '${WORK}' && export AT_E2E_MARK=old-shell && command -v claude > '${WHICH}'`);
@@ -147,16 +147,18 @@ try {
   if (found !== path.join(BIN, 'claude')) throw new Error(`the shell finds ${JSON.stringify(found)}, not the fake; stopping before anything runs it`);
 
   console.log('0 — a CLI left at its first question leaves the shell');
+  await sleep(2000); // the tile follows the shell to its folder
+  const shellTile = onMac && await tile();
   await typeLine(page, 'claude --asks');
   check('it is shown as starting', !!(await waitFor(async () => (await chromeText(page) || '').includes('waiting for prompt'), 5000)), JSON.stringify(await chromeText(page)));
-  if (onMac) check('its mark takes the place of the shell\'s tile while it asks', !!(await waitFor(async () => { const all = await tiles(); return all.length === 2 && all[1] !== all[0]; }, 5000)), `${(await tiles()).length} tiles`);
+  if (onMac) check('its mark takes the place of the shell\'s tile while it asks', !!(await waitFor(async () => (await tile()) !== shellTile, 5000)));
   await sleep(1200);
   await focusTerminal(page);
   await page.keyboard.press('Control+C');
   check('main says so', !!(await waitFor(() => /claude is gone before it was a session/.test(log()), 5000)), log().split('\n').filter(l => /\[cli\]/.test(l)).join(' | '));
   await sleep(500);
   check('the window is a shell\'s again', !(await chromeText(page) || '').includes('waiting for prompt') && !/claude|waiting for prompt/.test(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle())));
-  if (onMac) check('with a shell\'s tile', !!(await waitFor(async () => { const all = await tiles(); return all.length === 3 && all[2] === all[0]; }, 5000)), `${(await tiles()).length} tiles`);
+  if (onMac) check('with a shell\'s tile', !!(await waitFor(async () => (await tile()) === shellTile, 5000)));
   check('with no picker, and nothing on record', !(await pickerOpen(page)) && events('started').length === 0 && events('closed').length === 0);
 
   console.log('1 — a running CLI keeps its window');
