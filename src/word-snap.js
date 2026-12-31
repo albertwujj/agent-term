@@ -41,6 +41,17 @@ function snapEnd(text, offset, { trim = true } = {}) {
   return at;
 }
 
+// How far a selection grows, given as its text and that on either side of it on its
+// line: { head, tail }, the characters it takes of each. For a page that is not ours
+// (chrome-panel/page-text.js), where the text around is read past what is not shown.
+function wordEdges(before, text, after) {
+  const keep = { trim: false };
+  return {
+    head: before.length - snapStart(before + text, before.length, keep),
+    tail: snapEnd(text + after, text.length, keep) - text.length,
+  };
+}
+
 // The DOM form: a range snapped within the blocks its ends sit in (blockOf
 // maps a node to its block element). An end in a node `exact` accepts (your
 // own text in an edit) stays where it is; one in a node `keepSpaces` accepts
@@ -210,4 +221,4 @@ function startsNewWord(run, text, before = false) {
 // to stop.
 const HOLD_WORD_MS = 150;
 
-module.exports = { snapStart, snapEnd, snapRangeToWords, wordSpans, pageUnits, isOpener, wordStartsAt, newWordSpacing, wordEraseSpan, startsNewWord, HOLD_WORD_MS };
+module.exports = { snapStart, snapEnd, wordEdges, snapRangeToWords, wordSpans, pageUnits, isOpener, wordStartsAt, newWordSpacing, wordEraseSpan, startsNewWord, HOLD_WORD_MS };

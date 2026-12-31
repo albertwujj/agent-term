@@ -9,7 +9,7 @@ const dom = new JSDOM('<!doctype html><html><body></body></html>');
 global.window = dom.window;
 global.document = dom.window.document;
 
-const { snapStart, snapEnd, snapRangeToWords, wordSpans, pageUnits, newWordSpacing, wordEraseSpan, startsNewWord } = require('../src/word-snap');
+const { snapStart, snapEnd, wordEdges, snapRangeToWords, wordSpans, pageUnits, newWordSpacing, wordEraseSpan, startsNewWord } = require('../src/word-snap');
 
 let passed = 0;
 let failed = 0;
@@ -27,6 +27,9 @@ check('spaces at either end fall away', span(3, 12) === 'polling', span(3, 12));
 check('punctuation the drag covered stays', span(text.indexOf('timer'), text.indexOf(',') + 1) === 'timer,');
 check('punctuation it stopped short of is left out', span(text.indexOf('mer'), text.indexOf(',')) === 'timer');
 check('a span of only spaces collapses', snapEnd(text, 12) <= snapStart(text, 11));
+const grown = (before, picked, after) => { const { head, tail } = wordEdges(before, picked, after); return before.slice(before.length - head) + picked + after.slice(0, tail); };
+check('given the text on either side, it takes the rest of its words', grown('used her job t', 'o lure US officia', 'ls at the embassy') === 'to lure US officials');
+check('and nothing where it ends at a word, or at the line', grown('used her job ', 'to lure ', 'US officials') === 'to lure ' && grown('', 'to lure\n', 'US') === 'to lure\n');
 const code = '    total = add(first, second)';
 const codeSpan = (a, b) => code.slice(snapStart(code, a, { trim: false }), snapEnd(code, b, { trim: false }));
 check('in code an end inside a word grows too', codeSpan(code.indexOf('tal'), code.indexOf('st,')) === 'total = add(first', codeSpan(code.indexOf('tal'), code.indexOf('st,')));

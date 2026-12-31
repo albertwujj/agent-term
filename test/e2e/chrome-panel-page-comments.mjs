@@ -48,6 +48,8 @@ const review = `<!DOCTYPE html><title>Change 101  "Shorter"</title>
 <p id="intro">Before the review.</p>
 <the-diff></the-diff>
 <the-comment><p slot="body">The first line of the draft.</p><p slot="body">This sentence is much too long.</p><p slot="body">Its last line.</p></the-comment>
+<p id="split">A high<b>ligh</b>ted word.</p>
+<p id="mine" contenteditable>Words being written.</p>
 <textarea id="edit" rows="2" cols="40">A saved draft open for editing.</textarea>
 <button id="ask">reply</button>
 <dialog id="reply"><p id="indialog">Words in a dialog.</p></dialog>
@@ -177,8 +179,8 @@ try {
   const shot = async (name) => { if (shots) await page.screenshot({ path: path.join(shots, `page-${name}.png`) }); };
   // Of the box, once it is drawn: the page can be before it.
   const boxShot = async (name) => { if (shots) { await inFrame(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))); await sleep(100); await shot(name); } };
-  const PASSAGE = `(() => { const range = document.createRange(); const text = document.querySelectorAll('the-comment p')[1].firstChild; range.setStart(text, 5); range.setEnd(text, 13); return range.getBoundingClientRect().toJSON(); })()`; // sentence
-  const TOKEN = `(() => { const range = document.createRange(); const text = window['the-diff'].querySelector('.two').firstChild; range.setStart(text, 17); range.setEnd(text, 22); return range.getBoundingClientRect().toJSON(); })()`; // token
+  const PASSAGE = `(() => { const range = document.createRange(); const text = document.querySelectorAll('the-comment p')[1].firstChild; range.setStart(text, 7); range.setEnd(text, 11); return range.getBoundingClientRect().toJSON(); })()`; // nten, of sentence
+  const TOKEN = `(() => { const range = document.createRange(); const text = window['the-diff'].querySelector('.two').firstChild; range.setStart(text, 18); range.setEnd(text, 21); return range.getBoundingClientRect().toJSON(); })()`; // token
   const INTRO = `(() => { const range = document.createRange(); range.selectNodeContents(document.getElementById('intro').firstChild); return range.getBoundingClientRect().toJSON(); })()`;
 
   // ---- the panel ----
@@ -194,6 +196,7 @@ try {
   await pick(PASSAGE, other);
   await sleep(500);
   assert.deepEqual(await layers(other), [], 'no button with no panel');
+  assert.equal(await other.evaluate(() => String(getSelection())), 'nten', 'and what is picked out is as it was');
   await opener.bringToFront();
   await opener.click('#open');
   await page.goto(url);
@@ -233,10 +236,33 @@ try {
   await inPanel(haveSession());
   await until('the terminal in the panel', isLive);
 
+  // ---- a drag picks out whole words, as in the terminal, and so does a copy ----
+
+  const chosen = () => page.evaluate(() => String(getSelection()));
+  const inText = (from, start, to, end) => `(() => { const range = document.createRange(); range.setStart(${from}, ${start}); range.setEnd(${to}, ${end}); return range.getBoundingClientRect().toJSON(); })()`;
+  await pick(inText('split.firstChild', 4, 'split.lastChild', 1)); // ghlight, past an element's ends
+  await until('the word, through its elements', async () => (await chosen()) === 'highlighted');
+  await button();
+  const back = await page.evaluate(inText('intro.firstChild', 2, 'intro.firstChild', 9)); // fore th, from its end
+  await page.mouse.move(back.right - 1, back.top + 5);
+  await page.mouse.down();
+  await page.mouse.move(back.left + 1, back.top + 5, { steps: 5 });
+  await page.mouse.up();
+  await until('the words, from the end', async () => (await chosen()) === 'Before the');
+  // To go on from where it was. On macOS one by the pointer has no direction.
+  if (process.platform !== 'darwin') assert.equal(await page.evaluate(() => getSelection().direction), 'backward');
+  await pick(inText('mine.firstChild', 1, 'mine.firstChild', 8)); // being written
+  await button();
+  await sleep(200);
+  assert.equal(await chosen(), 'ords be', 'a part of a word can be changed');
+  await page.evaluate(() => document.activeElement.blur());
+  await keys();
+
   // ---- a shell at its prompt gets nothing of a page: the CLI is suspended ----
 
   await pick(PASSAGE);
   await button();
+  assert.equal(await chosen(), 'sentence');
   await shot('button');
   await pressButton();
   await theBox();
@@ -276,6 +302,7 @@ try {
 
   await pick(TOKEN);
   await button();
+  assert.equal(await chosen(), 'token', 'in closed trees too');
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Alt+KeyM' : 'Control+Alt+KeyM');
   await boxReady();
   await keys();
@@ -287,7 +314,7 @@ try {
   await until('it waits', async () => (await waiting()) === '1 comment');
   await until('its words are marked', async () => (await marked()) === 1);
   await page.click('#edit');
-  await page.evaluate(() => document.getElementById('edit').setSelectionRange(2, 7)); // saved
+  await page.evaluate(() => document.getElementById('edit').setSelectionRange(3, 6)); // ave, of saved
   await page.keyboard.press('Shift');
   await pressButton();
   await boxReady();

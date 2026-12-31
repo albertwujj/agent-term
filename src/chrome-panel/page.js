@@ -8,7 +8,7 @@
 // What a comment is on stays marked while it waits. The panel says which do. And that the
 // user is at the page is told, now and then: it is use of the session (auto-hide.md).
 
-import { dialogOf, focused, picked } from './page-text';
+import { dialogOf, focused, growToWords, picked, wholeWords } from './page-text';
 
 const SETTLED_MS = 120; // a selection still changing
 const USED_MS = 60_000; // told once in
@@ -127,8 +127,9 @@ function settle() {
 
 function ask() {
   const key = [...crypto.getRandomValues(new Uint8Array(8))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-  asked = { key, pick };
-  port.postMessage({ type: 'write', key, selectedText: pick.text, ...pick.around() });
+  const { ranges, ...said } = wholeWords(pick);
+  asked = { key, pick: { ...pick, ranges } };
+  port.postMessage({ type: 'write', key, ...said });
   closed = pick.text;
   hideButton();
 }
@@ -188,6 +189,7 @@ function used(event) {
   port.postMessage({ type: 'used' });
 }
 
+let dragging = null; // since a single press: what was picked out before it
 let placing = 0;
 const place = () => {
   if (!button || placing) return;
@@ -204,6 +206,15 @@ const listeners = [
     if (box) port.postMessage({ type: 'left', key: box.key });
   }],
   ['pointerup', () => { pressing = false; settle(); }],
+  // As in the terminal, a drag covers whole words, once the page has seen its end, and
+  // two presses or three pick out what they do.
+  ['mousedown', (event) => { dragging = event.button === 0 && event.detail === 1 && !isOurs(event) ? String(getSelection()) : null; }],
+  ['mouseup', (event) => {
+    if (event.button !== 0 || dragging === null) return;
+    const before = dragging;
+    dragging = null;
+    setTimeout(() => { if (port && String(getSelection()) !== before) growToWords(); }, 0);
+  }],
   ['pointercancel', () => { pressing = false; }],
   ['dragend', () => { pressing = false; settle(); }],
   ['keyup', settle], // a box of the page does not tell of its selection from inside a tree

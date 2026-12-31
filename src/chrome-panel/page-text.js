@@ -6,6 +6,8 @@
 // picked out is looked for in all of them, and the text around it is read in the
 // order the reader sees, each tree in its place.
 
+import { wordEdges } from '../word-snap';
+
 const AROUND = 260; // characters, on either side: a message has no more of a line (terminal-annotations.js)
 const MOST_LOOKED = 3000; // elements, in looking for as much
 const NO_TEXT = new Set(['script', 'style', 'noscript', 'template', 'svg', 'textarea', 'select', 'button']);
@@ -122,6 +124,52 @@ export function picked() {
     box: () => { const boxes = ranges[ranges.length - 1].getClientRects(); return boxes.length ? boxes[boxes.length - 1] : null; },
     around: () => ({ before: textFrom(at.startContainer, at.startOffset, false), after: textFrom(at.endContainer, at.endOffset, true) }),
   };
+}
+// Whole words, as in the terminal (terminal-word-snap.js): what is picked out with the
+// rest of the word at either end, to comment on.
+export function wholeWords({ text, ranges, around }) {
+  const { before, after } = around();
+  const { head, tail } = wordEdges(before, text, after);
+  const [start, end] = [before.slice(before.length - head), after.slice(0, tail)];
+  const grown = ranges.map((range) => range.cloneRange());
+  if (grown.length) {
+    const [first, last] = [grown[0], grown[grown.length - 1]];
+    first.setStart(...past(start, first.startContainer, first.startOffset, false));
+    last.setEnd(...past(end, last.endContainer, last.endOffset, true));
+  }
+  return { selectedText: start + text + end, ranges: grown, before: before.slice(0, before.length - head), after: after.slice(tail) };
+}
+// The place past those letters, on from another or back. A word can go on in the next
+// element; where that has something else, as a line's number, it is left there.
+function past(letters, node, offset, onward) {
+  let place = [node, offset];
+  if (node.nodeType !== Node.TEXT_NODE) return place;
+  const walk = document.createTreeWalker(node.getRootNode(), NodeFilter.SHOW_TEXT);
+  walk.currentNode = node;
+  let [from, left] = [offset, letters];
+  for (let one = node; one && left; one = onward ? walk.nextNode() : walk.previousNode()) {
+    if (one !== node) from = onward ? 0 : one.length;
+    const count = Math.min(left.length, onward ? one.length - from : from);
+    const to = onward ? from + count : from - count;
+    const here = one.data.slice(Math.min(from, to), Math.max(from, to));
+    if (here !== (onward ? left.slice(0, count) : left.slice(left.length - count))) break;
+    left = onward ? left.slice(count) : left.slice(0, left.length - count);
+    if (count) place = [one, to];
+  }
+  return place;
+}
+// What a drag picked out in the page grows to whole words, and so what a copy takes. Not
+// in text that is being edited, where a part of a word is what is to be changed.
+export function growToWords() {
+  const now = picked();
+  if (!now || !now.ranges.length || (now.owner.parentElement || now.owner).isContentEditable) return;
+  const { selectedText, ranges } = wholeWords(now);
+  if (selectedText === now.text) return;
+  const [first, last] = [ranges[0], ranges[ranges.length - 1]];
+  const ends = [[first.startContainer, first.startOffset], [last.endContainer, last.endOffset]];
+  const selection = getSelection();
+  if (selection.direction === 'backward') ends.reverse();
+  selection.setBaseAndExtent(...ends[0], ...ends[1]);
 }
 // A range is in one tree. What goes from one into another is marked in those two.
 function rangesOf({ startContainer, startOffset, endContainer, endOffset }) {
