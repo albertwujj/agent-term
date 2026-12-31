@@ -19,7 +19,9 @@ async function run() {
 // use while one of those pids is alive; a crashed window leaves a pid that is
 // not. Once none is, the generation is renamed aside, which Windows refuses
 // while a program inside it is still running, and from then on nothing can
-// launch from a half-deleted tree. The delete itself runs on a worker thread,
+// launch from a half-deleted tree. One installed later than this window's own is
+// left alone: a window opened from an older one runs on that one's generation, and
+// the later one is what the next start runs from. The delete itself runs on a worker thread,
 // well after startup: it is thousands of files, and seconds of disk work.
 const PRUNE_PREFIX = '.delete-';
 const INSTALL_STAMP = '.dependency-stamp';
@@ -38,6 +40,10 @@ function generationInUse(generation, alive, fsApi) {
   return staged.some((name) => /^\d+$/.test(name) && alive(Number(name)));
 }
 
+function installedAt(generation, fsApi) {
+  try { return fsApi.statSync(path.join(generation, INSTALL_STAMP)).mtimeMs; } catch { return 0; }
+}
+
 // Returns the renamed-aside generations to delete, including any an earlier
 // cleanup claimed and did not finish.
 function claimUnusedGenerations(runnerRoot, { fsApi = fs, alive = isAlive, now = Date.now() } = {}) {
@@ -45,6 +51,7 @@ function claimUnusedGenerations(runnerRoot, { fsApi = fs, alive = isAlive, now =
   // Anywhere else, the siblings would be other checkouts' caches.
   if (path.basename(runtime) !== 'runtime') return [];
   const current = path.basename(runnerRoot);
+  const own = installedAt(runnerRoot, fsApi);
   const claimed = [];
   for (const entry of fsApi.readdirSync(runtime, { withFileTypes: true })) {
     if (!entry.isDirectory() || entry.name === current) continue;
@@ -55,6 +62,7 @@ function claimUnusedGenerations(runnerRoot, { fsApi = fs, alive = isAlive, now =
     }
     if (!fsApi.existsSync(path.join(generation, INSTALL_STAMP))
       && now - fsApi.statSync(generation).mtimeMs < INSTALL_GRACE_MS) continue;
+    if (own && installedAt(generation, fsApi) > own) continue;
     if (generationInUse(generation, alive, fsApi)) continue;
     const aside = path.join(runtime, PRUNE_PREFIX + entry.name);
     try { fsApi.renameSync(generation, aside); } catch { continue; }

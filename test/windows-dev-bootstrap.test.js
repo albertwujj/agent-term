@@ -355,15 +355,21 @@ test('the install lifecycle runs in the tree the Windows launcher stages', () =>
   assert.doesNotMatch(install.stderr, /dependency stamp skipped/);
 });
 
-// runtime/<key> folders as the launcher installs them: stamped, with a stage
-// folder per process that ran from them.
+// runtime/<key> folders as the launcher installs them: stamped, each later than the
+// one after it here, with a stage folder per process that ran from them.
 function makeRuntime(generations) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-term-generations-'));
   const runtime = path.join(root, 'runtime');
+  let installed = Date.now() / 1000;
   for (const [name, { stamped = true, pids = [] }] of Object.entries(generations)) {
     const generation = path.join(runtime, name);
     fs.mkdirSync(path.join(generation, 'node_modules'), { recursive: true });
-    if (stamped) fs.writeFileSync(path.join(generation, '.dependency-stamp'), 'stamp');
+    if (stamped) {
+      const stamp = path.join(generation, '.dependency-stamp');
+      fs.writeFileSync(stamp, 'stamp');
+      fs.utimesSync(stamp, installed, installed);
+      installed -= 60;
+    }
     for (const pid of pids) fs.mkdirSync(path.join(generation, 'stage', String(pid)), { recursive: true });
   }
   return { root, runtime };
@@ -375,6 +381,18 @@ test('an earlier generation nothing runs from is renamed aside, the current one 
     const claimed = claimUnusedGenerations(path.join(runtime, 'current'), { alive: (pid) => pid === 1 });
     assert.deepStrictEqual(claimed, [path.join(runtime, '.delete-earlier')]);
     assert.deepStrictEqual(fs.readdirSync(runtime).sort(), ['.delete-earlier', 'current']);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a window on an earlier generation leaves the later one, which removes the earlier', () => {
+  const { root, runtime } = makeRuntime({ later: {}, earlier: {} });
+  try {
+    const claim = (from) => claimUnusedGenerations(path.join(runtime, from), { alive: () => false });
+    assert.deepStrictEqual(claim('earlier'), []);
+    assert.deepStrictEqual(fs.readdirSync(runtime).sort(), ['earlier', 'later']);
+    assert.deepStrictEqual(claim('later'), [path.join(runtime, '.delete-earlier')]);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
