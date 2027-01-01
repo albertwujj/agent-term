@@ -1,9 +1,10 @@
 // The session's identity text: the user's own words in the first prompt that
 // has some, and, when those are short, the next one or two prompts' joined on.
 //
-// Their own words are what they typed or said, from the first word on: a paste,
-// an @ reference or the page a session was started on is not in the name when it
-// comes first, and is when it comes after (prompt-capture.js, rule 6). A prompt
+// Their own words are what they typed or said, from the first word on: a paste or
+// an @ reference is not in the name when it comes first, and is when it comes
+// after (prompt-capture.js, rule 6). The page a session was started on is never in
+// it, and is on record for the picker's search (sessions-log.js). A prompt
 // with none of their words still makes the session one to find and resume, so
 // until there are some the first prompt stands in for the name, as it is. It
 // has no letters on the icon or the Dock tile, which wait for the name.

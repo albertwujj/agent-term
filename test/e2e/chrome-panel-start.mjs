@@ -1,8 +1,8 @@
 // A session started on the tab in front, from Chrome's real side panel. On a tab with
 // no session, as one opened from a chat, one press opens an AgentTerm window for it, in
-// the folder used last, the panel goes there, and the CLI has the page's title and
-// address in its first prompt. Claude Code has them wait in the prompt; Codex starts on
-// them. A window whose shell is in that folder has it, if the shell is free: a link
+// the folder used last, the panel goes there, and the CLI starts on a notice with the
+// page's address and title. That names nothing: the session is named by the user's first
+// words, and has the page on record. A window whose shell is in that folder has it, if the shell is free: a link
 // clicked there opens its page with no terminal, and names that folder. An empty tab
 // starts one on nothing, and a CLI that was left is resumed from its tab, while the shell
 // is AgentTerm's again.
@@ -121,6 +121,7 @@ async function openWindow(env = {}) {
   return win;
 }
 const folderOf = (cli) => fs.readFileSync(path.join(tmp, `${cli}.cwd`), 'utf8').trim();
+const notice = (url, title) => `[Notice from terminal host] Session started from the web page ${url} "${title}". Wait for the user’s instructions.`;
 const launches = (win) => win.app.evaluate(() => globalThis.__launches);
 const prompts = () => sessionsLog.readLog(userData).filter((event) => event.e === 'prompt').map(({ prompt }) => prompt);
 
@@ -227,24 +228,25 @@ try {
   const two = await openWindow(launch);
   const args = await until('Claude Code starts', () => argsOf('claude'));
   const clean = 'Fix the parser’s ’end’ by $(touch owned) · Pull Request #12';
-  assert.deepEqual(args, ['--prefill', `Web page ${pull(12)} "${clean}":`]);
+  assert.deepEqual(args, [notice(pull(12), clean)]);
   assert.ok(!fs.existsSync(path.join(work, 'owned')), 'a title is no command');
   await until('it is in the panel', async () => /claude is here, (\d+) wide/.test(await text()));
   const wide = Number((await text()).match(/here, (\d+) wide/)[1]);
   assert.equal(wide, await inPanel('agentTermPanel.terminal.cols'), 'at the panel\'s width from the start');
   assert.equal(await two.page.evaluate(() => !!document.querySelector('.at-picker-input')), false, 'with no picker before it');
   await sleep(1000);
-  assert.deepEqual([!!(await title()), await bar()], [true, [26, 26]], 'under its name, which nothing covers');
+  assert.deepEqual([await title(), await bar()], ['claude', [26, 26]], 'under a bar that nothing covers, with no name of the page\'s');
+  assert.deepEqual(prompts(), ['the first task'], 'as the notice is no prompt of the user\'s');
   await shot('started');
   await type('review this');
   await type('\r');
-  await until('a space was typed before the user\'s words, for the CLI', async () => /heard:  review this/.test(await text()));
-  await until('its prompt has the page, and what the user asked', () => prompts().some((prompt) => prompt.replace(/ +/g, ' ') === `${clean} review this`));
+  await until('the CLI has the user\'s words alone', async () => /heard: review this/.test(await text()));
+  await until('and so has the record', () => prompts().includes('review this'));
   const onPage = sessionsLog.listSessions(userData).find(({ page }) => page);
   assert.equal(onPage.prompt, 'review this', 'and it is named by the user\'s words');
   assert.deepEqual(onPage.page, { url: pull(12), title: clean }, 'with the page on record, for the picker\'s search');
   await until('its tab is in its group, with no change of tab', () => inPanel(`chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => tab.groupId !== -1)`));
-  console.log('PASS one press on a pull request starts Claude Code with the page in its prompt, unsent');
+  console.log('PASS one press on a pull request starts Claude Code on a notice of the page, and the user\'s words name it');
 
   // The page is that session's now, and the other session is still there.
   await tab.goto(`${origin}/news/today`);
@@ -285,33 +287,39 @@ try {
   await three.page.evaluate(() => document.activeElement.blur());
   await press('codex');
   assert.deepEqual(await until('Codex starts', () => argsOf('codex')),
-    ['--no-alt-screen', `This session is about the web page ${origin}/plan "The plan" - wait for what I ask about it.`]);
+    ['--no-alt-screen', notice(`${origin}/plan`, 'The plan')]);
   assert.equal(folderOf('codex'), reader);
-  await until('and is named by the page', () => prompts().includes('The plan'));
   assert.equal((await launches(three)).length, 0, 'in the window that was there');
   await until('beside the page', async () => !(await offer()) && (await text()).includes('codex is here'));
+  await sleep(1000);
+  assert.deepEqual([await title(), prompts().length], ['codex', 2], 'with no name yet');
+  await type('compare the two');
+  await type('\r');
+  await until('and is named by the user', async () => (await title()) === 'compare the two');
+  const planned = sessionsLog.listSessions(userData).find(({ prompt }) => prompt === 'compare the two');
+  assert.deepEqual(planned.page, { url: `${origin}/plan`, title: 'The plan' }, 'with the page on record');
   console.log('PASS and Codex, on a link from a shell, in the folder gone to there');
 
   // Left, it is resumed from its tab, and its window has the terminal again, at the picker.
   await sleep(1500);
   await type('/exit');
   await type('\r');
-  await until('the way back to it', async () => /^No session in this tab\|Resume: The plan\|New session on this page\|claude\|codex\|the reader's\|Open sessions\|/.test(await offer()))
+  await until('the way back to it', async () => /^No session in this tab\|Resume: compare the two\|New session on this page\|claude\|codex\|the reader's\|Open sessions\|/.test(await offer()))
     .catch(async (error) => { throw new Error(`${error.message}: ${await offer()}`); });
   await until('the window at its picker', atPicker);
   assert.ok(!(await offer()).includes('Shell'));
   await sleep(300);
   await shot('left');
   fs.rmSync(path.join(tmp, 'codex.args'));
-  await press('Resume: The plan');
+  await press('Resume: compare the two');
   await until('Codex again', () => argsOf('codex'));
-  await until('in the panel', async () => !(await offer()) && (await title()) === 'The plan');
+  await until('in the panel', async () => !(await offer()) && (await title()) === 'compare the two');
   assert.equal(await atPicker(), false);
   await sleep(1500);
   await inPanel(`(document.querySelector('.at-resume-hint-close') || { click() {} }).click()`);
   await type('/exit');
   await type('\r');
-  await until('left again', async () => (await offer()).includes('|Resume: The plan|'));
+  await until('left again', async () => (await offer()).includes('|Resume: compare the two|'));
   await until('at its picker again', atPicker);
   fs.rmSync(path.join(tmp, 'claude.args'));
   await three.page.keyboard.press('Escape');

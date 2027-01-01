@@ -964,13 +964,13 @@ test('a word is one in any script, with the quote it begins with, and a list mar
   assert.deepStrictEqual(wordsOf((cap) => cap.handleInput('修复登录页面\r')), ['修复登录页面']);
 });
 
-test('a comment has the user\'s words, and the title of a page does not', () => {
+test('a comment has the user\'s words, and the passage of an edit does not', () => {
   assert.deepStrictEqual(wordsOf((cap) => cap.handleSend('cut this paragraph')), ['cut this paragraph']);
   assert.deepStrictEqual(wordsOf((cap) => {
-    cap.handleSend('Fix the parser', { submit: false, byUser: false });
+    cap.handleSend('The parser reads a file', { submit: false, byUser: false });
     cap.handleInput(' why does it loop\r');
   }), ['why does it loop']);
-  assert.deepStrictEqual(wordsOf((cap) => cap.handleSend('Fix the parser', { byUser: false })), [null]);
+  assert.deepStrictEqual(wordsOf((cap) => cap.handleSend('The parser reads a file', { byUser: false })), [null]);
 });
 
 // ---- newlines in the composer ----

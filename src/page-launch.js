@@ -1,17 +1,19 @@
 // A session started on a web page, from the Chrome panel: the line that starts its
-// CLI with the page in the first prompt.
+// CLI with a first prompt that names the page.
 //
-// Claude Code has the text in its prompt and waits, for the user to say what they
-// want and press Enter. It drops a space at the end, so that is typed once it runs
-// (noteStartWords in main). The title comes last all the same: without that space, what
-// is typed next would run into an address. Codex has no such option: it is sent the
-// text, which asks it to wait.
+// The prompt is a notice from AgentTerm and says so, as it stands where the user's own
+// do. It is none of theirs: nothing is recorded or named by it, and the session is the
+// one of their first prompt. It asks the CLI to wait, which takes the word: told only
+// that more will follow, Claude Code often reads the page at once, and its question
+// whether it may gets the keys of a user who is typing. Claude Code could have the text
+// unsent in its prompt instead (--prefill), but warns of it there.
 //
 // The title is whatever the page's author wrote, and the line is typed at a shell.
 // So the title and the address have nothing in them that ends a quoted string in any
 // shell (fish reads a backslash there), no control character, which a shell acts on
 // as a key, and no @, which in a prompt names a file to read. Nor does either begin
-// the prompt, where a / or a ! is a command.
+// the prompt, where a / or a ! is a command. The notice's own apostrophe is a ’ for the
+// same reason.
 
 const { pageOf } = require('./panel/page-match');
 
@@ -56,16 +58,10 @@ function startFolders(asked, inSight) {
 }
 const shortFolder = (folder, home) => (home && (folder === home || folder.startsWith(`${home}/`)) ? `~${folder.slice(home.length)}` : folder);
 
-// words: what the session is named by, the page's title first of all. sent: whether
-// the CLI starts on it, or has it wait in the prompt.
 function pageLaunch({ cli, url, title }) {
-  if (!url) return { line: cli, words: '', sent: false };
-  const words = title || url;
+  if (!url) return cli;
   const page = title ? `${url} "${title}"` : url;
-  if (cli === 'codex') {
-    return { line: `codex 'This session is about the web page ${page} - wait for what I ask about it.'`, words, sent: true };
-  }
-  return { line: `claude --prefill 'Web page ${page}${title ? '' : ' '}:'`, words, sent: false };
+  return `${cli} '[Notice from terminal host] Session started from the web page ${page}. Wait for the user’s instructions.'`;
 }
 
 module.exports = { PAGE_CLIS, pageToStart, startFolders, shortFolder, pageLaunch };

@@ -300,14 +300,12 @@ function chooseOther() {
   send({ type: 'list', why: 'choose', url: inFront.url });
 }
 // What a session is about: the page in front, if its conversation names that, or the
-// pages it has open here. One started on a page has that page's title for a name until the user asks something.
+// pages it has open here.
 let tabsNow = []; // Chrome's, when the windows answered last
-const letters = (text) => text.replace(/[^\p{L}\p{N}]+/gu, '');
 function about(win) {
   if (win.page && !win.page.at) return 'This page is in its conversation';
   const titles = (win.pages || []).map((url) => tabFor(url, tabsNow)).filter(Boolean)
-    .map(({ id }) => tabsNow.find((tab) => tab.id === id).title)
-    .filter((title) => !letters(nameOf(win)).startsWith(letters(title)));
+    .map(({ id }) => tabsNow.find((tab) => tab.id === id).title);
   return [...new Set(titles)].join('\n');
 }
 function cancelChoice() {

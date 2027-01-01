@@ -63,9 +63,10 @@
 //      session worked through sends is named for what the user said.
 //   6. A prompt is reported with the place in it where the user's own words
 //      begin: the first word with a letter or a number that they typed. What
-//      is in front of it, a paste, an @ reference, the page a session was
-//      started on, is the prompt's and not the name's (session-identity.js).
-//      What comes after it counts, pasted or not.
+//      is in front of it, a paste or an @ reference, is the prompt's and not
+//      the name's (session-identity.js). What comes after it counts, pasted or
+//      not. The notice a session on a web page starts with (page-launch.js) is
+//      no prompt, and never comes here.
 //   7. A newline in the composer is not a submit: a backslash before Enter,
 //      a bare LF (Ctrl+J), or Esc and Enter in one (Option+Enter). Codex
 //      submits on the first of these, backslash and all (0.180.0), which
@@ -633,7 +634,7 @@ function createPromptCapture({ onPrompt, onShellCommand, onResumeCommand, classi
   // brings its Enter too; one left in the prompt is the user's to submit. A
   // send before any CLI is no prompt, and is not taken for a shell command.
   // byUser: whether the words are the user's own, as in a comment, or not, as
-  // in the title of the page a session is started on.
+  // in the passage of an edit sent without any.
   function handleSend(words, { submit = true, byUser = true } = {}) {
     if (locked || !cliStarted) return;
     const text = String(words == null ? '' : words).replace(/\x1b/g, '').trim();

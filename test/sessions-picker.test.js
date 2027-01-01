@@ -632,6 +632,7 @@ await test('typing finds a session by its page, and by a paste its name leaves o
     return [...document.querySelectorAll('.at-picker-row[data-kind="past"] .at-picker-prompt-line')].map((el) => el.textContent);
   };
   assert.deepStrictEqual(found('123456'), ['why does the retry loop spin']);
+  assert.deepStrictEqual(found('fix parser'), ['why does the retry loop spin'], 'by its title too');
   assert.deepStrictEqual(found('777888'), ['review this']);
   handle.destroy();
 });

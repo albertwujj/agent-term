@@ -10,13 +10,13 @@ const { aiCliLaunchCommand } = require('../src/ai-title');
 const url = 'https://example.com/acme/app/pull/12';
 const start = (page) => pageLaunch(pageToStart({ cli: 'claude', url, title: 'Fix the parser', ...page }));
 
-test('Claude Code has the page in its prompt, and an address what is typed next cannot run into; Codex is asked to wait', () => {
-  assert.deepEqual(start({}), { line: `claude --prefill 'Web page ${url} "Fix the parser":'`, words: 'Fix the parser', sent: false });
-  assert.deepEqual(start({ cli: 'codex' }), {
-    line: `codex 'This session is about the web page ${url} "Fix the parser" - wait for what I ask about it.'`, words: 'Fix the parser', sent: true,
-  });
-  assert.equal(start({ title: '' }).line, `claude --prefill 'Web page ${url} :'`);
-  assert.equal(start({ title: url }).words, url, 'a page still loading has its address for a title');
+test('each CLI is told of the page by AgentTerm, and to wait', () => {
+  for (const cli of ['claude', 'codex']) {
+    assert.equal(start({ cli }), `${cli} '[Notice from terminal host] Session started from the web page ${url} "Fix the parser". Wait for the user’s instructions.'`);
+    for (const title of ['', url]) { // a page still loading has its address for a title
+      assert.equal(start({ cli, title }), `${cli} '[Notice from terminal host] Session started from the web page ${url}. Wait for the user’s instructions.'`);
+    }
+  }
 });
 
 test('only a web page, and only a CLI this is for', () => {
@@ -29,7 +29,7 @@ test('only a web page, and only a CLI this is for', () => {
 test('a tab with no web page starts the CLI on nothing', () => {
   for (const there of [undefined, 'chrome://newtab/', 'file:///etc/passwd', `https://example.com/${'a'.repeat(3000)}`]) {
     assert.deepEqual(pageToStart({ cli: 'codex', url: there, title: 'New Tab', tab: '7; ls' }), { cli: 'codex', url: null, title: '', tab: null, folder: null });
-    assert.deepEqual(start({ url: there }), { line: 'claude', words: '', sent: false });
+    assert.equal(start({ url: there }), 'claude');
   }
 });
 
@@ -40,30 +40,30 @@ const HOSTILE = [
 test('a title is text to the shell and to the CLI, whatever it says', () => {
   for (const title of HOSTILE) {
     for (const cli of ['claude', 'codex']) {
-      const { line, words } = start({ cli, title });
+      const line = start({ cli, title });
       assert.doesNotMatch(line, /[\p{C}\\@]/u, title);
       assert.equal(line.split("'").length, 3, title);
       const args = JSON.parse(execFileSync('/bin/sh', ['-c', line.replace(/^\w+/, '"$NODE" -e "console.log(JSON.stringify(process.argv.slice(1)))" --')], {
         env: { ...process.env, NODE: process.execPath }, encoding: 'utf8',
       }));
-      assert.equal(args.length, cli === 'claude' ? 2 : 1, title);
-      assert.match(args.at(-1), cli === 'claude' ? /^Web page .*pull\/12 .*:$/ : /^This session is about .* about it\.$/);
-      assert.ok(args.at(-1).includes(words), title);
+      assert.equal(args.length, 1, title);
+      assert.match(args[0], /^\[Notice from terminal host\] .*pull\/12 ".*"\. Wait for the user’s instructions\.$/);
+      assert.ok(args[0].includes(`"${pageToStart({ cli, url, title }).title}"`), title);
     }
   }
-  const { line } = start({ url: `https://example.com/a'b?q=\\'#'\\'; touch owned` });
+  const line = start({ url: `https://example.com/a'b?q=\\'#'\\'; touch owned` });
   assert.equal(line.split("'").length, 3);
   assert.doesNotMatch(line, /\\/);
 });
 
 test('a long title is cut between letters', () => {
-  const { words } = start({ title: '😀'.repeat(200) });
-  assert.equal(words, `${'😀'.repeat(120)}…`);
+  const { title } = pageToStart({ cli: 'claude', url, title: '😀'.repeat(200) });
+  assert.equal(title, `${'😀'.repeat(120)}…`);
 });
 
 test('the line is a launch of its CLI, with no option of the user\'s in it', () => {
   for (const cli of ['claude', 'codex']) {
-    const line = aiCliLaunchCommand(start({ cli, title: 'Use codex --model x; claude -c' }).line);
+    const line = aiCliLaunchCommand(start({ cli, title: 'Use codex --model x; claude -c' }));
     assert.equal(detectCli(line), cli);
     assert.deepEqual(launchOptions(line), []);
   }

@@ -59,8 +59,8 @@ function parseLaunch(text) {
 // out: AgentTerm resumes a conversation by its id alone. Repeating them would take a
 // table of every CLI's options, to tell them from their values and the prompt. Names
 // only, as a value can be long or private. Which conversation to open is not one,
-// nor is what AgentTerm adds itself (ai-title.js, page-launch.js).
-const NOT_THE_USERS = new Set(['--resume', '--continue', '--session-id', '--fork-session', '--last', '--all', '--no-alt-screen', '--prefill']);
+// nor is what AgentTerm adds itself (ai-title.js).
+const NOT_THE_USERS = new Set(['--resume', '--continue', '--session-id', '--fork-session', '--last', '--all', '--no-alt-screen']);
 function launchOptions(line) {
   const cli = detectCli(line);
   if (!cli) return [];

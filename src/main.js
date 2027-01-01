@@ -1703,10 +1703,7 @@ async function tryLockIcon(title) {
     })();
   }
 
-  if (promptCapture) {
-    promptCapture.notifyCliStarted();
-    noteStartWords();
-  }
+  if (promptCapture) promptCapture.notifyCliStarted();
   // Push the initial activity card (just the title, until prompts arrive).
   renderAndPushIconicBitmaps();
   refreshTooltip();
@@ -1966,7 +1963,7 @@ function onShellCommandTyped(cmd) {
   // is the CLI name alone). A launch typed by hand and one typed by the picker
   // both arrive here, so both start the same way.
   const cli = detectCli(cmd);
-  startWords = startedOn = null; // of a CLI that did not start
+  startedOn = null; // of a CLI that did not start
   // A plain shell command is a turn; a CLI launch may reprint a conversation.
   setViewerAutoOpenArmed(!cli);
   if (!cli) { noteShellFolder(); return; }
@@ -4792,8 +4789,7 @@ async function startFromPage(asked) {
 // so that the CLI draws at the panel's width once. With no panel after all it starts
 // in the window.
 const PAGE_PANEL_MS = 8000;
-let startWords = null; // what the page puts in the CLI's prompt, for the capture once it runs
-let startedOn = null; // that page, { url, title }, for the log at the first prompt
+let startedOn = null; // the page, { url, title }, for the log at the user's first prompt
 async function goToPage({ url = null, tab }) {
   const end = Date.now() + PAGE_PANEL_MS;
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -4806,9 +4802,7 @@ async function panelSettled(end) {
 }
 async function startOnPage(page) {
   await goToPage(page);
-  const { line, words, sent } = pageLaunch(page);
-  startFromPicker(line);
-  if (words) startWords = { words, sent };
+  startFromPicker(pageLaunch(page));
   if (page.url) startedOn = { url: page.url, title: page.title };
 }
 // The first session of the picker here, from its tab in Chrome.
@@ -4817,13 +4811,6 @@ async function resumeFromPage({ id, tab }) {
   if (!isFirst() || !Number.isInteger(tab)) return;
   await goToPage({ tab });
   if (isFirst()) sendFront('pick', id);
-}
-function noteStartWords() {
-  if (!startWords) return;
-  const { words, sent } = startWords;
-  startWords = null;
-  promptCapture.handleSend(words, { submit: sent, byUser: false });
-  if (!sent) writeTyped(' '); // Claude Code drops one at the end of --prefill
 }
 
 // Right-click on the chrome bar copies the full captured prompt.
@@ -6278,7 +6265,7 @@ function backToShell() {
   log('[cli] ' + detectedCli + ' is gone before it was a session; the window is a shell again');
   detectedCli = null;
   startOptions = [];
-  startWords = startedOn = null;
+  startedOn = null;
   applyAppIcon({ shell: true });
   try { mainWindow.setTitle(titleOfShell() || mainWindow.webContents.getTitle()); } catch {}
   syncChromeState();
