@@ -1,8 +1,8 @@
 // End-to-end: what a session is named by, from its first prompt to its first words.
 //
 // A paste is a prompt, so the session is on record from then on, for the picker, a
-// resume and the phone, with the paste standing in for a name. The user's first words
-// name it, here ones said on the phone, and every place that has the name follows. The
+// resume and the phone. It is no name: the bar has it dim, and the phone has the CLI's
+// name. The user's first words name it, here ones said on the phone, and every place that has the name follows. The
 // Dock tile tells the steps apart: the picker, a shell, a CLI, a session with no name,
 // and one with its letters, and a new one keeps the blue bar of an agent at work. A
 // prompt of several lines is one prompt.
@@ -126,7 +126,10 @@ try {
   assert.deepEqual([prompts()[0].prompt, prompts()[0].start], [LOG, -1], 'with none of the user\'s words');
   assert.deepEqual([session().prompt, session().named], [LOG, false], 'and the session is on record by it');
   await until('and on the phone', () => names.length === 1);
-  assert.equal(names[0], LOG);
+  assert.equal(names[0], 'claude', 'by the name of its CLI');
+  const bar = () => page.evaluate(() => { const el = document.querySelector('.at-chrome-text'); return [el.textContent, el.classList.contains('dim')]; });
+  await until('the bar has the paste, dim', async () => JSON.stringify(await bar()) === JSON.stringify([LOG, true]));
+  if (!onMac) await until('and the window the CLI\'s name', async () => (await title()) === 'claude');
   await tile('no-name');
   if (onMac) assert.deepEqual((await dock()).slice(-3), ['bar', 'tile', 'bar'], 'with the blue bar, which a new tile comes without');
 
@@ -136,7 +139,7 @@ try {
   assert.deepEqual([session().prompt, session().named], ['why does the retry loop spin', true]);
   await until('the phone has the name', () => names.length === 2);
   assert.equal(names[1], 'why does the retry loop spin');
-  await until('the window has it', () => page.evaluate(() => document.body.innerText.includes('why does the retry loop spin')));
+  await until('the window has it', async () => JSON.stringify(await bar()) === JSON.stringify(['why does the retry loop spin', false]));
   await tile('named');
 
   typed.push('yes');

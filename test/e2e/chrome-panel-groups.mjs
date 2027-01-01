@@ -1,7 +1,7 @@
 // A session's tabs in a Chrome tab group, from Chrome's real side panel, with two
 // AgentTerm windows and a session in each. The pages of a session are put together
-// under its first prompt, in the color nearest to its own, one page alone too, and a
-// page of no session is not. A tab the user puts in a group goes with that session, one
+// under its name, in the color nearest to its own, one page alone too, and a page of no
+// session is not. One that begins with a paste has the CLI's name until the user's words. A tab the user puts in a group goes with that session, one
 // they take out is with no session, and a group they rename is theirs. A panel opened anew knows
 // by the groups which session a tab is with. When a session ends its group goes, and
 // its tabs stay.
@@ -62,7 +62,7 @@ const pageAt = (name) => `http://127.0.0.1:${site.address().port}/${name}`;
 
 const apps = [];
 const errors = [];
-async function openWindow(prompt) {
+async function openWindow(prompt, { pasted = false } = {}) {
   const app = await launchElectron({
     executablePath: require('electron'),
     args: ['--no-sandbox', '--disable-gpu', `--user-data-dir=${userData}`, CHECKOUT_DIR],
@@ -90,7 +90,8 @@ async function openWindow(prompt) {
   await page.click('.at-launcher-chip[data-cli="claude"]');
   await until('its CLI', () => page.evaluate(() => document.querySelector('.xterm-rows').textContent.includes('claude is here')));
   await sleep(1000);
-  await page.keyboard.type(prompt);
+  if (pasted) await page.evaluate((text) => window.pty.write(`\x1b[200~${text}\x1b[201~`), prompt);
+  else await page.keyboard.type(prompt);
   await page.keyboard.press('Enter');
   const started = await until('its session', () => {
     const events = sessionsLog.readLog(userData);
@@ -102,7 +103,7 @@ async function openWindow(prompt) {
 
 let context;
 try {
-  const parser = await openWindow('Fix the parser');
+  const parser = await openWindow('TypeError: x is undefined', { pasted: true });
   const tables = await openWindow('Look at src/tables.js and make it faster');
 
   context = await chromium.launchPersistentContext(profile, {
@@ -180,8 +181,12 @@ try {
   // Links from the two windows, by turns.
   await until('the sessions are known', () => inPanel(`document.getElementById('sheet').textContent.includes('Look at src/tables.js')`));
   await parser.click('p1');
-  await until('the first session', async () => (await title()) === 'Fix the parser');
-  await becomes('its page', `mail ${PARSER} [ p1 ]`);
+  await until('the first session, which has no name', async () => (await title()) === 'claude');
+  await becomes('its page', `mail claude ${parser.color} [ p1 ]`);
+  await parser.page.evaluate(() => { window.pty.write('Fix the parser'); window.pty.write('\r'); });
+  await until('the user names it', async () => (await title()) === 'Fix the parser');
+  await becomes('and its group', `mail ${PARSER} [ p1 ]`);
+  assert.deepEqual(await inPanel(`chrome.storage.local.get('groups').then(({ groups }) => groups.map(({ title, unnamed }) => [title, unnamed]))`), [['Fix the parser', false]], 'which a panel opened anew knows it by');
   await parser.click('p2');
   await becomes('another beside it', `mail ${PARSER} [ p1 p2 ]`);
   await goTo('p1');

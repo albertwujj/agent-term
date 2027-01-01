@@ -1,5 +1,5 @@
-// A session's tabs in a Chrome tab group, under the session's first prompt and in its
-// color, as on its taskbar button. What goes where is in panel/group-plan.js; this
+// A session's tabs in a Chrome tab group, under the session's name and in its color, as
+// on its taskbar button. What goes where is in panel/group-plan.js; this
 // looks at the tabs after each change, and does it.
 //
 // The tabs as they were left (`placed`) tell what the user did since: a tab they put
@@ -10,7 +10,7 @@
 // group whose session has ended, or whose window was hidden, is taken apart, and its tabs
 // stay.
 
-import { NONE, colorOf, indexFor, labelOf, planGroups, recognize } from '../panel/group-plan';
+import { NONE, colorOf, indexFor, nameFor, planGroups, recognize } from '../panel/group-plan';
 
 const LOOK_MS = 400; // after the last change; longer than it takes to know a link from another app (panel/opened-from.js)
 const AGAIN_MS = 1000; // Chrome lets no tab be moved while the user drags one
@@ -58,7 +58,7 @@ export function createTabGroups({ sessionOf, windows, keep, put, drop, ask }) {
   }
   const nameOf = (session) => {
     const win = windows().find((one) => one.session === session);
-    return win ? labelOf(win.tile || win.title) : '';
+    return win ? nameFor(win) : { title: '' };
   };
   function noteMissing(ours) {
     const its = new Set([...ours.values()].filter(({ renamed }) => !renamed).map(({ session }) => session));
@@ -99,18 +99,19 @@ export function createTabGroups({ sessionOf, windows, keep, put, drop, ask }) {
     if (plan.ungroup.length) await chrome.tabs.ungroup(plan.ungroup);
     for (const { session, group, tabs: tabIds } of plan.join) {
       if (group !== null) await chrome.tabs.group({ groupId: group, tabIds });
-      else if (nameOf(session)) {
+      else if (nameOf(session).title) {
         const id = await chrome.tabs.group({ tabIds, createProperties: { windowId: here } });
         ours.set(id, { id, session, title: '' });
         save(ours); // known as ours, should the panel close before it has its name
       }
     }
     for (const record of ours.values()) { // a new one, or one whose session's prompt was replaced
-      const title = !record.renamed && nameOf(record.session);
-      if (!title || title === record.title) continue;
+      const { title, unnamed } = nameOf(record.session);
+      if (record.renamed || !title) continue;
+      if (title === record.title) { record.unnamed = unnamed; continue; } // the user may say just that
       const { hue } = windows().find((win) => win.session === record.session);
       await chrome.tabGroups.update(record.id, { title, ...(record.title ? {} : { color: colorOf(hue) }) })
-        .then(() => { record.title = title; }, () => {}); // it may be gone just now
+        .then(() => { Object.assign(record, { title, unnamed }); }, () => {}); // it may be gone just now
     }
     save(ours);
     note((await look())[0], ours);

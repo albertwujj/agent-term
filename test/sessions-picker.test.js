@@ -615,11 +615,11 @@ await test('the last-prompt line is dropped when the identity already shows that
   handle.destroy();
 });
 
-await test('typing finds a session by its page, and by a paste its name leaves out', async () => {
+await test('typing finds a session by any of its pages, and by a paste its name leaves out, and the row says by what', async () => {
   const handle = createPicker({
     sessions: [
       { id: 1, cli: 'claude', prompt: 'why does the retry loop spin', touchedAt: 3,
-        page: { url: 'https://gerrit.example.com/c/build/+/123456', title: 'Fix the parser' } },
+        pages: [{ url: 'https://gerrit.example.com/c/build/+/654321', title: '' }, { url: 'https://gerrit.example.com/c/build/+/123456', title: 'Fix the parser' }] },
       { id: 2, cli: 'claude', prompt: 'review this', touchedAt: 2,
         identityParts: ['https://gerrit.example.com/c/build/+/777888 review this'] },
       { id: 3, cli: 'claude', prompt: 'something else', touchedAt: 1 },
@@ -634,6 +634,25 @@ await test('typing finds a session by its page, and by a paste its name leaves o
   assert.deepStrictEqual(found('123456'), ['why does the retry loop spin']);
   assert.deepStrictEqual(found('fix parser'), ['why does the retry loop spin'], 'by its title too');
   assert.deepStrictEqual(found('777888'), ['review this']);
+  const why = (text) => { found(text); return [...document.querySelectorAll('.at-picker-row[data-kind="past"] .at-picker-match-text')].map((el) => el.innerHTML.replace(/<mark[^>]*>(.*?)<\/mark>/g, '[$1]')); };
+  assert.deepStrictEqual(why('654321'), ['https://gerrit.example.com/c/build/+/[654321]']);
+  assert.deepStrictEqual(why('fix 123456'), ['[Fix] the parser — https://gerrit.example.com/c/build/+/[123456]'], 'one line where it has both');
+  assert.deepStrictEqual(why('parser 654321').length, 2);
+  assert.deepStrictEqual(why('777888'), ['https://gerrit.example.com/c/build/+/[777888] review this']);
+  assert.deepStrictEqual(why('retry loop'), [], 'none for what the row shows');
+  assert.deepStrictEqual(why(''), []);
+  handle.destroy();
+});
+
+await test('a first prompt with none of the user\'s words is there in grey, as no name', async () => {
+  const handle = createPicker({
+    sessions: [
+      { id: 1, cli: 'claude', prompt: 'TypeError: x is undefined', named: false, identityParts: ['TypeError: x is undefined'], touchedAt: 2 },
+      { id: 2, cli: 'claude', prompt: 'review this', named: true, touchedAt: 1 },
+    ],
+  });
+  const lines = [...document.querySelectorAll('.at-picker-row[data-kind="past"] .at-picker-prompt-line')];
+  assert.deepStrictEqual(lines.map((el) => [el.textContent, el.classList.contains('at-picker-unnamed')]), [['TypeError: x is undefined', true], ['review this', false]]);
   handle.destroy();
 });
 

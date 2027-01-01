@@ -41,7 +41,7 @@ When a tab comes to the front, and stays there a moment, the panel asks every Ag
 
 What a tab of no session does not show stays as it was: the session shown last is still in Chrome under it, with what was typed, and its window does not come and go as the user passes from tab to tab. A tab whose session was given back to AgentTerm says that, and has **Take back**.
 
-The pages are kept by the session's id, in `chrome-panel/pages/` in AgentTerm's app data, so they go along when the session resumes in another window.
+The pages that are a session's own are kept by its id, in `chrome-panel/pages/` in AgentTerm's app data, so they go along when the session resumes in another window. Each has the title its tab had last, and the picker's search finds the session by the address or the title of any of them (`pagesBySession` in `pages.js`), as by the number of a Gerrit change.
 
 The session that was shown stays in Chrome when the panel goes to another (`parked` in `server.js`). Its window keeps the panel's grid and goes on reading the output, and has the comments and the picker it had. So the way back is a new copy, with no change of width for the CLI to answer: some 30 ms after the wait, measured on 2026-12-23 with two Claude Code sessions. The helper holds a connection to each of these windows, which is also how a session that is not shown can open a link or have a page refreshed. For hiding idle windows it counts as any window that is not in use ([auto-hide.md](auto-hide.md)).
 
@@ -59,7 +59,7 @@ Whether a tab has text not sent takes a look into the page, as before a refresh 
 
 ## A session's tabs in a group
 
-The tabs of a session in the panel's Chrome window are in a Chrome tab group, named as the session's taskbar button is, by the user's first words with paths and addresses cut short, in the one of Chrome's eight colors nearest to the session's own. One tab alone is in one too, an empty one as well: the name tells whose it is before it is gone to, and does not come and go with a second tab. A link opens next to the tabs of its session, so its tab need not move into the group.
+The tabs of a session in the panel's Chrome window are in a Chrome tab group, named as the session's taskbar button is, by the user's first words with paths and addresses cut short, or by its CLI until there are some, in the one of Chrome's eight colors nearest to the session's own. One tab alone is in one too, an empty one as well: the name tells whose it is before it is gone to, and does not come and go with a second tab. A link opens next to the tabs of its session, so its tab need not move into the group.
 
 The groups follow from which session each tab is with (above), and are looked at again after each change (`src/chrome-panel/tab-groups.js`; what goes where is in `src/panel/group-plan.js`). What differs from how they were left, the user did:
 
@@ -87,7 +87,7 @@ Both CLIs are sent the same first prompt: `[Notice from terminal host] Session s
 - **It is sent, not left in the prompt.** Claude Code has `--prefill` for that, which `claude --help` does not list, and shows "Pre-filled prompt · review before pressing Enter" under it. Codex has no such option.
 - **The title is someone else's text.** It is typed at a shell and read by an agent, so what could end the quoted string, act as a key or name a file is taken out of it, in AgentTerm and not in the extension. What it says is left as it is, and the CLI has it at once.
 
-The window, which opens behind Chrome if it is a new one, asks for a panel as for a link clicked in it (`startOnPage` in `main.js`), so the page is the session's own, and it starts the CLI once the panel has the terminal, so that it draws at the panel's width. If no panel takes it within eight seconds, the CLI starts in the window. The page's address and title go in the sessions log with the user's first prompt, and the picker's search finds the session by them, as by the number of a Gerrit change.
+The window, which opens behind Chrome if it is a new one, asks for a panel as for a link clicked in it (`startOnPage` in `main.js`), so the page is the session's own, and it starts the CLI once the panel has the terminal, so that it draws at the panel's width. If no panel takes it within eight seconds, the CLI starts in the window. So the picker's search finds the session by the page's address and title, as it does for [every page of its own](#the-session-of-the-page-in-front).
 
 ## Picked in a picker
 

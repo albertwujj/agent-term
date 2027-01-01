@@ -3,8 +3,9 @@
 // nothing to keep but which groups are ours (`records`): an extension cannot mark a
 // group, and its number changes when Chrome starts again.
 //
-// A record is { id, session, title, renamed }. A group the user has given another name
-// is theirs: the session's tabs go on joining it, and it is never taken apart.
+// A record is { id, session, title, unnamed, renamed }. A group the user has given another
+// name is theirs: the session's tabs go on joining it, and it is never taken apart.
+// unnamed: the title is the CLI's name, as the session has none yet.
 
 const NONE = -1; // the groupId of a tab in no group
 const LABEL_MAX = 80; // Chrome cuts it to fit, and may take it to the user's other devices
@@ -17,16 +18,23 @@ function colorOf(hue) {
   return Object.keys(COLORS).reduce((a, b) => (away(COLORS[b]) < away(COLORS[a]) ? b : a));
 }
 const labelOf = (text) => String(text || '').replace(/\s+/g, ' ').trim().slice(0, LABEL_MAX).trim();
+// The name of a window's session, for its group: { title, unnamed }.
+function nameFor({ tile, title, cli }) {
+  const name = labelOf(tile || title);
+  return name ? { title: name, unnamed: false } : { title: labelOf(cli), unnamed: true };
+}
 
-// Our groups among those there are, by number to record. One whose number is new is
-// known by its name, as after Chrome was started again.
+// Our groups among those there are, by number to a record of the caller's own, which it
+// may change and then find to differ from the kept one. One whose number is new is
+// known by its name, as after Chrome was started again. The CLI's name tells nothing:
+// another session's group can have it, or one of the user's own.
 function recognize(groups, records) {
   const ours = new Map();
   for (const { id, title } of groups) {
     const record = records.find((one) => one.id === id);
-    if (record) ours.set(id, record.title === title ? record : { ...record, title, renamed: true });
+    if (record) ours.set(id, record.title === title ? { ...record } : { ...record, title, renamed: true });
     else {
-      const named = title && records.find((one) => one.title === title);
+      const named = title && records.find((one) => one.title === title && !one.unnamed);
       if (named) ours.set(id, { ...named, id });
     }
   }
@@ -78,4 +86,4 @@ function indexFor({ tabs, front, session, ours, sessionOf }) {
   return front.index + 1;
 }
 
-module.exports = { NONE, colorOf, indexFor, labelOf, planGroups, recognize };
+module.exports = { NONE, colorOf, indexFor, nameFor, planGroups, recognize };

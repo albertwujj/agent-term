@@ -28,9 +28,9 @@ class StreamState {
     return this.lastMeta;
   }
 
-  // The session's name (session-identity.js), at each prompt. The first one
-  // registers the run; a later one is told to the hub where it changed. A
-  // paste can stand in for the name, and the hub takes no more than 16 KB.
+  // The session's name (session-identity.js), or the CLI's until it has one, at
+  // each prompt. The first one registers the run; a later one is told to the hub
+  // where it changed. The hub takes no more than 16 KB.
   setTitle(name) {
     const text = String(name || '').slice(0, 1000);
     if (!text) return;

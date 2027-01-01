@@ -10,8 +10,7 @@
 // user's (session-identity.js), so a send counts as a prompt of their words:
 // the first comment, reply or edit note it hands over. An edit with no note
 // gives its passage as it reads after the edit, the next best account of
-// what the session is about, which stands in for the name until the user
-// says something.
+// what the session is about, which is shown in grey and names nothing.
 
 const { parseEditEnvelope } = require('./edit-marks');
 const { firstOwn } = require('./own-words');

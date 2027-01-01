@@ -1,7 +1,7 @@
 // Which tabs go in a group of their session's in Chrome, and which leave one.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { NONE, colorOf, indexFor, labelOf, planGroups, recognize } = require('../src/panel/group-plan');
+const { NONE, colorOf, indexFor, nameFor, planGroups, recognize } = require('../src/panel/group-plan');
 
 // Tabs as [id, session, group, more]: session is what the tab is with, group its groupId.
 function plan(rows, { ours = {}, states = {} } = {}) {
@@ -90,7 +90,16 @@ test('ours are known by number, and by name after Chrome was started again', () 
 
 test('the color is the nearest that Chrome has, and the name is one short line', () => {
   assert.deepEqual([28, 60, 90, 150, 200, 262, 300, 345, 10, 5, null].map(colorOf), ['red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'purple', 'pink', 'red', 'pink', 'grey']);
-  assert.equal(labelOf('Fix\n  the parser '), 'Fix the parser');
-  assert.equal(labelOf('x'.repeat(500)).length, 80);
-  assert.equal(labelOf(null), '');
+  assert.deepEqual(nameFor({ tile: 'Fix\n  the parser ', title: 'Fix src/parser.js', cli: 'claude' }), { title: 'Fix the parser', unnamed: false });
+  assert.equal(nameFor({ tile: 'x'.repeat(500) }).title.length, 80);
+});
+
+test('a session with no name has its CLI\'s, which tells no group after Chrome was started again', () => {
+  const name = nameFor({ tile: null, title: null, cli: 'claude' });
+  assert.deepEqual(name, { title: 'claude', unnamed: true });
+  const records = [{ id: 50, session: 7, ...name }];
+  assert.equal(recognize([{ id: 50, title: 'claude' }], records).get(50).session, 7);
+  recognize([{ id: 50, title: 'claude' }], records).get(50).title = 'Fix the parser';
+  assert.equal(records[0].title, 'claude', 'a new name is the caller\'s to keep');
+  assert.equal(recognize([{ id: 51, title: 'claude' }], records).size, 0, 'it may be the user\'s own');
 });

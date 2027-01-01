@@ -140,11 +140,9 @@ test('listSessions: a first prompt long enough is the whole identity', (dir) => 
 
 test('listSessions: a session of a paste alone is there to resume, until the user\'s words name it', (dir) => {
   log.appendEvent(dir, { e: 'started', id: 1, hue: 0 });
-  log.appendEvent(dir, { e: 'page',    id: 1, url: 'https://gerrit.example.com/c/build/+/123456', title: 'Fix the parser' });
   log.appendEvent(dir, { e: 'prompt',  id: 1, prompt: 'Fix the parser', start: -1 });
   let [s] = log.listSessions(dir);
   assert.deepStrictEqual([s.prompt, s.named], ['Fix the parser', false]);
-  assert.deepStrictEqual(s.page, { url: 'https://gerrit.example.com/c/build/+/123456', title: 'Fix the parser' });
   log.appendEvent(dir, { e: 'prompt',  id: 1, prompt: '@guide.md why does the retry loop spin', start: 10 });
   [s] = log.listSessions(dir);
   assert.deepStrictEqual([s.prompt, s.named], ['why does the retry loop spin', true]);

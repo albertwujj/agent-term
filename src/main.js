@@ -128,6 +128,7 @@ const { rebuildRuntimeBundles } = require('./runtime-build');
 const { StreamClient } = require('./stream/client');
 const { CHROME_PANEL } = require('./stream/config');
 const { createPanelServer } = require('./panel/server');
+const { pagesBySession } = require('./panel/pages');
 const { setUpPanel, hasChrome } = require('./panel/setup');
 const { createPanelOffer } = require('./panel/offer');
 const { createForeground } = require('./win-foreground');
@@ -517,9 +518,10 @@ let lockedHue = null;
 let sessionStartTime = null;
 let tooltipInterval = null;
 // The session's identity text: the user's words in the first prompt, joined
-// with the next one or two while short, or a stand-in for them while
-// sessionNamed is false (session-identity.js). Every identity surface reads it
-// under this, its historical name.
+// with the next one or two while short (session-identity.js), under its
+// historical name. While sessionNamed is false it is the first prompt as it is,
+// which names nothing: the window's bar and the picker show it in grey, and every
+// other place has the CLI's name.
 let firstPrompt = null;
 let sessionNamed = false;
 // The prompts the identity is built from, with their times, and whether a
@@ -1129,7 +1131,7 @@ function relativeTime(ageMs) {
 function formatTooltip() {
   if (!sessionStartTime) return '';
   // Prefer the verbatim user prompt; fall back to the OSC title.
-  const body = firstPrompt || lockedTitle;
+  const body = (sessionNamed && firstPrompt) || lockedTitle || detectedCli;
   if (!body) return '';
   return `${body}\n\nStarted ${relativeTime(Date.now() - sessionStartTime)}`;
 }
@@ -1276,8 +1278,10 @@ function thumbnailPayload() {
     // there's no duplication; the live preview just gets more vertical
     // room before its wrap-and-clip cuts in.
     const titleSource = truncatePathsForTaskbar(firstPrompt);
-    const rest = sessionNamed ? firstLettersAndRest(titleSource, ICON_LETTERS_N).rest : titleSource;
-    const split = splitChromeTopAndOverflow(rest, TASKBAR_TITLE_REST_MAX);
+    // A prompt that is no name is not in the title, so the card has all of it.
+    const split = sessionNamed
+      ? splitChromeTopAndOverflow(firstLettersAndRest(titleSource, ICON_LETTERS_N).rest, TASKBAR_TITLE_REST_MAX)
+      : { overflow: titleSource };
     // Word-boundary cuts read as clean continuations; mid-character
     // fallbacks (taskbar-only, when nothing else fits) get a '…' prefix
     // so the body reads as picking up mid-word from chrome top above.
@@ -1767,7 +1771,6 @@ function assignSessionIdentity() {
     });
     activeFileWritten = true;
     sessionsLog.appendEvent(userDataDir, { e: 'started', id: sessionIndex, hue, token: agentSessionId });
-    if (startedOn) sessionsLog.appendEvent(userDataDir, { e: 'page', id: sessionIndex, ...startedOn });
     if (detectedCli) {
       sessionsLog.appendEvent(userDataDir, { e: 'cli', id: sessionIndex, cli: detectedCli, options: startOptions });
     }
@@ -1825,6 +1828,7 @@ function syncMacWindowTitle() {
 function renderIdentityIconAndTitle() {
   const text = identityString();
   if (!mainWindow || !text) return;
+  const named = sessionNamed;
   // The verbatim prompt typically contains URLs/paths/@-mentions that
   // need stripping for the size-constrained surfaces.
   const displayText = truncatePathsForTaskbar(text);
@@ -1832,7 +1836,7 @@ function renderIdentityIconAndTitle() {
     if (lockedHue === null) return;
     (async () => {
       try {
-        const result = await makeDockIconImage({ hue: lockedHue, prompt: sessionNamed ? displayText : '', cli: detectedCli });
+        const result = await makeDockIconImage({ hue: lockedHue, prompt: named ? displayText : '', cli: detectedCli });
         if (result) setDockIcon(result.img, result.words);
       } catch {}
     })();
@@ -1841,11 +1845,12 @@ function renderIdentityIconAndTitle() {
   if (lockedHue !== null) {
     (async () => {
       try {
-        const result = sessionNamed ? await makeIconImage(lockedHue, displayText)
+        const result = named ? await makeIconImage(lockedHue, displayText)
           : await makeBrandIconImage(detectedCli, lockedHue) || await makeIconImage(lockedHue, '');
         if (result && mainWindow) {
           if (!setWindowIcon(result.img)) return;
-          const rest = sessionNamed ? firstLettersAndRest(displayText, result.n).rest : displayText;
+          if (!named) { mainWindow.setTitle(detectedCli || ''); return; }
+          const { rest } = firstLettersAndRest(displayText, result.n);
           // Match the split used by thumbnailPayload so chrome top and
           // card overflow line up exactly — one cut, two surfaces.
           const split = splitChromeTopAndOverflow(rest, TASKBAR_TITLE_REST_MAX);
@@ -1951,7 +1956,7 @@ function onPromptCaptured(promptText, mentions = null, attachments = [], start =
 
   // Stream side: the first prompt registers the run with the hub, and a later
   // one tells it the name, if that changed.
-  if (streamState) streamState.setTitle(firstPrompt);
+  if (streamState) streamState.setTitle(sessionNamed ? firstPrompt : detectedCli);
 }
 
 function onShellCommandTyped(cmd) {
@@ -1963,7 +1968,6 @@ function onShellCommandTyped(cmd) {
   // is the CLI name alone). A launch typed by hand and one typed by the picker
   // both arrive here, so both start the same way.
   const cli = detectCli(cmd);
-  startedOn = null; // of a CLI that did not start
   // A plain shell command is a turn; a CLI launch may reprint a conversation.
   setViewerAutoOpenArmed(!cli);
   if (!cli) { noteShellFolder(); return; }
@@ -2057,7 +2061,7 @@ function resumeFromSession(picked) {
   // deleted from the viewer's per-card delete button. We don't inherit
   // anything across resumes — keeps the source-side state model trivial
   // and sidesteps every "two sessions overlapping on one runId" bug.
-  if (streamState && firstPrompt) streamState.setTitle(firstPrompt);
+  if (streamState && firstPrompt) streamState.setTitle(sessionNamed ? firstPrompt : detectedCli);
   refreshTooltip();
   if (!tooltipInterval) tooltipInterval = setInterval(refreshTooltip, 60_000);
   syncChromeState();
@@ -2103,6 +2107,7 @@ function syncChromeState() {
     hue: lockedHue,
     cli: detectedCli || null,
     prompt: firstPrompt || null,
+    named: sessionNamed,
     isWorking,
     isAtWork: agentAtWorkOn,
     lock: lockState,
@@ -2115,7 +2120,8 @@ function syncChromeState() {
   } catch {}
 }
 
-function pickerSessionPayload(userDataDir, s) {
+const keptPages = (userDataDir) => pagesBySession(path.join(userDataDir, 'chrome-panel', 'pages'));
+function pickerSessionPayload(userDataDir, s, pagesOf) {
   let isHidden = false;
   if (s.isActive) {
     const rec = sessionsLog.readActiveFile(userDataDir, s.id);
@@ -2128,6 +2134,7 @@ function pickerSessionPayload(userDataDir, s) {
     title: s.title,
     lastTitle: s.lastTitle,
     prompt: s.prompt,
+    named: s.named,
     // The prompts the identity is made of; the picker keeps its "last
     // prompt" line for a prompt the identity does not already show.
     identityParts: (s.identityPrompts || []).map(p => p.prompt),
@@ -2136,7 +2143,7 @@ function pickerSessionPayload(userDataDir, s) {
     isActive: s.isActive,
     isHidden,
     capturedBranches: s.capturedBranches || [],
-    page: s.page,
+    pages: pagesOf(s.id),
     conversation: s.conversation || null,
   };
 }
@@ -2148,7 +2155,8 @@ let pickerFirst = null; // the session the picker has first of those that no win
 let shellReserved = resumeSessionAtStart !== null;
 function pickerPayload() {
   const userDataDir = app.getPath('userData');
-  const sessions = sessionsLog.menuList(userDataDir).map(s => pickerSessionPayload(userDataDir, s));
+  const pagesOf = keptPages(userDataDir);
+  const sessions = sessionsLog.menuList(userDataDir).map(s => pickerSessionPayload(userDataDir, s, pagesOf));
   // On startup the shell has just spawned, so its cwd is the start dir:
   // read synchronously rather than probing the live process. A reopen
   // passes the live cwd, which a cd in between has moved.
@@ -2165,7 +2173,7 @@ function showSessionsPicker(cwd = null) {
     pickerCwd = cwd;
     const payload = pickerPayload();
     const first = payload.sessions.find(({ isActive }) => !isActive);
-    pickerFirst = first ? { id: first.id, prompt: first.prompt, cli: first.cli } : null;
+    pickerFirst = first ? { id: first.id, prompt: first.named ? first.prompt : first.cli, cli: first.cli } : null;
     sendFront('show-picker', payload);
     pickerOpen = true;
     applyAppIcon();
@@ -3714,7 +3722,7 @@ function startChromePanel() {
       log,
       browser: () => app.getApplicationNameForProtocol('https://'),
       describe: () => ({
-        title: firstPrompt || null, tile: truncatePathsForTaskbar(identityString()) || null, cli: detectedCli || null, cwd: sessionCwd || shellFolder() || shellStartCwd() || null,
+        title: (sessionNamed && firstPrompt) || null, tile: (sessionNamed && truncatePathsForTaskbar(identityString())) || null, cli: detectedCli || null, cwd: sessionCwd || shellFolder() || shellStartCwd() || null,
         session: sessionIndex, shell: shellFolder(), home: homeFolder, hue: lockedHue, usedAt: lastInputTime, replaces: placeAtStart.replaces,
         inSight: !windowHidden, left: pickerOpen ? pickerFirst : null,
         place: mainWindow && !mainWindow.isDestroyed() ? mainWindow.getMediaSourceId() : null,
@@ -4276,6 +4284,7 @@ async function runHiddenPromptSearch(requestId, query, search) {
     const sessions = sessionsLog.menuList(userDataDir);
     const wantedIds = new Set(sessions.map(s => s.id));
     const eventsById = groupPromptEventsBySession(userDataDir, wantedIds);
+    const pagesOf = keptPages(userDataDir);
 
     for (const s of sessions) {
       if (search.cancelled) return;
@@ -4293,7 +4302,7 @@ async function runHiddenPromptSearch(requestId, query, search) {
           done: false,
           matchCount,
           sessions: [{
-            ...pickerSessionPayload(userDataDir, s),
+            ...pickerSessionPayload(userDataDir, s, pagesOf),
             hiddenMatchCount: group.matchCount,
             hiddenMatches: group.matches,
           }],
@@ -4789,11 +4798,10 @@ async function startFromPage(asked) {
 // so that the CLI draws at the panel's width once. With no panel after all it starts
 // in the window.
 const PAGE_PANEL_MS = 8000;
-let startedOn = null; // the page, { url, title }, for the log at the user's first prompt
-async function goToPage({ url = null, tab }) {
+async function goToPage({ url = null, title = '', tab }) {
   const end = Date.now() + PAGE_PANEL_MS;
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  while (chromePanel && Date.now() < end && !(await chromePanel.open(url, { tab }))) await sleep(200);
+  while (chromePanel && Date.now() < end && !(await chromePanel.open(url, { tab, title }))) await sleep(200);
   await panelSettled(end);
 }
 // Until the terminal has the panel's width, and the shell with it, or the time is up.
@@ -4803,7 +4811,6 @@ async function panelSettled(end) {
 async function startOnPage(page) {
   await goToPage(page);
   startFromPicker(pageLaunch(page));
-  if (page.url) startedOn = { url: page.url, title: page.title };
 }
 // The first session of the picker here, from its tab in Chrome.
 async function resumeFromPage({ id, tab }) {
@@ -6265,7 +6272,6 @@ function backToShell() {
   log('[cli] ' + detectedCli + ' is gone before it was a session; the window is a shell again');
   detectedCli = null;
   startOptions = [];
-  startedOn = null;
   applyAppIcon({ shell: true });
   try { mainWindow.setTitle(titleOfShell() || mainWindow.webContents.getTitle()); } catch {}
   syncChromeState();
@@ -6298,7 +6304,6 @@ async function endSessionInPlace() {
   identityPrompts = [];
   identityComplete = false;
   sessionNamed = false;
-  startedOn = null;
   sessionCwd = null;
   sessionConversation = null;
   detectedCli = null;

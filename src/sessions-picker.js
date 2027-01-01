@@ -3,9 +3,11 @@
 //
 // Public API:
 //   const handle = createPicker({
-//     sessions: [{ id, hue, cli, title, prompt, identityParts, lastPrompt, isActive, touchedAt }, ...],
+//     sessions: [{ id, hue, cli, title, prompt, named, identityParts, pages, lastPrompt, isActive, touchedAt }, ...],
 //                 prompt is the identity: the first prompt, joined with the
-//                 next one or two while short; identityParts are those prompts
+//                 next one or two while short; identityParts are those prompts.
+//                 named is false where none of it is the user's own words.
+//                 pages: its web pages, [{ url, title }]
 //     activeIds: [number],          // ids that are currently active (brought forward when chosen)
 //     cwd: string | null,           // where a new session starts (the shell's start dir)
 //     onPick(id):           user resumed a past session
@@ -21,7 +23,8 @@
 //
 // The text input does double duty:
 //   - filters the past-sessions list by case-insensitive word intersection on
-//     title + prompt text
+//     title + prompt text, and on what the row does not show (unseenTexts), of
+//     which a line under the row then has what matched
 //   - drives row 0, which exists only while something is typed: a first word
 //     that names a CLI (exactly or as a unique prefix; cli-detect.js) makes
 //     it that CLI's "Start new" row, with any options typed after the name
@@ -124,6 +127,31 @@ function createPicker({
     selectionMoved = false;
   }
 
+  // What a session is found by and its row does not show: a paste its name
+  // leaves out, its web pages, and the branches it reviewed (from review://
+  // links).
+  const unseenTexts = (s) => [
+    ...(s.identityParts || []),
+    ...(s.pages || []).map(({ url, title }) => (title ? `${title} — ${url}` : url)),
+    ...(s.capturedBranches || []),
+  ];
+
+  // Those of them that a row matched by, as lines under it: one for each term
+  // that is nowhere in `seen`, fewer where one has several.
+  function unseenMatches(s, seen, terms) {
+    let missing = terms.filter((term) => !textMatchesSearchTerms(seen, [term]));
+    const matches = [];
+    for (const unseen of unseenTexts(s)) {
+      if (!missing.length) break;
+      const text = normalizeSearchText(unseen);
+      const left = missing.filter((term) => !textMatchesSearchTerms(text, [term]));
+      if (left.length === missing.length) continue;
+      missing = left;
+      matches.push({ text, ranges: findAllTermRanges(text, terms) });
+    }
+    return matches;
+  }
+
   function filterSessions(text) {
     const t = normalizeSearchText(text).toLowerCase();
     const terms = parseSearchTerms(t);
@@ -145,13 +173,7 @@ function createPicker({
           cleanAiTitle(s.lastTitle, s.cli),
           s.prompt,
           s.lastPrompt,
-          // What the name leaves out: a paste in front of the user's words in
-          // the prompts it is made of, and the page the session was started on.
-          ...(s.identityParts || []),
-          s.page && `${s.page.url} ${s.page.title}`,
-          // Branches captured from review:// links — find a session by the
-          // branch it reviewed.
-          (s.capturedBranches || []).join(' '),
+          ...unseenTexts(s),
         ].filter(Boolean).join(' ');
         return textMatchesSearchTerms(haystack, terms);
       });
@@ -278,6 +300,7 @@ function createPicker({
           title: s.title,
           lastTitle: s.lastTitle,
           prompt: s.prompt,
+          named: s.named,
           identityParts: s.identityParts,
           lastPrompt: s.lastPrompt,
           touchedAt: s.touchedAt,
@@ -373,9 +396,11 @@ function createPicker({
       if (!textEl || !mark) continue;
 
       textEl.style.transform = '';
+      viewport.classList.remove('at-picker-match-cut');
       const viewportWidth = viewport.clientWidth || 0;
       const textWidth = textEl.scrollWidth || 0;
       if (!viewportWidth || !textWidth || textWidth <= viewportWidth) continue;
+      viewport.classList.add('at-picker-match-cut');
 
       const targetX = Math.round(viewportWidth * 0.40);
       const markX = mark.offsetLeft || 0;
@@ -582,12 +607,13 @@ function createPicker({
         const prefix = idx === 0 ? '' : '<span class="at-picker-last-prefix">↳</span> ';
         return `<div class="at-picker-title-line">${prefix}${highlightSearchTerms(t, filtered.terms)}</div>`;
       }).join('');
-      const hiddenMatchLines = isDeepMode ? renderHiddenMatchLines(s.hiddenMatches) : '';
+      const seen = [s.prompt, showLast && s.lastPrompt, ...titleCandidates].filter(Boolean).join(' ');
+      const hiddenMatchLines = renderHiddenMatchLines(isDeepMode ? s.hiddenMatches : unseenMatches(s, seen, filtered.terms));
       row.innerHTML = `
         <span class="at-picker-stripe" style="background:${stripeColor}"></span>
         <div class="at-picker-body">
           <div class="at-picker-line1">
-            <span class="at-picker-prompt-line">${prompt}</span>
+            <span class="at-picker-prompt-line${s.named === false ? ' at-picker-unnamed' : ''}">${prompt}</span>
             ${badge}
             ${cliTag}
             <span class="at-picker-age">${age}</span>
@@ -616,7 +642,7 @@ function createPicker({
       selectedIndex = offset + k;
     }
     applySelectionStyles();
-    if (isDeepMode) scheduleAlignHiddenMatchLines();
+    scheduleAlignHiddenMatchLines();
   }
 
   function applySelectionStyles() {
@@ -921,6 +947,8 @@ function injectStyles() {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   color: #f0f0f0;
 }
+/* A first prompt with none of the user's words, such as a paste: no name. */
+.at-picker-unnamed { color: #909090; }
 .at-picker-active-badge {
   background: #1d3a1d;
   color: #b6d6b6;
@@ -982,6 +1010,8 @@ function injectStyles() {
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
+}
+.at-picker-match-cut {
   -webkit-mask-image: linear-gradient(to right, transparent 0, black 14px, black calc(100% - 14px), transparent 100%);
   mask-image: linear-gradient(to right, transparent 0, black 14px, black calc(100% - 14px), transparent 100%);
 }

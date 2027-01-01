@@ -14,7 +14,6 @@
 //         images. Legacy prompt events simply omit it; readers do not infer or
 //         rewrite attachments from old prompt text.
 //       { e:"cwd",      id, cwd,    t }   // POSIX dir the CLI was launched from
-//       { e:"page",     id, url, title, t }   // the web page it was started on (page-launch.js)
 //       { e:"conversation", id, conversation, dir?, t }
 //         the CLI's own id for the conversation the window last ran, and
 //         the POSIX dir to resume it from; conversation null clears it
@@ -210,7 +209,7 @@ function listSessions(userDataDir) {
     if (typeof ev.id !== 'number') continue;
     let s = map.get(ev.id);
     if (!s) {
-      s = { id: ev.id, startedAt: null, lastEventAt: ev.t, touchedAt: null, hue: null, cli: null, title: null, lastTitle: null, prompt: null, named: false, identityPrompts: [], page: null, lastPrompt: null, cwd: null, conversation: null, capturedBranches: [], closedBy: null, token: null };
+      s = { id: ev.id, startedAt: null, lastEventAt: ev.t, touchedAt: null, hue: null, cli: null, title: null, lastTitle: null, prompt: null, named: false, identityPrompts: [], lastPrompt: null, cwd: null, conversation: null, capturedBranches: [], closedBy: null, token: null };
       map.set(ev.id, s);
     }
     s.lastEventAt = ev.t;
@@ -239,8 +238,8 @@ function listSessions(userDataDir) {
         }
         break;
       // Prompt fold: s.prompt is the session's identity — the user's words in
-      // the first prompt, joined with the next one or two while short, or a
-      // stand-in for them while s.named is false (session-identity.js),
+      // the first prompt, joined with the next one or two while short, or that
+      // prompt as it is while s.named is false (session-identity.js),
       // the same rule the live window applies to its own `firstPrompt`, so
       // the chrome bar, icon letters, window title and picker agree.
       // s.identityPrompts are the prompts it is built from, with their
@@ -268,11 +267,6 @@ function listSessions(userDataDir) {
       // Last-wins; a resume cds here before relaunching the CLI.
       case 'cwd':
         if (ev.cwd) s.cwd = ev.cwd;
-        break;
-      // The picker's search finds the session by it: a change's number is in the
-      // address alone.
-      case 'page':
-        if (ev.url) s.page = { url: ev.url, title: ev.title || '' };
         break;
       // Last-wins: the conversation a resume opens by id (cli-conversation.js),
       // or null for one to find in the CLI's own dialog.

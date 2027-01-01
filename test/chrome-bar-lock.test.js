@@ -64,6 +64,11 @@ test('tooltip is escaped', () => {
   assert.ok(m.includes('title="a &quot;b&quot; &lt;c&gt;"'));
 });
 
+test('a prompt that names nothing is in the bar as dim as the line that waits for one', () => {
+  const dim = (state) => bar.renderBarMarkup({ cli: 'claude', ...state }).includes('class="at-chrome-text dim"');
+  assert.deepEqual([dim({}), dim({ prompt: 'TypeError: x', named: false }), dim({ prompt: 'fix it', named: true })], [true, true, false]);
+});
+
 test('renderBarMarkup draws the icon and no working dot', () => {
   const m = bar.renderBarMarkup({ cli: 'claude', prompt: 'fix login', isWorking: true, lock: { state: 'mine', tooltip: 'you' } });
   assert.ok(m.includes('at-chrome-lock mine'));

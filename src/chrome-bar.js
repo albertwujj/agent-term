@@ -491,7 +491,7 @@ function renderBarMarkup(state) {
   let text, dim, sessions = false;
   if (s.prompt) {
     text = s.prompt;
-    dim = false;
+    dim = s.named === false; // a paste, a link: it is shown, and names nothing
   } else if (s.cli) {
     text = 'waiting for prompt…';
     dim = true;
@@ -517,7 +517,7 @@ function hueColor(hue) {
   return `oklch(65% 0.27 ${hue})`;
 }
 
-// Update the bar state. payload: { hue, cli, prompt, isWorking, lock, jobs,
+// Update the bar state. payload: { hue, cli, prompt, named, isWorking, lock, jobs,
 // heldReports }; isWorking is carried for other consumers and not drawn here.
 function update(payload) {
   const heldBefore = JSON.stringify((lastState && lastState.heldReports) || null);

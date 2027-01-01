@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
-const { createPages } = require('../src/panel/pages');
+const { createPages, pagesBySession } = require('../src/panel/pages');
 const { byUse, toHave, whoseHidden, whoseLeft, whosePage } = require('../src/panel/whose-page');
 
 const inSight = true;
@@ -65,6 +65,25 @@ test('a page from before a session had an id is not the next one\'s, whether it 
   pages.used(change, { chosen: true });
   pages.clear(); // its CLI was left before it was asked anything
   assert.equal(pages.of(change), null);
+});
+
+test('the picker has every page of a session, by the title its tab had last', (t) => {
+  const dir = folder(t);
+  assert.deepEqual(pagesBySession(dir)(7), [], 'none kept yet');
+  const pages = createPages({ dir, sessionId: () => 7 });
+  const kept = () => pagesBySession(dir)(7);
+  pages.used(change, { chosen: true, title: 'Fix the parser' });
+  pages.used(mail, { chosen: true });
+  assert.deepEqual(kept(), [{ url: mail, title: '' }, { url: change, title: 'Fix the parser' }], 'the last one first');
+  pages.titled([
+    { url: mail, title: 'mail.example.com/inbox' }, // as it is while it loads
+    { url: `${change}/7/src/Foo.java`, title: 'Fix the parser · Gerrit' },
+    { url: 'https://news.example.com/', title: 'The news' }, // in a tab of the session, and no page of its own
+  ]);
+  assert.deepEqual(kept(), [{ url: mail, title: '' }, { url: change, title: 'Fix the parser · Gerrit' }]);
+  pages.used(change, { chosen: true });
+  assert.equal(kept()[0].title, 'Fix the parser · Gerrit', 'which it has when it is come back to');
+  assert.deepEqual(pagesBySession(dir)(8), []);
 });
 
 test('a page is with the session it was made the own of last', () => {

@@ -4,10 +4,10 @@
 // Their own words are what they typed or said, from the first word on: a paste or
 // an @ reference is not in the name when it comes first, and is when it comes
 // after (prompt-capture.js, rule 6). The page a session was started on is never in
-// it, and is on record for the picker's search (sessions-log.js). A prompt
-// with none of their words still makes the session one to find and resume, so
-// until there are some the first prompt stands in for the name, as it is. It
-// has no letters on the icon or the Dock tile, which wait for the name.
+// it, and is kept for the picker's search (panel/pages.js). A prompt with none of
+// their words still makes the session one to find and resume, and leaves it
+// without a name: `named` is false and the text is that prompt as it is, for the
+// picker and the window's bar to show in grey. Every other place has the CLI's name.
 //
 // The identity drives the taskbar icon letters and the Dock tile, the window
 // title, the chrome bar, the picker's first line, and the thumbnail header.

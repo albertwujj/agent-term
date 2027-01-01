@@ -22,6 +22,7 @@ import { haveSession } from './panel-session.mjs';
 
 const require = createRequire(import.meta.url);
 const sessionsLog = require(path.join(CHECKOUT_DIR, 'src', 'sessions-log.js'));
+const { pagesBySession } = require(path.join(CHECKOUT_DIR, 'src', 'panel', 'pages.js'));
 const CHROME = process.env.AGENT_TERM_CHROME || {
   darwin: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   linux: '/usr/bin/google-chrome',
@@ -122,6 +123,10 @@ async function openWindow(env = {}) {
 }
 const folderOf = (cli) => fs.readFileSync(path.join(tmp, `${cli}.cwd`), 'utf8').trim();
 const notice = (url, title) => `[Notice from terminal host] Session started from the web page ${url} "${title}". Wait for the user’s instructions.`;
+const pagesOf = (name) => {
+  const session = sessionsLog.listSessions(userData).find(({ prompt }) => prompt === name);
+  return session ? pagesBySession(path.join(userData, 'chrome-panel', 'pages'))(session.id) : [];
+};
 const launches = (win) => win.app.evaluate(() => globalThis.__launches);
 const prompts = () => sessionsLog.readLog(userData).filter((event) => event.e === 'prompt').map(({ prompt }) => prompt);
 
@@ -242,9 +247,7 @@ try {
   await type('\r');
   await until('the CLI has the user\'s words alone', async () => /heard: review this/.test(await text()));
   await until('and so has the record', () => prompts().includes('review this'));
-  const onPage = sessionsLog.listSessions(userData).find(({ page }) => page);
-  assert.equal(onPage.prompt, 'review this', 'and it is named by the user\'s words');
-  assert.deepEqual(onPage.page, { url: pull(12), title: clean }, 'with the page on record, for the picker\'s search');
+  await until('with its page kept for the picker\'s search, by the title of its tab', () => JSON.stringify(pagesOf('review this')) === JSON.stringify([{ url: pull(12), title: TITLES['/acme/parser/pull/12'] }]));
   await until('its tab is in its group, with no change of tab', () => inPanel(`chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => tab.groupId !== -1)`));
   console.log('PASS one press on a pull request starts Claude Code on a notice of the page, and the user\'s words name it');
 
@@ -296,8 +299,10 @@ try {
   await type('compare the two');
   await type('\r');
   await until('and is named by the user', async () => (await title()) === 'compare the two');
-  const planned = sessionsLog.listSessions(userData).find(({ prompt }) => prompt === 'compare the two');
-  assert.deepEqual(planned.page, { url: `${origin}/plan`, title: 'The plan' }, 'with the page on record');
+  await until('with its page', () => JSON.stringify(pagesOf('compare the two')) === JSON.stringify([{ url: `${origin}/plan`, title: 'The plan' }]));
+  await three.page.evaluate((address) => { window.pty.openURL(address); }, `${origin}/notes`);
+  await until('and one opened from it later, which the picker finds it by too', () => pagesOf('compare the two').some(({ url, title: its }) => url === `${origin}/notes` && its === 'Notes'));
+  await inPanel(`chrome.tabs.query({}).then((tabs) => chrome.tabs.update(tabs.find(({ url }) => url.endsWith('/plan')).id, { active: true })).then(() => 0)`);
   console.log('PASS and Codex, on a link from a shell, in the folder gone to there');
 
   // Left, it is resumed from its tab, and its window has the terminal again, at the picker.

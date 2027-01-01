@@ -39,7 +39,7 @@ AgentTerm automatically hides idle sessions to keep the taskbar and Dock unclutt
 
 [![Find any past session: type a few letters. The same picker frame shown in the README demo.](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/readme/hero-session-resume-7203e443ab10.webp)](https://raw.githubusercontent.com/albertwujj/agent-term/main/docs/assets/readme/hero-session-resume-7203e443ab10.webp)
 
-The picker filters past sessions as you type. You can search by session title or by text you typed or pasted into a prompt. If you started a session from a web page, you can also search by page title or URL.
+The picker filters past sessions as you type. You can search by session title or by text you typed or pasted into a prompt. You can also search by the title or URL of a web page you started the session from or opened from it, such as the number of a Gerrit change.
 
 The picker also completes CLI names, so you can type `cl` for Claude Code or `cod` for Codex and press Return to start a new session.
 

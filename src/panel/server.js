@@ -82,9 +82,14 @@ function createPanelServer({
     onWaiting(comments || []);
   }
 
+  function usePage(url, how) {
+    pages.used(url, how);
+    pages.titled(tabs); // it may have been open before it was the session's
+  }
   function setTabs(now) {
     if (!now.length && !tabs.length) return;
     tabs = now;
+    pages.titled(tabs);
     onTabs(tabs);
   }
 
@@ -189,7 +194,7 @@ function createPanelServer({
       onPark();
     }
     else if (message.type === 'beside') { // a choice can be for a session not shown: its tab was put in that one's group
-      if ((mine || message.chosen === true) && typeof message.url === 'string') pages.used(message.url, { chosen: message.chosen === true });
+      if ((mine || message.chosen === true) && typeof message.url === 'string') usePage(message.url, { chosen: message.chosen === true });
     }
     else if (message.type === 'input') { if (mine && typeof message.data === 'string') onInput(message.data); }
     else if (message.type === 'over') { if (mine) onOver({ n: message.n, spot: message.spot, keys: keysOf(message) }); }
@@ -280,9 +285,10 @@ function createPanelServer({
     // linkInChrome that the tab in front is where the link led.
     // tab: the one it is for, where that is known. folder: no CLI runs here, and the
     // page comes without the terminal, for a session to be started on it in this folder.
-    open(url, { tab = null, folder = null } = {}) {
+    // title: the page's, where a session is started on it.
+    open(url, { tab = null, folder = null, title = '' } = {}) {
       linkAt = Date.now();
-      if (url && !folder) pages.used(url, { chosen: true });
+      if (url && !folder) usePage(url, { chosen: true, title });
       const panel = nearest();
       linkInChrome = !panel && /chrom/i.test(browser());
       return panel ? ask(panel, { type: 'open', url, tab, folder }) : Promise.resolve(false);
