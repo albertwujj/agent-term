@@ -10,7 +10,8 @@
 //      window reads as a new one, and the picker opens with that session in it,
 //      over a fresh shell in the same directory
 //   3. a session started with that picker up, from the Chrome panel, is a new one, under a token of its
-//      own, on a cleared screen, and `/exit` ends it the same way
+//      own, on a cleared screen, and `/exit` ends it the same way. It begins with a
+//      paste, which the picker finds it by once the user's words have named it
 //   4. a CLI suspended with Ctrl+Z is still the window's: nothing ends
 //   5. the ended session picked from the picker resumes in the same window, which
 //      says that the options it was started with are left out
@@ -199,6 +200,8 @@ try {
   check('the picker goes when a CLI starts from elsewhere', !!(await waitFor(async () => !(await pickerOpen(page)), 5000)));
   await sleep(1200);
   check('it starts on a cleared screen', !(await screenText(page) || 'first task').includes('first task'), JSON.stringify((await screenText(page) || '').slice(0, 300)));
+  await page.evaluate(() => { window.pty.write('\x1b[200~TypeError: x is undefined\r    at retry (queue.js:12)\x1b[201~'); window.pty.write('\r'); });
+  await sleep(400);
   await typeLine(page, 'second task entirely');
   const second = await waitFor(() => events('started').find(e => e.id !== first.id), 5000);
   check('it starts under its own id', !!second, JSON.stringify(events('started')));
@@ -208,6 +211,10 @@ try {
   await typeLine(page, '/exit');
   check('/exit opens the picker again', !!(await waitFor(() => pickerOpen(page), 8000)));
   check('and closes the second session', !!second && events('closed').some(e => e.id === second.id));
+  await page.fill('.at-picker-input', 'queue.js');
+  const shown = (part) => page.locator(`.at-picker-row[data-kind="past"] .at-picker-${part}`).allTextContents();
+  const byPaste = JSON.stringify([['second task entirely'], ['TypeError: x is undefined at retry (queue.js:12)']]);
+  check('the picker finds it by the paste before its name, and shows that', !!(await waitFor(async () => JSON.stringify([await shown('prompt-line'), await shown('match-text')]) === byPaste, 3000)), JSON.stringify([await shown('prompt-line'), await shown('match-text')]));
 
   console.log('4 — a suspended CLI is still the window\'s');
   await page.evaluate(() => window.pty.pickerStartNew('claude'));

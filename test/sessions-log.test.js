@@ -140,12 +140,18 @@ test('listSessions: a first prompt long enough is the whole identity', (dir) => 
 
 test('listSessions: a session of a paste alone is there to resume, until the user\'s words name it', (dir) => {
   log.appendEvent(dir, { e: 'started', id: 1, hue: 0 });
+  log.appendEvent(dir, { e: 'cli',     id: 1, cli: 'claude' });
   log.appendEvent(dir, { e: 'prompt',  id: 1, prompt: 'Fix the parser', start: -1 });
   let [s] = log.listSessions(dir);
   assert.deepStrictEqual([s.prompt, s.named], ['Fix the parser', false]);
   log.appendEvent(dir, { e: 'prompt',  id: 1, prompt: '@guide.md why does the retry loop spin', start: 10 });
   [s] = log.listSessions(dir);
   assert.deepStrictEqual([s.prompt, s.named], ['why does the retry loop spin', true]);
+  assert.deepStrictEqual(s.identityPrompts.map(p => p.prompt), ['@guide.md why does the retry loop spin']);
+  assert.deepStrictEqual(s.beforeName, ['Fix the parser'], 'and what came before is kept for the picker\'s search');
+  const hidden = (query) => log.searchHiddenPromptMatches(dir, query).length;
+  log.appendEvent(dir, { e: 'prompt',  id: 1, prompt: 'a later log of the tables', start: -1 });
+  assert.deepStrictEqual([hidden('parser'), hidden('tables')], [0, 1], 'which then has no need to call it hidden');
 });
 
 test('listSessions: a prompt from a later sitting never joins the identity', (dir) => {

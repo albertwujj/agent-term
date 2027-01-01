@@ -209,7 +209,7 @@ function listSessions(userDataDir) {
     if (typeof ev.id !== 'number') continue;
     let s = map.get(ev.id);
     if (!s) {
-      s = { id: ev.id, startedAt: null, lastEventAt: ev.t, touchedAt: null, hue: null, cli: null, title: null, lastTitle: null, prompt: null, named: false, identityPrompts: [], lastPrompt: null, cwd: null, conversation: null, capturedBranches: [], closedBy: null, token: null };
+      s = { id: ev.id, startedAt: null, lastEventAt: ev.t, touchedAt: null, hue: null, cli: null, title: null, lastTitle: null, prompt: null, named: false, identityPrompts: [], beforeName: [], lastPrompt: null, cwd: null, conversation: null, capturedBranches: [], closedBy: null, token: null };
       map.set(ev.id, s);
     }
     s.lastEventAt = ev.t;
@@ -243,9 +243,10 @@ function listSessions(userDataDir) {
       // the same rule the live window applies to its own `firstPrompt`, so
       // the chrome bar, icon letters, window title and picker agree.
       // s.identityPrompts are the prompts it is built from, with their
-      // times, so a resume can keep feeding it. s.lastPrompt is LAST-WINS
-      // (recency — what the user was most recently working on). Each one
-      // is also a touch.
+      // times, so a resume can keep feeding it. s.beforeName are the prompts
+      // sent before the one that named it, for the picker's search alone.
+      // s.lastPrompt is LAST-WINS (recency — what the user was most recently
+      // working on). Each one is also a touch.
       case 'prompt':
         if (ev.prompt) {
           touch(s, ev.t);
@@ -257,6 +258,7 @@ function listSessions(userDataDir) {
             s.prompt = identity.text;
             s.named = identity.named;
             s.identityPrompts = identity.prompts;
+            if (!s.named) s.beforeName.push(ev.prompt);
             if (identity.complete) identityFeed.delete(ev.id);
           }
           s.lastPrompt = ev.prompt;
@@ -561,12 +563,14 @@ function searchHiddenPromptMatchesForSession(session, promptEvents, query, opts 
   if (normalizedQuery.length < minChars || terms.length === 0) return null;
   if (!session || typeof session.id !== 'number' || !session.prompt) return null;
 
-  // The prompts the picker's primary line already shows: the identity's
-  // constituents (a session from the fold), else the prompt itself.
+  // The prompts the picker finds the session by without this search: the
+  // identity's constituents (a session from the fold), else the prompt itself,
+  // and those from before it had a name.
   const shown = new Set(
     (Array.isArray(session.identityPrompts) && session.identityPrompts.length
       ? session.identityPrompts.map(p => p.prompt)
       : [session.prompt])
+      .concat(session.beforeName || [])
       .map(p => normalizePromptForSearch(p).toLowerCase()),
   );
   const matches = [];

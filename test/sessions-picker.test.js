@@ -618,7 +618,7 @@ await test('the last-prompt line is dropped when the identity already shows that
 await test('typing finds a session by any of its pages, and by a paste its name leaves out, and the row says by what', async () => {
   const handle = createPicker({
     sessions: [
-      { id: 1, cli: 'claude', prompt: 'why does the retry loop spin', touchedAt: 3,
+      { id: 1, cli: 'claude', prompt: 'why does the retry loop spin', touchedAt: 3, beforeName: ['TypeError\n  at retry (queue.js:12)'],
         pages: [{ url: 'https://gerrit.example.com/c/build/+/654321', title: '' }, { url: 'https://gerrit.example.com/c/build/+/123456', title: 'Fix the parser' }] },
       { id: 2, cli: 'claude', prompt: 'review this', touchedAt: 2,
         identityParts: ['https://gerrit.example.com/c/build/+/777888 review this'] },
@@ -639,6 +639,7 @@ await test('typing finds a session by any of its pages, and by a paste its name 
   assert.deepStrictEqual(why('fix 123456'), ['[Fix] the parser — https://gerrit.example.com/c/build/+/[123456]'], 'one line where it has both');
   assert.deepStrictEqual(why('parser 654321').length, 2);
   assert.deepStrictEqual(why('777888'), ['https://gerrit.example.com/c/build/+/[777888] review this']);
+  assert.deepStrictEqual([found('queue.js'), why('queue.js')], [['why does the retry loop spin'], ['TypeError at retry ([queue.js]:12)']], 'a paste of its own, sent before the words');
   assert.deepStrictEqual(why('retry loop'), [], 'none for what the row shows');
   assert.deepStrictEqual(why(''), []);
   handle.destroy();

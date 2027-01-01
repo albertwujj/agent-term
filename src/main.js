@@ -2138,6 +2138,7 @@ function pickerSessionPayload(userDataDir, s, pagesOf) {
     // The prompts the identity is made of; the picker keeps its "last
     // prompt" line for a prompt the identity does not already show.
     identityParts: (s.identityPrompts || []).map(p => p.prompt),
+    beforeName: s.beforeName,
     lastPrompt: s.lastPrompt,
     touchedAt: s.touchedAt,
     isActive: s.isActive,

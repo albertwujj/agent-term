@@ -3,10 +3,11 @@
 //
 // Public API:
 //   const handle = createPicker({
-//     sessions: [{ id, hue, cli, title, prompt, named, identityParts, pages, lastPrompt, isActive, touchedAt }, ...],
+//     sessions: [{ id, hue, cli, title, prompt, named, identityParts, beforeName, pages, lastPrompt, isActive, touchedAt }, ...],
 //                 prompt is the identity: the first prompt, joined with the
 //                 next one or two while short; identityParts are those prompts.
-//                 named is false where none of it is the user's own words.
+//                 named is false where none of it is the user's own words;
+//                 beforeName are the prompts sent while that was so.
 //                 pages: its web pages, [{ url, title }]
 //     activeIds: [number],          // ids that are currently active (brought forward when chosen)
 //     cwd: string | null,           // where a new session starts (the shell's start dir)
@@ -128,10 +129,11 @@ function createPicker({
   }
 
   // What a session is found by and its row does not show: a paste its name
-  // leaves out, its web pages, and the branches it reviewed (from review://
-  // links).
+  // leaves out, in the same prompt or sent before it, its web pages, and the
+  // branches it reviewed (from review:// links).
   const unseenTexts = (s) => [
     ...(s.identityParts || []),
+    ...(s.beforeName || []),
     ...(s.pages || []).map(({ url, title }) => (title ? `${title} — ${url}` : url)),
     ...(s.capturedBranches || []),
   ];
@@ -302,6 +304,7 @@ function createPicker({
           prompt: s.prompt,
           named: s.named,
           identityParts: s.identityParts,
+          beforeName: s.beforeName,
           lastPrompt: s.lastPrompt,
           touchedAt: s.touchedAt,
           isActive: s.isActive,
