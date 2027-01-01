@@ -2598,7 +2598,7 @@ function restartOnCurrentCode() {
   }
   log('[restart] session ' + sessionIndex + ' restarts on the current code');
   restarting = true;
-  recordInFront();
+  recordPlace();
   launchNewInstance({ resumeSession: sessionIndex, onFail: () => { restarting = false; } });
 }
 
@@ -2607,14 +2607,17 @@ function handOverSession() {
   app.quit();
 }
 
-// Whether the user is at this window, for the one that takes its place: that takes
-// up to half a minute to come up, and they may have gone elsewhere (opensBehind).
-function recordInFront() {
+// Whether the user is at this window, and whether a Chrome panel shows its terminal, for
+// the one that takes its place: that takes up to half a minute to come up, and they may
+// have gone elsewhere (opensBehind), or had the terminal back (takeOverSession).
+function recordPlace() {
   if (!restarting || !mainWindow || mainWindow.isDestroyed()) return;
   try {
-    sessionsLog.updateActiveFile(app.getPath('userData'), sessionIndex, { inFront: mainWindow.isFocused() }, process.pid);
+    sessionsLog.updateActiveFile(app.getPath('userData'), sessionIndex, {
+      inFront: mainWindow.isFocused(), inPanel: !!chromePanel && chromePanel.shown(),
+    }, process.pid);
   } catch (err) {
-    log('[restart] could not record whether the window is in front: ' + (err && err.message));
+    log('[restart] could not record where the session is: ' + (err && err.message));
   }
 }
 
@@ -3331,11 +3334,11 @@ function createWindow() {
   mainWindow.on('focus', noteUserInput);
   mainWindow.on('focus', notePresence);
   mainWindow.on('focus', tellNewCode);
-  mainWindow.on('focus', recordInFront);
+  mainWindow.on('focus', recordPlace);
   // Windows does not repaint a taskbar button while it asks for attention, as one does
   // whose window opened behind another app: it keeps the icon and the title it had.
   mainWindow.on('focus', () => restoreTaskbarIconAfter('focus'));
-  mainWindow.on('blur', recordInFront);
+  mainWindow.on('blur', recordPlace);
   // The end of each full-screen animation, for a view that takes the screen
   // and has to give it back (src/full-view.js): asked to leave while
   // macOS is still animating in, Chromium loses track of where it is.
@@ -3719,7 +3722,8 @@ function startChromePanel() {
         inSight: !windowHidden, left: pickerOpen ? pickerFirst : null,
         place: mainWindow && !mainWindow.isDestroyed() ? mainWindow.getMediaSourceId() : null,
       }),
-      onTake: (take) => { log('[panel] taken cols=' + take.cols); sendHint('panel-take', take); tellNewCode(); },
+      onTake: (take) => { log('[panel] taken cols=' + take.cols); sendHint('panel-take', take); tellNewCode(); recordPlace(); },
+      onPark: recordPlace,
       onUse: ({ page }) => {
         if (page) { restartWindowTimer(); return; }
         noteUserInput();
@@ -3765,6 +3769,7 @@ function startChromePanel() {
           closeOnceLeft = false;
           if (reason === 'closed' && sessionIndex === null && !iconLocked) { app.quit(); return; }
         }
+        recordPlace();
         sendHint('panel-returned', { comments, front, picker: pickerOpen ? pickerPayload() : null, quiet: reason === 'sent' });
         // Given back is to go on with here. A panel closed is not: the reader
         // is still with the page.
@@ -4502,6 +4507,7 @@ function takeOverSession(id) {
     return;
   }
   log('[restart] asking the window of session ' + id + ' to hand it over');
+  const { inPanel } = sessionsLog.readActiveFile(userDataDir, id) || {}; // that panel comes here
   sendFront('resume-pending');
   try { windowCap.sendControl(userDataDir, id, 'handover'); } catch (err) {
     log('[restart] handover request failed: ' + (err && err.message));
@@ -4511,7 +4517,7 @@ function takeOverSession(id) {
     const rec = sessionsLog.readActiveFile(userDataDir, id);
     if (!sessionsLog.isSessionActive(rec)) {
       clearInterval(poll);
-      resumeHere(id, { restarted: true });
+      resumeHere(id, { restarted: true, inPanel });
     } else if (Date.now() > deadline) {
       clearInterval(poll);
       log('[restart] session ' + id + ' kept its window; closing this one');
@@ -4571,7 +4577,11 @@ function pickSession(id) {
 // name in its titles and no conversation; its thread is looked up here, by
 // the name it last showed. The renderer showed the resume band at the pick
 // (its payload had no conversation), and drops it when the thread is found.
-async function resumeHere(id, { restarted = false } = {}) {
+//
+// inPanel: a Chrome panel is about to have this terminal. It comes for a window with a
+// CLI, which this one is once it has the session's identity, and the CLI starts after:
+// one that is starting while the width changes prints the conversation for the old one.
+async function resumeHere(id, { restarted = false, inPanel = false } = {}) {
   const userDataDir = app.getPath('userData');
   const sessions = sessionsLog.listSessions(userDataDir);
   const picked = sessions.find(s => s.id === id);
@@ -4606,6 +4616,7 @@ async function resumeHere(id, { restarted = false } = {}) {
   // as currently active. A conversation kept under another directory than
   // the one the session started in runs there, and the session with it.
   resumeFromSession(direct ? { ...picked, cwd: direct.cwd } : picked);
+  if (inPanel) await panelSettled(Date.now() + PAGE_PANEL_MS);
   // Spawn the CLI command (e.g. `claude\r`) and arm the resume intercept.
   // The intercept replaces the user's first plain Enter with a timed
   // /resume submission — see the pty-input handler. User-as-timing-
@@ -4787,7 +4798,11 @@ async function goToPage({ url = null, tab }) {
   const end = Date.now() + PAGE_PANEL_MS;
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   while (chromePanel && Date.now() < end && !(await chromePanel.open(url, { tab }))) await sleep(200);
-  while (chromePanel && Date.now() < end && !chromePanel.settled()) await sleep(50);
+  await panelSettled(end);
+}
+// Until the terminal has the panel's width, and the shell with it, or the time is up.
+async function panelSettled(end) {
+  while (chromePanel && Date.now() < end && !chromePanel.settled()) await new Promise((resolve) => setTimeout(resolve, 50));
 }
 async function startOnPage(page) {
   await goToPage(page);

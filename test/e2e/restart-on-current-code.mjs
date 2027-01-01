@@ -10,7 +10,8 @@
 //   2. that window takes the session over: the old one closes, the session
 //      resumes there through its CLI, and no picker shows
 //   3. an agent at work is no reason to wait. The user went elsewhere before the
-//      new window is up, which then comes without the keyboard
+//      new window is up, which then comes without the keyboard. The session was in
+//      Chrome's panel, which is gone: its CLI waits for that, and then starts here
 //
 // Run: node test/e2e/restart-on-current-code.mjs
 
@@ -171,11 +172,18 @@ try {
   check('one click restarts it at work', !!(await waitFor(async () => (await launches(c)).length === 1, 5000)));
   const went = (await launches(c))[0];
   check('with the session, over this window', went.resume === '8' && /^window:/.test(went.over), JSON.stringify(went));
-  sessionsLog.updateActiveFile(UD, 8, { inFront: false }, await c.app.evaluate(() => process.pid));
-  const d = await launch({ env: { AGENT_TERM_RESUME_SESSION: '8', AGENT_TERM_OVER: went.over } }); cleanup.push(d);
+  sessionsLog.updateActiveFile(UD, 8, { inFront: false, inPanel: true }, await c.app.evaluate(() => process.pid));
+  const d = await launch({ env: {
+    AGENT_TERM_RESUME_SESSION: '8', AGENT_TERM_OVER: went.over,
+    AGENT_TERM_CHROME_PANEL: '1', AGENT_TERM_CHROME_HOSTS_DIR: path.join(UD, 'NativeMessagingHosts'),
+  } }); cleanup.push(d);
   check('the new window has no keyboard', !(await isFocused(d)));
   check('and fills the screen', await fills(d));
   check('and the session goes over', (await Promise.race([c.exited, sleep(10_000).then(() => 'timeout')])) !== 'timeout', c.log.slice(-300));
+  const resumed = () => /armed intercept after picker-pick id=8/.test(d.log);
+  await sleep(2000);
+  check('its CLI waits for the panel', !resumed());
+  check('and starts with none', !!(await waitFor(resumed, 10_000)), d.log.slice(-300));
 } catch (err) {
   failures.push('exception: ' + (err && err.stack || err));
   console.log('  ✗ ' + (err && err.stack || err));

@@ -69,6 +69,7 @@ const session = { title: 'one', inSight: true };
 async function withServer(run) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atp-'));
   const events = [];
+  const parks = []; // whether it is shown still, as the window is told
   const server = createPanelServer({
     dir,
     describe: () => ({ ...session, usedAt: Date.now() }),
@@ -81,6 +82,7 @@ async function withServer(run) {
     onOver: (over) => events.push(['over', over]),
     onPress: (press) => events.push(['press', press]),
     onImage: (data) => { events.push(['image', data]); return data === 'good'; },
+    onPark: () => parks.push(server.shown()),
     onWaiting: (comments) => { session.waiting = comments; },
     onElsewhere: (act) => events.push(['elsewhere', act]),
     onTabs: (tabs) => events.push(['tabs', tabs.map(({ id }) => id)]),
@@ -104,7 +106,7 @@ async function withServer(run) {
     return { heard, socket, say: (message) => socket.write(line(message)) };
   };
   const until = async (check) => { for (let i = 0; i < 200 && !check(); i += 1) await new Promise((r) => setTimeout(r, 5)); assert.ok(check()); };
-  try { await run({ server, events, join, until, file }); } finally { server.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+  try { await run({ parks, server, events, join, until, file }); } finally { server.close(); fs.rmSync(dir, { recursive: true, force: true }); }
   assert.equal(fs.existsSync(file), false, 'a closed window leaves no endpoint');
 }
 
@@ -350,7 +352,7 @@ test('a link goes to the panel that had the terminal, or else to the one used la
   await goes('https://example.com/5', older, [plain]);
 }));
 
-test('a terminal left in Chrome for another waits there, with all that goes with it', () => withServer(async ({ server, events, join, until }) => {
+test('a terminal left in Chrome for another waits there, with all that goes with it', () => withServer(async ({ server, events, parks, join, until }) => {
   const panel = join();
   panel.say({ type: 'take', cols: 45 });
   await until(() => events.length === 1);
@@ -361,6 +363,7 @@ test('a terminal left in Chrome for another waits there, with all that goes with
   panel.say({ type: 'park' });
   await until(() => !server.shown());
   assert.ok(server.taken(), 'the window does not have it either');
+  assert.deepEqual(parks, [false], 'and is told');
   const before = panel.heard.length;
   server.output('said meanwhile');
   assert.equal(server.front('new-code', { uncommitted: false }), true, 'kept for the panel');

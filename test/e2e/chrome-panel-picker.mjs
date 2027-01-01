@@ -2,7 +2,8 @@
 // picker is not in Chrome's panel, which has a short list instead, and one whose CLI is
 // left in the panel has its terminal back, at the picker. From the list a session is
 // started, the one just left is resumed, or one of another window is had; and when the
-// code changed, the window that takes the old one's place is in the panel too.
+// code changed, the window that takes the old one's place is in the panel too, and its
+// CLI starts at the panel's width.
 //
 // Set up as chrome-panel.mjs is, with a fake `claude` first on PATH as in
 // cli-exit-picker.mjs, and code of the test's own to change (own-checkout.mjs).
@@ -37,6 +38,7 @@ for (const rc of ['.bashrc', '.zshrc', '.profile']) fs.writeFileSync(path.join(h
 fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh
 # At work and idle in the title, as Claude Code says it.
 printf '\\033]0;✳ Claude Code\\007'
+tput cols > '${tmp}/wide.part' && mv '${tmp}/wide.part' '${tmp}/wide'
 echo "claude is here"
 while IFS= read -r line; do
   [ "$line" = /exit ] && exit 0
@@ -222,11 +224,22 @@ try {
   let asked = await asksFor(two, 1);
   assert.equal(asked.AGENT_TERM_REPLACES, String(two.pid));
   assert.equal(asked.AGENT_TERM_RESUME_SESSION, String(second));
+  const isShown = (shown) => until(`on record that the panel ${shown ? 'shows' : 'does not show'} it`, () => (sessionsLog.readActiveFile(userData, second) || {}).inPanel === shown);
+  await isShown(true);
+  await panel.click('#title');
+  await isShown(false);
+  await panel.click('#sheet button:has-text("Take back")');
+  await isShown(true);
+  fs.rmSync(path.join(tmp, 'wide'));
   const three = await openWindow(asked);
   await behind(three);
   await until('the old window closes', () => two.over, 20_000);
   await until('the panel has the new one', async () => has(three.page, '.at-panel-cover'));
   await until('where the session resumes', async () => /claude is here/.test(await screen()) && (sessionsLog.readActiveFile(userData, second) || {}).pid === three.pid);
+  // One that starts before the panel has the terminal prints for the window's width, and
+  // the panel cuts that up.
+  const wide = await until('its CLI starts', () => fs.existsSync(path.join(tmp, 'wide')) && Number(fs.readFileSync(path.join(tmp, 'wide'), 'utf8')));
+  assert.equal(wide, await panel.evaluate(() => window.agentTermPanel.terminal.cols), 'at the panel\'s width from the start');
   assert.equal(await sheet(), '');
   assert.ok(!(await has(panel, '.at-notice-standalone')), 'and nothing more to say');
   await shot('restarted');
@@ -256,7 +269,7 @@ try {
     const active = window.agentTermPanel && window.agentTermPanel.terminal.buffer.active;
     return active && Array.from({ length: active.length }, (_, y) => active.getLine(y).translateToString(true)).filter(Boolean).join('\n');
   }).catch(() => ''));
-  for (const app of apps) console.log((await followMainLog(app).then((log) => log.text, () => '')).split('\n').filter((l) => /\[(panel|picker|cli|resume|new-code|new-instance|auto-hide)\]/.test(l)).slice(-14).join('\n'), '\n--');
+  for (const app of apps) console.log((await followMainLog(app).then((log) => log.text, () => '')).split('\n').filter((l) => /\[(panel|picker|cli|resume|restart|new-code|new-instance|auto-hide)\]/.test(l)).slice(-14).join('\n'), '\n--');
   throw error;
 } finally {
   if (context) await context.close().catch(() => {});

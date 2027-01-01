@@ -48,7 +48,7 @@ const OPEN_MS = 2000; // a panel that has not opened the page by then will not
 function createPanelServer({
   dir, platform = process.platform, pid = process.pid, describe, onTake, onInput, onComment, onReturn,
   onFront = () => {}, onMissed = () => {}, onUse = () => {}, onOver = () => {}, onPress = () => {}, onHelp = () => {}, onImage = () => false,
-  onWaiting = () => {}, onElsewhere = () => {}, onTabs = () => {}, onSelector = () => {}, onStart = () => {}, onResume = () => {}, onReopen = () => {}, startsIn = () => null, sessionId = () => null, browser = () => '', log = () => {},
+  onPark = () => {}, onWaiting = () => {}, onElsewhere = () => {}, onTabs = () => {}, onSelector = () => {}, onStart = () => {}, onResume = () => {}, onReopen = () => {}, startsIn = () => null, sessionId = () => null, browser = () => '', log = () => {},
 }) {
   const pages = createPages({ dir: path.join(dir, 'pages'), sessionId, log });
   const token = crypto.randomBytes(24).toString('hex');
@@ -186,6 +186,7 @@ function createPanelServer({
       owner.parked = true;
       owner.held = null;
       if (!toFront) toFront = [];
+      onPark();
     }
     else if (message.type === 'beside') { // a choice can be for a session not shown: its tab was put in that one's group
       if ((mine || message.chosen === true) && typeof message.url === 'string') pages.used(message.url, { chosen: message.chosen === true });
