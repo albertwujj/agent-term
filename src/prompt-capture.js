@@ -644,10 +644,14 @@ function createPromptCapture({ onPrompt, onShellCommand, onResumeCommand, classi
     if (submit) handleInput('\r');
   }
 
-  // What was typed so far is in no prompt: it answered a question that the CLI asked
-  // before it had one, as with the number of a choice.
-  function dropTyped() {
-    if (!locked) reset();
+  // What was typed before the CLI had a prompt is in none if that is empty: it answered
+  // a question, as with the number of a choice. before: what there was by then
+  // (typedSoFar); what was typed after it stays.
+  function dropTyped(before = buf) {
+    if (locked || !buf.startsWith(before)) return;
+    const at = cursor;
+    erase(0, before.length);
+    cursor = Math.max(0, at - before.length);
   }
 
   // Force the capture into the "locked" state without firing onPrompt.
@@ -662,6 +666,7 @@ function createPromptCapture({ onPrompt, onShellCommand, onResumeCommand, classi
   return {
     handleInput,
     handleSend,
+    typedSoFar: () => buf,
     dropTyped,
     notifyCliStarted,
     markLocked,

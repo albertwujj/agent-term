@@ -4221,7 +4221,7 @@ ipcMain.on('set-title', (event, title, { takesPaste = false } = {}) => {
     mainWindow.setTitle(titleOfShell());
   }
   tryLockIcon(title);
-  if (takesPaste && iconLocked) fillPageLine();
+  if (takesPaste) noteCliPrompt();
   // Collect the boot vocabulary: every title key seen before the first
   // prompt. Brand banners and their spinner-frame variants land here and
   // are filtered from the title event log below.
@@ -4826,37 +4826,54 @@ async function panelSettled(end) {
 async function startOnPage(page) {
   await goToPage(page);
   const line = pageLine(page);
-  pageToFill = line && { cli: page.cli, line, soon: false };
+  pageToFill = line && { cli: page.cli, line };
   startFromPicker(page.cli);
 }
-// The page's line is pasted once its CLI has a prompt for it. Both set their title only
-// then, and not while they ask whether to trust the folder or offer an update, which
-// would have no use for it. A shell may set one too: as it runs the line, when it takes
-// no paste, or with its prompt. A CLI that left before, as after an update, has the line
-// when it is started here again. One the user has typed in already goes without, as the
-// line would come after their words.
-let pageToFill = null;
-function fillPageLine() {
-  const fill = pageToFill;
-  const wanted = () => !!fill && pageToFill === fill && iconLocked && detectedCli === fill.cli
+let pageToFill = null; // { cli, line }
+
+// A CLI that was started has its prompt by the first title it sets while the terminal
+// takes pastes. Claude Code and Codex set none while they ask whether to trust the folder
+// or offer an update. A shell may set one too: as it runs the line, when it takes no
+// paste, or with its prompt.
+//
+// What was typed before that and is not in the prompt answered such a question, and is no
+// part of what the user writes next. And a session started on a web page gets its line
+// now, which a question would have no use for. A CLI that left before, as after an
+// update, has the line when it is started here again. One the user has typed in already
+// goes without, as the line would come after their words.
+let promptToCome = null; // { soon } from a CLI's start until it has its prompt
+function noteCliPrompt() {
+  const start = promptToCome;
+  const here = () => !!start && promptToCome === start && iconLocked && !!detectedCli
     && !!ptyProcess && !!mainWindow && !mainWindow.isDestroyed();
-  if (!wanted() || fill.soon) return;
-  fill.soon = true;
+  if (!here() || start.soon) return;
+  start.soon = true;
+  const before = promptCapture.typedSoFar();
+  const since = Date.now();
   onceStill(async () => {
-    fill.soon = false;
+    start.soon = false;
     const atPrompt = await shellAtPrompt();
-    if (atPrompt === true || !wanted()) return;
+    if (atPrompt === true || !here()) return;
     const typed = await mainWindow.webContents.executeJavaScript('window.promptHoldsInput()').catch(() => false);
-    if (!wanted()) return;
-    pageToFill = null;
-    log('[launch] the page\'s line ' + (typed ? 'is left out: the user is typing' : 'is in the prompt'));
-    if (typed) return;
-    ptyProcess.write(asPastes(own(fill.line + '\n'))); // in sight however long, as the user's words are
-    promptCapture.dropTyped(); // the prompt was empty
-    promptCapture.handleSend(fill.line, { submit: false, byUser: false });
-    noteTyped('\n');
-    lastTypingTime = Date.now(); // the compose hold, as for any text left in the prompt
+    if (!here()) return;
+    promptToCome = null;
+    if (!typed) {
+      promptCapture.dropTyped(before);
+      if (lastTypingTime <= since) lastTypingTime = 0;
+    }
+    fillPageLine(typed);
   });
+}
+function fillPageLine(typed) {
+  if (!pageToFill) return;
+  const { line } = pageToFill;
+  pageToFill = null;
+  log('[launch] the page\'s line ' + (typed ? 'is left out: the user is typing' : 'is in the prompt'));
+  if (typed) return;
+  ptyProcess.write(asPastes(own(line + '\n'))); // in sight however long, as the user's words are
+  promptCapture.handleSend(line, { submit: false, byUser: false });
+  noteTyped('\n');
+  lastTypingTime = Date.now(); // the compose hold, as for any text left in the prompt
 }
 // The first session of the picker here, from its tab in Chrome.
 async function resumeFromPage({ id, tab }) {
@@ -6240,6 +6257,7 @@ let cliProbing = false;
 
 function watchCliStart() {
   cliSeenRunning = false;
+  promptToCome = { soon: false };
   clearInterval(cliStartPoll);
   const deadline = Date.now() + CLI_START_WATCH_MS;
   cliStartPoll = setInterval(() => {

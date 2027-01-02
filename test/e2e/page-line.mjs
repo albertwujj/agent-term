@@ -69,13 +69,13 @@ async function start(cli, { titles = false, first = null, url = URL_12 } = {}) {
   return win;
 }
 // The user writes under it, and the CLI has both in one prompt.
-async function goOn(win, words = 'review this') {
+async function goOn(win, words = 'review this', line = `${LINE}\n`) {
   assert.deepEqual(win.heard(), [], 'nothing is sent before the user does');
   assert.deepEqual(win.sessions().map(({ prompt }) => prompt), [], 'nor on record');
   await win.type(words);
   await sleep(200);
   await win.type('\r');
-  assert.deepEqual(await until('the prompt', () => win.heard().length && win.heard()), [`${LINE}\n${words}`]);
+  assert.deepEqual(await until('the prompt', () => win.heard().length && win.heard()), [`${line}${words}`]);
   await until('the session has the user\'s words for its name', () => win.sessions().some(({ prompt }) => prompt === words))
     .catch((error) => { throw new Error(`${error.message}: ${JSON.stringify(win.sessions().map(({ prompt }) => prompt))}`); });
 }
@@ -130,6 +130,27 @@ const cases = {
       await win.type('2');
       await win.filled();
       await goOn(win);
+    });
+  },
+  async 'nor in the name of a session started on no page'(run) {
+    await Promise.all(['claude', 'codex'].map((cli) => run(cli, { first: 'asks', url: null }, async (win) => {
+      await until('the question', async () => (await win.screen()).includes('Trust this folder?'));
+      await win.type('2');
+      await win.ready();
+      await sleep(cli === 'codex' ? 2200 : 1200);
+      await goOn(win, 'review this', '');
+    })));
+  },
+  async 'what is typed before the title is in the prompt and stays in the name'(run) {
+    await run('codex', { url: null }, async (win) => {
+      await win.ready();
+      await win.type('review');
+      await sleep(2500); // past the title, a second after the prompt
+      await win.type(' this');
+      await sleep(200);
+      await win.type('\r');
+      assert.deepEqual(await until('the prompt', () => win.heard().length && win.heard()), ['review this']);
+      await until('the session has all of it for its name', () => win.sessions().some(({ prompt }) => prompt === 'review this'));
     });
   },
   async 'one that the user typed into goes without, and so does the next'(run) {

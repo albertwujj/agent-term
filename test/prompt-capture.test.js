@@ -981,6 +981,13 @@ test('the number that answered a question before the prompt is dropped, and the 
     cap.handleInput('\n');
     cap.handleInput('review this\r');
   }), ['review this']);
+  assert.deepStrictEqual(wordsOf((cap) => {
+    cap.handleInput('2');
+    const before = cap.typedSoFar();
+    cap.handleInput('re');
+    cap.dropTyped(before);
+    cap.handleInput('view this\r');
+  }), ['review this'], 'and what is typed meanwhile stays');
   const shell = [];
   const cap = createPromptCapture({ onShellCommand: (line) => shell.push(line) });
   for (const keys of ['codex\r', '1']) cap.handleInput(keys);

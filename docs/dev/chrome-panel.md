@@ -82,7 +82,7 @@ A tab of no session, such as a pull request opened from a chat, names a folder a
 
 Both CLIs have the same line in their prompt, `Web page <url> "<title>":`, with the cursor under it. The user writes their request there and sends the two together.
 
-- **AgentTerm pastes it once the CLI has a prompt** (`fillPageLine` in `main.js`), which is at the first title set while the terminal takes pastes. Claude Code 2.1.358 and Codex 0.180.0 set none while they ask whether to trust the folder or offer an update (tried on 2027-01-01, as was all that follows). A shell may name what it runs in a title, but takes no paste then, or sets one with its prompt, where `shellAtPrompt` finds it.
+- **AgentTerm pastes it once the CLI has a prompt** (`noteCliPrompt` in `main.js`), which is at the first title set while the terminal takes pastes. Claude Code 2.1.358 and Codex 0.180.0 set none while they ask whether to trust the folder or offer an update (tried on 2027-01-01, as was all that follows). A shell may name what it runs in a title, but takes no paste then, or sets one with its prompt, where `shellAtPrompt` finds it.
 - **A CLI that left first has it when it is started again** in that window: Codex updates itself and quits.
 - **One the user has typed in goes without.** Codex sets its title a second after its prompt is there, and the line would come after their words.
 - **It names nothing.** The session has no name and no number until the user has asked something, as any whose CLI was just started.
