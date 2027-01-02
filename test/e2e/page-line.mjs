@@ -30,29 +30,29 @@ async function until(what, check, ms = 15_000) {
   }
 }
 
-// A window started on the page. titles: its shell names each command it runs, and has a title
-// just before, still at its prompt, as one on Windows can for AgentTerm's own first. slow: it takes
-// a while to start and has a title before, as ConPTY gives it, and one with its prompt, as
-// Ubuntu's does. One starts
-// at a time: each builds dist/, where Windows replaces no file that another has open.
+// A window started on the page. titles: its shell names each command it runs. early: it has a
+// title just before too, while it still takes pastes, as one on Windows can for AgentTerm's own
+// first command. slow: it takes a while to start and has a title before, as ConPTY gives it,
+// and one with its prompt, as Ubuntu's does. One starts at a time: each builds dist/, where
+// Windows replaces no file that another has open.
 let started = Promise.resolve();
 function start(...args) {
   const mine = started.then(() => startWindow(...args));
   started = mine.catch(() => {});
   return mine;
 }
-async function startWindow(cli, { titles = false, slow = false, first = null, url = URL_12 } = {}) {
+async function startWindow(cli, { titles = false, early = false, slow = false, first = null, url = URL_12 } = {}) {
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'at-line-')));
   const dir = (name) => { const made = path.join(tmp, name); fs.mkdirSync(made); return made; };
   const [home, bin, work, userData] = ['home', 'bin', 'work', 'app'].map(dir);
   const starting = slow ? `sleep 1; printf '\\033]0;C:\\\\WINDOWS\\\\wsl.exe\\007'; sleep 1\n` : '';
-  const zsh = starting + (titles ? `preexec() { printf '\\033]0;%s\\007' "$1"; }\nzle-line-finish() { printf '\\033]0;echo $$\\007'; }; zle -N zle-line-finish\n` : '')
+  const zsh = starting + (titles ? `preexec() { printf '\\033]0;%s\\007' "$1"; }\n` : '') + (early ? `zle-line-finish() { printf '\\033]0;echo $$\\007'; }; zle -N zle-line-finish\n` : '')
     + (slow ? `zle-line-init() { printf '\\033]0;me@host: work\\007'; }; zle -N zle-line-init` : '');
-  const bash = starting + (titles ? `trap 'printf "\\033]0;%s\\007" "$BASH_COMMAND"' DEBUG\n` : '')
+  const bash = starting + (titles ? `trap 'printf "${early ? '\\033[?2004h\\033]0;early\\007\\033[?2004l' : ''}\\033]0;%s\\007" "$BASH_COMMAND"' DEBUG\n` : '')
     + (slow ? `PS1='\\[\\e]0;me@host: work\\a\\]$ '` : '');
   for (const [rc, more] of [['.zshrc', zsh], ['.bashrc', bash]]) fs.writeFileSync(path.join(home, rc), `export PATH='${bin}':"$PATH"\n${more}\n`);
   for (const name of ['claude', 'codex']) {
-    fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nexec python3 '${path.join(CHECKOUT_DIR, 'test/fixtures/page-cli.py')}' ${name} '${tmp}' "$@"\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n[ -e '${tmp}/${name}.quits' ] && rm '${tmp}/${name}.quits' && echo 'Cannot start' && exit 1\nexec python3 '${path.join(CHECKOUT_DIR, 'test/fixtures/page-cli.py')}' ${name} '${tmp}' "$@"\n`, { mode: 0o755 });
   }
   if (first) fs.writeFileSync(path.join(tmp, `${cli}.${first}`), '');
   const app = await launchElectron({
@@ -104,7 +104,7 @@ const cases = {
     })));
   },
   async 'a shell that names what it runs does not get it, nor a question the CLI starts with'(run) {
-    await Promise.all(['claude', 'codex'].map((cli) => run(cli, { titles: true, first: 'asks' }, async (win) => {
+    await Promise.all(['claude', 'codex'].map((cli) => run(cli, { titles: true, early: true, first: 'asks' }, async (win) => {
       await until('the question', async () => (await win.screen()).includes('Trust this folder?'));
       await sleep(1800);
       assert.ok(!(await win.screen()).includes('Web page'), await win.screen());
@@ -120,15 +120,7 @@ const cases = {
       await sleep(1500);
       win.again();
       await win.type('1');
-      // With a title it was a session already, which ends at the picker; else the shell is there
-      // again. ConPTY sets one by itself as the CLI is launched.
-      const [left] = await until('it has left', () => win.log.text.match(/ends and the picker opens|the window is a shell again/));
-      if (left.includes('picker')) {
-        await win.page.waitForSelector('.at-picker-input');
-        await until('a new shell', () => /fresh shell/.test(win.log.text));
-        await sleep(1000);
-        await win.page.keyboard.press('Escape');
-      }
+      await until('the window is a shell again', () => /the window is a shell again/.test(win.log.text), 30_000);
       await sleep(800);
       assert.ok(!(await win.screen()).includes('Web page'), 'the shell does not get it');
       await win.type('codex');
@@ -139,9 +131,9 @@ const cases = {
     })));
   },
   async 'nor does a shell get it that is still starting'(run) {
-    await run('codex', { slow: true, titles: true, first: 'updates' }, async (win) => {
+    await run('codex', { slow: true, titles: true, early: true, first: 'updates' }, async (win) => {
       await until('the offer', async () => (await win.screen()).includes('Update available'));
-      await sleep(500);
+      await sleep(3000); // the early title has made it a session, which ends once it was seen to run
       win.again();
       await win.type('1');
       await until('a new shell', () => /fresh shell/.test(win.log.text));
@@ -152,6 +144,18 @@ const cases = {
       await win.filled();
       await goOn(win);
     });
+  },
+  async 'a CLI that quits at once leaves a shell, and has it when it is started again'(run) {
+    await Promise.all([{ slow: true }, { titles: true }].flatMap((shell) => ['later', 'at once'].map((again) => run('codex', { ...shell, first: 'quits' }, async (win) => {
+      await until('it has quit', async () => (await win.screen()).includes('Cannot start'));
+      await sleep(500);
+      if (again === 'later') await until('the window is a shell again', () => /the window is a shell again/.test(win.log.text), 30_000);
+      await win.type('codex');
+      await win.type('\r');
+      await until('it is started again', win.args);
+      await win.filled();
+      await goOn(win);
+    }).catch((error) => { throw new Error(`${again}, ${error.message}`); }))));
   },
   async 'a question answered with a number leaves nothing of it in the name'(run) {
     await run('codex', { first: 'asks' }, async (win) => {

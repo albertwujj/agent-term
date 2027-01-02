@@ -513,6 +513,7 @@ const ICON_HUE_STEP = 24;
 
 let sessionIndex = null;
 let iconLocked = false;
+let launchLine = ''; // what was typed in the shell to start detectedCli
 let lockedTitle = null;
 let lockedHue = null;
 let sessionStartTime = null;
@@ -986,9 +987,10 @@ function isUsableTitle(s) {
   if (!s) return false;
   const t = s.trim();
   if (t.length < 4) return false;
-  if (/^[~/]/.test(t)) return false;                  // raw path
+  if (/^([~/]|[a-z]:\\)/i.test(t)) return false;       // raw path: ConPTY's own title is that of wsl.exe
   if (/[@:].*[$#>]\s*$/.test(t)) return false;        // shell prompt-ish
   if (/^[a-zA-Z0-9_.-]+@[a-zA-Z0-9_.-]+/.test(t)) return false; // user@host
+  if (t.includes('.agent-term-pid-')) return false;   // the command createPty gives the shell first
   return true;
 }
 
@@ -1683,8 +1685,12 @@ function installIconicHooks() {
   }
 }
 
-async function tryLockIcon(title) {
+async function tryLockIcon(title, takesPaste) {
   if (iconLocked || !mainWindow || !isUsableTitle(title)) return;
+  // A shell can have the line that starts the CLI for a title as it runs it, and whether the
+  // CLI comes up is still to be seen. The shell takes no pastes by then. A CLI does, whose own
+  // title may read the same: Codex in a folder named codex.
+  if (!takesPaste && launchLine.includes(title.trim())) return;
   // Gate on detectedCli: only treat an OSC title as "AI CLI booted" when we
   // know a CLI was invoked (either via the picker or typed in shell). Shells
   // often emit OSC titles for the cwd (e.g., "agent-term"), which would
@@ -1983,6 +1989,7 @@ function onShellCommandTyped(cmd) {
   setViewerAutoOpenArmed(!cli);
   if (!cli) { noteShellFolder(); return; }
   detectedCli = cli;
+  launchLine = cmd;
   if (pageToFill && pageToFill.cli !== cli) pageToFill = null;
   applyAppIcon();
   startOptions = launchOptions(cmd);
@@ -4221,7 +4228,7 @@ ipcMain.on('set-title', (event, title, { takesPaste = false } = {}) => {
   } else {
     mainWindow.setTitle(titleOfShell());
   }
-  tryLockIcon(title);
+  tryLockIcon(title, takesPaste);
   if (promptToCome) promptToCome.titled = takesPaste;
   if (takesPaste && isUsableTitle(title)) noteCliPrompt();
   // Collect the boot vocabulary: every title key seen before the first

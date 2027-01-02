@@ -12,8 +12,9 @@ No entries.
 
 How the agents there work through this list and report is in [mac-windows-collab.md](mac-windows-collab.md).
 
-- `page-line.mjs` passes, in several runs beside another test: a title that a shell sets just before it runs the CLI no longer brings the page's line (#150). A failure by #151 does not count, as that is older.
-- The real Codex in WSL, started from a Chrome tab: the prompt has the line `Web page <url> "<title>":` once and whole, not sent, with the cursor on the row under it. What is typed there goes with it in one prompt, and names the window alone. Claude Code passed; Codex could not reach its service from that machine.
+- `page-line.mjs` passes, in several runs beside another test, and `cli-exit-picker.mjs` once: the title ConPTY sets, or one a shell has for the command it runs, no longer counts as a CLI's, so a CLI that quits at once leaves a shell (#151). The bash in the first now sets the early title of #150 as well.
+- The real Claude Code in WSL, started from the picker: it is a session as before, with the first prompt for its name.
+- The real Codex in WSL, started from a Chrome tab: the prompt has the line `Web page <url> "<title>":` once and whole, not sent, with the cursor on the row under it. What is typed there goes with it in one prompt, and names the window alone. Claude Code passed; Codex could not reach its service from that machine. The pointer does not wait for this one, by the user's decision.
 
 ## stable/mac
 
