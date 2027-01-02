@@ -973,6 +973,22 @@ test('a comment has the user\'s words, and the passage of an edit does not', () 
   assert.deepStrictEqual(wordsOf((cap) => cap.handleSend('The parser reads a file', { byUser: false })), [null]);
 });
 
+test('the number that answered a question before the prompt is dropped, and the line put there names nothing', () => {
+  assert.deepStrictEqual(wordsOf((cap) => {
+    cap.handleInput('2');
+    cap.dropTyped();
+    cap.handleSend('Web page https://example.com/12 "Fix the parser":', { submit: false, byUser: false });
+    cap.handleInput('\n');
+    cap.handleInput('review this\r');
+  }), ['review this']);
+  const shell = [];
+  const cap = createPromptCapture({ onShellCommand: (line) => shell.push(line) });
+  for (const keys of ['codex\r', '1']) cap.handleInput(keys);
+  cap.dropTyped();
+  cap.handleInput('codex\r');
+  assert.deepStrictEqual(shell, ['codex', 'codex'], 'nor is it in front of the next command');
+});
+
 // ---- newlines in the composer ----
 
 test('a prompt of several lines is one, however its newlines are typed', () => {

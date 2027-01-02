@@ -1,10 +1,11 @@
 // A session started on the tab in front, from Chrome's real side panel. On a tab with
 // no session, as one opened from a chat, one press opens an AgentTerm window for it, in
-// the folder used last, the panel goes there, and the CLI starts on a notice with the
-// page's address and title. That names nothing: the session is named by the user's first
-// words, and has the page on record. A window whose shell is in that folder has it, if the shell is free: a link
-// clicked there opens its page with no terminal, and names that folder. An empty tab
-// starts one on nothing, and a CLI that was left is resumed from its tab, while the shell
+// the folder used last, the panel goes there, and the CLI has a line with the page's
+// address and title in its prompt, for the user to write under (page-line.mjs). That names
+// nothing: the session is named by the user's first words, and has the page on record. A
+// window whose shell is in that folder has it, if the shell is free: a link clicked there
+// opens its page with no terminal, and names that folder. An empty tab starts one with
+// nothing in its prompt, and a CLI that was left is resumed from its tab, while the shell
 // is AgentTerm's again.
 //
 // Run after npm run build: node test/e2e/chrome-panel-start.mjs
@@ -47,19 +48,10 @@ for (const [rc, deaf] of [['.bashrc', `bind '"\\e[O": ""' '"\\e[I": ""'`], ['.zs
 }
 // Each says what it was started with, a line for each argument.
 const argsOf = (cli) => { try { return fs.readFileSync(path.join(tmp, `${cli}.args`), 'utf8').split('\n').slice(0, -1); } catch { return null; } };
-for (const [cli, title] of [['claude', '✳ Claude Code'], ['codex', 'codex']]) {
-  fs.writeFileSync(path.join(bin, cli), `#!/bin/sh
-pwd > '${tmp}/${cli}.cwd'
-for one in "$@"; do printf '%s\\n' "$one"; done > '${tmp}/${cli}.args.part'
-mv '${tmp}/${cli}.args.part' '${tmp}/${cli}.args'
-printf '\\033]0;${title}\\007\\033[?1004l'
-echo "${cli} is here, $(tput cols) wide"
-while IFS= read -r line; do
-  [ "$line" = /exit ] && exit 0
-  echo "heard: $line"
-done
-`, { mode: 0o755 });
+for (const cli of ['claude', 'codex']) {
+  fs.writeFileSync(path.join(bin, cli), `#!/bin/sh\nexec python3 '${path.join(CHECKOUT_DIR, 'test/fixtures/page-cli.py')}' ${cli} '${tmp}' "$@"\n`, { mode: 0o755 });
 }
+const heard = (cli) => { try { return fs.readFileSync(path.join(tmp, `${cli}.heard`), 'utf8').split('\n').slice(0, -1).map((one) => JSON.parse(one)); } catch { return []; } };
 // The window for the session is this test's to open, with what it was to be opened with.
 const boot = path.join(tmp, 'boot.cjs');
 fs.writeFileSync(boot, `
@@ -122,7 +114,7 @@ async function openWindow(env = {}) {
   return win;
 }
 const folderOf = (cli) => fs.readFileSync(path.join(tmp, `${cli}.cwd`), 'utf8').trim();
-const notice = (url, title) => `[Notice from terminal host] Session started from the web page ${url} "${title}". Wait for the user’s instructions.`;
+const lineOf = (url, title) => `Web page ${url} "${title}":`;
 const pagesOf = (name) => {
   const session = sessionsLog.listSessions(userData).find(({ prompt }) => prompt === name);
   return session ? pagesBySession(path.join(userData, 'chrome-panel', 'pages'))(session.id) : [];
@@ -231,25 +223,25 @@ try {
   assert.ok(launch.AGENT_TERM_OVER, 'behind Chrome');
   assert.deepEqual([launch.AGENT_TERM_REPLACES, launch.AGENT_TERM_RESUME_SESSION], [undefined, undefined], 'and the other session stays');
   const two = await openWindow(launch);
-  const args = await until('Claude Code starts', () => argsOf('claude'));
-  const clean = 'Fix the parser’s ’end’ by $(touch owned) · Pull Request #12';
-  assert.deepEqual(args, [notice(pull(12), clean)]);
-  assert.ok(!fs.existsSync(path.join(work, 'owned')), 'a title is no command');
+  assert.deepEqual(await until('Claude Code starts', () => argsOf('claude')), [], 'on nothing');
   await until('it is in the panel', async () => /claude is here, (\d+) wide/.test(await text()));
   const wide = Number((await text()).match(/here, (\d+) wide/)[1]);
   assert.equal(wide, await inPanel('agentTermPanel.terminal.cols'), 'at the panel\'s width from the start');
   assert.equal(await two.page.evaluate(() => !!document.querySelector('.at-picker-input')), false, 'with no picker before it');
+  const line = lineOf(pull(12), TITLES['/acme/parser/pull/12']);
+  const inPrompt = (its) => until('its page is in the prompt', async () => (await text()).replace(/\s+/g, '').includes(its.replace(/\s+/g, '')));
+  await inPrompt(line);
   await sleep(1000);
   assert.deepEqual([await title(), await bar()], ['claude', [26, 26]], 'under a bar that nothing covers, with no name of the page\'s');
-  assert.deepEqual(prompts(), ['the first task'], 'as the notice is no prompt of the user\'s');
+  assert.deepEqual([prompts(), heard('claude').length], [['the first task'], 1], 'and is not sent');
   await shot('started');
   await type('review this');
   await type('\r');
-  await until('the CLI has the user\'s words alone', async () => /heard: review this/.test(await text()));
-  await until('and so has the record', () => prompts().includes('review this'));
+  await until('the CLI has both in one prompt', () => heard('claude')[1] === `${line}\nreview this`);
+  await until('and the session its name', () => sessionsLog.listSessions(userData).some(({ prompt }) => prompt === 'review this'));
   await until('with its page kept for the picker\'s search, by the title of its tab', () => JSON.stringify(pagesOf('review this')) === JSON.stringify([{ url: pull(12), title: TITLES['/acme/parser/pull/12'] }]));
   await until('its tab is in its group, with no change of tab', () => inPanel(`chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => tab.groupId !== -1)`));
-  console.log('PASS one press on a pull request starts Claude Code on a notice of the page, and the user\'s words name it');
+  console.log('PASS one press on a pull request starts Claude Code with the page in its prompt, and the user\'s words name it');
 
   // The page is that session's now, and the other session is still there.
   await tab.goto(`${origin}/news/today`);
@@ -290,14 +282,15 @@ try {
   await three.page.evaluate(() => document.activeElement.blur());
   await press('codex');
   assert.deepEqual(await until('Codex starts', () => argsOf('codex')),
-    ['--no-alt-screen', notice(`${origin}/plan`, 'The plan')]);
+    ['--no-alt-screen']);
   assert.equal(folderOf('codex'), reader);
   assert.equal((await launches(three)).length, 0, 'in the window that was there');
   await until('beside the page', async () => !(await offer()) && (await text()).includes('codex is here'));
-  await sleep(1000);
+  await inPrompt(lineOf(`${origin}/plan`, 'The plan'));
   assert.deepEqual([await title(), prompts().length], ['codex', 2], 'with no name yet');
   await type('compare the two');
   await type('\r');
+  await until('Codex has both too', () => heard('codex')[0] === `${lineOf(`${origin}/plan`, 'The plan')}\ncompare the two`);
   await until('and is named by the user', async () => (await title()) === 'compare the two');
   await until('with its page', () => JSON.stringify(pagesOf('compare the two')) === JSON.stringify([{ url: `${origin}/plan`, title: 'The plan' }]));
   await three.page.evaluate((address) => { window.pty.openURL(address); }, `${origin}/notes`);
@@ -388,6 +381,8 @@ try {
   await press('codex');
   assert.deepEqual(await until('Codex starts', () => argsOf('codex')), ['--no-alt-screen']);
   await until('on that tab', async () => (await text()).includes('codex is here') && !(await offer()));
+  await sleep(2000);
+  assert.ok(!(await text()).includes('Web page'), 'with no page to name');
   assert.equal(await inPanel('chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => tab.url || tab.pendingUrl)'), 'chrome://newtab/');
   assert.equal((await launches(three)).length, 2, 'in the window that was there');
 

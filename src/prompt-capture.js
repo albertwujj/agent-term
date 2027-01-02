@@ -65,8 +65,8 @@
 //      begin: the first word with a letter or a number that they typed. What
 //      is in front of it, a paste or an @ reference, is the prompt's and not
 //      the name's (session-identity.js). What comes after it counts, pasted or
-//      not. The notice a session on a web page starts with (page-launch.js) is
-//      no prompt, and never comes here.
+//      not. The line of a web page that a session is started on (page-launch.js)
+//      is in front of it as well.
 //   7. A newline in the composer is not a submit: a backslash before Enter,
 //      a bare LF (Ctrl+J), or Esc and Enter in one (Option+Enter). Codex
 //      submits on the first of these, backslash and all (0.180.0), which
@@ -644,6 +644,12 @@ function createPromptCapture({ onPrompt, onShellCommand, onResumeCommand, classi
     if (submit) handleInput('\r');
   }
 
+  // What was typed so far is in no prompt: it answered a question that the CLI asked
+  // before it had one, as with the number of a choice.
+  function dropTyped() {
+    if (!locked) reset();
+  }
+
   // Force the capture into the "locked" state without firing onPrompt.
   function markLocked() {
     locked = true;
@@ -656,6 +662,7 @@ function createPromptCapture({ onPrompt, onShellCommand, onResumeCommand, classi
   return {
     handleInput,
     handleSend,
+    dropTyped,
     notifyCliStarted,
     markLocked,
     isLocked: () => locked,

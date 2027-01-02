@@ -147,7 +147,7 @@ contextBridge.exposeInMainWorld('pty', {
   // preloads. The web viewer selects one before creating its guest.
   getWebviewPreloadUrls: () => ipcRenderer.invoke('get-webview-preload-urls'),
   // Set the window title (from terminal OSC sequences)
-  setTitle: (title) => ipcRenderer.send('set-title', title),
+  setTitle: (title, state) => ipcRenderer.send('set-title', title, state),
   // Listen for logs from main process
   onMainLog: (callback) => ipcRenderer.on('main-log', (event, msg) => callback(msg)),
   // Low-volume renderer diagnostics are persisted by main, whose log survives

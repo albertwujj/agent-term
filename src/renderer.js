@@ -1814,7 +1814,8 @@ window.pty.onResize(() => {
 
 // Sync terminal title (from OSC sequences) to the Electron window title
 terminal.onTitleChange((title) => {
-  window.pty.setTitle(title);
+  // Whether a program that takes pastes set it: read here, where the two are in order.
+  window.pty.setTitle(title, { takesPaste: terminal.modes.bracketedPasteMode });
 });
 
 // Focus terminal

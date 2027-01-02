@@ -48,7 +48,7 @@ if (!app.isPackaged) {
 const { commentHeader } = require('./comment-format');
 const { threadSendWords, threadSendPassage, terminalCommentWords } = require('./sent-words');
 const { quotesPage } = require('./page-comment');
-const { plain, pastesOf } = require('./own-words');
+const { own, plain, pastesOf } = require('./own-words');
 const { mdStorePosixPath, windowsFromPosix } = require('./md-thread-store');
 const { fileUrl, posixFromFileUrl } = require('./wsl-unc');
 const { threadRefDir, readThreadRef, keepThreadRefs, numberThreads } = require('./thread-ref-index');
@@ -135,7 +135,7 @@ const { createForeground } = require('./win-foreground');
 const { StreamState } = require('./stream/stream-state');
 const { cleanAiTitle, aiTitleDedupeKey, isConversationTitle, aiCliLaunchCommand, codexThreadName } = require('./ai-title');
 const { detectCli, launchOptions, leftOutNote, commandRunsCli } = require('./cli-detect');
-const { pageToStart, pageLaunch } = require('./page-launch');
+const { pageToStart, pageLine } = require('./page-launch');
 const { conversationProbe, readClaudeUnderway, resumeLaunch, sameConversation, codexThreadScript, readCodexThread } = require('./cli-conversation');
 const { aiCliRendererEnv } = require('./cli-renderer-env');
 const { inheritableEnv } = require('./inheritable-env');
@@ -796,6 +796,17 @@ function onceDrawn(next) {
     const now = Date.now();
     const drawn = lastPtyOutputTime > from && now - lastPtyOutputTime >= DRAWN_QUIET_MS;
     if (!drawn && now - from < DRAWN_MOST_MS) return;
+    clearInterval(timer);
+    next();
+  }, 30);
+}
+// Calls next once what is being printed now is all there, or the same time has gone
+// by. Nothing more need come: a CLI may have drawn its prompt already.
+function onceStill(next) {
+  const from = Date.now();
+  const timer = setInterval(() => {
+    const now = Date.now();
+    if (now - Math.max(from, lastPrintedTime) < DRAWN_QUIET_MS && now - from < DRAWN_MOST_MS) return;
     clearInterval(timer);
     next();
   }, 30);
@@ -1972,6 +1983,7 @@ function onShellCommandTyped(cmd) {
   setViewerAutoOpenArmed(!cli);
   if (!cli) { noteShellFolder(); return; }
   detectedCli = cli;
+  if (pageToFill && pageToFill.cli !== cli) pageToFill = null;
   applyAppIcon();
   startOptions = launchOptions(cmd);
   pickerOpen = false; // the page closes it at the state below
@@ -1992,6 +2004,7 @@ function onShellCommandTyped(cmd) {
 // the original id makes other windows show it as currently active.
 function resumeFromSession(picked) {
   if (!mainWindow) return;
+  pageToFill = null;
   appIcon = null;
   iconLocked = true;
   activeFileWritten = true;
@@ -4187,7 +4200,7 @@ ipcMain.on('pty-start', (event, { cols, rows }) => {
 
 let terminalTitle = null; // the last one set in the terminal, shown while no CLI runs
 const titleOfShell = () => (process.platform === 'darwin' ? terminalTitle : shellTitle(terminalTitle));
-ipcMain.on('set-title', (event, title) => {
+ipcMain.on('set-title', (event, title, { takesPaste = false } = {}) => {
   if (!mainWindow) return;
   terminalTitle = title;
   // Title bar rule (in priority order):
@@ -4208,6 +4221,7 @@ ipcMain.on('set-title', (event, title) => {
     mainWindow.setTitle(titleOfShell());
   }
   tryLockIcon(title);
+  if (takesPaste && iconLocked) fillPageLine();
   // Collect the boot vocabulary: every title key seen before the first
   // prompt. Brand banners and their spinner-frame variants land here and
   // are filtered from the title event log below.
@@ -4811,7 +4825,38 @@ async function panelSettled(end) {
 }
 async function startOnPage(page) {
   await goToPage(page);
-  startFromPicker(pageLaunch(page));
+  const line = pageLine(page);
+  pageToFill = line && { cli: page.cli, line, soon: false };
+  startFromPicker(page.cli);
+}
+// The page's line is pasted once its CLI has a prompt for it. Both set their title only
+// then, and not while they ask whether to trust the folder or offer an update, which
+// would have no use for it. A shell may set one too: as it runs the line, when it takes
+// no paste, or with its prompt. A CLI that left before, as after an update, has the line
+// when it is started here again. One the user has typed in already goes without, as the
+// line would come after their words.
+let pageToFill = null;
+function fillPageLine() {
+  const fill = pageToFill;
+  const wanted = () => !!fill && pageToFill === fill && iconLocked && detectedCli === fill.cli
+    && !!ptyProcess && !!mainWindow && !mainWindow.isDestroyed();
+  if (!wanted() || fill.soon) return;
+  fill.soon = true;
+  onceStill(async () => {
+    fill.soon = false;
+    const atPrompt = await shellAtPrompt();
+    if (atPrompt === true || !wanted()) return;
+    const typed = await mainWindow.webContents.executeJavaScript('window.promptHoldsInput()').catch(() => false);
+    if (!wanted()) return;
+    pageToFill = null;
+    log('[launch] the page\'s line ' + (typed ? 'is left out: the user is typing' : 'is in the prompt'));
+    if (typed) return;
+    ptyProcess.write(asPastes(own(fill.line + '\n'))); // in sight however long, as the user's words are
+    promptCapture.dropTyped(); // the prompt was empty
+    promptCapture.handleSend(fill.line, { submit: false, byUser: false });
+    noteTyped('\n');
+    lastTypingTime = Date.now(); // the compose hold, as for any text left in the prompt
+  });
 }
 // The first session of the picker here, from its tab in Chrome.
 async function resumeFromPage({ id, tab }) {
@@ -6273,6 +6318,7 @@ function backToShell() {
   log('[cli] ' + detectedCli + ' is gone before it was a session; the window is a shell again');
   detectedCli = null;
   startOptions = [];
+  if (promptCapture) promptCapture.dropTyped();
   applyAppIcon({ shell: true });
   try { mainWindow.setTitle(titleOfShell() || mainWindow.webContents.getTitle()); } catch {}
   syncChromeState();
