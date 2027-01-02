@@ -4222,6 +4222,7 @@ ipcMain.on('set-title', (event, title, { takesPaste = false } = {}) => {
     mainWindow.setTitle(titleOfShell());
   }
   tryLockIcon(title);
+  if (promptToCome) promptToCome.titled = takesPaste;
   if (takesPaste && isUsableTitle(title)) noteCliPrompt();
   // Collect the boot vocabulary: every title key seen before the first
   // prompt. Brand banners and their spinner-frame variants land here and
@@ -4834,15 +4835,16 @@ let pageToFill = null; // { cli, line }
 
 // A CLI that was started has its prompt by the first title it sets while the terminal
 // takes pastes. Claude Code and Codex set none while they ask whether to trust the folder
-// or offer an update. A shell may set one too: as it runs the line, when it takes no
-// paste, or with its prompt.
+// or offer an update. A shell may set one too, with its prompt or as it runs the line. By
+// the second it takes no pastes, so a title set then, soon after another, means that
+// neither is a CLI's.
 //
 // What was typed before that and is not in the prompt answered such a question, and is no
 // part of what the user writes next. And a session started on a web page gets its line
 // now, which a question would have no use for. A CLI that left before, as after an
 // update, has the line when it is started here again. One the user has typed in already
 // goes without, as the line would come after their words.
-let promptToCome = null; // { soon } from a CLI's start until it has its prompt
+let promptToCome = null; // { soon, titled } from a CLI's start until it has its prompt
 function noteCliPrompt() {
   const start = promptToCome;
   const here = () => !!start && promptToCome === start && iconLocked && !!detectedCli
@@ -4854,7 +4856,7 @@ function noteCliPrompt() {
   onceStill(async () => {
     start.soon = false;
     const atPrompt = await shellAtPrompt();
-    if (atPrompt === true || !here()) return;
+    if (atPrompt === true || !start.titled || !here()) return;
     const typed = await mainWindow.webContents.executeJavaScript('window.promptHoldsInput()').catch(() => false);
     if (!here()) return;
     promptToCome = null;

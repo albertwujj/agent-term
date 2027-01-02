@@ -30,7 +30,8 @@ async function until(what, check, ms = 15_000) {
   }
 }
 
-// A window started on the page. titles: its shell names each command it runs. slow: it takes
+// A window started on the page. titles: its shell names each command it runs, and has a title
+// just before, still at its prompt, as one on Windows can for AgentTerm's own first. slow: it takes
 // a while to start and has a title before, as ConPTY gives it, and one with its prompt, as
 // Ubuntu's does. One starts
 // at a time: each builds dist/, where Windows replaces no file that another has open.
@@ -45,7 +46,7 @@ async function startWindow(cli, { titles = false, slow = false, first = null, ur
   const dir = (name) => { const made = path.join(tmp, name); fs.mkdirSync(made); return made; };
   const [home, bin, work, userData] = ['home', 'bin', 'work', 'app'].map(dir);
   const starting = slow ? `sleep 1; printf '\\033]0;C:\\\\WINDOWS\\\\wsl.exe\\007'; sleep 1\n` : '';
-  const zsh = starting + (titles ? `preexec() { printf '\\033]0;%s\\007' "$1"; }\n` : '')
+  const zsh = starting + (titles ? `preexec() { printf '\\033]0;%s\\007' "$1"; }\nzle-line-finish() { printf '\\033]0;echo $$\\007'; }; zle -N zle-line-finish\n` : '')
     + (slow ? `zle-line-init() { printf '\\033]0;me@host: work\\007'; }; zle -N zle-line-init` : '');
   const bash = starting + (titles ? `trap 'printf "\\033]0;%s\\007" "$BASH_COMMAND"' DEBUG\n` : '')
     + (slow ? `PS1='\\[\\e]0;me@host: work\\a\\]$ '` : '');
