@@ -321,10 +321,10 @@ test('a shell has a prompt of its own on both, not the session rows', () => {
   assert.ok(dockIconScript().includes('if (false)'));
 });
 
-test('on the taskbar it is smaller and lighter than a mark, and the Dock keeps its own', () => {
-  const drawn = (script) => /ctx\.lineWidth = \((.*?)\) \* ([\d.]+);/.exec(script).slice(1);
-  assert.deepStrictEqual(drawn(shellIconScript()), ['C * 0.6', '0.13']);
-  assert.deepStrictEqual(drawn(dockIconScript({ shell: true })), ['tile * 0.56', '0.15']);
+test('on the taskbar it stands on a tile too, drawn before it', () => {
+  const script = shellIconScript();
+  assert.ok(script.includes('ctx.roundRect(pad, pad, tile, tile'));
+  assert.ok(script.indexOf('ctx.fill()') < script.indexOf('ctx.stroke()'));
 });
 
 test('before a prompt the title has no name that the mark beside it says already', () => {

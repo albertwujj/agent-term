@@ -690,15 +690,21 @@ function pickerIconScript() {
   })()`;
 }
 
-// And of a plain shell: its prompt, smaller than a CLI's mark. As wide as one it reads
-// as oversized letters, since it is made of two thick strokes.
+// And of a plain shell: its prompt on a grey tile, as in the Dock. Without the tile
+// its two strokes read as more of the button's text, whatever their size.
 function shellIconScript() {
   return `(function(){
     const C = 256;
     const c = document.createElement('canvas');
     c.width = C; c.height = C;
     const ctx = c.getContext('2d');
-    ${shellGlyph('(C / 2)', '(C / 2)', '(C * 0.6)', '#cccccc', 0.13)}
+    const tile = C * 0.8;
+    const pad = (C - tile) / 2;
+    ctx.fillStyle = 'oklch(42% 0.012 260)';
+    ctx.beginPath();
+    ctx.roundRect(pad, pad, tile, tile, tile * 0.2);
+    ctx.fill();
+    ${shellGlyph('(C / 2)', '(C / 2)', '(C * 0.5)', '#ffffff', 0.16)}
     return JSON.stringify({ url: c.toDataURL('image/png') });
   })()`;
 }
