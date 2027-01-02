@@ -12,8 +12,8 @@ No entries.
 
 How the agents there work through this list and report is in [mac-windows-collab.md](mac-windows-collab.md).
 
-- `page-line.mjs` and `chrome-panel-start.mjs` pass.
-- The real Claude Code and Codex in WSL, each started from a Chrome tab: the prompt has the line `Web page <url> "<title>":` once and whole, not sent, with the cursor on the row under it and no warning. What is typed there goes with it in one prompt, and names the window alone.
+- `page-line.mjs` and `chrome-panel-start.mjs` pass. The first was changed for what #146 found, and has two cases more.
+- The real Codex in WSL, started from a Chrome tab: the prompt has the line `Web page <url> "<title>":` once and whole, not sent, with the cursor on the row under it. What is typed there goes with it in one prompt, and names the window alone. Claude Code passed; Codex could not reach its service from that machine.
 
 ## stable/mac
 

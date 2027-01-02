@@ -1,7 +1,7 @@
 """A CLI as Claude Code and Codex start: page-cli.py <claude|codex> <folder> [arguments].
 
 It takes pastes from the first, before it has a prompt, and sets its title only once it
-has one: Claude Code just before it draws it, Codex a second later. <name>.asks in the
+has one: Claude Code just before it draws it, Codex a second later, the folder's name. <name>.asks in the
 folder has it ask something first, as whether to trust the folder; <name>.updates has it
 offer an update, and leave. Either is asked once, and what comes before the answer is
 lost. Writes <name>.cwd and <name>.args as it starts, and adds each prompt it is sent to
@@ -58,7 +58,7 @@ say("%s is here, %d wide\n" % (name, os.get_terminal_size(0).columns))
 say(BOX + PLACEHOLDER)
 if name == "codex":
     time.sleep(1)
-    title("codex")
+    title(os.path.basename(os.getcwd()))
 
 typed = ""
 pasting = False

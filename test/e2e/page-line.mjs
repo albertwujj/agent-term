@@ -30,8 +30,15 @@ async function until(what, check, ms = 15_000) {
   }
 }
 
-// A window started on the page. titles: its shell names each command it runs.
-async function start(cli, { titles = false, first = null, url = URL_12 } = {}) {
+// A window started on the page. titles: its shell names each command it runs. One starts
+// at a time: each builds dist/, where Windows replaces no file that another has open.
+let started = Promise.resolve();
+function start(...args) {
+  const mine = started.then(() => startWindow(...args));
+  started = mine.catch(() => {});
+  return mine;
+}
+async function startWindow(cli, { titles = false, first = null, url = URL_12 } = {}) {
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'at-line-')));
   const dir = (name) => { const made = path.join(tmp, name); fs.mkdirSync(made); return made; };
   const [home, bin, work, userData] = ['home', 'bin', 'work', 'app'].map(dir);
@@ -107,9 +114,10 @@ const cases = {
       await sleep(1500);
       win.again();
       await win.type('1');
-      // With a title it was a session already, which ends at the picker; else the shell is there again.
-      await until('it has left', () => (titles ? /ends and the picker opens/ : /the window is a shell again/).test(win.log.text));
-      if (titles) {
+      // With a title it was a session already, which ends at the picker; else the shell is there
+      // again. ConPTY sets one by itself as the CLI is launched.
+      const [left] = await until('it has left', () => win.log.text.match(/ends and the picker opens|the window is a shell again/));
+      if (left.includes('picker')) {
         await win.page.waitForSelector('.at-picker-input');
         await until('a new shell', () => /fresh shell/.test(win.log.text));
         await sleep(1000);
