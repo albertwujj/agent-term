@@ -8,17 +8,18 @@
 // the session is not named by it.
 //
 // The title is whatever the page's author wrote. So it and the address have no control
-// character, which could end the paste and act as a key, and no @, which in a prompt
-// names a file to read. Nor does either begin the prompt, where a / or a ! is a command.
+// character, which could end the paste and act as a key, and name no file to read. Nor
+// does either begin the prompt, where a / or a ! is a command.
 
 const { pageOf } = require('./panel/page-match');
+const { namesNoFile } = require('./own-words');
 
 const PAGE_CLIS = ['claude', 'codex'];
 const LONGEST_TITLE = 120;
 const LONGEST_URL = 2000;
 
 function cleanTitle(title) {
-  const text = String(title || '').replace(/[\p{C}\p{Z}@]+/gu, ' ').replace(/"/g, '”').trim();
+  const text = String(title || '').replace(/[\p{C}\p{Z}]+/gu, ' ').replace(/"/g, '”').trim();
   const letters = Array.from(text);
   return letters.length > LONGEST_TITLE ? `${letters.slice(0, LONGEST_TITLE).join('').trim()}…` : text;
 }
@@ -54,6 +55,6 @@ function startFolders(asked, inSight) {
 const shortFolder = (folder, home) => (home && (folder === home || folder.startsWith(`${home}/`)) ? `~${folder.slice(home.length)}` : folder);
 
 // Without a web page there is none.
-const pageLine = ({ url, title }) => (url ? `Web page ${url}${title ? ` "${title}"` : ''}:` : null);
+const pageLine = ({ url, title }) => (url ? namesNoFile(`Web page ${url}${title ? ` "${title}"` : ''}:`) : null);
 
 module.exports = { PAGE_CLIS, pageToStart, startFolders, shortFolder, pageLine };

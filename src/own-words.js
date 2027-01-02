@@ -23,6 +23,15 @@ const plain = (message) => String(message == null ? '' : message).replace(MARKS,
 const own = (words) => START + plain(words) + END;
 const firstOwn = (message) => (MARKED.exec(String(message || '')) || ['', ''])[1].trim();
 
+// Claude Code puts in the prompt the file that an @ at the start of a word names, before
+// the agent has the message, whatever that says of where the text is from. So where
+// AgentTerm quotes something, such an @ has a backslash in front (tried with 2.1.358; an
+// invisible character does not do). In the user's own words it names a file, as they
+// typed it.
+const namesNoFile = (text) => text.replace(/(^|\s)@(?=\S)/g, '$1\\@');
+const quotesNoFile = (message) => String(message || '').split(MARKED)
+  .map((part, at) => (at % 2 ? own(part) : namesNoFile(part))).join('');
+
 function shortPieces(text) {
   const pieces = [''];
   let letters = 0;
@@ -49,4 +58,4 @@ function pastesOf(message) {
   }).filter(Boolean);
 }
 
-module.exports = { own, plain, firstOwn, pastesOf };
+module.exports = { own, plain, firstOwn, namesNoFile, quotesNoFile, pastesOf };

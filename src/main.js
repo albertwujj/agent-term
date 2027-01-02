@@ -48,7 +48,7 @@ if (!app.isPackaged) {
 const { commentHeader } = require('./comment-format');
 const { threadSendWords, threadSendPassage, terminalCommentWords } = require('./sent-words');
 const { quotesPage } = require('./page-comment');
-const { own, plain, pastesOf } = require('./own-words');
+const { own, plain, quotesNoFile, pastesOf } = require('./own-words');
 const { mdStorePosixPath, windowsFromPosix } = require('./md-thread-store');
 const { fileUrl, posixFromFileUrl } = require('./wsl-unc');
 const { threadRefDir, readThreadRef, keepThreadRefs, numberThreads } = require('./thread-ref-index');
@@ -697,12 +697,12 @@ function writeAsSubmission(body, terminator) {
 
 function normalizeInlineCommentSubmission(body) {
   if (typeof body !== 'string') return '';
-  return body
+  return quotesNoFile(body
     .replace(/\r\n/g, '\n')
     .replace(/\r/g, '\n')
     // Do not allow user/comment text to terminate bracketed paste mode.
     .replace(/\x1b/g, '')
-    .trim();
+    .trim());
 }
 
 // CLIs verified LIVE to take several pastes from one write, each as its own, so

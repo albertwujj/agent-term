@@ -34,9 +34,10 @@ const HOSTILE = [
 test('a title is text in the prompt, whatever it says', () => {
   for (const title of HOSTILE) {
     const line = lineOf({ title });
-    assert.doesNotMatch(line, /[\p{C}@]/u, title);
+    assert.doesNotMatch(line, /\p{C}|(^|\s)@/u, title);
     assert.match(line, /^Web page https:\/\/example\.com\/acme\/app\/pull\/12 "[^"]+":$/, title);
   }
+  assert.equal(lineOf({ title: 'Move @acme/parser out of @.env' }), `Web page ${url} "Move \\@acme/parser out of \\@.env":`);
   assert.equal(lineOf({ title: "The parser's `end` is C:\\temp" }), `Web page ${url} "The parser's \`end\` is C:\\temp":`, 'and reads as it is');
   assert.doesNotMatch(lineOf({ url: 'https://example.com/a\x1b[201~\r"b"?q=\x15' }).split(' "Fix')[0], /[\p{C}"]/u);
 });

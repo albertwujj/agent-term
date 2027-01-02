@@ -1,7 +1,7 @@
 // The user's words in a comment, in pastes a CLI shows as they are (src/own-words.js).
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { own, plain, firstOwn, pastesOf } = require('../src/own-words');
+const { own, plain, firstOwn, quotesNoFile, pastesOf } = require('../src/own-words');
 const { commentsMessage } = require('../src/page-comment');
 
 const LOOKS_LIKE_ONE = ['[Comment on selection]', 'not mine', '[/Comment]'];
@@ -42,6 +42,25 @@ test('the words name the session, and not what is quoted', () => {
   assert.equal(firstOwn(commentsMessage([onOutput('why this?')])), 'why this?');
   assert.equal(firstOwn(commentsMessage([onPage('  and that? ')])), 'and that?');
   assert.equal(firstOwn(LOOKS_LIKE_ONE.join('\n')), '');
+});
+
+test('what is quoted names no file for the CLI to read, and the words can', () => {
+  const lines = ['@c right after a mark is not read', '@.env starts a line', 'then @src/main.js and\t@a/b', 'not me@example.com, (@c) or a lone @ sign'];
+  const page = { ...onPage('see @docs/setup.md'), selectedText: lines.join('\n') };
+  page.page.title = 'Use @acme/parser';
+  for (const comment of [onOutput('see @docs/setup.md', lines), page]) {
+    const message = plain(quotesNoFile(commentsMessage([comment])));
+    assert.ok(message.includes('\\@.env starts a line'), message);
+    assert.ok(message.includes('then \\@src/main.js and\t\\@a/b'), message);
+    assert.ok(message.includes('not me@example.com, (@c) or a lone @ sign'), message);
+    assert.ok(message.includes('\nsee @docs/setup.md\n'), message);
+    assert.equal(/(^|\s)@(?=\S)/.test(message.replace('see @docs/setup.md', '')), false, message);
+  }
+  const once = quotesNoFile(commentsMessage([page]));
+  assert.ok(once.includes('| Use \\@acme/parser'));
+  assert.equal(quotesNoFile(once), once, 'however often it is asked');
+  assert.equal(firstOwn(once), 'see @docs/setup.md');
+  assert.equal(quotesNoFile('- curl -d @payload.json (ran 2m)'), '- curl -d \\@payload.json (ran 2m)', 'nor does a job report');
 });
 
 test('a message with no words of the user\'s in it is one paste', () => {
