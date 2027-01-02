@@ -12,7 +12,7 @@ No entries.
 
 How the agents there work through this list and report is in [mac-windows-collab.md](mac-windows-collab.md).
 
-- `cli-exit-picker.mjs` passes, with its check that the CLI's last screen is still there to read: on Windows it scrolls up for it now. The app is as it was.
+No entries.
 
 ## stable/mac
 
