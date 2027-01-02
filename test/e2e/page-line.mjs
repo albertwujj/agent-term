@@ -30,7 +30,9 @@ async function until(what, check, ms = 15_000) {
   }
 }
 
-// A window started on the page. titles: its shell names each command it runs. One starts
+// A window started on the page. titles: its shell names each command it runs. slow: it takes
+// a while to start and has a title before, as ConPTY gives it, and one with its prompt, as
+// Ubuntu's does. One starts
 // at a time: each builds dist/, where Windows replaces no file that another has open.
 let started = Promise.resolve();
 function start(...args) {
@@ -38,12 +40,15 @@ function start(...args) {
   started = mine.catch(() => {});
   return mine;
 }
-async function startWindow(cli, { titles = false, first = null, url = URL_12 } = {}) {
+async function startWindow(cli, { titles = false, slow = false, first = null, url = URL_12 } = {}) {
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'at-line-')));
   const dir = (name) => { const made = path.join(tmp, name); fs.mkdirSync(made); return made; };
   const [home, bin, work, userData] = ['home', 'bin', 'work', 'app'].map(dir);
-  const zsh = titles ? `preexec() { printf '\\033]0;%s\\007' "$1"; }` : '';
-  const bash = titles ? `trap 'printf "\\033]0;%s\\007" "$BASH_COMMAND"' DEBUG` : '';
+  const starting = slow ? `sleep 1; printf '\\033]0;C:\\\\WINDOWS\\\\wsl.exe\\007'; sleep 1\n` : '';
+  const zsh = starting + (titles ? `preexec() { printf '\\033]0;%s\\007' "$1"; }\n` : '')
+    + (slow ? `zle-line-init() { printf '\\033]0;me@host: work\\007'; }; zle -N zle-line-init` : '');
+  const bash = starting + (titles ? `trap 'printf "\\033]0;%s\\007" "$BASH_COMMAND"' DEBUG\n` : '')
+    + (slow ? `PS1='\\[\\e]0;me@host: work\\a\\]$ '` : '');
   for (const [rc, more] of [['.zshrc', zsh], ['.bashrc', bash]]) fs.writeFileSync(path.join(home, rc), `export PATH='${bin}':"$PATH"\n${more}\n`);
   for (const name of ['claude', 'codex']) {
     fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nexec python3 '${path.join(CHECKOUT_DIR, 'test/fixtures/page-cli.py')}' ${name} '${tmp}' "$@"\n`, { mode: 0o755 });
@@ -131,6 +136,21 @@ const cases = {
       await win.filled();
       await goOn(win);
     })));
+  },
+  async 'nor does a shell get it that is still starting'(run) {
+    await run('codex', { slow: true, titles: true, first: 'updates' }, async (win) => {
+      await until('the offer', async () => (await win.screen()).includes('Update available'));
+      await sleep(500);
+      win.again();
+      await win.type('1');
+      await until('a new shell', () => /fresh shell/.test(win.log.text));
+      await win.type('codex'); // before it has its prompt
+      await win.type('\r');
+      await until('it is started again', win.args);
+      assert.ok(!/the page's line/.test(win.log.text), win.log.text);
+      await win.filled();
+      await goOn(win);
+    });
   },
   async 'a question answered with a number leaves nothing of it in the name'(run) {
     await run('codex', { first: 'asks' }, async (win) => {

@@ -3944,6 +3944,7 @@ function restartHealedShell() {
   const { cols, rows, command, notice } = spinHeal;
   spinHeal = null;
   ptyProcess = null;
+  endPasteMode();
   createPty(cols, rows);
   const shellPty = ptyProcess;
   // The CLI is about to start again in the new shell: its prompt until then
@@ -4221,7 +4222,7 @@ ipcMain.on('set-title', (event, title, { takesPaste = false } = {}) => {
     mainWindow.setTitle(titleOfShell());
   }
   tryLockIcon(title);
-  if (takesPaste) noteCliPrompt();
+  if (takesPaste && isUsableTitle(title)) noteCliPrompt();
   // Collect the boot vocabulary: every title key seen before the first
   // prompt. Brand banners and their spinner-frame variants land here and
   // are filtered from the title event log below.
@@ -6496,10 +6497,16 @@ function swapShell(cwd) {
   });
 }
 
+// A shell that is ended leaves the terminal taking pastes, and the next one sets a title
+// before it has its prompt: ConPTY does so by itself. noteCliPrompt would take that for a
+// CLI's.
+const endPasteMode = () => sendTerminalOutput('\x1b[?2004l');
+
 function startSwappedShell() {
   const { cols, rows, done } = shellSwap;
   shellSwap = null;
   ptyProcess = null;
+  endPasteMode();
   createPty(cols, rows);
   log('[cli] fresh shell for the next session (token ' + agentSessionId + ')');
   done();
