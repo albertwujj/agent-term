@@ -143,7 +143,14 @@ try {
   const atWork = await tile();
   assert.ok(atWork.bar);
   await point(800, 850);
-  const wordy = await until('the words come under the bar', async () => { await sleep(400); const now = await tile(); return now.png !== atWork.png && now; });
+  let seen; // a fade still on its way differs from the one before
+  const wordy = await until('the words come under the bar', async () => {
+    await sleep(400);
+    const now = await tile();
+    const still = now.png === seen;
+    seen = now.png;
+    return still && now.png !== atWork.png && now;
+  });
   if (shots) fs.writeFileSync(path.join(shots, 'hover-under-bar.png'), Buffer.from(wordy.png, 'base64'));
   assert.ok(wordy.bar);
   assert.ok(await apart(wordy.png, atWork.png) > 2 * NEAR);
