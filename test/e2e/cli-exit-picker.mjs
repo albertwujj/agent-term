@@ -113,6 +113,23 @@ const tokens = () => { try { return fs.readFileSync(TOKENS, 'utf8').trim().split
 // (hence --disable-gpu).
 const screenText = (page) => page.evaluate(() =>
   [...document.querySelectorAll('.xterm-rows > div')].map(row => row.textContent || '').join('\n'));
+// What the ended CLI left: on screen, or on Windows just above it, where a fresh
+// shell's ConPTY cannot clear it (swapShell in main.js).
+async function lastScreenHas(page, text) {
+  const there = async () => (await screenText(page) || '').includes(text);
+  if (process.platform !== 'win32') return there();
+  const { x, y, width, height } = await page.locator('.xterm-screen').boundingBox();
+  await page.mouse.move(x + width / 2, y + height / 2);
+  let found = await there();
+  for (let steps = 0; steps < 12 && !found; steps += 1) {
+    await page.mouse.wheel(0, -height);
+    await sleep(300);
+    found = await there();
+  }
+  await page.mouse.wheel(0, height * 40); // and back to the prompt
+  await sleep(300);
+  return found;
+}
 // What the shell answers, read from a file: the screen is cleared between sessions.
 async function shellSays(page, expr) {
   fs.rmSync(OUT, { force: true });
@@ -190,7 +207,7 @@ try {
   await sleep(500);
   check('which kept nothing the old one exported', (await shellSays(page, '${AT_E2E_MARK:-unset}')) === 'unset');
   check('and starts in the same directory', (await shellSays(page, '$PWD')) === WORK);
-  check('the CLI\'s last screen is still there to read', (await screenText(page) || '').includes('first task of the day'));
+  check('the CLI\'s last screen is still there to read', await lastScreenHas(page, 'first task of the day'));
   await page.evaluate(() => window.pty.reopenPicker());
   await page.waitForSelector('.at-picker-input', { timeout: 5000 });
 

@@ -6289,8 +6289,8 @@ async function noteFailedLaunch() {
 // Everything a session put on this window goes back to what a new window has,
 // and the picker opens: over a fresh shell in the same directory (swapShell),
 // or in a new window when the code changed since this one started
-// (moveToNewWindow). What the CLI printed on its way out stays on screen until
-// the next session starts.
+// (moveToNewWindow). What the CLI printed on its way out stays there to read until
+// the next session starts: on screen, or on Windows in the scrollback just above.
 async function endSessionInPlace() {
   log('[cli] ' + detectedCli + ' exited; session ' + sessionIndex + ' ends and the picker opens');
   writeClosedSessionEvent(); // releases the record; nothing to write for a CLI that never got a prompt
@@ -6394,8 +6394,8 @@ function moveToNewWindow(cwd) {
 
 // A fresh shell for the window's next session, in the directory the old one
 // was in: nothing the ended session's shell had set carries over, and the new
-// shell is born with the new session token. The screen stays as the CLI left
-// it until the next session starts (clearTerminalForNextSession). Resolves
+// shell is born with the new session token. What the CLI left stays until the
+// next session starts (clearTerminalForNextSession). Resolves
 // once the new shell is spawned; a shell that will not go keeps the window,
 // with the token exported into it instead.
 const SHELL_SWAP_WAIT_MS = 5000;
